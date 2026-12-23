@@ -34,3 +34,6 @@ func secureDir(dir string) error {
 	// The permission mask of the Core removes the access of other users.
 	return os.Chmod(dir, 0o755)
 }
+
+// trusted returns true, because only root can create the state folder.
+func trusted(string, bool) (bool, error) { return true, nil }

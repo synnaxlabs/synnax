@@ -13,6 +13,7 @@ package installation_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"unsafe"
 
@@ -120,14 +121,70 @@ var _ = Describe("Access to the state folder", func() {
 		expectSecure()
 	})
 
-	It("Should replace a folder that a user made first", func() {
-		Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
-		planted := filepath.Join(dir, "core.json")
-		Expect(os.WriteFile(planted, []byte("{}"), 0o644)).To(Succeed())
-		setSecurity(dir, "O:BUD:P(A;OICI;FA;;;WD)")
-		Expect(installation.WriteHold(dir, hold)).To(Succeed())
-		expectSecure()
-		Expect(planted).ToNot(BeAnExistingFile())
+	Describe("What a user made first", func() {
+		var other, sddl string
+		BeforeEach(func() {
+			user := MustSucceed(windows.GetCurrentProcessToken().GetTokenUser())
+			sid := user.User.Sid.String()
+			if sid == systemSID {
+				Skip("SYSTEM owns no file that the Core does not trust")
+			}
+			sddl = "O:" + sid + "D:P(A;OICI;FA;;;WD)"
+			other = filepath.Join(GinkgoT().TempDir(), "other")
+			Expect(os.Mkdir(other, 0o755)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(other, "keep"), nil, 0o644)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Dir(dir), 0o755)).To(Succeed())
+		})
+		// link makes a junction, which needs no administrator, from path to other.
+		link := func(path string) {
+			GinkgoHelper()
+			Expect(exec.Command("cmd", "/c", "mklink", "/J", path, other).
+				CombinedOutput()).Error().ToNot(HaveOccurred())
+		}
+		AfterEach(func() {
+			Expect(filepath.Join(other, "keep")).To(BeAnExistingFile())
+		})
+
+		It("Should replace the folder", func() {
+			planted := filepath.Join(dir, "core.json")
+			Expect(os.Mkdir(dir, 0o755)).To(Succeed())
+			Expect(os.WriteFile(planted, []byte("{}"), 0o644)).To(Succeed())
+			setSecurity(dir, sddl)
+			Expect(installation.ReadState(dir)).To(BeNil())
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			expectSecure()
+			Expect(planted).ToNot(BeAnExistingFile())
+		})
+
+		It("Should replace a link with the name of the folder", func() {
+			link(dir)
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			expectSecure()
+			Expect(filepath.Join(other, "hold.json")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should delete files and links in a folder that was open", func() {
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			setSecurity(dir, "O:BAD:P(A;OICI;FA;;;WD)")
+			planted := filepath.Join(dir, "core.json")
+			Expect(os.WriteFile(planted, []byte("{}"), 0o644)).To(Succeed())
+			setSecurity(planted, sddl)
+			link(filepath.Join(dir, "core.json.tmp"))
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			expectSecure()
+			Expect(MustSucceed(os.ReadDir(dir))).
+				To(ConsistOf(HaveField("Name()", "hold.json")))
+		})
+
+		It("Should keep the files of an administrator", func() {
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			setSecurity(filepath.Join(dir, "hold.json"), "O:BAD:P(A;;FA;;;BA)")
+			MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+				Dir:     dir,
+				Version: "0.64.0",
+			})).Close(nil)
+			Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		})
 	})
 
 	It("Should replace a file with the name of the folder", func() {

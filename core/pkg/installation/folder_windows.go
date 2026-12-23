@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
@@ -41,9 +40,9 @@ const (
 const folderSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)"
 
 // secureDir makes the state folder at dir, with the owner and the access of folderSDDL.
-// Any user of Windows can create a folder below ProgramData first, and its owner keeps
-// the right to change it. So secureDir deletes a folder that has another owner than
-// SYSTEM or the local Administrators group, with all that it holds.
+// Any user of Windows can create a folder below ProgramData before the Core does, and
+// its owner keeps the right to change it. So secureDir trusts only what SYSTEM or the
+// local Administrators group owns, and deletes all else at dir and in it.
 func secureDir(dir string) error {
 	want, err := windows.SecurityDescriptorFromString(folderSDDL)
 	if err != nil {
@@ -52,32 +51,17 @@ func secureDir(dir string) error {
 	if err = os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	trusted, err := hasTrustedOwner(dir)
-	if err != nil {
+	if err = removeUntrusted(dir, true); err != nil {
 		return err
 	}
-	if !trusted {
-		if err = os.RemoveAll(dir); err != nil {
-			return err
-		}
+	if _, err = os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return createDir(dir, want)
-	}
-	got, err := windows.GetNamedSecurityInfo(
-		dir,
-		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION,
-	)
-	if err != nil {
-		return err
-	}
-	if daclText(got) == daclText(want) {
-		return nil
 	}
 	dacl, _, err := want.DACL()
 	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(
+	if err = windows.SetNamedSecurityInfo(
 		dir,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -85,21 +69,43 @@ func secureDir(dir string) error {
 		nil,
 		dacl,
 		nil,
-	)
+	); err != nil {
+		return err
+	}
+	// Users could add files while the folder was open to them.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err = removeUntrusted(filepath.Join(dir, entry.Name()), false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// hasTrustedOwner reports whether dir is a folder, and not a link, that SYSTEM or the
-// local Administrators group owns.
-func hasTrustedOwner(dir string) (bool, error) {
-	info, err := os.Lstat(dir)
+// removeUntrusted deletes what is at path when trusted returns false for it.
+func removeUntrusted(path string, isDir bool) error {
+	if ok, err := trusted(path, isDir); ok || err != nil {
+		return err
+	}
+	return os.RemoveAll(path)
+}
+
+// trusted reports whether SYSTEM or the local Administrators group owns the folder
+// (with isDir) or the file (without it) at path. It returns false for a link, and when
+// nothing is at path.
+func trusted(path string, isDir bool) (bool, error) {
+	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil || !info.IsDir() {
+	if err != nil || info.IsDir() != isDir || (!isDir && !info.Mode().IsRegular()) {
 		return false, err
 	}
 	sd, err := windows.GetNamedSecurityInfo(
-		dir,
+		path,
 		windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION,
 	)
@@ -126,11 +132,4 @@ func createDir(dir string, sd *windows.SECURITY_DESCRIPTOR) error {
 		return &os.PathError{Op: "mkdir", Path: dir, Err: err}
 	}
 	return nil
-}
-
-// daclText returns the access entries of sd as text. It drops the flag that Windows
-// adds when it copies the entries to the files in a folder.
-func daclText(sd *windows.SECURITY_DESCRIPTOR) string {
-	_, dacl, _ := strings.Cut(sd.String(), "D:")
-	return strings.Replace(dacl, "AI", "", 1)
 }

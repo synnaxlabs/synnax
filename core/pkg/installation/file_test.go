@@ -28,7 +28,13 @@ var _ = Describe("Files", func() {
 
 	put := func(name, content string) {
 		GinkgoHelper()
-		Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+		// A write makes the folder one that a read trusts.
+		if _, err := os.Stat(dir); err != nil {
+			Expect(installation.WriteHold(dir, installation.Hold{
+				StartType: installation.StartTypeAutomatic,
+			})).To(Succeed())
+			Expect(installation.RemoveHold(dir)).To(Succeed())
+		}
 		Expect(os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)).
 			To(Succeed())
 	}

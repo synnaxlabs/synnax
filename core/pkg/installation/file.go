@@ -14,12 +14,13 @@
 package installation
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 const (
@@ -62,6 +63,9 @@ func read[T content](dir, name string) (*T, error) {
 	if dir == "" {
 		return nil, nil
 	}
+	if ok, err := trusted(dir, true); err != nil || !ok {
+		return nil, err
+	}
 	data, err := os.ReadFile(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -79,52 +83,12 @@ func read[T content](dir, name string) (*T, error) {
 	return &v, nil
 }
 
-const (
-	tempSuffix     = ".tmp"
-	renameAttempts = 5
-	renameInterval = 20 * time.Millisecond
-)
-
-// write replaces the file name in dir with v. A reader gets the old file or the new
-// one, never a part of one. The temporary file is new and in dir, so it takes the
-// access of dir.
-func write[T content](dir, name string, v T) (err error) {
+// write replaces the file name in dir with v.
+func write[T content](dir, name string, v T) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
-	temp := path + tempSuffix
-	if err = os.Remove(temp); errors.Skip(err, os.ErrNotExist) != nil {
-		return err
-	}
-	if err = writeNew(temp, data); err != nil {
-		return errors.Combine(err, errors.Skip(os.Remove(temp), os.ErrNotExist))
-	}
-	// Windows refuses the rename while a reader has the old file open.
-	for range renameAttempts {
-		if err = os.Rename(temp, path); err == nil {
-			return nil
-		}
-		time.Sleep(renameInterval)
-	}
-	return errors.Combine(err, os.Remove(temp))
-}
-
-// writeNew writes data to a new file at path that all users can read.
-func writeNew(path string, data []byte) (err error) {
-	const mode = 0o644
-	f, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, f.Close()) }()
-	if _, err = f.Write(data); err != nil {
-		return err
-	}
-	// The permission mask of the Core removes the access of other users.
-	if err = f.Chmod(mode); err != nil {
-		return err
-	}
-	return f.Sync()
+	// All users can read the file.
+	return xfs.ReplaceFile(filepath.Join(dir, name), bytes.NewReader(data), 0o644)
 }
