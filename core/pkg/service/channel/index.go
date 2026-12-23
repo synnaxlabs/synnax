@@ -72,8 +72,7 @@ func indexFacts(
 	}), nil
 }
 
-// ClearIndexFacts makes each channel of keys that tx holds one that was no index
-// channel
+// ClearIndexFacts makes each channel of keys that tx holds one that was no index channel
 // and had none.
 func ClearIndexFacts(ctx context.Context, tx gorp.Tx, keys Keys) error {
 	if len(keys) == 0 {

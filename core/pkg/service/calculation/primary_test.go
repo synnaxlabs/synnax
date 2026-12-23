@@ -10,12 +10,12 @@
 package calculation_test
 
 import (
-	"github.com/synnaxlabs/cesium"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/join"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -117,13 +117,13 @@ var _ = Describe("Stored samples of an input", func() {
 			LocalIndex: index.LocalKey,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &data)
-		keys := []cesium.ChannelKey{index.StorageKey(), data.StorageKey()}
+		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
-			Clock:    index.StorageKey(),
+			Clock:    uint32(index.Key()),
 			Types: map[cesium.ChannelKey]telem.DataType{
-				index.StorageKey(): telem.TimestampT,
-				data.StorageKey():  telem.Float64T,
+				uint32(index.Key()): telem.TimestampT,
+				uint32(data.Key()):  telem.Float64T,
 			},
 			Start: telem.SecondTS,
 		}))
@@ -145,9 +145,12 @@ var _ = Describe("Stored samples of an input", func() {
 		Entry("data", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
 			return stored(ctx, 40), telem.SecondTS
 		}),
-		Entry("an index of v0.62", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
-			return storedIndex(ctx, 40), telem.SecondTS
-		}),
+		Entry(
+			"an index of v0.62",
+			func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+				return storedIndex(ctx, 40), telem.SecondTS
+			},
+		),
 		Entry(
 			"a virtual channel",
 			func(SpecContext) (channel.Channel, telem.TimeStamp) {
