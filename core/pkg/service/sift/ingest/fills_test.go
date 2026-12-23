@@ -172,6 +172,8 @@ var _ = Describe("Fills", func() {
 			owed, kept [][]ingest.Fill
 			// onOwed receives the fills at each checkpoint, unless it is nil.
 			onOwed func([]ingest.Fill)
+			// interval is the checkpoint interval of the engine.
+			interval telem.TimeSpan
 		)
 
 		BeforeEach(func() {
@@ -181,6 +183,7 @@ var _ = Describe("Fills", func() {
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
 			rec, owed, kept, onOwed = &recorder{}, nil, nil, nil
+			interval = 10 * telem.Millisecond
 			fills = ingest.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
@@ -232,7 +235,7 @@ var _ = Describe("Fills", func() {
 					mu.Unlock()
 					rec.onRetry(ctx, err)
 				},
-				CheckpointInterval: 10 * telem.Millisecond,
+				CheckpointInterval: interval,
 				ChunkSize:          10,
 				Retry: breaker.Config{
 					BaseInterval: 5 * time.Millisecond,
@@ -248,6 +251,10 @@ var _ = Describe("Fills", func() {
 				Eventually(done).Should(Receive(Succeed()))
 			})
 		}
+
+		// sendInParts makes the engine wait for Sift after each read of a fill, so a
+		// fill of several chunks takes several checkpoints on a host of any speed.
+		sendInParts := func() { interval = telem.Nanosecond }
 
 		points := func(ch channel.Channel) func() []fake.Point {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
@@ -286,7 +293,8 @@ var _ = Describe("Fills", func() {
 		}
 
 		It("Should send a long fill in steps, each value once", func(ctx SpecContext) {
-			const count = 5000
+			const count = 500
+			sendInParts()
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
 			write(ctx, idx, []telem.TimeStamp{at(100)},
@@ -313,7 +321,8 @@ var _ = Describe("Fills", func() {
 
 		It("Should go on with a long fill from the last part that Sift confirmed",
 			func(ctx SpecContext) {
-				const count = 5000
+				const count = 500
+				sendInParts()
 				idx := createIndex(ctx)
 				ch := createData(ctx, idx, telem.Float64T)
 				write(ctx, idx, []telem.TimeStamp{at(100)},
