@@ -32,10 +32,11 @@ var _ = Describe("EndedOn", func() {
 		return MustSucceed(s.OpenWriter(context.Background(), cfg))
 	}
 
-	// stamp opens a writer of clock at first, commits one durable stamp there, and
+	// stamp opens a writer of clock at 200, commits one durable stamp there, and
 	// returns the writer with the number of its stretch.
-	stamp := func(clock uint32, first int64) (*state.Writer, uint32) {
+	stamp := func(clock uint32) (*state.Writer, uint32) {
 		GinkgoHelper()
+		const first = 200
 		w := open(clockWriter(first, false, clock))
 		seg := MustSucceed(w.NewSegment(clock))
 		n := MustSucceed(w.NewAlignment())
@@ -88,7 +89,7 @@ var _ = Describe("EndedOn", func() {
 		Entry(
 			"while a writer of the stretch is open",
 			func(clock uint32) (uint32, telem.TimeRange) {
-				_, n := stamp(clock, 200)
+				_, n := stamp(clock)
 				return n, telem.TimeRangeZero
 			},
 			false,
@@ -96,7 +97,7 @@ var _ = Describe("EndedOn", func() {
 		Entry(
 			"once the clock keeps the stretch",
 			func(clock uint32) (uint32, telem.TimeRange) {
-				w, n := stamp(clock, 200)
+				w, n := stamp(clock)
 				keep(w, n, 200)
 				return n, telem.TimeRangeZero
 			},
@@ -105,7 +106,7 @@ var _ = Describe("EndedOn", func() {
 		Entry(
 			"once no writer or kept stretch holds it",
 			func(clock uint32) (uint32, telem.TimeRange) {
-				w, n := stamp(clock, 200)
+				w, n := stamp(clock)
 				Expect(w.Close()).To(Succeed())
 				return n, telem.TimeRange{Start: 250, End: 300}
 			},
@@ -114,7 +115,7 @@ var _ = Describe("EndedOn", func() {
 		Entry(
 			"while an open writer of the clock claims a time in gap",
 			func(clock uint32) (uint32, telem.TimeRange) {
-				w, n := stamp(clock, 200)
+				w, n := stamp(clock)
 				Expect(w.Close()).To(Succeed())
 				open(clockWriter(300, false, clock))
 				return n, telem.TimeRange{Start: 250, End: 301}

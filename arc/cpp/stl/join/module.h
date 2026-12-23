@@ -57,15 +57,22 @@ struct Stored {
     x::errors::Error err;
 };
 
+/// @brief an input to load, and the stamp that its read stops before: its first live
+/// one, or the maximum when it has none.
+struct Load {
+    size_t input = 0;
+    x::telem::Timestamp before = x::telem::TIMESTAMP_MAX;
+};
+
 /// @brief configures the joins that a Module creates.
 struct ModuleConfig {
     /// @brief starts a read of the newest stored sample at or before at and each later
-    /// one, for each of the given inputs, and returns the result. A join calls it once,
-    /// with the first stamp of its primary, for each other input that has a clock and
-    /// no live sample at or before that stamp. It checks the result at each later pass
-    /// with no wait. Optional.
+    /// one that the read of the input does not stop before, for each of loads, and
+    /// returns the result. A join calls it once, with the first stamp of its primary,
+    /// for each other input that has a clock and no live sample at or before that
+    /// stamp. It checks the result at each later pass with no wait. Optional.
     std::function<std::future<
-        std::vector<Stored>>(const std::vector<size_t> &inputs, x::telem::Timestamp at)>
+        std::vector<Stored>>(const std::vector<Load> &loads, x::telem::Timestamp at)>
         load;
     /// @brief receives each input whose read failed, when the join sees the result.
     /// The input holds no stored sample. Optional.
@@ -109,11 +116,13 @@ class Node : public runtime::node::Node {
         const auto at = this->firsts[this->primary];
         if (this->opened || !at.has_value()) return;
         this->opened = true;
-        std::erase_if(this->loads, [&](const size_t i) {
-            return this->firsts[i].has_value() && *this->firsts[i] <= *at;
-        });
-        if (this->cfg.load && !this->loads.empty())
-            this->pending = this->cfg.load(this->loads, *at);
+        std::vector<Load> wanted;
+        for (const auto i: this->loads) {
+            const auto before = this->firsts[i].value_or(x::telem::TIMESTAMP_MAX);
+            if (before > *at) wanted.push_back({.input = i, .before = before});
+        }
+        if (this->cfg.load && !wanted.empty())
+            this->pending = this->cfg.load(wanted, *at);
     }
 
     /// @brief gives the join the stored samples of each input in loads, once the read

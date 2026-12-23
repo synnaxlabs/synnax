@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -46,7 +47,12 @@ type controls struct {
 	// unindexed holds, for each data channel with no index, its group in each session
 	// that writes it.
 	unindexed map[cesium.ChannelKey][]*unindexedGroup
-	mu        sync.Mutex
+	commands  commands
+	// left counts the closes and the failed opens of shared writers. Each count comes
+	// after the claims of the writer are free, and before the session gives up the
+	// entries.
+	left atomic.Uint64
+	mu   sync.Mutex
 }
 
 // controlled is the controller of one channel, with the number of gates on it.
@@ -100,6 +106,7 @@ func newControls(ins alamos.Instrumentation) *controls {
 		updates:   observe.New[ControlUpdate](),
 		byKey:     make(map[channel.Key]*controlled),
 		unindexed: make(map[cesium.ChannelKey][]*unindexedGroup),
+		commands:  commands{byKey: make(map[channel.Key]*commandTimes)},
 	}
 }
 

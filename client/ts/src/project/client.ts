@@ -63,7 +63,7 @@ const importParamsZ = z
     fileName: z.string().min(1).optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
-    message: "required",
+    error: "required",
     path: ["filename"],
   })
   .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));

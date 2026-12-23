@@ -24,7 +24,7 @@ import {
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { codec, video, type VideoSourceSpec } from "@/video/aether";
-import { Sign } from "@/video/Sign";
+import { SignContext } from "@/video/Sign";
 import { Canvas } from "@/vis/canvas";
 
 /** Pauses the video, or returns it to live. */
@@ -83,7 +83,7 @@ export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
   undoRedo?: Menu.UndoRedoItemsProps;
 }
 
-/** Shows the newest picture of a video source, and says when it is not live. */
+/** Shows the newest picture of a video source. A `Sign` within it says its age. */
 export const Base = ({
   aetherKey,
   telem,
@@ -117,6 +117,7 @@ export const Base = ({
 
   const { empty, unsupported, stale, pictureTime } = state;
   let content: ReactNode;
+  let hasPicture = false;
   if (missing != null) content = <Notice {...missing} />;
   else if (unsupported != null)
     content = (
@@ -125,8 +126,7 @@ export const Base = ({
         description="Set the camera to H.264 if it offers it."
       />
     );
-  else if (!empty)
-    content = <Sign paused={paused} stale={stale} pictureTime={pictureTime} />;
+  else if (!empty) hasPicture = true;
   else if (emptyContent != null) content = emptyContent;
   else content = <Notice message={paused ? "Paused" : "Waiting for a keyframe"} />;
 
@@ -163,7 +163,9 @@ export const Base = ({
           </>
         )}
         {content}
-        {children}
+        <SignContext value={hasPicture ? { paused, stale, pictureTime } : null}>
+          {children}
+        </SignContext>
       </div>
     </Menu.ContextMenu>
   );

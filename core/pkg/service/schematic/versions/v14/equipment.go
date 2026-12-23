@@ -209,7 +209,11 @@ func toggle(
 	}
 	n.StalenessTimeout = c.StalenessTimeout
 	n.OnClickDelay = c.OnClickDelay
-	n.Control = &c.Control
+	control, err := MigrateControlStateConfig(ctx, c.Control)
+	if err != nil {
+		return SymbolNodeConfig{}, err
+	}
+	n.Control = &control
 	n.States = []StateBinding{{
 		Key: activeState,
 		Source: &Source{Variant: ChannelSource{

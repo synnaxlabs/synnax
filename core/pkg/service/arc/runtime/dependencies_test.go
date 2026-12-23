@@ -505,10 +505,10 @@ var _ = Describe("Dependencies", Ordered, func() {
 	})
 
 	Describe("Groups", func() {
-		create := func(ctx SpecContext, ch *channel.Channel, opts ...channel.CreateOption) {
+		create := func(ctx SpecContext, ch *channel.Channel) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch, opts...)
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 		}
 		newIndex := func(ctx SpecContext) *channel.Channel {

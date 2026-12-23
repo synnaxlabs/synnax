@@ -100,13 +100,13 @@ export interface Reads {
 
 /** @returns what a record reads in each of its JSON messages. */
 const messageReads = (record: ReadRecord, held: icd.Message[]): MessageRead[] =>
-  record.messages.flatMap(({ message, bindings }, read): MessageRead[] => {
+  record.messages.flatMap(({ message, time, bindings }, read): MessageRead[] => {
     const found = held.find(({ key }) => key === message);
     if (found == null) return [];
     const { name, payload } = found;
     if (payload.format !== "json") return [];
     const bound = new Set(bindings.map(({ field }) => field));
-    const fields = payload.fields.filter(({ key }) => bound.has(key));
+    const fields = payload.fields.filter(({ key }) => key === time || bound.has(key));
     return [
       {
         read,
@@ -258,8 +258,8 @@ export const takenPointers = (shape: json.Shape, reads: Reads): Set<string> => {
 };
 
 /**
- * @returns the fields that a click on a shape picks: each one but its index that a key
- * of the shape does not read. A shape that is not extendable picks none.
+ * @returns the fields that a click on a shape picks: each one but its timestamp that a
+ * key of the shape does not read. A shape that is not extendable picks none.
  */
 export const defaultPicks = (shape: json.Shape, reads: Reads): Set<string> => {
   if (!isExtendable(shape, reads)) return new Set();
@@ -310,7 +310,10 @@ const readOf = (
   icd.readMessageZ.parse({
     message: message.key,
     time,
-    bindings: fields.map((field) => ({ field })),
+    bindings: ICD.fieldsToBind(
+      fields.map((key) => ({ key })),
+      time,
+    ).map(({ key }) => ({ field: key })),
   });
 
 /** The fields that messages gain in one add and the forms do not hold yet, by key. */
@@ -333,7 +336,7 @@ const holderOf = (
 
 /**
  * @returns an addition whose records read the message of fit for the free keys of
- * shape. The records read the picked and carried fields, indexed by the timestamp of
+ * shape. The records read the picked and carried fields, timed by the timestamp of
  * the shape. The message gains each of those fields that it lacks.
  * @param appends - What messages gain in this add. The fields that the message gains
  * join it.

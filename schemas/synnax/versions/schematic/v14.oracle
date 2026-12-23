@@ -16,6 +16,7 @@ import "schemas/synnax/versions/ranger/v1"
 import "schemas/synnax/versions/symbol/v5"
 import "schemas/x/versions/border/v0"
 import "schemas/x/versions/color/v2"
+import "schemas/x/versions/control/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
@@ -188,6 +189,7 @@ ButtonMode = v9.ButtonMode
 
 LabelConfig struct extends v13.LabelConfig {
     -label
+    -orientation
     text   string = "" {
         @doc value """
             is the text that the label draws in place of the node's name. Empty draws
@@ -199,7 +201,94 @@ LabelConfig struct extends v13.LabelConfig {
     }
 }
 
-LabeledConfig struct extends v13.LabeledConfig {}
+ItemKind enum {
+    label   = "label" {
+        @doc value "is the label."
+    }
+    readout = "readout" {
+        @doc value "is the readout of the symbol's state."
+    }
+    control = "control" {
+        @doc value "is the control state."
+    }
+
+    @doc value "names an item that sits around a symbol."
+}
+
+SideAlign enum of FlexAlignment {
+    start
+    center
+    end
+
+    @doc value "is where the items of a side line up along it."
+}
+
+PlacedItem struct {
+    item  ItemKind         {
+        @doc value "is the item that this entry places."
+    }
+    side  spatial.Location {
+        @doc value """
+            is the side of the symbol that the item sits on, before the symbol flips and
+            turns.
+        """
+    }
+    nudge spatial.XY = { x = 0, y = 0 } {
+        @doc value """
+            is how far the item sits from its place on the side in pixels, before the
+            symbol flips and turns.
+        """
+    }
+
+    @doc value  "places one item around a symbol."
+    @go marshal
+}
+
+SideLayout struct {
+    side      spatial.Location  {
+        @doc value """
+            is the side that this entry lays out, before the symbol flips and turns.
+        """
+    }
+    direction spatial.Direction {
+        @doc value "is y to stack the items, and x to set them side by side."
+    }
+    align     SideAlign = SideAlignCenter {
+        @doc value "is where the items line up along the side."
+    }
+
+    @doc value  "lays out the items on one side of a symbol."
+    @go marshal
+}
+
+Places struct {
+    items PlacedItem[] = [] {
+        @doc value       """
+            are the items that a person moved, in the order they sit on their side. An
+            item with no entry sits at its default place.
+        """
+        @validate unique item
+    }
+    sides SideLayout[] = [] {
+        @doc value       """
+            are the sides that a person laid out. A side with no entry stacks its items
+            above and below the symbol, sets them side by side at its left and right,
+            and centers them.
+        """
+        @validate unique side
+    }
+
+    @doc value  """
+        is where the label, the readout, and the control state of a symbol sit.
+    """
+    @go marshal
+}
+
+LabeledConfig struct extends v13.LabeledConfig {
+    places Places = {} {
+        @doc value "is where the items around the symbol sit."
+    }
+}
 
 ScaledConfig = v9.ScaledConfig
 
@@ -209,19 +298,15 @@ StalenessConfig struct extends v13.StalenessConfig {
 
 NumericTelemConfig = v13.NumericTelemConfig
 
-ControlStateConfig = v9.ControlStateConfig
+ControlStateConfig struct extends v9.ControlStateConfig {
+    -orientation
+}
 
 ReadoutConfig struct {
-    hidden      bool?                  {
+    hidden bool? {
         @doc value """
             hides the readout. Absent follows the symbol: the readout of a valve state
             or a rate shows, and every other readout hides.
-        """
-    }
-    orientation spatial.OuterLocation? {
-        @doc value """
-            is the side of the symbol that the readout sits on. Absent puts it on the
-            side away from the actuator.
         """
     }
 

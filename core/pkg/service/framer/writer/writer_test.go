@@ -140,6 +140,33 @@ var _ = Describe("Writer", func() {
 		Expect(live.Close()).To(Succeed())
 	})
 
+	It("Should go on after late samples when it is not sync", func(ctx SpecContext) {
+		idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{idxCh.Key(), dataCh.Key()}
+		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			SkipsLate:      new(true),
+		}))
+		write := func(stamp telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(stamp),
+				telem.NewSeriesV(int64(stamp)),
+			}))).To(BeTrue())
+		}
+		write(10)
+		// The writer reads a response or sends a request at random, so one late write
+		// does not try both.
+		for range 50 {
+			write(10)
+		}
+		write(11)
+		Expect(MustCommit(w)).To(Equal(11*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+	})
+
 	DescribeTable("Should return ErrClosed when a canceled context ends the pipeline",
 		func(ctx SpecContext, exec func(*writer.Writer, frame.Frame)) {
 			idxCh, dataCh := createIndexed(ctx, telem.Float64T)

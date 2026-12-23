@@ -28,6 +28,7 @@ export const Symbol = ({
   selected,
   config: {
     label,
+    places,
     fillColor,
     borderRadius = Border.DEFAULT_BOX_RADIUS,
     strokeColor,
@@ -42,6 +43,8 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >

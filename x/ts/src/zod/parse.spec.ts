@@ -319,7 +319,7 @@ describe("zod.parse", () => {
     });
 
     it("should render custom refinement messages", () => {
-      const schema = z.number().refine((n) => n > 0, { message: "must be positive" });
+      const schema = z.number().refine((n) => n > 0, { error: "must be positive" });
       expect(parseExpectingError(schema, -5).message).toBe(
         `Failed to parse value (1 issue)
 

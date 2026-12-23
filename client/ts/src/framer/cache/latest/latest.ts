@@ -32,8 +32,8 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store } from "@/framer/cache/store";
-import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import type { Frame } from "@/framer/frame";
+import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
@@ -136,6 +136,10 @@ export class Latest {
   // streamed series can arrive before it is found. A live channel with no clock keeps
   // them.
   private stamps: cacheStamps.Stamps | null;
+  // carried is the held series that the stream carried before the load, and its stamps.
+  // A Core that restarts gives the alignments of unstored samples again, so a later
+  // write can have the alignments of this series.
+  private carried: { series: Series; stamps: cacheStamps.Stamps } | null = null;
   // seedable is true for a channel the Core stores nothing of, null until known.
   private seedable: boolean | null = null;
   // The newest series streamed before the channel was known.
@@ -215,13 +219,15 @@ export class Latest {
    */
   timeAt(alignment: bigint): TimeStamp | null {
     if (!this.found) return null;
-    const s = this.held().find((h) => bounds.contains(h.alignmentBounds, alignment));
+    const s = this.held().findLast((h) =>
+      bounds.contains(h.alignmentBounds, alignment),
+    );
     if (s == null) return null;
     if (s.clock === this.key) {
       const value = s.atAlignment(alignment);
       return value == null ? null : new TimeStamp(value as bigint);
     }
-    if (s.clock === 0) return this.stamps?.at(alignment) ?? null;
+    if (s.clock === 0) return this.stampsOf(s)?.at(alignment) ?? null;
     this.streamClock(s.clock);
     const stamp = this.clockStamps.at(alignment);
     if (stamp == null) void this.readClock(s.clock, alignment);
@@ -335,7 +341,7 @@ export class Latest {
     for (const s of held) {
       let time: Series | undefined;
       if (s.clock === this.key) time = s;
-      else if (s.clock === 0) time = this.stamps?.timeOf(s.alignmentBounds);
+      else if (s.clock === 0) time = this.stampsOf(s)?.timeOf(s.alignmentBounds);
       else {
         this.streamClock(s.clock);
         time = this.clockStamps.timeOf(s.alignmentBounds);
@@ -345,6 +351,11 @@ export class Latest {
       times.push(time);
     }
     return new MultiSeries(times);
+  }
+
+  // Returns the stamps of the writes that hold a series with no clock.
+  private stampsOf(s: Series): cacheStamps.Stamps | null {
+    return s === this.carried?.series ? this.carried.stamps : this.stamps;
   }
 
   // Keeps the stamps that came with each series on a clock.
@@ -443,6 +454,7 @@ export class Latest {
     this.unserved = 0;
     this.shown = false;
     this.snapshot = null;
+    this.carried = null;
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
@@ -576,9 +588,12 @@ export class Latest {
           if (seed != null) read = [seed];
         }
         if (this.running !== run) return;
-        if (frame != null) this.addStamps(read, (s) => cacheStreamer.timeIn(frame, s));
+        if (frame != null) this.addStamps(read, (s) => heldTime(frame, s));
         this.land(read);
-        if (seed != null) this.stamps?.record(seed);
+        if (seed != null && this.stamps != null) {
+          this.carried = { series: seed, stamps: new cacheStamps.Stamps() };
+          this.carried.stamps.record(seed);
+        }
         this.failure = null;
         return this.notify();
       } catch (e) {
@@ -733,9 +748,14 @@ export class Latest {
   }
 
   private drop(): void {
-    const { length } = this.series.shift()!;
-    const oldest = this.held()[0];
-    if (oldest != null) this.stamps?.forget(oldest.alignment);
+    const dropped = this.series.shift()!;
+    const { length, alignment, alignmentBounds } = dropped;
+    if (dropped === this.carried?.series) this.carried = null;
+    else if (this.stamps != null) {
+      const domain = block.domainOf(alignment);
+      const next = this.held().find((s) => block.domainOf(s.alignment) === domain);
+      this.stamps.forget(next?.alignment ?? alignmentBounds.upper);
+    }
     if (this.running != null) this.running.mark = Math.max(0, this.running.mark - 1);
     this.closedTotal -= length;
     this.unserved = Math.min(this.unserved, this.total);

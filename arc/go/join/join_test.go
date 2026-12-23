@@ -127,18 +127,20 @@ func readPaced(j *join.Join, size int, inputs ...[]float64) join.Output {
 	last := inputs[0][len(inputs[0])-1]
 	for {
 		pick := -1
+		// samples holds the samples of input pick.
+		var samples []float64
 		for i, in := range inputs {
 			done := next[i] == len(in) || (i != 0 && next[0] == len(inputs[0]) &&
 				newest[i] >= last)
 			if !done && (pick < 0 || newest[i] < newest[pick]) {
-				pick = i
+				pick, samples = i, in
 			}
 		}
 		if pick < 0 {
 			break
 		}
-		end := min(next[pick]+size, len(inputs[pick]))
-		chunk := inputs[pick][next[pick]:end]
+		end := min(next[pick]+size, len(samples))
+		chunk := samples[next[pick]:end]
 		Expect(j.Push(
 			pick,
 			values(chunk...),
@@ -634,11 +636,10 @@ var _ = Describe("Join", func() {
 		})
 
 	Describe("Live", func() {
-		newLive := func(from telem.TimeStamp) *join.Join {
+		newLive := func() *join.Join {
 			GinkgoHelper()
 			return MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),
-				From:   from,
 				Live:   true,
 			}))
 		}
@@ -649,7 +650,7 @@ var _ = Describe("Join", func() {
 			"Should give each primary frame the newest value that has arrived of an "+
 				"input whose stamps lag",
 			func(lag float64) {
-				j := newLive(0)
+				j := newLive()
 				var out join.Output
 				const frames = 10
 				for f := range frames {
@@ -735,7 +736,7 @@ var _ = Describe("Join", func() {
 				},
 			)
 			It("Should give no output for the loaded samples of the primary", func() {
-				j := newLive(0)
+				j := newLive()
 				Expect(j.Load(0, storedValues, storedStamps)).To(Succeed())
 				Expect(j.Load(1, storedValues, storedStamps)).To(Succeed())
 				Expect(j.Push(0, values(17), stamps(17, 17))).To(Succeed())
@@ -748,7 +749,7 @@ var _ = Describe("Join", func() {
 			})
 			It("Should skip the pushed samples that the loaded ones already hold",
 				func() {
-					j := newLive(0)
+					j := newLive()
 					Expect(j.Load(1, storedValues, storedStamps)).To(Succeed())
 					Expect(j.Push(1, values(150, 160, 170), stamps(0, 15, 16, 17))).
 						To(Succeed())
@@ -778,7 +779,7 @@ var _ = Describe("Join", func() {
 		It(
 			"Should pair live stamps with the samples at or before them, not the newest",
 			func() {
-				j := newLive(0)
+				j := newLive()
 				Expect(j.Push(1, storedValues, storedStamps)).To(Succeed())
 				var out join.Output
 				for _, stamp := range []float64{1, 2, 3, 4, 5} {

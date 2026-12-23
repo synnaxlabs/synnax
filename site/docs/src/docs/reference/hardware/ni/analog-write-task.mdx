@@ -28,11 +28,10 @@ it runs while the task runs.
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
 
-The Console gives the analog write tasks of a device one state index channel, and only
-one writer can hold an index channel. So only one of these tasks can run on a device at
-a time, even when the tasks use different ports. A second task stops right after it
-starts, with an error that names the running task. Tasks from a client library have this
-limit only when they share an index channel.
+Two tasks whose channels share an index channel, such as two tasks of a device from an
+earlier version, cannot run at the same time, because only one writer can hold an index
+channel. The second task stops right after it starts, with an error that names the
+running task.
 
 <Divider.Divider x />
 
@@ -54,9 +53,8 @@ limit only when they share an index channel.
 6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
-the command channel `dev1_ao_0_cmd` with the index `dev1_ao_0_cmd_time`, and the state
-channel `dev1_ao_0_state` with the index `dev1_ao_state_time`. The Console creates no
-channels for a function generator.
+the command channel `dev1_ao_0_cmd` and the state channel `dev1_ao_0_state`. The Console
+creates no channels for a function generator.
 
 <Video
   id="hardware/ni/analog-write-task"
