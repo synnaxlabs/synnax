@@ -246,11 +246,17 @@ jobs:
           installed() {
             grep -qE "github/gh-stack[[:space:]]+$VERSION$" <<< "$(gh extension list)"
           }
-          # Runners on one instance share the extension, so another job can install it
-          # first. Without --force, gh keeps an older version and exits 0.
-          installed ||
-            gh extension install github/gh-stack --pin "$VERSION" --force ||
-            installed
+          # Runners on one instance share the extension, so one job at a time changes it.
+          # gh ignores --pin when the extension exists, so an older one goes first.
+          exec 9> /tmp/gh-stack.lock
+          flock 9
+          if ! installed; then
+            if grep -q "github/gh-stack" <<< "$(gh extension list)"; then
+              gh extension remove stack
+            fi
+            gh extension install github/gh-stack --pin "$VERSION"
+          fi
+          installed
 
       # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
       # namespace only with an AppArmor profile. The jobs of a seat share both.
