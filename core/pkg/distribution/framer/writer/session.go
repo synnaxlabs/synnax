@@ -388,8 +388,8 @@ func (s *session) writeClocks(
 }
 
 // checkDisk sets live for the running write. The first write that finds the disk full
-// ends the domains of the session, so that a time_of writer finds no later stamp for a
-// sample that it placed ahead of the clock.
+// ends the domains of the session, also those with a channel that the session lacks, so
+// that a time_of writer finds no later stamp for a sample that it placed ahead.
 func (s *session) checkDisk(ctx context.Context) error {
 	full, times := s.diskFull()
 	if s.mode == ModeStreamOnly {
@@ -407,7 +407,7 @@ func (s *session) checkDisk(ctx context.Context) error {
 		return err
 	}
 	s.readLockEntries()
-	_, err := s.w.EndDomain(ctx, s.lacks)
+	err := s.w.BreakDomain(ctx, s.lacks)
 	s.readUnlockEntries()
 	s.live = err == nil
 	return err

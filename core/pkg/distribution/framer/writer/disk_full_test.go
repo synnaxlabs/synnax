@@ -507,6 +507,49 @@ var _ = Describe("Writes on a full disk", func() {
 			},
 		),
 	)
+
+	DescribeTable(
+		"Should store no sample of a time_of writer at the time of another when "+
+			"its source lost a channel",
+		func(ctx SpecContext, autoCommit bool) {
+			derived := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      derived,
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			source := open(ctx, "source", 200, autoCommit)
+			Expect(write(source, 10)).To(BeTrue())
+			cfg := controlConfig("derived", 200, channel.Key(derived))
+			cfg.TimeOf, cfg.EnableAutoCommit = keys[0], new(true)
+			d := MustSucceed(db.svc.Open(ctx, cfg))
+			for value := int64(10); value < 13; value++ {
+				Expect(d.Write(frame.NewUnary(
+					channel.Key(derived), telem.NewSeriesV(value),
+				))).To(BeTrue())
+			}
+			Expect(write(source, 11)).To(BeTrue())
+			MustOpen(db.svc.Open(ctx, controlConfig("other", 250, keys[1])))
+			db.setFull(true)
+			Expect(write(source, 12)).To(BeFalse())
+			db.setFull(false)
+			Expect(write(source, 13)).To(BeFalse())
+			Expect(write(source, 14)).To(BeFalse())
+			if !autoCommit {
+				MustSucceed2(source.Commit())
+			}
+			Expect(d.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			values := db.values(ctx, telem.TimeRangeMax, derived)
+			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
+				values,
+				func(v int64, _ int) telem.TimeStamp {
+					return telem.TimeStamp(v) * telem.SecondTS
+				},
+			)), "values %v", values)
+			Expect(values).To(Equal([]int64{10, 11}))
+		},
+		Entry("with auto commit", true),
+		Entry("with explicit commits", false),
+	)
 })
 
 // dataValues returns the values of a streamed frame without its alignments.

@@ -492,6 +492,62 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
+		DescribeTable(
+			"Should end the domain at a BreakDomain, and drop the samples that skip kept",
+			func(
+				ctx SpecContext,
+				skipped func(clock cesium.ChannelKey) []cesium.ChannelKey,
+				stored, stored2 []int64,
+			) {
+				w := MustSucceed(db.OpenWriter(ctx, group(data, data2)))
+				clock := w.Clocks()[0]
+				// write writes one sample of each channel, and returns its domain.
+				write := func(at telem.TimeStamp) uint32 {
+					GinkgoHelper()
+					written := mustWrite(ctx, w, telem.MultiFrame(
+						[]cesium.ChannelKey{clock, data, data2},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(at),
+							telem.NewSeriesV(int64(at)),
+							telem.NewSeriesV(int64(at)),
+						},
+					))
+					return written.Get(clock).Series[0].Alignment.DomainIndex()
+				}
+				write(10)
+				MustSucceed2(w.Commit(ctx, nil))
+				domain := write(11)
+				Expect(w.BreakDomain(ctx, skipping(skipped(clock)...))).To(Succeed())
+				Expect(write(12)).ToNot(Equal(domain))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(read(ctx, data).Unmarshal[int64]()).To(Equal(stored))
+				Expect(read(ctx, data2).Unmarshal[int64]()).To(Equal(stored2))
+			},
+			Entry(
+				"with no channel skipped",
+				func(cesium.ChannelKey) []cesium.ChannelKey { return nil },
+				[]int64{10, 11, 12},
+				[]int64{10, 11, 12},
+			),
+			Entry(
+				"with a data channel skipped",
+				func(cesium.ChannelKey) []cesium.ChannelKey {
+					return []cesium.ChannelKey{data}
+				},
+				[]int64{10, 12},
+				[]int64{10, 11, 12},
+			),
+			Entry(
+				"with the clock skipped",
+				func(clock cesium.ChannelKey) []cesium.ChannelKey {
+					return []cesium.ChannelKey{clock}
+				},
+				[]int64{10, 12},
+				[]int64{10, 12},
+			),
+		)
+
 		It("Should end the domain of only the groups of the clocks named", func(
 			ctx SpecContext,
 		) {
