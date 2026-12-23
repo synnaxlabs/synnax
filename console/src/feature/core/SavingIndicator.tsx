@@ -13,8 +13,8 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-/** The key of the status that the Core sets while its disk is full. */
-export const DISK_FULL_STATUS_KEY = "storage_fault/disk_full";
+// The Core sets the status with this key while its disk is full.
+const DISK_FULL_STATUS_KEY = "storage_fault/disk_full";
 
 /** Shows in the top bar only while the Core does not save data, as its disk is full. */
 export const SavingIndicator = (): ReactElement | null => {

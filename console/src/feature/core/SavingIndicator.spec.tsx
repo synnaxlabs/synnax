@@ -17,11 +17,13 @@ import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
+const DISK_FULL_STATUS_KEY = "storage_fault/disk_full";
+
 describe("feature/core/SavingIndicator", () => {
   it("should show only while the status of a full disk exists", async () => {
-    await client.statuses.delete([Core.DISK_FULL_STATUS_KEY]);
+    await client.statuses.delete([DISK_FULL_STATUS_KEY]);
     onTestFinished(async () => {
-      await client.statuses.delete([Core.DISK_FULL_STATUS_KEY]);
+      await client.statuses.delete([DISK_FULL_STATUS_KEY]);
     });
     const { wrapper } = await createConsoleWrapper({ client });
     await act(async () => {
@@ -30,14 +32,14 @@ describe("feature/core/SavingIndicator", () => {
     expect(screen.queryByText("Not saving")).toBeNull();
     await client.statuses.set(
       status.create({
-        key: Core.DISK_FULL_STATUS_KEY,
+        key: DISK_FULL_STATUS_KEY,
         variant: "error",
         message: "Data is not being saved",
         description: "The disk is full.",
       }),
     );
     expect(await screen.findByText("Not saving")).toBeTruthy();
-    await client.statuses.delete([Core.DISK_FULL_STATUS_KEY]);
+    await client.statuses.delete([DISK_FULL_STATUS_KEY]);
     await waitFor(() => expect(screen.queryByText("Not saving")).toBeNull());
   });
 });
