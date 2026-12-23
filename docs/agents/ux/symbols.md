@@ -208,18 +208,18 @@
 
 ## Items around a symbol
 
-- The name, the readout, and the control chip of a symbol share one layout, its places.
+- The name, the readout, and the control icon of a symbol share one layout, its places.
   Each side of the body, and the center of a body that can hold a name, has an ordered
   list of items. The items on a side stack or sit side by side, and line up at its
   start, center, or end. An item can sit off its place by a nudge.
 - A node stores only what a person moved. An item with no place takes its start side: a
-  name above, or inside an instrument bubble, a control chip below, and a readout away
-  from the actuator. A side with no layout stacks above and below the body, sits side by
-  side beside it, and centers.
+  name above, or inside an instrument bubble, and a readout away from the actuator. A
+  control icon that nobody placed is on no side: see "Who has control". A side with no
+  layout stacks above and below the body, sits side by side beside it, and centers.
 - Places turn and mirror with a body that turns. Text stays level, unless its label is
-  vertical. A name or a control chip that nobody moved keeps its side of the screen. A
-  body that stays still, such as a tank, a box, or a gauge, keeps its places on the
-  sides of the screen. Change symbol keeps each placed item on its side of the screen.
+  vertical. A name that nobody moved keeps its side of the screen. A body that stays
+  still, such as a tank, a box, or a gauge, keeps its places on the sides of the screen.
+  Change symbol keeps each placed item on its side of the screen.
 - In edit mode a drag on an item of a selected symbol shows a dot at each free place and
   a box at the place that it takes. The items of a locked symbol stay in place. The drop
   stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
@@ -236,6 +236,35 @@
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the
   symbol.
+
+## Who has control
+
+- One icon next to each symbol that sends commands shows who has control, and it is the
+  button that takes and returns control. It is 20 px: a person or an automation (`<>`)
+  in the color of the holder. Yours has no box, another's has a thin line box, and
+  absolute control fills the box.
+- A click takes control of only that symbol, one step above the holder and at most 254.
+  A second click returns it. No dialog and no hover card opens. The word is "Return",
+  never "Give back".
+- Nobody can take control from a holder with absolute control.
+- The one tooltip is the standard one, below the icon, in two sentences: who has
+  control, then what a click does. "Purge sequence has control. Click to take control."
+- A click on a symbol that another controls sends nothing. Its icon flashes, and the
+  tooltip says who has control for 3 s. A typed value stays in its field.
+- When another takes a symbol from you, a ring stays around the icon until the person
+  points at it. It never blinks without end.
+- Nobody in control draws no icon. The Controls lens shows an empty box there.
+- A symbol whose **Control icon** is off shows it in two cases only: in the Controls
+  lens, and for 3 s after a refused click.
+- An icon that nobody placed goes to the first clear spot next to the readout or the
+  body. It never moves another item or a line, and its spot is not stored. A drag places
+  it like any other item.
+- The legend uses the same icons, with absolute control on a line of its own. Pointing
+  at an icon marks its line, and pointing at a line keeps only its symbols bright. A
+  click on a line's icon takes or returns all of its symbols. A click on its name opens
+  the color picker.
+- The context menu of a symbol holds Take control, Take absolute control, and Return
+  control. The control button of the schematic takes and releases everything.
 
 ## Readouts
 

@@ -237,19 +237,18 @@ and a pump that reads a rate channel shows the rate (decision 12). The box of a 
 state and of a rate shows by default, and every other box hides by default. `readout` on
 a symbol node stores a choice that differs from the default, and the side a person drags
 it to. One indicator, a 21 px square in the theme's warning color, marks stale data, no
-data, no channel, and a deleted channel. A control square of the same size replaces
-`Control.Chip` and `Control.Indicator`, keeps the chip's click to take or release
-control, fades over about 10 s on a change of holder, and blinks when taken from you
-until a click acknowledges it. That click only acknowledges: it never takes control
-back, so another operator keeps a valve they took in the middle of a sequence. The
-stored flags keep their jobs: `hidden` hides the square, `orientation` places it,
-`chip_hidden` turns off the click, `indicator_hidden` turns off the holder color, and
-with both of those set no square draws. A square with no click never blinks, since
-nothing could stop it; its holder color still fades to the new holder. One readout shows
-a number, text, or the name of a state, as its own symbol or beside a valve (decision
-14). A controller's readout adds a setpoint cell and a mode cell behind 1 px dividers
-(guide chapter 05). They read their own channels, so phase 30 stores more bindings on
-`readout`; §9 holds the shape.
+data, no channel, and a deleted channel. One icon replaces `Control.Chip` and
+`Control.Indicator`: a person or an automation in the color of the holder, with a solid
+box for absolute control. A click on it takes control of that symbol, one step above the
+holder, and a second click returns it. Nobody can take control from a holder with
+absolute control. When another takes a symbol from you, a ring stays around the icon
+until you point at it. A symbol stores one control flag, `hidden`: a hidden icon shows
+only in the Controls lens and after a refused click. `places` holds the side of an icon
+that a person placed. `authority`, `chip_hidden`, and `indicator_hidden` go. One readout
+shows a number, text, or the name of a state, as its own symbol or beside a valve
+(decision 14). A controller's readout adds a setpoint cell and a mode cell behind 1 px
+dividers (guide chapter 05). They read their own channels, so phase 30 stores more
+bindings on `readout`; §9 holds the shape.
 
 ### 4.8 Live lines
 
@@ -378,7 +377,7 @@ Console, in both themes, before code review, and adds its locked rule to
 | 29    | Restyle the value box and set name type by kind        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `pluto/src/schematic/node/common/label`                                                                                                                                                                                                                                        | -              |
 | 30    | Add setpoint and mode cells to readouts                | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `console/src/feature/schematic`                                                                                                                                                                      | 29             |
 | 31    | Show a readout beside valves and pumps                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/node/symbol`, `console/src/feature/schematic`                                                                                                                                                                                                      | 11, 29         |
-| 32    | Restyle problem indicators and the control square      | `pluto/src/schematic/node/common/indicator`, `pluto/src/schematic/node/common/control`, `pluto/src/telem/control`                                                                                                                                                                                                                               | 29             |
+| 32    | Restyle problem indicators and show who has control    | `schemas/synnax/schematic.oracle`, `schemas/x/control.oracle`, `pluto/src/schematic/control`, `pluto/src/telem/control`, `console/src/feature/schematic`                                                                                                                                                                                        | 29             |
 | 33    | Store line states, glow, and staleness                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`, `core/pkg/service/enumeration`, `console/src/feature/schematic`                                                                                                                                               | 1              |
 | 34    | Draw flow bands at the measured rate                   | `pluto/src/schematic/edge/common/lines`                                                                                                                                                                                                                                                                                                         | 33             |
 | 35    | Add line glow and turn pump rotors                     | `pluto/src/schematic/edge/common/lines`, `pluto/src/schematic/node/pumps`, `core/pkg/service/schematic/symbol`                                                                                                                                                                                                                                  | 12, 34         |

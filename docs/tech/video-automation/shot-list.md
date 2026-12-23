@@ -55,9 +55,9 @@ All on reference/get-started/sample-project.mdx.
   -> the Tank schematic, the Tank pressure line plot, and the Press sequence open.
 - `get-started/sample-project/run-test` -> click **Start** -> the pressure climbs to 300
   psi, holds, and vents.
-- `get-started/sample-project/take-control` -> take the Vent valve with its control chip
+- `get-started/sample-project/take-control` -> take the Vent valve with its control icon
   and open it -> click **Start** -> the pressure stops near 140 psi -> close the valve
-  and give it back with the chip -> the test continues.
+  and return control with the icon -> the test continues.
 - `get-started/sample-project/abort` -> click **Start**, then **Abort** -> the valves
   change and the pressure falls.
 
@@ -191,9 +191,9 @@ All shots require channels with data (live streaming for the rolling-range ones)
   shows the new color.
 - `console/schematics/valve` (reference/control/manual.mdx) -> switch the schematic to
   control mode -> click a valve (or other actuator) to acquire control and toggle it ->
-  show the control indicator circle (blue/green/red) and the colored control legend
-  while the state channel reflects the actuation -> requires state/command channels,
-  ideally with a sim echoing state.
+  show the control icon (a blue person) beside the valve and the control legend while
+  the state channel reflects the actuation -> requires state/command channels, ideally
+  with a sim echoing state.
 - `console/schematics/symbol-create-group` (reference/visualize/custom-symbols.mdx) ->
   in the schematic symbols browser at the bottom, create a new custom symbol group ->
   the empty group appears in the library.
@@ -205,15 +205,15 @@ All shots require channels with data (live streaming for the rolling-range ones)
 ## control
 
 - `control/authority/hand-off` (reference/control/authority.mdx) -> a running Arc
-  automation at authority 100 holds a schematic valve closed, and the legend and red
-  chip show it in control -> acquire control from the schematic at authority 200 -> the
-  chip turns blue and the legend shows the schematic -> click the valve open -> release
-  control -> the legend shows the Arc again and the valve closes -> requires an echo
-  valve and an Arc running on the Core.
-- `control/manual/absolute-control` (reference/control/manual.mdx) -> acquire control of
-  a valve schematic (chip turns blue) -> click the control chip beside the valve -> the
-  chip turns green (absolute control, 255) -> hover it to show "You have absolute
-  control. Click to release." -> requires an echo valve.
+  automation at authority 100 holds a schematic valve closed, and the legend and the
+  control icon show it in control -> acquire control from the schematic at authority 200
+  -> the icon turns into a blue person and the legend shows You -> click the valve open
+  -> release control -> the legend shows the Arc again and the valve closes -> requires
+  an echo valve and an Arc running on the Core.
+- `control/manual/absolute-control` (reference/control/manual.mdx) -> right-click a
+  valve and select **Take absolute control** -> the control icon beside the valve turns
+  solid -> hover it to show "You have absolute control. Click to return control." ->
+  requires an echo valve.
 
 ## control/arc
 

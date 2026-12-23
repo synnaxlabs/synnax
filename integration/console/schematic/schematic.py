@@ -412,12 +412,8 @@ class Schematic(ConsolePage):
         :returns: List of writer names currently shown in the legend. Returns empty list
             if legend is not visible.
         """
-        legend = self.page.locator(".pluto-legend")
-        if legend.count() == 0 or not legend.is_visible():
-            return []
-
-        entries = legend.locator(".pluto-legend-entry")
-        return [entry.inner_text().strip() for entry in entries.all()]
+        names = self.page.locator(".pluto-control-legend__name")
+        return [name.inner_text().split("\n")[0].strip() for name in names.all()]
 
     def align(
         self,

@@ -42,7 +42,7 @@ Try everything a Console user can do, and push each one past the happy path:
 - Layout: split, drag, move, rename, and close mosaic tabs; the nav drawers; the command
   palette; keyboard shortcuts; windows opened from the palette.
 - Visualizations: line plots (axes, ranges, legends, tooltips, zoom and pan, live data),
-  schematics (symbols, edit mode, control chips, the sample's buttons), tables, and
+  schematics (symbols, edit mode, control icons, the sample's buttons), tables, and
   logs. Create, edit, rename, and delete each one.
 - Resources: ranges, channels (and calculated channels), devices, tasks, workspaces or
   projects, labels, users, and statuses. Search, filter, and context menus.
