@@ -25,6 +25,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -109,12 +110,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 				bytes.NewReader(MustSucceed(json.Marshal(1))),
 			))
 			req.Header.Set("Content-Type", "application/json")
-			res := MustSucceed(http.DefaultClient.Do(req))
-			DeferCleanup(res.Body.Close)
+			res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 			Expect(res.ProtoMajor).To(Equal(1))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			var got int
-			Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 			Expect(got).To(Equal(2))
 		})
 

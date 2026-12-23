@@ -814,14 +814,9 @@ func (j *Join) emitStretch(n int, out *Output) {
 			}
 		}
 	}
-	run.Time.Data = append(
-		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](p.stamps[k:k+n])...,
-	)
-	run.Time.TimeRange.End = after(p.stamps[k+n-1])
+	j.emitStamps(run, alignment, 1, p.stamps[k:k+n])
 	p.hold(k + n - 1)
 	p.first += n
-	j.last, j.joined = alignment+telem.Alignment(n-1), true
 }
 
 // pass moves the held sample of each other input than the primary to its last sample at
@@ -932,6 +927,23 @@ func (j *Join) emitHeld(
 	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
 	run.Time.TimeRange.End = after(stamp)
 	j.last, j.joined = alignment, true
+}
+
+// emitStamps ends run with outputs at stamps, whose alignments start at first, a step
+// apart. The caller adds their values.
+func (j *Join) emitStamps(
+	run *Run,
+	first, step telem.Alignment,
+	stamps []telem.TimeStamp,
+) {
+	n := len(stamps)
+	j.record(run, telem.AlignmentStretch{First: first, Step: step, Count: n})
+	run.Time.Data = append(
+		run.Time.Data,
+		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
+	)
+	run.Time.TimeRange.End = after(stamps[n-1])
+	j.last, j.joined = first+telem.Alignment(n-1)*step, true
 }
 
 // record adds the alignments of outputs, which count the samples in counted, to run in
