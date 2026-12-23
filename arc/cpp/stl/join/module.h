@@ -169,8 +169,6 @@ class Node : public runtime::node::Node {
     /// @brief the time that the join reads as now. It stays the same through a step, so
     /// that the series of one frame are one arrival.
     std::shared_ptr<std::int64_t> step_now;
-    /// @brief whether the last cycle left more input to a later one of its step.
-    bool more = false;
 
     /// @brief returns the stamp that the join opens at, once it has one.
     [[nodiscard]] std::optional<x::telem::Timestamp> opens_at() const {
@@ -341,8 +339,7 @@ public:
         step_now(std::move(step_now)) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
-        if (!this->more) *this->step_now = this->cfg.now();
-        this->more = ctx.cycle.more;
+        if (ctx.cycle.first) *this->step_now = this->cfg.now();
         for (size_t i = 0; i < this->inputs.size(); i++) {
             const auto idx = this->inputs[i];
             auto [data, ok] = this->state.consume_input(idx);
@@ -367,7 +364,7 @@ public:
             if (!this->opened && !this->arrival[i] && !this->firsts[i].has_value())
                 this->firsts[i] = time->at<x::telem::Timestamp>(0);
         }
-        if (this->more) {
+        if (ctx.cycle.more) {
             ctx.mark_self_changed();
             return x::errors::NIL;
         }

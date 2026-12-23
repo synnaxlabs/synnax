@@ -270,6 +270,7 @@ public:
                              .elapsed = elapsed,
                              .reason = timer_tick ? node::RunReason::TimerTick
                                                   : node::RunReason::ChannelInput,
+                             .first = i == 0,
                              .more = i + 1 < cycles}
                         ))
                         break;
@@ -355,6 +356,7 @@ public:
                 .now = this->clock.now(),
                 .elapsed = this->stopwatch.elapsed(),
                 .reason = node::RunReason::ChannelInput,
+                .first = cycles == 1,
                 .more = cycles < least,
             };
             this->state->select_series(cycles - 1);
