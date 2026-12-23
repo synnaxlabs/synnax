@@ -14,14 +14,22 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from websockets.asyncio.client import ClientConnection as AsyncClientConnection
 from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Frame, Opcode
 from websockets.server import ServerProtocol
+from websockets.sync.client import ClientConnection as SyncClientConnection
 from websockets.sync.server import ServerConnection
 
-from freighter import EOF, URL, Empty, KeepAlive, Unreachable
+from freighter import EOF, URL, Empty, KeepAlive, Unreachable, websocket
 from freighter.keep_alive import Liveness
-from freighter.websocket import AsyncWebsocketClient, Message, WebsocketClient
+from freighter.websocket import (
+    AsyncWebsocketClient,
+    AsyncWebsocketStream,
+    Message,
+    SyncWebsocketStream,
+    WebsocketClient,
+)
 from x.codec import JSONCodec
 from x.exceptions import Registry
 
@@ -51,6 +59,7 @@ class _Server:
         self.data_count = 0
         self.closes = False
         self.sends_parts = False
+        self.opened = threading.Event()
         # When the server sent its last keep-alive, by time.monotonic.
         self.sent_at = 0.0
 
@@ -69,6 +78,7 @@ class _Server:
         if sends_keep_alives:
             keep_alive()
         ws.send(_OPEN)
+        self.opened.set()
         for _ in range(self.data_count):
             ws.send(_DATA)
         if self.sends_parts:
@@ -110,14 +120,60 @@ def _sync(url: URL, keep_alive: KeepAlive = _KEEP_ALIVE, **kw: Any) -> Websocket
     )
 
 
-def _withhold_pongs(monkeypatch: pytest.MonkeyPatch) -> None:
+def _withhold_pongs(monkeypatch: pytest.MonkeyPatch, s: _Server) -> None:
+    """Withholds the pongs of the server once it sends the open ack."""
     send_frame = ServerProtocol.send_frame
 
     def without_pongs(self: ServerProtocol, frame: Frame) -> None:
-        if frame.opcode is not Opcode.PONG:
+        if frame.opcode is not Opcode.PONG or not s.opened.is_set():
             send_frame(self, frame)
 
     monkeypatch.setattr(ServerProtocol, "send_frame", without_pongs)
+
+
+def _hold_open_until_ping(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Holds the open ack until the client sends its first ping."""
+    pinged = threading.Event()
+    ping = SyncClientConnection.ping
+    next_ = SyncWebsocketStream._next
+
+    def ping_and_signal(self: SyncClientConnection, *args: Any, **kw: Any) -> Any:
+        pong_received = ping(self, *args, **kw)
+        pinged.set()
+        return pong_received
+
+    def held_next(self: SyncWebsocketStream[Any, Any], timeout: float | None) -> bytes:
+        data = next_(self, timeout)
+        assert pinged.wait(_TIMEOUT)
+        return data
+
+    monkeypatch.setattr(SyncClientConnection, "ping", ping_and_signal)
+    monkeypatch.setattr(SyncWebsocketStream, "_next", held_next)
+
+
+def _hold_async_open_until_ping(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Holds the open ack until the client sends its first ping."""
+    pinged = asyncio.Event()
+    ping = AsyncClientConnection.ping
+    next_ = AsyncWebsocketStream._next
+
+    async def ping_and_signal(
+        self: AsyncClientConnection, *args: Any, **kw: Any
+    ) -> Any:
+        pong_received = await ping(self, *args, **kw)
+        pinged.set()
+        return pong_received
+
+    async def held_next(
+        self: AsyncWebsocketStream[Any, Any], end: float | None
+    ) -> bytes:
+        data = await next_(self, end)
+        async with asyncio.timeout(_TIMEOUT):
+            await pinged.wait()
+        return data
+
+    monkeypatch.setattr(AsyncClientConnection, "ping", ping_and_signal)
+    monkeypatch.setattr(AsyncWebsocketStream, "_next", held_next)
 
 
 def _async(
@@ -126,6 +182,44 @@ def _async(
     return AsyncWebsocketClient(
         encoder=_CODEC, registry=Registry(), base_url=url, keep_alive=keep_alive, **kw
     )
+
+
+def _end_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
+    """Ends the first wait of the stall grace at once, as a timed wait on Windows can
+    end before its timeout. The returned event sets once the wait ends early.
+    """
+    recv = stream._internal.recv
+    woke = threading.Event()
+
+    def early(timeout: float | None = None) -> Any:
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
+            raise TimeoutError
+        return recv(timeout)
+
+    monkeypatch.setattr(stream._internal, "recv", early)
+    return woke
+
+
+def _end_async_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
+    """Ends the first wait of the stall grace at once, as an asyncio timer on Windows
+    can fire before its timeout. The returned event sets once the wait ends early.
+    """
+    recv_within = websocket._recv_within
+    woke = threading.Event()
+
+    async def early(ws: Any, wait: float | None) -> Any:
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
+            raise TimeoutError
+        return await recv_within(ws, wait)
+
+    monkeypatch.setattr(websocket, "_recv_within", early)
+    return woke
 
 
 class TestConfig:
@@ -240,6 +334,19 @@ class TestSyncStream:
         with pytest.raises(Unreachable):
             stream.receive()
 
+    def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = _sync(url).stream("/", Empty, Empty)
+        woke = _end_grace_wait_early(monkeypatch, stream)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+        assert woke.is_set()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
     def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose reader pauses past the timeout."""
         url, s = server
@@ -251,20 +358,17 @@ class TestSyncStream:
         stream.close_send()
 
     def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the reader paused, even
-        though the keep-alives queued before the stall arrive late."""
+        """Should fail the first read when the link stalled while the reader paused,
+        even though the keep-alives queued before the stall arrive late. Ageing them by
+        their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = _sync(url).stream("/", Empty, Empty)
         time.sleep(_TIMEOUT)
         s.live.clear()
         time.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
 
     def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes
@@ -322,10 +426,12 @@ class TestSyncStream:
     def test_ping_timeout_dropped(
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Should ignore the ping timeout when the server sends keep-alives."""
-        url, _ = server
-        _withhold_pongs(monkeypatch)
-        client = _sync(url, ping_interval=0.05, ping_timeout=0.1)
+        """Should ignore the ping timeout when the server sends keep-alives, also for
+        a ping sent before the client reads the open ack."""
+        url, s = server
+        _withhold_pongs(monkeypatch, s)
+        _hold_open_until_ping(monkeypatch)
+        client = _sync(url, ping_interval=0.05, ping_timeout=0.5)
         stream = client.stream("/", Empty, Empty)
         with pytest.raises(TimeoutError):
             stream.receive(timeout=_TIMEOUT)
@@ -335,8 +441,8 @@ class TestSyncStream:
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should keep the ping timeout when the server sends no keep-alives."""
-        url, _ = server
-        _withhold_pongs(monkeypatch)
+        url, s = server
+        _withhold_pongs(monkeypatch, s)
         client = WebsocketClient(
             encoder=_CODEC,
             registry=Registry(),
@@ -362,6 +468,19 @@ class TestAsyncStream:
             await stream.receive()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
+    async def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        woke = _end_async_grace_wait_early(monkeypatch, stream)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
+        assert woke.is_set()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose loop blocks past the timeout."""
         url, s = server
@@ -374,19 +493,16 @@ class TestAsyncStream:
         await stream.close_send()
 
     async def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the loop blocked."""
+        """Should fail the first read when the link stalled while the loop blocked.
+        Ageing the late keep-alives by their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = await _async(url).stream("/", Empty, Empty)
         await asyncio.sleep(_TIMEOUT)
         s.live.clear()
         await asyncio.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                await stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
 
     async def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes
@@ -422,10 +538,12 @@ class TestAsyncStream:
     async def test_ping_timeout_dropped(
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Should ignore the ping timeout when the server sends keep-alives."""
-        url, _ = server
-        _withhold_pongs(monkeypatch)
-        client = _async(url, ping_interval=0.05, ping_timeout=0.1)
+        """Should ignore the ping timeout when the server sends keep-alives, also for
+        a ping sent before the client reads the open ack."""
+        url, s = server
+        _withhold_pongs(monkeypatch, s)
+        _hold_async_open_until_ping(monkeypatch)
+        client = _async(url, ping_interval=0.05, ping_timeout=0.5)
         stream = await client.stream("/", Empty, Empty)
         with pytest.raises(TimeoutError):
             async with asyncio.timeout(_TIMEOUT):

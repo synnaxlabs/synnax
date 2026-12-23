@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, license, secret, user } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { KEYBOARD_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
+import {
+  ABOUT,
+  API_KEYS,
+  CERTIFICATES,
+  KEYBOARD,
+  LICENSE,
+  PROFILE,
+  SECRETS,
+  USERS,
+} from "@/app/settings/items";
 import { Account } from "@/feature/account";
 import { Core } from "@/feature/core";
 import { License } from "@/feature/license";
@@ -25,10 +32,6 @@ import type { Page } from "@/platform/page";
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
-const useUsersVisible = (): boolean => Access.useUpdateGranted(user.TYPE_RESOURCE_ID);
-
-const CERTIFICATES_SECTION = "certificates";
-
 const Secrets = (): ReactElement => {
   const dispatch = Session.useDispatch();
   return (
@@ -37,7 +40,7 @@ const Secrets = (): ReactElement => {
         dispatch(
           Session.Nav.selectSection({
             page: "settings",
-            section: CERTIFICATES_SECTION,
+            section: CERTIFICATES.key,
             item,
           }),
         )
@@ -45,9 +48,6 @@ const Secrets = (): ReactElement => {
     />
   );
 };
-
-const useSecretsVisible = (): boolean =>
-  Access.useRetrieveGranted(secret.TYPE_RESOURCE_ID);
 
 const Certificates = (): ReactElement => {
   const dispatch = Session.useDispatch();
@@ -58,7 +58,7 @@ const Certificates = (): ReactElement => {
         dispatch(
           Session.Nav.selectSection({
             page: "settings",
-            section: CERTIFICATES_SECTION,
+            section: CERTIFICATES.key,
           }),
         )
       }
@@ -66,17 +66,12 @@ const Certificates = (): ReactElement => {
   );
 };
 
-const useCertificatesVisible = (): boolean =>
-  Access.useRetrieveGranted(certificate.TYPE_RESOURCE_ID);
-
 const About = (): ReactElement => (
   <>
     <Core.Settings />
     <Version.Settings />
   </>
 );
-
-const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOURCE_ID);
 
 const CONSOLE: Page.Section[] = [
   {
@@ -86,9 +81,7 @@ const CONSOLE: Page.Section[] = [
     Content: Theme.Settings,
   },
   {
-    key: KEYBOARD_SECTION,
-    name: "Keyboard shortcuts",
-    icon: <Icon.Keyboard.Command />,
+    ...KEYBOARD,
     // The page lists every command of the Console, so it loads only when opened.
     Content: Panel.lazyComponent(
       async () => ({ Keyboard: (await import("@/app/command")).Command.Keyboard }),
@@ -118,18 +111,8 @@ const ACCOUNT: Page.Group = {
         },
       ]
     : [
-        {
-          key: "profile",
-          name: "Profile",
-          icon: <Icon.User />,
-          Content: User.ProfileSettings,
-        },
-        {
-          key: "api_keys",
-          name: "API keys",
-          icon: <Icon.APIKey />,
-          Content: User.KeySettings,
-        },
+        { ...PROFILE, Content: User.ProfileSettings },
+        { ...API_KEYS, Content: User.KeySettings },
       ],
 };
 
@@ -140,39 +123,11 @@ export const GROUPS: Page.Group[] = [
     key: "core",
     name: "Core",
     sections: [
-      { key: "about", name: "About", icon: <Icon.About />, Content: About },
-      ...(Session.Runtime.CORE_EMBEDDED
-        ? []
-        : [
-            {
-              key: "users",
-              name: "Users",
-              icon: <Icon.User />,
-              Content: User.Members,
-              useVisible: useUsersVisible,
-            },
-          ]),
-      {
-        key: "secrets",
-        name: "Secrets",
-        icon: <Icon.Secret />,
-        Content: Secrets,
-        useVisible: useSecretsVisible,
-      },
-      {
-        key: CERTIFICATES_SECTION,
-        name: "Certificates",
-        icon: <Icon.Certificate />,
-        Content: Certificates,
-        useVisible: useCertificatesVisible,
-      },
-      {
-        key: LICENSE_SECTION,
-        name: "License",
-        icon: <Icon.License />,
-        Content: License.Info,
-        useVisible: useLicenseVisible,
-      },
+      { ...ABOUT, Content: About },
+      ...(Session.Runtime.CORE_EMBEDDED ? [] : [{ ...USERS, Content: User.Members }]),
+      { ...SECRETS, Content: Secrets },
+      { ...CERTIFICATES, Content: Certificates },
+      { ...LICENSE, Content: License.Info },
     ],
   },
 ];

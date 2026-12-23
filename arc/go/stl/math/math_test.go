@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -119,7 +120,7 @@ func openMath(
 	GinkgoHelper()
 	g := makeMathGraph(nodeType, dt, inputs)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil, opts...))
@@ -141,7 +142,7 @@ func openMathWithReset(
 	GinkgoHelper()
 	g := makeMathGraphWithReset(nodeType, dt, types.Bool(), inputs)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil, opts...))
@@ -163,7 +164,7 @@ func openMathWithVar(
 	GinkgoHelper()
 	g := makeMathGraph(nodeType, types.F64(), nil)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	analyzed.Nodes = append(analyzed.Nodes, ir.Node{
 		Key:     "w",
 		Type:    "variable",
@@ -488,7 +489,7 @@ var _ = Describe("Math", func() {
 			func(ctx SpecContext) {
 				g := makeMathGraph("avg", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
@@ -506,7 +507,7 @@ var _ = Describe("Math", func() {
 			func(ctx SpecContext) {
 				g := makeMathGraph("avg", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
@@ -524,7 +525,7 @@ var _ = Describe("Math", func() {
 			func(ctx SpecContext) {
 				g := makeMathGraph("derivative", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
@@ -1731,7 +1732,7 @@ var _ = Describe("Derivative", func() {
 		GinkgoHelper()
 		g := makeDerivGraph(dt)
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-		Expect(diagnostics.Ok()).To(BeTrue())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		s := MustSucceed(node.New(analyzed))
 		inputNode := s.Node("input")
 		m := MustSucceed(stlmath.NewHost(ctx, nil))

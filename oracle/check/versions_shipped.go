@@ -32,8 +32,8 @@ type Release struct {
 // checkShipped fails on every version file whose stored types no longer decode the
 // data a stable release wrote. It compares filled-in shapes, so a type may move to
 // another file or chain, and an enum or union may gain members. A chain that repoRoot
-// marks as removed passes. resolver resolves the current chains, and is nil when there
-// are none.
+// marks as removed passes. A chain that repoRoot marks as renamed is checked at its new
+// path. resolver resolves the current chains, and is nil when there are none.
 func checkShipped(
 	r *GateReport,
 	repoRoot string,
@@ -51,6 +51,11 @@ func checkShipped(
 		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
 		return
 	}
+	renamed, err := versions.Renamed(repoRoot)
+	if err != nil {
+		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
+		return
+	}
 	shipped := versions.NewResolver(
 		shippedChains, analyzer.NewStandardFileLoader(release.Root),
 	)
@@ -59,40 +64,77 @@ func checkShipped(
 			continue
 		}
 		chain := shippedChains[livePath]
+		target, isRenamed := renamed[livePath]
+		if !isRenamed {
+			target = livePath
+		} else {
+			if _, clash := shippedChains[target]; clash {
+				r.fail(Finding{
+					Path:     chain.Dir(),
+					Severity: SeverityError,
+					Message: fmt.Sprintf(
+						"%s is renamed to %s, which %s also shipped",
+						livePath, target, release.Tag,
+					),
+				})
+				continue
+			}
+		}
 		for _, n := range chain.Numbers {
-			filePath := chain.FilePath(n) + ".oracle"
-			fail := r.shippedFail(release, filePath, livePath, n)
-			current, ok := chains[livePath]
+			current, ok := chains[target]
+			// The release holds shippedPath. A renamed chain's live file is at the new
+			// path.
+			shippedPath := chain.FilePath(n) + ".oracle"
+			filePath := shippedPath
+			if isRenamed && ok {
+				filePath = current.FilePath(n) + ".oracle"
+			}
+			fail := r.shippedFail(release, filePath, shippedPath, livePath, n)
 			if !ok || !slices.Contains(current.Numbers, n) {
 				fail("is gone")
 				continue
 			}
-			ns := versions.DepNS(livePath, n)
+			ns, targetNS := versions.DepNS(livePath, n), versions.DepNS(target, n)
 			old, now := resolution.NewTable(), resolution.NewTable()
 			if err := shipped.SurfaceInto(old, livePath, n, ns); err != nil {
 				r.fail(Finding{
 					Path:     filePath,
 					Severity: SeverityError,
-					Message:  fmt.Sprintf("%s at %s: %s", filePath, release.Tag, err),
+					Message: fmt.Sprintf(
+						"%s at %s: %s",
+						shippedPath,
+						release.Tag,
+						err,
+					),
 				})
 				continue
 			}
-			if err := resolver.SurfaceInto(now, livePath, n, ns); err != nil {
+			if err := resolver.SurfaceInto(now, target, n, targetNS); err != nil {
 				r.fail(Finding{
 					Path: filePath, Severity: SeverityError, Message: err.Error(),
 				})
 				continue
 			}
-			compareStored(old, now, ns, fail)
+			compareStored(old, now, ns, targetNS, fail)
 		}
 	}
 }
 
 func (r *GateReport) shippedFail(
 	release Release,
-	filePath, livePath string,
+	filePath, shippedPath, livePath string,
 	n int,
 ) func(format string, args ...any) {
+	hint := fmt.Sprintf(
+		"restore %s from %s and change the shape in a new version",
+		filePath, release.Tag,
+	)
+	if shippedPath != filePath {
+		hint = fmt.Sprintf(
+			"restore %s from %s as %s and change the shape in a new version",
+			shippedPath, release.Tag, filePath,
+		)
+	}
 	return func(format string, args ...any) {
 		r.fail(Finding{
 			Path:     filePath,
@@ -101,19 +143,19 @@ func (r *GateReport) shippedFail(
 				"%s v%d %s, which %s shipped",
 				livePath, n, fmt.Sprintf(format, args...), release.Tag,
 			),
-			FixHint: fmt.Sprintf(
-				"restore %s from %s and change the shape in a new version",
-				filePath, release.Tag,
-			),
+			FixHint: hint,
 		})
 	}
 }
 
-// compareStored checks each stored type of the surface in namespace ns: every type
-// with a codec or a migration. A stored type the surface no longer carries is allowed
-// only when the comparison of a stored type that remains reaches it.
+// compareStored checks each stored type of the old surface in namespace ns against the
+// type of the same name in the new surface in namespace nowNS: every type with a codec
+// or a migration. A stored type the new surface no longer carries is allowed only when
+// the comparison of a stored type that remains reaches it.
 func compareStored(
-	old, now *resolution.Table, ns string, fail func(format string, args ...any),
+	old, now *resolution.Table,
+	ns, nowNS string,
+	fail func(format string, args ...any),
 ) {
 	var roots []resolution.Type
 	for _, t := range old.TypesInNamespace(ns) {
@@ -129,7 +171,7 @@ func compareStored(
 	s := newShapes(old, now)
 	var removed []resolution.Type
 	for _, t := range roots {
-		n, ok := now.Get(t.QualifiedName)
+		n, ok := now.Get(nowNS + "." + t.Name)
 		if !ok {
 			removed = append(removed, t)
 			continue

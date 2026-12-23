@@ -156,6 +156,19 @@ TEST(testGRPC, testFailedUnary) {
     ASSERT_OCCURRED_AS_P(client.send("", mes), UNREACHABLE);
 }
 
+/// @brief it should fail a call to a closed port of each address of a host faster
+/// than the time between the tries of a caller.
+TEST(testGRPC, testFailsRefusedConnectFast) {
+    const auto pool = std::make_shared<Pool>();
+    // gRPC shares the connections to a target across channels, so a target that no
+    // other spec dials makes sure that this call starts a new connect.
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, "localhost:2");
+    auto mes = test::Message();
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_OCCURRED_AS_P(client.send("", mes), UNREACHABLE);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+}
+
 /// @brief it should send messages to multiple targets.
 TEST(testGRPC, testMultipleTargets) {
     const testutil::Server server_one;
@@ -173,6 +186,16 @@ TEST(testGRPC, testMultipleTargets) {
     mes_two.set_payload("Sending to Server Two");
     auto res_two = ASSERT_NIL_P(client.send(target_two, mes_two));
     ASSERT_EQ(res_two.payload(), "Read request: Sending to Server Two");
+}
+
+/// @brief it should return an error, not throw, when a target is not a valid address.
+TEST(testGRPC, testInvalidTarget) {
+    auto pool = std::make_shared<Pool>();
+    auto unary = UnaryClient<RQ, RS, UNARY_RPC>(pool);
+    auto mes = test::Message();
+    ASSERT_OCCURRED_AS_P(unary.send("localhost:0", mes), x::url::INVALID);
+    auto stream = StreamClient<RQ, RS, STREAM_RPC>(pool);
+    ASSERT_OCCURRED_AS_P(stream.stream("[::1"), x::url::INVALID);
 }
 
 /// @brief it should send and receive a message over a stream.
@@ -544,22 +567,40 @@ protected:
     void TearDown() override {
         this->server->Shutdown(std::chrono::system_clock::now());
     }
+
+    /// @returns a unary client of the server, through a pool with unary_timeout and
+    /// canceler.
+    UnaryClient<RQ, RS, UNARY_RPC> unary_client(
+        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT,
+        std::shared_ptr<Canceler> canceler = nullptr
+    ) {
+        return UnaryClient<RQ, RS, UNARY_RPC>(
+            std::make_shared<Pool>(
+                ::grpc::InsecureChannelCredentials(),
+                Keepalive{},
+                unary_timeout,
+                std::move(canceler)
+            ),
+            this->target
+        );
+    }
+
+    /// @brief sends an empty message through client on another thread.
+    static std::future<std::pair<RS, x::errors::Error>>
+    send_async(UnaryClient<RQ, RS, UNARY_RPC> &client) {
+        return std::async(std::launch::async, [&client] {
+            auto mes = test::Message();
+            return client.send("", mes);
+        });
+    }
 };
 
 /// @brief it should fail a unary call with TIMEOUT when the server does not answer
 /// before the unary timeout of the pool.
 TEST_F(DeadlineTest, UnaryFailsAtPoolTimeout) {
     this->service.delay = std::chrono::seconds(10);
-    const auto pool = std::make_shared<Pool>(
-        ::grpc::InsecureChannelCredentials(),
-        Keepalive{},
-        std::chrono::milliseconds(300)
-    );
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
-    auto sent = std::async(std::launch::async, [&client] {
-        auto mes = test::Message();
-        return client.send("", mes);
-    });
+    auto client = this->unary_client(std::chrono::milliseconds(300));
+    auto sent = send_async(client);
     const auto status = sent.wait_for(std::chrono::seconds(5));
     // Cancels a call that the timeout did not end.
     this->server->Shutdown(std::chrono::system_clock::now());
@@ -572,12 +613,7 @@ TEST_F(DeadlineTest, UnaryFailsAtPoolTimeout) {
 /// before the unary timeout of the pool.
 TEST_F(DeadlineTest, UnaryFailsAtCallerDeadline) {
     this->service.delay = std::chrono::seconds(10);
-    const auto pool = std::make_shared<Pool>(
-        ::grpc::InsecureChannelCredentials(),
-        Keepalive{},
-        std::chrono::seconds(60)
-    );
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto client = this->unary_client(std::chrono::seconds(60));
     auto sent = std::async(std::launch::async, [&client] {
         auto mes = test::Message();
         return client.send_until(
@@ -599,17 +635,8 @@ TEST_F(DeadlineTest, UnaryFailsAtCallerDeadline) {
 TEST_F(DeadlineTest, PoolCancelerEndsUnaryCalls) {
     this->service.delay = std::chrono::seconds(10);
     const auto canceler = std::make_shared<Canceler>();
-    const auto pool = std::make_shared<Pool>(
-        ::grpc::InsecureChannelCredentials(),
-        Keepalive{},
-        UNARY_TIMEOUT,
-        canceler
-    );
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
-    auto sent = std::async(std::launch::async, [&client] {
-        auto mes = test::Message();
-        return client.send("", mes);
-    });
+    auto client = this->unary_client(UNARY_TIMEOUT, canceler);
+    auto sent = send_async(client);
     ASSERT_EVENTUALLY_EQ(this->service.calls(), 1);
     canceler->cancel();
     const auto status = sent.wait_for(std::chrono::seconds(5));
@@ -627,13 +654,7 @@ TEST_F(DeadlineTest, PoolCancelerEndsUnaryCalls) {
 TEST_F(DeadlineTest, OwnCancelerReplacesPoolCanceler) {
     const auto canceler = std::make_shared<Canceler>();
     canceler->cancel();
-    const auto pool = std::make_shared<Pool>(
-        ::grpc::InsecureChannelCredentials(),
-        Keepalive{},
-        UNARY_TIMEOUT,
-        canceler
-    );
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto client = this->unary_client(UNARY_TIMEOUT, canceler);
     auto mes = test::Message();
     ASSERT_NIL_P(client.send_cancellable("", mes, std::make_shared<Canceler>()));
 }
@@ -664,12 +685,7 @@ TEST(testGRPC, testPoolCancelerEndsStream) {
 TEST_F(DeadlineTest, RetryGetsFullPoolTimeout) {
     this->service.delay = std::chrono::seconds(1);
     this->service.failures = 1;
-    const auto pool = std::make_shared<Pool>(
-        ::grpc::InsecureChannelCredentials(),
-        Keepalive{},
-        std::chrono::seconds(5)
-    );
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto client = this->unary_client(std::chrono::seconds(5));
     client.use(std::make_shared<RetryOnce>());
     auto mes = test::Message();
     ASSERT_NIL_P(client.send("", mes));
@@ -683,8 +699,7 @@ TEST_F(DeadlineTest, RetryGetsFullPoolTimeout) {
 /// @brief it should use the deadline a middleware sets instead of the unary timeout
 /// of the pool.
 TEST_F(DeadlineTest, ContextDeadlineReplacesPoolTimeout) {
-    const auto pool = std::make_shared<Pool>();
-    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto client = this->unary_client();
     client.use(std::make_shared<FixedDeadline>(std::chrono::seconds(2)));
     auto mes = test::Message();
     ASSERT_NIL_P(client.send("", mes));

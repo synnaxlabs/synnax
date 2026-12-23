@@ -75,6 +75,7 @@ cc_test(
     deps = [
         ":certificate",
         "//driver/opcua/errors",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

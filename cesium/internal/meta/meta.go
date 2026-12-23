@@ -15,7 +15,6 @@ import (
 	"os"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/migrate"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -27,53 +26,6 @@ const File = "meta.json"
 // ErrInvalid marks the error of a metadata file that does not decode or validate, or
 // that names another channel.
 var ErrInvalid = errors.New("invalid channel metadata")
-
-// ErrIgnoreChannel lets callers know that this channel is no longer valid and should be
-// ignored when opening a DB.
-var ErrIgnoreChannel = errors.New("channel should be ignored")
-
-// Load reads the metadata file in fsys, which holds the channel key, and migrates it to
-// the current version in memory. The record keeps its stored version. It returns
-// ErrIgnoreChannel when the migration ignores the channel. The error wraps ErrInvalid
-// when the file does not decode or validate, or names a channel other than key.
-func Load(
-	fsys fs.FS,
-	key channel.Key,
-	codec encoding.Decoder,
-) (channel.Channel, error) {
-	read, err := Read(fsys, codec)
-	if err != nil {
-		return channel.Channel{}, err
-	}
-	state := migrate.Migrate(migrate.DBState{Channel: read, FS: fsys})
-	if state.ShouldIgnoreChannel {
-		return channel.Channel{}, ErrIgnoreChannel
-	}
-	if err := state.Channel.Validate(); err != nil {
-		return channel.Channel{}, errors.Mark(err, ErrInvalid)
-	}
-	if state.Channel.Key != key {
-		return channel.Channel{}, errors.Mark(errors.Newf(
-			"metadata names channel <%d> in the directory of channel <%d>",
-			state.Channel.Key,
-			key,
-		), ErrInvalid)
-	}
-	return state.Channel, nil
-}
-
-// Write validates ch and writes it to the metadata file in fsys, in place of any file
-// there, then syncs the file with its directory.
-func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
-	if err := ch.Validate(); err != nil {
-		return err
-	}
-	data, err := codec.Encode(ch)
-	if err != nil {
-		return err
-	}
-	return fs.WriteFile(fsys, File, data)
-}
 
 // Read decodes the metadata file in fs with codec. The error wraps ErrInvalid when the
 // file does not decode.

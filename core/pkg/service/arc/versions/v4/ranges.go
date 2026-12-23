@@ -19,19 +19,36 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/diagnostics"
 )
+
+// ParseStored parses src, a text that a v0.62 Core stored, and returns the config that
+// it parses with: channelv1.StoredConfig, or dashed names when src parses only so,
+// since a channel name with a '-' can stand where a subtraction cannot.
+func ParseStored(src string) (text.Text, parser.Config, *diagnostics.Diagnostics) {
+	cfg := channelv1.StoredConfig(src)
+	t, diag := text.Parse(text.Text{Raw: src}, cfg)
+	if diag == nil || cfg.AllowDashedNames {
+		return t, cfg, diag
+	}
+	dashed := parser.Config{AllowDashedNames: true}
+	if d, dashedDiag := text.Parse(text.Text{Raw: src}, dashed); dashedDiag == nil {
+		return d, dashed, nil
+	}
+	return t, cfg, diag
+}
 
 // CastRanges rewrites each range() call whose typed integer arguments differ. Every
 // typed argument not of the widest type is cast to it, signed when any argument is
 // signed. Untyped number arguments and the rest of src are kept. A call with an
 // argument whose type does not resolve is left unchanged, and so is a src that does not
-// parse. cfgs sets how names lex, as in parser.Parse.
-func CastRanges(ctx context.Context, src string, cfgs ...parser.Config) string {
+// parse.
+func CastRanges(ctx context.Context, src string) string {
 	// A cast can widen a loop variable that a later range() reads, so each pass casts
 	// one call and the next pass analyzes the result.
 	for {
-		next := castRanges(ctx, src, cfgs)
+		next := castRanges(ctx, src)
 		if next == src {
 			return src
 		}
@@ -39,8 +56,8 @@ func CastRanges(ctx context.Context, src string, cfgs ...parser.Config) string {
 	}
 }
 
-func castRanges(ctx context.Context, src string, cfgs []parser.Config) string {
-	t, diag := text.Parse(text.Text{Raw: src}, cfgs...)
+func castRanges(ctx context.Context, src string) string {
+	t, cfg, diag := ParseStored(src)
 	if diag != nil {
 		return src
 	}
@@ -50,7 +67,7 @@ func castRanges(ctx context.Context, src string, cfgs []parser.Config) string {
 		ctx,
 		t,
 		symbol.NewRoot(nil, stl.NewSymbols()),
-		cfgs...,
+		cfg,
 	)
 	c := rangeCaster{types: program.TypeMap, diag: diag, insert: map[int]string{}}
 	antlr.ParseTreeWalkerDefault.Walk(&c, t.AST)

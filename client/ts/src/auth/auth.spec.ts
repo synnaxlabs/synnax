@@ -180,7 +180,7 @@ describe("auth", () => {
     it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const tls = auth.createTokenlessClient({ host, port });
-      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow("does not use TLS");
     });
 
     it.each([
@@ -1057,8 +1057,7 @@ describe("auth", () => {
       });
       const keyed = createTestAuthClient({ apiKey: token });
       const { key } = await keyed.rotateAPIKey();
-      const kept = key.created.span(key.expires);
-      expect(kept.sub(lifetime).abs().lessThan(TimeSpan.SECOND)).toBe(true);
+      expect(key.expires.equals(key.created.add(lifetime))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 

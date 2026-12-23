@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/server/json.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
@@ -65,28 +66,15 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
         );
     return [ctx = std::move(ctx),
             server = key](const transport::Reach reach, const x::errors::Error &err) {
-        synnax::tcp::server::Status status{
-            .variant = synnax::status::VARIANT_SUCCESS,
-            .message = "Device connected",
-            .time = x::telem::Timestamp::now(),
-            .details =
-                {.server = server, .connected = reach == transport::Reach::REACHED},
-            .owner = synnax::tcp::server::resource_id(server),
-        };
-        if (reach == transport::Reach::UNREACHED) {
-            status.variant = synnax::status::VARIANT_WARNING;
-            status.message = "Failed to reach device";
-            status.description = err.data();
-        } else if (reach == transport::Reach::RELEASED) {
-            status.variant = synnax::status::VARIANT_DISABLED;
-            status.message = "Device not connected";
-            status.description = "The Driver connects to the device while a task on "
-                                 "it runs.";
-        }
-        ctx->set_device_status(
-            synnax::status::Status<x::json::json>::parse(
-                x::json::Parser(status.to_json())
-            )
+        bus::set_reach_status(
+            *ctx,
+            synnax::tcp::server::Status{
+                .details =
+                    {.server = server, .connected = reach == transport::Reach::REACHED},
+                .owner = synnax::tcp::server::resource_id(server),
+            },
+            reach,
+            err
         );
     };
 }
@@ -101,10 +89,11 @@ std::unique_ptr<task::Factory> create_factory() {
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "TCP",
-        .connect =
-            [devices](const Device &dev, const transport::Report &report) {
-                return devices->acquire(dev, report);
-            },
+        .connect = [devices](
+                       const std::shared_ptr<task::Context> &,
+                       const Device &dev,
+                       const transport::Report &report
+                   ) { return devices->acquire(dev, report); },
         .retrieve = retrieve,
         .report_status = report_status,
     });

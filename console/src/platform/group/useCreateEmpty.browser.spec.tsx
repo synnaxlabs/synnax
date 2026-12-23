@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, group } from "@synnaxlabs/client";
+import { channel, group, project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -15,10 +15,12 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Group } from "@/platform/group";
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 import {
+  createGroupItem,
   createScopeTree,
   getTreeRow,
+  openTreeRootContextMenu,
   renderLiveTree,
   retrieveChildGroupKeys,
 } from "@/platform/tree/testutil";
@@ -59,9 +61,7 @@ const renderScopeTree = async () => {
 
 const createAtRoot = async () => {
   const fixture = await renderScopeTree();
-  const tree = document.querySelector(".lyra-tree");
-  if (tree == null) throw new Error("tree not found");
-  fireEvent.contextMenu(tree);
+  await openTreeRootContextMenu();
   fireEvent.click(await screen.findByText("New group"));
   return { ...fixture, editable: await awaitTextEditingElement() };
 };
@@ -90,6 +90,35 @@ describe("useCreateEmpty", () => {
     const created = await findGroup(name);
     expect(created.scope).toBe("channel");
     expect(created.parent).toBeUndefined();
+  });
+
+  it("should create a top-level group under the project when the root is a project", async () => {
+    const p = await client.projects.create({ name: uniqueName("project") });
+    const root = project.resourceID(p.key);
+    const existing = await client.groups.create({
+      parent: root,
+      name: uniqueName("existing"),
+    });
+    await renderLiveTree({
+      client,
+      root,
+      contextMenus: Group.TREE_CONTEXT_MENUS,
+      items: { group: createGroupItem() },
+      listRoot: (c) => [
+        Tree.createSource(c.groups, { parents: [root] }, Tree.toResource("group")),
+      ],
+    });
+    await screen.findByText(existing.name);
+    await openTreeRootContextMenu();
+    fireEvent.click(await screen.findByText("New group"));
+    const editable = await awaitTextEditingElement();
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const created = await findGroup(name);
+    expect(created.scope).toBe("project");
+    expect(created.parent).toEqual(root);
   });
 
   it("should expand a non-root parent and create the group under it", async () => {
