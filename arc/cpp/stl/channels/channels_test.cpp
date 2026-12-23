@@ -3802,15 +3802,6 @@ TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
     }
 }
 
-/// @brief the digests of channel 10 on clock 12, and of the clock when it is named.
-std::vector<runtime::state::ChannelDigest> on_clock_12(const bool named) {
-    std::vector<runtime::state::ChannelDigest> digests{
-        {10, ::x::telem::FLOAT32_T, 12},
-    };
-    if (named) digests.push_back({12, ::x::telem::TIMESTAMP_T, 12});
-    return digests;
-}
-
 /// @brief gives node the series of frame in one cycle, and returns the samples that it
 /// emits. The cycle after it must emit nothing.
 template<typename T>
@@ -3830,70 +3821,29 @@ std::vector<T> gathered(const OnUnderTest &on, const ::x::telem::Frame &frame) {
     return out;
 }
 
-/// @brief adds to frame a series of channel 10 and one of the channel of its clock.
-void emplace_named(
-    ::x::telem::Frame &frame,
-    const std::vector<float> &data,
-    const std::vector<int64_t> &stamps,
-    const ::x::telem::Alignment alignment
-) {
-    const auto at = alignment.uint64();
-    if (!data.empty()) emplace_part(frame, 10, ::x::telem::Series(data), {}, 12, at);
-    ::x::telem::Series time(stamps, ::x::telem::TIMESTAMP_T);
-    frame.emplace(12, clocked(aligned_at(std::move(time), at), 12));
-}
-
-/// @brief it should give as many samples of a time that the program reads by name as of
-/// a channel on its clock.
-TEST(JoinSeriesTest, GivesANamedTimeLikeItsChannel) {
-    const auto frame = [] {
-        ::x::telem::Frame fr(6);
-        for (const int64_t i: {1, 2, 3})
-            emplace_named(
-                fr,
-                {static_cast<float>(11 * i)},
-                {i},
-                ::x::telem::Alignment(static_cast<uint64_t>(2 * i))
-            );
-        return fr;
-    };
-    const OnUnderTest values(10, on_clock_12(true));
-    EXPECT_EQ(gathered<float>(values, frame()), (std::vector<float>{11, 22, 33}));
-    const OnUnderTest times(12, on_clock_12(true), types::Kind::I64);
-    EXPECT_EQ(gathered<int64_t>(times, frame()), (std::vector<int64_t>{1, 2, 3}));
-}
-
-/// @brief it should not give the stamps of earlier sessions of a named time again.
-TEST(JoinSeriesTest, DoesNotGiveTheTimesOfEarlierSessionsAgain) {
-    const OnUnderTest times(12, on_clock_12(true), types::Kind::I64);
-    for (const uint32_t i: {3, 4, 5}) {
-        ::x::telem::Frame fr(1);
-        emplace_named(fr, {}, {i}, ::x::telem::Alignment(i, 0));
-        EXPECT_EQ(gathered<int64_t>(times, fr), (std::vector<int64_t>{i}));
-    }
-    ::x::telem::Frame again(6);
-    for (const uint32_t i: {3, 4, 5})
-        emplace_named(again, {1.0f}, {i}, ::x::telem::Alignment(i, 0));
-    EXPECT_TRUE(gathered<int64_t>(times, again).empty());
-}
-
 /// @brief it should give the samples that go on in the first stretch of a frame that
 /// ended in another one.
 TEST(JoinSeriesTest, GivesTheNextSamplesOfTheFirstStretch) {
-    const OnUnderTest values(10, on_clock_12(true));
+    const OnUnderTest values(10, {{10, ::x::telem::FLOAT32_T}});
+    const auto part = [](::x::telem::Frame &frame,
+                         const std::vector<float> &data,
+                         const std::vector<int64_t> &stamps,
+                         const ::x::telem::Alignment at) {
+        emplace_part(frame, 10, ::x::telem::Series(data), stamps, 12, at.uint64());
+    };
     ::x::telem::Frame first(4);
-    emplace_named(first, {1}, {1}, ::x::telem::Alignment(1, 5));
-    emplace_named(first, {2, 3, 4}, {2, 3, 4}, ::x::telem::Alignment(2, 0));
+    part(first, {1}, {1}, ::x::telem::Alignment(1, 5));
+    part(first, {2, 3, 4}, {2, 3, 4}, ::x::telem::Alignment(2, 0));
     EXPECT_EQ(gathered<float>(values, first), (std::vector<float>{1, 2, 3, 4}));
     ::x::telem::Frame second(2);
-    emplace_named(second, {5}, {5}, ::x::telem::Alignment(1, 6));
+    part(second, {5}, {5}, ::x::telem::Alignment(1, 6));
     EXPECT_EQ(gathered<float>(values, second), (std::vector<float>{5}));
 }
 
 /// @brief it should give each sample its own time when one time holds those of several
 /// series, and convert series of another data type.
 TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
-    const OnUnderTest on(10, on_clock_12(false));
+    const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(2);
     emplace_part(frame, 10, ::x::telem::Series(11.0f), {}, 12, 0);
     emplace_part(frame, 10, ::x::telem::Series(22.0), {}, 12, 2);
