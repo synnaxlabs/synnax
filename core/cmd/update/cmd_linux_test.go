@@ -24,6 +24,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -357,6 +358,21 @@ var _ = Describe("Update with a Core service", func() {
 		Expect(out.String()).
 			To(Equal("Core 0.61.0 updates the data again at its next start.\n"))
 	})
+
+	// Only root changes its user, so this spec makes the change fail for any user.
+	DescribeTable(
+		"Should create no log folder before it runs as the owner of the data",
+		func(sub string) {
+			logs := filepath.Join(data, "logs")
+			Expect(service.AsOwner(data, func() error {
+				return run(sub, "--log-file-path", filepath.Join(logs, "synnax.log"))
+			})).To(MatchError("another call of AsOwner has not returned"))
+			Expect(logs).ToNot(BeAnExistingFile())
+		},
+		Entry("history", "history"),
+		Entry("retry", "retry"),
+		Entry("undo", "undo"),
+	)
 
 	Describe("Undo", func() {
 		BeforeEach(func() {
