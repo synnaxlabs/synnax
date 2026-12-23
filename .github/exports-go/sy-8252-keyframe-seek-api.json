@@ -2,7 +2,8 @@
   {
     "module": "cesium",
     "package": "github.com/synnaxlabs/cesium",
-    "name": "Iterator.SeekKeyframe",
+    "receiver": "Iterator",
+    "name": "SeekKeyframe",
     "caller": "sy-8252-keyframe-seek-api"
   }
 ]

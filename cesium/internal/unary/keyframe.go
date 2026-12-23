@@ -68,7 +68,10 @@ func (i *Iterator) lastKeyframe(
 		}
 		if ok {
 			stamp, err := i.stampSample(ctx, at)
-			return stamp, err == nil && stamp >= i.bounds.Start, err
+			if err != nil {
+				return 0, false, err
+			}
+			return stamp, stamp >= i.bounds.Start, nil
 		}
 		// A frame decodes only when every frame since its keyframe does, so the domain
 		// before must end at the frame before this one.
@@ -85,11 +88,14 @@ func (i *Iterator) lastKeyframe(
 func (i *Iterator) keyframe(
 	ctx context.Context,
 	n int64,
-) (at int64, ok bool, err error) {
+) (int64, bool, error) {
 	r, err := i.internal.OpenReader(ctx)
 	if err != nil {
 		return 0, false, err
 	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
-	return r.Keyframe(n)
+	at, ok, err := r.Keyframe(n)
+	if err = errors.Combine(err, r.Close()); err != nil {
+		return 0, false, err
+	}
+	return at, ok, nil
 }
