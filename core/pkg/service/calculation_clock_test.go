@@ -22,10 +22,9 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	arctypes "github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -46,7 +45,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -1128,20 +1126,24 @@ var _ = Describe("Calculation clock upgrade", func() {
 				for i := range stamps {
 					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
 				}
-				keys := channel.Keys{ch.Index(), ch.Key()}
-				w := MustSucceed(old.node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           keys,
-					Start:          stamps[0],
-					Sync:           new(true),
-					ControlSubject: control.Subject{Name: "input"},
+				// A v0.62 Core stored the samples on the clock of their index.
+				index, key := uint32(ch.Index()), uint32(ch.Key())
+				keys := []cesium.ChannelKey{index, key}
+				w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						index: telem.TimestampT,
+						key:   telem.Float32T,
+					},
+					Clock: index,
+					Start: stamps[0],
 				}))
-				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesV(stamps...),
 					telem.MakeSeries(telem.Float32T, len(stamps)),
-				}))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			out, outTime := calculated(ctx, "out", expression, nil)
 			plot := createPlot(ctx, outTime.Key())
