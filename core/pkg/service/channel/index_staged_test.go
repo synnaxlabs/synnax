@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 package channel_test
 
 import (
@@ -69,8 +70,7 @@ var _ = Describe("Staged index facts", func() {
 		return channel.Key(clocks[0])
 	}
 	// storeV062 stores the records of an index channel and a data channel that it
-	// times,
-	// as a v0.62 Core left them.
+	// times, as a v0.62 Core left them.
 	storeV062 := func(ctx SpecContext, index, data channel.Key) {
 		GinkgoHelper()
 		createV062(ctx, n.DB, v1.Channel{
