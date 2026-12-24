@@ -61,8 +61,14 @@ var _ = Describe("Range metadata upgrade", func() {
 		}
 		root := groupv0.Group{Key: uuid.New(), Name: "Channels"}
 		rootID := resource.ID{Type: resource.TypeGroup, Key: root.Key.String()}
-		resources := []ontology.Resource{{ID: rootID}}
-		edges := []ontology.Relationship{parentOf(ontology.RootID, rootID)}
+		resources := append(
+			make([]ontology.Resource, 0, 1+len(renames)),
+			ontology.Resource{ID: rootID},
+		)
+		edges := append(
+			make([]ontology.Relationship, 0, 1+len(renames)),
+			parentOf(ontology.RootID, rootID),
+		)
 		keys := make(map[string]channel.Key, len(renames))
 		for from, next := range renames {
 			ch := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
