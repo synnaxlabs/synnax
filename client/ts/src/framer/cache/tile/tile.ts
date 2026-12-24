@@ -22,7 +22,12 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { AccessDeniedError, NotFoundError, UnexpectedError } from "@/errors";
+import {
+  AccessDeniedError,
+  isConnectionError,
+  NotFoundError,
+  UnexpectedError,
+} from "@/errors";
 import type { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { reader } from "@/framer/cache/reader";
@@ -233,34 +238,73 @@ export class Reader {
   private async fetch(
     group: Array<scheduler.BatcherEntry<Spec, Result>>,
   ): Promise<void> {
-    const { readRemote, fetchTimeout } = this.props;
     const spec = group[0].req;
-    const tr = grid.tileRange(spec);
     const keys = unique.unique(group.map(({ req }) => req.key));
     try {
-      const frame = await sync.withTimeout(
-        readRemote(tr, keys, {
-          variant: "limit",
-          aggregation: spec.aggregation,
-          pointLimit: spec.pointLimit,
-        }),
-        fetchTimeout,
-        () =>
-          new Unreachable({
-            message: `tile read for ${tr.toString()} timed out after ${fetchTimeout.toString()}`,
-          }),
-      );
+      const results = await this.load(spec, keys);
       if (this.closed) return;
-      const results = new Map(
-        keys.map((key) => {
-          const series = frame.get(key);
-          return [key, { series, ...timesOf(frame, series) }];
-        }),
-      );
       group.forEach(({ req, resolve }) => resolve(results.get(req.key)!));
     } catch (err) {
-      group.forEach(({ reject }) => reject(err));
+      // One channel's error fails a read of several, so each reads again alone. The
+      // channels that pass then read together, so a pair still shares one group size.
+      const failures =
+        keys.length > 1 && !isConnectionError(err)
+          ? await this.findFailures(spec, keys)
+          : new Map<channel.Key, unknown>();
+      // Each further read leaves out at least one channel, so the reads always end.
+      if (failures.size === 0) return group.forEach(({ reject }) => reject(err));
+      const passed = group.filter(({ req, reject }) => {
+        if (!failures.has(req.key)) return true;
+        reject(failures.get(req.key));
+        return false;
+      });
+      if (passed.length > 0 && !this.closed) await this.fetch(passed);
     }
+  }
+
+  // Reads each channel of the tile alone, and returns the error of each that fails.
+  private async findFailures(
+    spec: Spec,
+    keys: channel.Key[],
+  ): Promise<Map<channel.Key, unknown>> {
+    const failures = new Map<channel.Key, unknown>();
+    await Promise.all(
+      keys.map(async (key) => {
+        try {
+          await this.load(spec, [key]);
+        } catch (err) {
+          failures.set(key, err);
+        }
+      }),
+    );
+    return failures;
+  }
+
+  // Reads the tile of each channel from the Core.
+  private async load(
+    spec: Spec,
+    keys: channel.Key[],
+  ): Promise<Map<channel.Key, Result>> {
+    const { readRemote, fetchTimeout } = this.props;
+    const tr = grid.tileRange(spec);
+    const frame = await sync.withTimeout(
+      readRemote(tr, keys, {
+        variant: "limit",
+        aggregation: spec.aggregation,
+        pointLimit: spec.pointLimit,
+      }),
+      fetchTimeout,
+      () =>
+        new Unreachable({
+          message: `tile read for ${tr.toString()} timed out after ${fetchTimeout.toString()}`,
+        }),
+    );
+    return new Map(
+      keys.map((key) => {
+        const series = frame.get(key);
+        return [key, { series, ...timesOf(frame, series) }];
+      }),
+    );
   }
 
   /**
