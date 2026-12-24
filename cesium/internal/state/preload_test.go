@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -291,6 +292,39 @@ var _ = Describe("Preloads", func() {
 				needs(20, 5, 6), needs(20, 5, 6), needs(20, 5, 6),
 			))
 		})
+
+		DescribeTable(
+			"Should refuse a commit between a preloaded record and a later one "+
+				"only when the later one goes on with its stretch",
+			func(number, index uint32, want types.GomegaMatcher) {
+				// Segment 3, which a part holds, ends at 30 with sample (1, 2).
+				open(load, func(d *draft) {
+					d.six = append(d.six, state.Segment{
+						ID: 8, Clock: 5, Version: 1, DataType: 4, Length: 4,
+						Pointers: state.NewPointers(
+							pointer(number, index, 50, 50, 0, 4, 1),
+						),
+					})
+				})
+				w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				id = MustSucceed(w.NewSegment(6))
+				Expect(w.Commit(nil, commit(1, 2, 0, 40, 40, slot(id, 4)))).
+					Error().To(want)
+			},
+			Entry("at the sample after its last", uint32(1), uint32(3), SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("overlaps its stored data from 31 to 50")),
+			)),
+			Entry(
+				"with a sample missing between them",
+				uint32(1),
+				uint32(4),
+				Succeed(),
+			),
+			Entry("over its last sample", uint32(1), uint32(2), Succeed()),
+			Entry("in another domain", uint32(2), uint32(0), Succeed()),
+		)
 
 		It("Should load every key of a commit again when the records of one change",
 			func() {

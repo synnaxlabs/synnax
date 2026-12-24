@@ -523,6 +523,3 @@ func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 // PutBack puts the writer back to its last commit. Later writes overwrite the bytes
 // past it.
 func (w *Writer) PutBack() { w.at = w.committed }
-
-// Len returns the stream length of the written bytes.
-func (w *Writer) Len() int64 { return w.at.length }
