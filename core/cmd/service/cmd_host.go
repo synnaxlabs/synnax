@@ -34,7 +34,28 @@ func NewCmd() *cobra.Command {
 			"computer starts, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
-	installCmd := &cobra.Command{
+	installCmd := newInstallCmd()
+	uninstallCmd := newUninstallCmd()
+	startCmd := newStartCmd()
+	stopCmd := newStopCmd()
+	restartCmd := newRestartCmd()
+	setCmd := newSetCmd()
+	statusCmd := newStatusCmd()
+	group.AddCommand(
+		installCmd,
+		uninstallCmd,
+		startCmd,
+		stopCmd,
+		restartCmd,
+		setCmd,
+		statusCmd,
+	)
+	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
+	return group
+}
+
+func newInstallCmd() *cobra.Command {
+	cmd := &cobra.Command{
 		Use:   "install [flags]",
 		Short: "Install the Core as a " + system + " service",
 		Long: "Installs the Core as a " + system + " service. Run the command as an " +
@@ -54,8 +75,12 @@ func NewCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmdstart.AddFlags(installCmd)
-	uninstallCmd := &cobra.Command{
+	cmdstart.AddFlags(cmd)
+	return cmd
+}
+
+func newUninstallCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "uninstall",
 		Short: "Uninstall the Core service",
 		Long: "Uninstalls the Core service. The config file, the data, and the logs " +
@@ -70,7 +95,10 @@ func NewCmd() *cobra.Command {
 			return nil
 		},
 	}
-	startCmd := &cobra.Command{
+}
+
+func newStartCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "start",
 		Short: "Start the Core service",
 		Long: "Starts the Core service, prints each step of the start, and waits until " +
@@ -80,7 +108,10 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runStart,
 	}
-	stopCmd := &cobra.Command{
+}
+
+func newStopCmd() *cobra.Command {
+	cmd := &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the Core service",
 		Long: "Stops the Core service and waits until the Core exits. With --hold, " +
@@ -108,12 +139,16 @@ func NewCmd() *cobra.Command {
 			return nil
 		},
 	}
-	stopCmd.Flags().Bool(
+	cmd.Flags().Bool(
 		flagHold,
 		false,
 		"Block each start of the Core until an administrator starts it",
 	)
-	restartCmd := &cobra.Command{
+	return cmd
+}
+
+func newRestartCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "restart",
 		Short: "Restart the Core service",
 		Long: "Stops the Core service, starts it again, and waits until the Core is " +
@@ -123,7 +158,10 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runRestart,
 	}
-	setCmd := &cobra.Command{
+}
+
+func newSetCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "set <setting> <value>",
 		Short: "Change a setting of the Core service",
 		Long: "Changes a setting in " + ConfigPath() + " and restarts the Core with " +
@@ -143,7 +181,10 @@ func NewCmd() *cobra.Command {
 			return nil
 		},
 	}
-	statusCmd := &cobra.Command{
+}
+
+func newStatusCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the status of the Core service",
 		Long: "Shows whether the service is installed and running, why the Core " +
@@ -153,17 +194,6 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runStatus,
 	}
-	group.AddCommand(
-		installCmd,
-		uninstallCmd,
-		startCmd,
-		stopCmd,
-		restartCmd,
-		setCmd,
-		statusCmd,
-	)
-	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
-	return group
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of

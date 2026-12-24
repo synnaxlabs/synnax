@@ -270,7 +270,10 @@ var _ = Describe("The answer flag", func() {
 		))
 		pipe := testutil.DeferClose(os.NewFile(uintptr(handle), id))
 		want := execute()
-		Expect(want).To(HaveOccurred())
+		Expect(want).To(MatchError(Or(
+			ContainSubstring("a port is a number"),
+			ContainSubstring("run this command as an administrator"),
+		)))
 		Expect(execute("--answer", id)).To(MatchError(want.Error()))
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
 	})

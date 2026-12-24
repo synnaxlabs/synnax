@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -77,7 +78,7 @@ var _ = Describe("Change", func() {
 	}
 	set := func(ctx SpecContext, port uint16) error {
 		GinkgoHelper()
-		change := MustSucceed(setting.Parse("port", fmt.Sprint(port)))
+		change := MustSucceed(setting.Parse("port", strconv.Itoa(int(port))))
 		return change.Apply(ctx, cfg)
 	}
 	BeforeEach(func() {
