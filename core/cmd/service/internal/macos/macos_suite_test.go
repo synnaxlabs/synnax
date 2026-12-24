@@ -53,7 +53,8 @@ func readContract() contract {
 
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
 // makes a stop return before the job ends, and the file "stuck" makes it never end. The
-// file "raced" makes another start load a job just before the one of the spec.
+// file "raced" makes another start load a job just before the one of the spec. The file
+// "user" refuses to enable a job, as for a user who is no administrator.
 const launchctlScript = `#!/bin/sh
 state='%s'
 label=${2#system/}
@@ -77,7 +78,12 @@ bootout)
     if [ -f "$state/slow" ]; then mv "$state/slow" "$state/slowing"; exit 36; fi
     rm "$state/$label.loaded" ;;
 disable) touch "$state/$label.disabled" ;;
-enable) rm -f "$state/$label.disabled" ;;
+enable)
+    if [ -f "$state/user" ]; then
+        echo "Could not enable service: 1: Operation not permitted"
+        exit 1
+    fi
+    rm -f "$state/$label.disabled" ;;
 esac
 `
 
