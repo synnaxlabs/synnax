@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -23,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/uuid"
 )
 
 // textFunctions reads the text of records by key. The arc and calculation services
