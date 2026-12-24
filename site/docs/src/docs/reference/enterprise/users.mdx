@@ -195,10 +195,14 @@ password, an Owner sets a new one.
 ### Password rules
 
 A password must have at least 15 and at most 256 characters. It can hold any characters,
-spaces included. No Core setting changes these limits.
+spaces included.
 
-The Core checks the length when you set a password, also through an invite or for the
-root user. A shorter password from before these rules still logs in.
+A password must not be a common one, such as `1q2w3e4r5t6y7u8i`, in any letter case. The
+Core has a built-in list of common passwords and does not use the network to check it.
+
+No Core setting changes these rules. The Core checks them when you set a password, also
+through an invite or for the root user. A password from before these rules that breaks
+them still logs in.
 
 ### Invite a user
 
@@ -470,10 +474,10 @@ A Core starts with one root user, `synnax` by default. The root user always has 
   `--mem` prints the password to standard error and writes no file.
 - With `--password`, sets the root password back to that value. A changed root password
   then lasts only until the next start. The Core does not start when it must set a
-  password that breaks the [password rules](#password-rules). A shorter value that is
-  already the root password still works. The exception is a Core with `--fips` whose
-  root password has an Argon2id or bcrypt hash from an earlier version: start it once
-  without `--fips`, or set a longer password.
+  password that breaks the [password rules](#password-rules). A value that breaks them
+  but is already the root password still works. The exception is a Core with `--fips`
+  whose root password has an Argon2id or bcrypt hash from an earlier version: start it
+  once without `--fips`, or set a password that follows the rules.
 - Logs a warning when the root password is `seldon`, the default of earlier versions.
 
 When you start the Core with a different `--username`, the previous root user stops

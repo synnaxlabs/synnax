@@ -377,10 +377,17 @@ func (h Hash) check(stored Password) error {
 }
 
 // Hash hashes plaintext, a password to set, with the current algorithm. It returns a
-// validation error that names the limit when plaintext breaks a limit of [Plaintext].
+// validation error that names the limit when plaintext breaks a limit of [Plaintext],
+// and one that says so when plaintext is a common password.
 func (s *Service) Hash(plaintext string) (Hash, error) {
 	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
 		return Hash{}, err
+	}
+	if isCommon(plaintext) {
+		return Hash{}, validate.PathedError(
+			validate.Errorf("is too common, use a different one"),
+			"password",
+		)
 	}
 	return Hash{value: s.current.hash(plaintext)}, nil
 }

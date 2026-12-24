@@ -912,6 +912,18 @@ class TestPasswords:
         # a refused password must not become the one that the client logs in with
         fresh_client.auth.sessions.retrieve()
 
+    def test_common(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse a common password and name its field."""
+        new_username = str(uuid4())
+        user = create_user(
+            fresh_client, new_username, "the-old-password", empty_role.key
+        )
+        with pytest.raises(sy.ValidationError, match="password: is too common"):
+            fresh_client.auth.passwords.set(
+                "ManchesterUnited", subject=sy.user.resource_id(user.key)
+            )
+        log_in(new_username, "the-old-password").close()
+
     def test_set_own_while_another_request_runs(
         self,
         fresh_client: sy.Synnax,

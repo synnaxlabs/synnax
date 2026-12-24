@@ -361,6 +361,19 @@ var _ = Describe("Service", func() {
 			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
 		},
 	)
+	It("Should log in with a common password that is already stored", func(
+		ctx SpecContext,
+	) {
+		bob := subject()
+		name := uuid.New().String()
+		createHash(ctx, db, bob, name, pbkdf2SHA256("manchesterunited"))
+		Expect(MustSucceed(
+			svc.Authenticate(ctx, proof(name, "manchesterunited")),
+		).Subject).To(Equal(bob))
+		// the login stored the same password again with the current hash
+		Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
+		MustSucceed(svc.Authenticate(ctx, proof(name, "manchesterunited")))
+	})
 	Describe("Hash", func() {
 		DescribeTable("Should refuse a password outside the limits",
 			func(plaintext, limit string) {
@@ -380,11 +393,30 @@ var _ = Describe("Service", func() {
 		)
 		DescribeTable("Should hash a password at the limits",
 			func(plaintext string) { MustSucceed(svc.Hash(plaintext)) },
-			Entry("15 characters", strings.Repeat("a", 15)),
+			Entry("15 characters", strings.Repeat("a", 14)+"b"),
 			Entry("15 characters of 4 bytes each", strings.Repeat("🔑", 15)),
 			Entry("256 characters", strings.Repeat("a", 256)),
 			Entry("256 characters of 4 bytes each", strings.Repeat("🔑", 256)),
 			Entry("15 spaces", strings.Repeat(" ", 15)),
+		)
+		DescribeTable("Should refuse a common password",
+			func(plaintext string) {
+				Expect(svc.Hash(plaintext)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("password: is too common")),
+				))
+			},
+			Entry("lowercase", "manchesterunited"),
+			Entry("mixed case", "ManchesterUnited"),
+			Entry("uppercase", "1Q2W3E4R5T6Y7U8I"),
+			Entry("first on the list", "***************"),
+			Entry("last on the list", "zzzzzzzzzzzzzzz"),
+		)
+		DescribeTable("Should hash a password that is not common",
+			func(plaintext string) { MustSucceed(svc.Hash(plaintext)) },
+			Entry("not on the list", "synnax-test-password"),
+			Entry("one more character than a common one", "manchesterunited-"),
+			Entry("two common ones in a row", "zzzzzzzzzzzzzzz\nzzzzzzzzzzzzzzz"),
 		)
 	})
 	Describe("HashProven", func() {
@@ -405,6 +437,16 @@ var _ = Describe("Service", func() {
 			proven := auth.PasswordProof{Username: name, Password: "p"}
 			Expect(svc.HashProven(ctx, proven, "new")).Error().
 				To(MatchError(ContainSubstring("must be at least 15 characters")))
+			MustSucceed(svc.HashProven(ctx, proven, "the-new-password"))
+		})
+		It("Should refuse a common new password after a common stored one proves", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, pbkdf2SHA256("manchesterunited"))
+			proven := auth.PasswordProof{Username: name, Password: "manchesterunited"}
+			Expect(svc.HashProven(ctx, proven, "passwordpassword")).Error().
+				To(MatchError(ContainSubstring("password: is too common")))
 			MustSucceed(svc.HashProven(ctx, proven, "the-new-password"))
 		})
 		It("Should return a zero hash for an empty new password", func(

@@ -126,7 +126,8 @@ export class Client {
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
    * @throws {PasswordExistsError} when the user already has a password.
-   * @throws {ValidationError} when the username breaks the username rule of the Core.
+   * @throws {ValidationError} when the username breaks the username rule of the Core,
+   * or the password is too common.
    * @throws {Error} when the username is empty, has more than 64 characters, or holds
    * a space, a control character, or an invisible character, or when the password does
    * not have 15 to 256 characters. The client checks both before it sends the request.
@@ -141,7 +142,8 @@ export class Client {
    * own session, the client switches to the session the Core opens in its place.
    * @throws {AuthError} when the caller sets its own password with a wrong current one.
    * @throws {AccessDeniedError} when the caller may not update the user.
-   * @throws {ValidationError} when the caller sets its own without the current one.
+   * @throws {ValidationError} when the caller sets its own without the current one, or
+   * the new password is too common.
    * @throws {Error} when the password does not have 15 to 256 characters. The client
    * checks it before it sends the request.
    */

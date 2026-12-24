@@ -19,6 +19,7 @@ import {
   PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
+  ValidationError,
 } from "@/index";
 import {
   createEmptyRole,
@@ -96,6 +97,15 @@ describe("password", () => {
         ).rejects.toThrow(/Password must be at (least 15|most 256) characters long/);
       },
     );
+
+    it("should name the field of a common password that the Core refuses", async () => {
+      const { subject } = await createUser();
+      const err = await createTestClient()
+        .auth.passwords.set({ subject, password: "ManchesterUnited" })
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(errors.fromUnknown(err).message).toContain("password: is too common");
+    });
 
     it("should switch to a new session when setting its own password", async () => {
       const { username } = await createUser();

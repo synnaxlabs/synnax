@@ -1610,6 +1610,15 @@ var _ = Describe("Layer", func() {
 			Expect(open(ctx, node, "short")).To(Succeed())
 			Expect(open(ctx, node, "short")).To(Succeed())
 		})
+		It("Should open with a common password that is already stored", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "manchesterunited")
+			Expect(open(ctx, node, "manchesterunited")).To(Succeed())
+			Expect(open(ctx, node, "passwordpassword")).
+				To(MatchError(ContainSubstring("password: is too common")))
+		})
 		It("Should not open when a short password replaces the stored one", func(
 			ctx SpecContext,
 		) {

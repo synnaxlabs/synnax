@@ -250,6 +250,20 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		))
 		Expect(rootUsers(ctx)).To(BeEmpty())
 	})
+	It("Should refuse a common password on a fresh Core and create no user", func(
+		ctx SpecContext,
+	) {
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "manchesterunited"},
+			owner,
+		)).Error().To(MatchError(ContainSubstring(
+			"set the password of the root user: password: is too common",
+		)))
+		Expect(rootUsers(ctx)).To(BeEmpty())
+	})
 	It("Should refuse to change the password to a short one", func(ctx SpecContext) {
 		provision(ctx, "alpha", "first-password-1")
 		Expect(user.ProvisionRoot(

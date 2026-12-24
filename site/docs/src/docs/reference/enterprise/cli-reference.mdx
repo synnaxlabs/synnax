@@ -184,10 +184,11 @@ The username of the root user. The Core applies it at every start. See
 
 The password of the root user, with 15 to 256 characters. When you set it, the Core sets
 the root password to this value at every start. The Core does not start with a new value
-outside these limits. Without it, a new Core writes a random password to the
-`root-password` file in its data directory, and an existing Core keeps its root
-password. A Core with `--mem` prints the random password to standard error and writes no
-file. See [the root user](/reference/enterprise/users#the-root-user).
+that breaks the [password rules](/reference/enterprise/users#password-rules). Without
+it, a new Core writes a random password to the `root-password` file in its data
+directory, and an existing Core keeps its root password. A Core with `--mem` prints the
+random password to standard error and writes no file. See
+[the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 

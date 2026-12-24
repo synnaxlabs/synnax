@@ -252,6 +252,13 @@ var _ = Describe("Set", func() {
 			To(MatchError(ContainSubstring("password: must be at least 15 characters")))
 		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 	})
+	It("Should refuse a common new password", func(ctx SpecContext) {
+		Expect(set(ctx, rootToken, apipassword.SetRequest{
+			Subject:  bob.ResourceID(),
+			Password: "ManchesterUnited",
+		})).Error().To(MatchError(ContainSubstring("password: is too common")))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
 	DescribeTable("Should refuse another user's new password outside the limits",
 		func(ctx SpecContext, password, limit string) {
 			Expect(set(ctx, rootToken, apipassword.SetRequest{
@@ -514,6 +521,13 @@ var _ = Describe("Create", func() {
 		Entry("short", "short", "at least 15 characters"),
 		Entry("long", strings.Repeat("a", 257), "at most 256 characters"),
 	)
+	It("Should refuse a common password", func(ctx SpecContext) {
+		Expect(create(ctx, rootToken, apipassword.CreateRequest{
+			Subject:  nopass.ResourceID(),
+			Username: nopass.Name,
+			Password: "ManchesterUnited",
+		})).Error().To(MatchError(ContainSubstring("password: is too common")))
+	})
 	It("Should reject an empty username", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
