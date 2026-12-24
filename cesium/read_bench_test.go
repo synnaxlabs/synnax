@@ -370,8 +370,7 @@ func BenchmarkReadOneClock(b *testing.B) {
 }
 
 // BenchmarkReadAuto reads every sample of the data channels of one clock in chunks of
-// an
-// automatic span.
+// an automatic span.
 func BenchmarkReadAuto(b *testing.B) {
 	const n = 200_000
 	for _, count := range []int{1, 10, 500} {

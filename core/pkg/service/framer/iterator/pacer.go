@@ -599,7 +599,13 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 		})
 		ack.Ack, ack.Error = stored.Ack, stored.Error
 	}
-	ok, err := p.run(ctx, req, send)
+	var (
+		ok  bool
+		err error
+	)
+	if !req.StoredOnly {
+		ok, err = p.run(ctx, req, send)
+	}
 	if err != nil && p.err == nil {
 		p.err = err
 	}

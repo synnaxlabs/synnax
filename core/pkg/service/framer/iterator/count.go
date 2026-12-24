@@ -54,15 +54,21 @@ func (i *Iterator) readCount(
 		frames []framer.Frame
 		all    = set.New(keys...)
 		left   = make(map[channel.Key]int64, len(stored))
-		move   = i.Next
+		req    = Request{Command: CommandNext, Span: AutoSpan}
 	)
 	if back {
-		move = i.Prev
+		req.Command = CommandPrev
 	}
 	for _, key := range stored {
 		left[key] = n
 	}
-	for move(AutoSpan) {
+	for {
+		i.value = i.value[:0]
+		if !i.exec(req).Ack {
+			break
+		}
+		// The calculations give what the first step reads, so no later one runs them.
+		req.StoredOnly = true
 		fr := i.Value()
 		if len(frames) > 0 {
 			fr = keepCount(fr, all, left, back)
