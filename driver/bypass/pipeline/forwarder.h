@@ -2659,7 +2659,9 @@ class Forwarder {
                         now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
-                const auto c_err = writer.commit();
+                // The end of a segment with no frame since the last commit has nothing
+                // to confirm.
+                const auto c_err = frames > 0 ? writer.commit() : x::errors::NIL;
                 if (c_err) {
                     if (c_err.matches(HELD)) {
                         this->held_frames = std::max<size_t>(frames, 1);

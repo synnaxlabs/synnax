@@ -3093,7 +3093,8 @@ public:
 };
 
 /// @brief it should fill each slice of a replay with frames when the round trip to the
-/// Core is longer than the slice, with one commit for each slice.
+/// Core is longer than the slice, with one commit for each slice and none at the end of
+/// the segment, which has no more frames to confirm.
 TEST_F(ForwarderSpoolTest, FillsEachSliceOfAReplayOnASlowLink) {
     const auto header = task_header();
     write_segment(*this->spool, header, 4 * SlowLinkCore::FRAMES_PER_SLICE);
@@ -3108,8 +3109,7 @@ TEST_F(ForwarderSpoolTest, FillsEachSliceOfAReplayOnASlowLink) {
         "this->spool->segments().empty()"
     ));
     ASSERT_NIL(forwarder.close());
-    // The last commit finds the end of the segment.
-    ASSERT_EQ(core->committed(), (std::vector<size_t>{5, 5, 5, 5, 0}));
+    ASSERT_EQ(core->committed(), (std::vector<size_t>{5, 5, 5, 5}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
