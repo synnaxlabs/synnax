@@ -3982,6 +3982,8 @@ class HeldWriterFactory final : public pipeline::WriterFactory {
 public:
     /// @brief the number of opens that began.
     std::atomic<size_t> entered{0};
+    /// @brief what an open that a stop cancels returns.
+    x::errors::Error cancel_err = x::errors::CANCELLED;
 
     explicit HeldWriterFactory(
         std::shared_ptr<pipeline::testutil::WriterFactory> internal
@@ -4014,7 +4016,7 @@ public:
             std::unique_lock lock(this->mu);
             this->cv.wait(lock, [&] { return this->released || cancelled; });
         }
-        if (cancelled) return {nullptr, x::errors::CANCELLED};
+        if (cancelled) return {nullptr, this->cancel_err};
         return this->internal->open_writer(config, canceler);
     }
 };
@@ -4032,6 +4034,12 @@ protected:
     std::shared_ptr<HeldWriterFactory> held = std::make_shared<HeldWriterFactory>(
         this->writer
     );
+    /// @brief the frames that the command streamer delivers.
+    std::shared_ptr<std::vector<x::telem::Frame>>
+        frames = std::make_shared<std::vector<x::telem::Frame>>();
+    synnax::channel::Channel in;
+    /// @brief the channel that gets each value of in, for a program that reads it.
+    synnax::channel::Channel echo;
     std::unique_ptr<arc::Task> task;
 
     void SetUp() override {
@@ -4042,10 +4050,11 @@ protected:
                 true
             ));
         };
-        const auto in = create("writer_open_in");
+        this->in = create("writer_open_in");
+        this->echo = create("writer_open_echo");
         const auto out = create("writer_open_out");
         std::string raw = "1 -> " + out.name + "\n";
-        if (GetParam()) raw += in.name + " -> " + out.name + "\n";
+        if (GetParam()) raw += this->in.name + " -> " + this->echo.name + "\n";
         synnax::arc::AutomationArc prog{
             {.name = make_unique_channel_name("writer_open_test")}
         };
@@ -4057,10 +4066,7 @@ protected:
             this->ctx,
             cfg,
             this->held,
-            pipeline::testutil::simple_streamer_factory(
-                {in.key},
-                std::make_shared<std::vector<x::telem::Frame>>()
-            )
+            pipeline::testutil::simple_streamer_factory({this->in.key}, this->frames)
         );
     }
 
@@ -4162,6 +4168,58 @@ TEST_P(ArcWriterOpen, AnswersWithAPermanentOpenError) {
     ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
 }
 
+/// @brief it should answer each command once when the open fails as a stop ends it, so
+/// that the pipeline thread and the stop halt the task at once.
+TEST_P(ArcWriterOpen, StopsAsTheOpenFails) {
+    this->held->cancel_err = x::errors::Error(x::errors::VALIDATION, "refused");
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_EQ(this->answers("start").front().description, "refused");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+
+    this->held->release();
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+}
+
+/// @brief it should answer each command once when a stop comes while the pipeline
+/// thread answers the start with an open error.
+TEST_P(ArcWriterOpen, StopsWhileAnOpenErrorIsAnswered) {
+    struct Gate {
+        std::atomic<bool> first{true};
+        std::promise<void> entered;
+        std::promise<void> resume;
+    };
+    // The hook owns the gate, since the teardown sends statuses after this body ends.
+    const auto gate = std::make_shared<Gate>();
+    this->ctx->on_set_status = [gate] {
+        if (!gate->first.exchange(false)) return;
+        gate->entered.set_value();
+        gate->resume.get_future().wait();
+    };
+    this->writer->open_errors = {x::errors::Error(x::errors::VALIDATION, "refused")};
+    this->held->release();
+    this->exec("start", "start");
+    gate->entered.get_future().wait();
+    auto stopped = std::async(std::launch::async, [this] {
+        this->exec("stop", "stop");
+    });
+    gate->resume.set_value();
+    stopped.get();
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_EQ(this->answers("start").front().description, "refused");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+}
+
 /// @brief it should run the program when the Core is unreachable at the start.
 TEST_P(ArcWriterOpen, StartsWhileTheCoreIsUnreachable) {
     this->writer->open_errors = std::vector(10000, freighter::UNREACHABLE);
@@ -4190,6 +4248,25 @@ TEST_P(ArcWriterOpen, AnswersOnceWhenTheWriterReopens) {
     EXPECT_EQ(this->answers("start").size(), 1);
     EXPECT_FALSE(this->ctx->snapshot().back().details.running);
 }
+
+/// @brief runs only the program that reads a channel.
+class ArcWriterOpenInput : public ArcWriterOpen {};
+
+/// @brief it should give the program the input that arrives while the writer opens.
+TEST_P(ArcWriterOpenInput, KeepsInputUntilTheProgramRuns) {
+    this->frames->emplace_back(this->in.key, x::telem::Series(std::uint8_t(7)));
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->held->release();
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(this->writer->writes->snapshot(), [this](const auto &fr) {
+            return fr.contains(this->echo.key) &&
+                   fr.template at<std::uint8_t>(this->echo.key, 0) == 7;
+        })
+    );
+}
+
+INSTANTIATE_TEST_SUITE_P(Programs, ArcWriterOpenInput, ::testing::Values(true));
 
 INSTANTIATE_TEST_SUITE_P(
     Programs,
