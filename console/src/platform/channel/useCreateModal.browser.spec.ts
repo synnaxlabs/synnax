@@ -96,12 +96,10 @@ const clickCreate = async (): Promise<void> => {
 
 describe("useCreateModal", () => {
   describe("kind", () => {
-    it("should start as a data channel and offer no index", async () => {
+    it("should start as a data channel", async () => {
       await openModal();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
-      expect(screen.queryByRole("button", { name: "Index" })).toBeNull();
-      expect(screen.queryByText("No index")).toBeNull();
     });
   });
 

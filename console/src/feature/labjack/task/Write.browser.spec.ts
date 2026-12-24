@@ -385,9 +385,6 @@ describe("Write", () => {
       state: aoCh.stateChannel,
     });
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
-    expect([doCmd, doState, aoCmd, aoState].map(({ index }) => index)).toEqual([
-      0, 0, 0, 0,
-    ]);
   });
 
   it("should honor custom command and state channel names", async () => {

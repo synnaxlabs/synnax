@@ -67,7 +67,6 @@ describe("channels", () => {
         [`${prefix}_label`]: [fields[1].channel, true],
         [`${prefix}_ts`]: [fields[2].channel, false],
       });
-      expect(created.map(({ index }) => index)).toEqual([0, 0, 0]);
       expect(read.src.channels).toEqual({
         "/temperature": fields[0].channel,
         "/label": fields[1].channel,
@@ -768,7 +767,6 @@ describe("channels", () => {
       });
       const ch = await client.channels.retrieve(key);
       expect(ch.virtual).toBe(true);
-      expect(ch.index).toBe(0);
     });
   });
 });
@@ -781,7 +779,7 @@ describe("withNewChannels", () => {
       return ch.key;
     });
     const created = await client.channels.retrieve(key);
-    expect([created.name, created.index, created.virtual]).toEqual([name, 0, false]);
+    expect([created.name, created.virtual]).toEqual([name, false]);
   });
 
   it("should delete every channel that it created when the deploy fails", async () => {

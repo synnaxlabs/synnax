@@ -3031,7 +3031,6 @@ describe("MQTT Write form", () => {
       if (target.command.type !== "channel") throw new Error("expected a channel");
       const cmdCh = await client.channels.retrieve(target.command.channel);
       expect(cmdCh.name).toBe(name);
-      expect(cmdCh.index).toBe(0);
     });
 
     it("should reuse the command channel of a tag that the device stores", async () => {

@@ -1064,7 +1064,7 @@ describe("Read", () => {
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should give the old time field a data channel with no index when it reads again", async () => {
+  it("should give the old time field a data channel when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
