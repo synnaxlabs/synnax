@@ -398,12 +398,13 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			}
 		}
 
-		kept := BeAssignableToTypeOf(graph.Graph{})
-
+		// A graph that becomes the text raw has an empty kept. Another one stays, for
+		// the
+		// reason kept.
 		DescribeTable("Should make of it what the upgrade made of the stored one", func(
 			ctx SpecContext,
 			build func() graph.Graph,
-			want OmegaMatcher,
+			raw, kept string,
 		) {
 			// The step takes the keys that n issued after its first open for unissued.
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
@@ -413,7 +414,15 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			)
 			l := upgrade(ctx)
 			upgraded := programOf(ctx, stored)
-			Expect(upgraded).To(want)
+			if kept == "" {
+				Expect(upgraded).To(ContainSubstring(raw))
+			} else {
+				Expect(upgraded).To(BeAssignableToTypeOf(graph.Graph{}))
+				Expect(told(ctx, l, "text")).To(ContainElement(SatisfyAll(
+					HaveField("Message", "Kept as a graph"),
+					HaveField("Description", ContainSubstring(kept)),
+				)))
+			}
 			Expect(programOf(ctx, importGraph(ctx, l, g))).To(Equal(upgraded))
 			Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
 			// A second import of the file does the same.
@@ -422,21 +431,28 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		},
 			Entry("that names no time channel", func() graph.Graph {
 				return connect(node("on", ai0), node("write", ai1))
-			}, Equal("ai_0 -> ai_1\n")),
+			}, "ai_0 -> ai_1", ""),
 			Entry("with no text form", func() graph.Graph {
-				to := node("set_authority", ai1)
-				to["value"] = 50.0
-				return connect(node("on", ai0), to)
-			}, kept),
+				g := connect(node("on", ai0), msgpack.EncodedJSON{"type": "ge"})
+				g.Edges[0].Target.Param = ir.LHSInputParam
+				g.Nodes = append(g.Nodes, graph.Node{Key: "bound"})
+				g.Inputs["bound"] = node("on", ai1)
+				g.Edges = append(g.Edges, graph.Edge{
+					Key:    "bound",
+					Source: ir.Handle{Node: "bound", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "to", Param: ir.RHSInputParam},
+				})
+				return g
+			}, "", "edges feed 2 params of node to"),
 			Entry("that does not compile", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", ai0))
-			}, kept),
+			}, "", "i64 ns is not compatible with f32"),
 			Entry("that reads the time channel", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", stampIn))
-			}, ContainSubstring("time.of(ai_1) -> stamp_in")),
+			}, "time.of(ai_1) -> stamp_in", ""),
 			Entry("that writes marks", func() graph.Graph {
 				return connect(node("on", stampIn), node("write", daqTime))
-			}, ContainSubstring("stamp_in -> daq_time_extra")),
+			}, "stamp_in -> daq_time_extra", ""),
 			Entry("with a level for the time channel", func() graph.Graph {
 				to := node("set_authority", daqTime)
 				to["value"] = 50.0
@@ -449,7 +465,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 					Target: ir.Handle{Node: "data", Param: ir.DefaultInputParam},
 				})
 				return g
-			}, kept),
+			}, "", "does not compile"),
 		)
 
 		It("Should keep a graph of a channel that the Core does not have", func(
