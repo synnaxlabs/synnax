@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -70,9 +71,16 @@ func (c Client) Try(path string, body any) (int, []byte) {
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
+	return MustSucceed2(send(req))
+}
+
+func send(req *http.Request) (status int, body []byte, err error) {
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	res, err := client.Do(req)
-	Expect(err).ToNot(HaveOccurred())
-	defer func() { Expect(res.Body.Close()).To(Succeed()) }()
-	return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { err = errors.Combine(err, res.Body.Close()) }()
+	body, err = io.ReadAll(res.Body)
+	return res.StatusCode, body, err
 }

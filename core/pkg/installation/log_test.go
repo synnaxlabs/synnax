@@ -35,8 +35,8 @@ var _ = Describe("Log", func() {
 		})
 		put := func(name, text string) {
 			GinkgoHelper()
-			Expect(os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)).
-				To(Succeed())
+			root := MustOpen(os.OpenRoot(dir))
+			Expect(root.WriteFile(name, []byte(text), 0o600)).To(Succeed())
 		}
 		compress := func(text string) string {
 			GinkgoHelper()

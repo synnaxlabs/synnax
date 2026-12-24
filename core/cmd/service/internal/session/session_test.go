@@ -216,9 +216,9 @@ var _ = Describe("Run", func() {
 			))
 			stop()
 			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
-			Expect(os.ReadFile(filepath.Join(state, "core.json"))).
+			Expect(os.ReadFile(filepath.Clean(filepath.Join(state, "core.json")))).
 				ToNot(ContainSubstring(secret))
-			log, err := os.ReadFile(path)
+			log, err := os.ReadFile(filepath.Clean(path))
 			// The Core has no log yet when it cannot read the config file.
 			Expect(errors.Skip(err, os.ErrNotExist)).To(Succeed())
 			Expect(string(log)).ToNot(ContainSubstring(secret))

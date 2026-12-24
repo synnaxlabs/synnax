@@ -24,13 +24,17 @@ func answerData(*cobra.Command, func() ([]byte, error)) {}
 
 // giveToCaller makes the user behind sudo the owner of f, so they can share it.
 func giveToCaller(f *os.File) error {
-	user, err := strconv.Atoi(os.Getenv("SUDO_UID"))
-	if err != nil || os.Geteuid() != 0 {
+	uid, gid := os.Getenv("SUDO_UID"), os.Getenv("SUDO_GID")
+	if os.Geteuid() != 0 || uid == "" || gid == "" {
 		return nil
 	}
-	group, err := strconv.Atoi(os.Getenv("SUDO_GID"))
+	user, err := strconv.Atoi(uid)
 	if err != nil {
-		return nil
+		return err
+	}
+	group, err := strconv.Atoi(gid)
+	if err != nil {
+		return err
 	}
 	return f.Chown(user, group)
 }

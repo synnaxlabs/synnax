@@ -78,12 +78,12 @@ var _ = Describe("Current", func() {
 	DescribeTable("Restart",
 		func(policy string, restarts bool) {
 			unit(os.Getpid(), policy)
-			err := MustSucceed(service.Current()).CheckRestart()
+			current := MustSucceed(service.Current())
 			if restarts {
-				Expect(err).To(Succeed())
+				Expect(current.CheckRestart()).To(Succeed())
 				return
 			}
-			Expect(err).To(And(
+			Expect(current.CheckRestart()).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("Restart="+policy)),
 			))
@@ -121,7 +121,10 @@ var _ = Describe("Current", func() {
 			Expect(execute(path)).To(Succeed())
 			var files zip.Files
 			Expect(
-				zip.Codec.Decode(MustSucceed(os.ReadFile(path)), &files),
+				zip.Codec.Decode(
+					MustSucceed(os.ReadFile(filepath.Clean(path))),
+					&files,
+				),
 			).To(Succeed())
 			Expect(files).To(HaveKeyWithValue(
 				"logs/synnax.log", []byte("the Core started\n"),
