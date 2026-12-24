@@ -358,9 +358,10 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 // importer may not retrieve a channel of the graph or a folder above it, a stays as it
 // is, with a warning that names no channel. It returns a failed read as it is.
 func (p importPass) convertGraph(ctx context.Context, a *arc.Arc) error {
-	var used []channel.Key
-	for _, in := range p.arcs.NodeInputs(a.Base().Source) {
-		used = append(used, in.Channel)
+	inputs := p.arcs.NodeInputs(a.Base().Source)
+	used := make([]channel.Key, len(inputs))
+	for i, in := range inputs {
+		used[i] = in.Channel
 	}
 	paths, err := p.channels.LinkPaths(ctx, p.tx, p.readable, used...)
 	if err != nil {
