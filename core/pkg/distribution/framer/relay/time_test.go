@@ -351,10 +351,11 @@ var _ = Describe("Time", func() {
 			Eventually(res.Outlet()).Should(Receive())
 			written := func(stamps ...telem.TimeStamp) frame.Frame {
 				values := telem.NewSeriesV(make([]int64, len(stamps))...)
-				values.Clock = uint32(repeatClock)
+				times := telem.NewSeriesSecondsTSV(stamps...)
+				values.Clock, times.Clock = uint32(repeatClock), uint32(repeatClock)
 				return frame.NewMulti(
 					channel.Keys{repeatData, repeatClock},
-					[]telem.Series{values, telem.NewSeriesSecondsTSV(stamps...)},
+					[]telem.Series{values, times},
 				)
 			}
 			writes.Inlet() <- relay.Response{
