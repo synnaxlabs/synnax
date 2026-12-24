@@ -1050,6 +1050,16 @@ describe("log/aether/Log", () => {
         value: matches.includes(i) ? `err ${i}` : `ok ${i}`,
       }));
 
+    it.each([
+      { name: "no text", search: { text: "" } },
+      { name: "an invalid regex", search: { text: "(", mode: "regex" as const } },
+    ])("should not pause a log whose search has $name", ({ search }) => {
+      const { leaf } = setup(lines(1_000, [150]), REGION_500, { ...SEARCH, search });
+      leaf.jump("previous");
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
     it("should move the view to the newest match before it", () => {
       const { leaf } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
       leaf.jump("previous");
