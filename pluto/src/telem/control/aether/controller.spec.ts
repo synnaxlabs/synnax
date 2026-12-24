@@ -10,6 +10,7 @@
 import {
   type channel,
   framer,
+  schematic,
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
@@ -23,7 +24,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed } from "@synnaxlabs/freighter";
-import { DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -36,6 +37,7 @@ const client = createTestClient();
 
 const CONTROLLER_KEY = "controller-1";
 const CONTROLLER_NAME = "Valve Controller";
+const SOURCE = schematic.resourceID(uuid.create());
 const POLL = { timeout: 5000 };
 // Each test creates channels, connects a client, and takes control, so the default
 // per-test budget is too small.
@@ -276,14 +278,17 @@ describe("control/aether/Controller", SUITE, () => {
     expect(controller.state.status).toBeUndefined();
   });
 
-  it("should take control as a person", async () => {
+  it("should name its source and learn the key of its subject", async () => {
     const ch = await createStored();
-    const { controller } = await setup([ch.key]);
+    const { controller, setState } = await setup([ch.key]);
+    setState({ source: SOURCE });
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
     const [state] = await client.control.retrieve([ch.key]);
-    expect(state.subject).toMatchObject({ key: controller.key, person: true });
+    expect(state.subject).toMatchObject({ name: CONTROLLER_NAME, source: SOURCE });
+    // Without the source, only the key can tell that the subject is its own.
+    expect(controller.holds({ ...state.subject, source: undefined })).toBe(true);
   });
 
   it("should open a single writer when acquire is called twice", async () => {
@@ -734,7 +739,7 @@ describe("control/aether/Controller", SUITE, () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "arc", name: "Arc" },
+        controlSubject: { name: "Arc" },
         authorities: 255,
       });
       openWriters.push(w);
@@ -765,7 +770,7 @@ describe("control/aether/Controller", SUITE, () => {
       /** The authority of the controller on a channel, or null when it holds none. */
       const authorityOn = async ({ key }: channel.Channel): Promise<number | null> => {
         const states = await client.control.retrieve({ keys: [key] });
-        const state = states.find(({ subject }) => subject.key === controller.key);
+        const state = states.find(({ subject }) => controller.holds(subject));
         return state?.authority ?? null;
       };
       return { ...mounted, a, b, command, authorityOn };
@@ -776,7 +781,7 @@ describe("control/aether/Controller", SUITE, () => {
         await client.openWriter({
           start: TimeStamp.now(),
           channels: [key],
-          controlSubject: { key: "arc", name: "Arc" },
+          controlSubject: { name: "Arc" },
           authorities: authority,
         }),
       );

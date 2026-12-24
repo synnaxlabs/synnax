@@ -123,7 +123,7 @@ var _ = Describe("FramerCodec", func() {
 				Command: apiframer.WriterCommandOpen,
 				Config: apiframer.WriterConfig{
 					Keys:           keys,
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			}
 			msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
@@ -298,7 +298,7 @@ var _ = Describe("FramerCodec", func() {
 				Command: apiframer.WriterCommandOpen,
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{ch.Key()},
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			})
 			Eventually(received).Should(Receive(BeNil()))
@@ -1016,7 +1016,7 @@ var _ = Describe("FramerCodec", func() {
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{1},
 						Authorities:    []uint32{255},
-						ControlSubject: testSubject,
+						ControlSubject: testWriter,
 					},
 				}
 				msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}

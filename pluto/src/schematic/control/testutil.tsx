@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
+import type { control as xControl } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 
@@ -20,13 +21,13 @@ import { Diagram } from "@/vis/diagram";
 /** SELF is the subject key that a test gives to the schematic itself. */
 export const SELF = "self";
 
-export interface Held {
+export interface Held extends Partial<
+  Pick<xControl.Subject, "name" | "source" | "owner">
+> {
   channel: channel.Key;
   /** key is the subject. Use {@link SELF} for the schematic itself. */
   key: string;
   authority?: number;
-  person?: boolean;
-  name?: string;
 }
 
 export interface TestControl {
@@ -46,7 +47,6 @@ export interface TestControl {
 export const createControl = (): TestControl => {
   const takes: control.Take[] = [];
   const returns: channel.Key[][] = [];
-  let self = "";
   let held: Held[] = [];
   let publish = (): void => {};
 
@@ -61,10 +61,6 @@ export const createControl = (): TestControl => {
   {
     override schema = control.controllerStateZ;
     override methods = control.controllerMethodsZ;
-
-    override afterUpdate(): void {
-      self = this.key;
-    }
 
     acquire(): void {}
     release(): void {}
@@ -86,11 +82,12 @@ export const createControl = (): TestControl => {
 
     private publish(): void {
       const states = held.map(
-        ({ channel: resource, key, authority = 100, person = false, name = key }) => ({
+        ({ channel: resource, key, authority = 100, name = key, source, owner }) => ({
           resource,
           authority,
-          subject: { key: key === SELF ? self : key, name, person, group: 0 },
+          subject: { key, name, source, owner, group: 0 },
           subjectColor: "#E9A23B",
+          mine: key === SELF,
         }),
       );
       this.setState((prev) => ({

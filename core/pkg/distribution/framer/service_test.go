@@ -197,7 +197,11 @@ var _ = Describe("Service", func() {
 			a    = channel.NewKey(1, 1)
 			b    = channel.NewKey(1, 2)
 			keys = channel.Keys{a, b}
-			low  = control.Subject{Key: "low", Name: "Low", Person: true}
+			low  = control.Subject{
+				Key: "low", Name: "Low", Group: 3,
+				Source: &control.Reference{Type: "schematic", Key: "1"},
+				Owner:  &control.Reference{Type: "user", Key: "2"},
+			}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
 		BeforeEach(func() {

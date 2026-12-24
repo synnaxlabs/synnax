@@ -14,7 +14,6 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
-from uuid import uuid4
 
 from pydantic import BaseModel
 
@@ -38,7 +37,7 @@ from synnax.framer.codec import (
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
-from x.control import Authority, CrudeAuthority
+from x.control import Authority, CrudeAuthority, WriterSubject
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -66,15 +65,6 @@ CrudeWriterMode: TypeAlias = (
     | Literal["stream"]
     | int
 )
-
-
-class WriterSubject(BaseModel):
-    """The control subject that a writer opens with. The Core names a subject that has
-    no name after the user or API key that the client logged in with."""
-
-    key: str
-    name: str = ""
-    group: int = 0
 
 
 class WriterConfig(BaseModel):
@@ -180,7 +170,7 @@ def open_config(
     control subject.
     """
     return WriterConfig(
-        control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
+        control_subject=WriterSubject(name=name, group=group),
         keys=adapter.keys,
         start=None if start is None else Timestamp(start),
         authorities=normalize(authorities),

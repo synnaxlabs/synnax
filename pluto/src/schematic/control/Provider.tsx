@@ -22,9 +22,10 @@ import {
 
 import { Aether } from "@/aether";
 import { Channel } from "@/channel";
-import { EMPTY, type Snapshot, Store } from "@/schematic/control/store";
+import { EMPTY, type Snapshot, Store, userKeysOf } from "@/schematic/control/store";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
+import { User } from "@/user";
 
 const Context = createContext<Store | null>(null);
 Context.displayName = "Schematic.ControlContext";
@@ -54,7 +55,7 @@ const NO_COLORS: Record<string, color.Color> = {};
 export interface ProviderProps extends PropsWithChildren {
   /** authority is what the schematic commands a free part with. */
   authority: xControl.Authority;
-  /** colors holds the colors that a person picked, by the key of the holder. */
+  /** colors holds the colors that a person picked, by the color key of the holder. */
   colors?: Record<string, color.Color>;
 }
 
@@ -68,7 +69,7 @@ export const Provider = ({
   children,
 }: ProviderProps): ReactElement => {
   const [store] = useState(() => new Store());
-  const { key, needsControlOf, status } = Control.useContext();
+  const { needsControlOf, status } = Control.useContext();
   const [, { states }, setState] = Aether.use({
     type: control.States.TYPE,
     schema: control.statesZ,
@@ -77,9 +78,14 @@ export const Provider = ({
   useEffect(() => {
     setState((prev) => ({ ...prev, needsControlOf, colors }));
   }, [needsControlOf, colors, setState]);
+  const userKeys = userKeysOf(states);
+  const { data: users } = User.useResultMultiple(
+    userKeys.length === 0 ? null : { keys: userKeys },
+  );
   useLayoutEffect(() => {
-    store.update({ self: key, authority, picked: colors }, states);
-  }, [store, key, authority, colors, states]);
+    const names = new Map(users?.map(({ key, name }) => [key, name]));
+    store.update({ authority, picked: colors, users: names }, states);
+  }, [store, authority, colors, users, states]);
   const { data: channels } = Channel.useResultMultiple(
     needsControlOf.length === 0 ? null : { where: { key: { in: needsControlOf } } },
   );

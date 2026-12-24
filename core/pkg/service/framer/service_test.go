@@ -25,8 +25,10 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -252,7 +254,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := createStored(ctx)
-			s, picked := MustSucceed2(framerSvc.NewTimedStreamWriter(
+			s, opened := MustSucceed2(framerSvc.NewTimedStreamWriter(
 				ctx,
 				framer.WriterConfig{
 					Start:          telem.SecondTS,
@@ -260,8 +262,9 @@ var _ = Describe("Service", func() {
 					ControlSubject: testSubject,
 				},
 			))
-			Expect(picked).To(HaveKeyWithValue(ch.Key(), Not(BeZero())))
-			Expect(picked).To(HaveLen(1))
+			Expect(opened.Clocks).To(HaveKeyWithValue(ch.Key(), Not(BeZero())))
+			Expect(opened.Clocks).To(HaveLen(1))
+			Expect(opened.SubjectKey).ToNot(BeEmpty())
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
@@ -279,6 +282,15 @@ var _ = Describe("Service", func() {
 				},
 				ControlSubject: testSubject,
 			})).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("SubjectReference", func() {
+		It("Should point at the type and the key of the resource", func() {
+			id := resource.ID{Type: resource.TypeSchematic, Key: "7f0c"}
+			Expect(framer.SubjectReference(id)).To(
+				Equal(&control.Reference{Type: "schematic", Key: "7f0c"}),
+			)
 		})
 	})
 

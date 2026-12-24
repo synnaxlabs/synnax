@@ -1,0 +1,152 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, type framer, schematic } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  newStoredChannel,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
+import { DataType, TimeStamp, uuid } from "@synnaxlabs/x";
+import { renderHook } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
+import { afterEach, assert, describe, expect, it } from "vitest";
+
+import { Aether } from "@/aether";
+import type { aether } from "@/aether/aether";
+import { Provider, usePart, useSnapshot } from "@/schematic/control/Provider";
+import type { Holder } from "@/schematic/control/store";
+import { synnax } from "@/synnax/aether";
+import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+
+const client = createTestClient();
+const POLL = { timeout: 5000 };
+
+/** Connects the worker to the Core. The test wrapper connects only the UI thread. */
+const WorkerClient = ({ children }: PropsWithChildren): ReactElement => {
+  const { path } = Aether.useLifecycle({
+    type: synnax.Provider.TYPE,
+    schema: synnax.Provider.stateZ,
+    initialState: { props: testClientParams() },
+  });
+  return <Aether.Composite path={path}>{children}</Aether.Composite>;
+};
+
+describe("schematic/control/Provider", { timeout: 30_000 }, () => {
+  const writers: framer.Writer[] = [];
+  afterEach(async () => {
+    await Promise.all(writers.splice(0).map(async (w) => await w.close()));
+  });
+
+  const source = schematic.resourceID(uuid.create());
+
+  /** Takes a channel for another window of the same schematic. */
+  const holdElsewhere = async (key: channel.Key): Promise<string> => {
+    const writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: [key],
+      controlSubject: { name: "Engine (other window)", source },
+      authorities: 200,
+    });
+    writers.push(writer);
+    return writer.subjectKey;
+  };
+
+  interface Mounted {
+    controller: control.Controller;
+    holder: () => Holder | null;
+  }
+
+  /** Mounts a schematic with one symbol that commands the channel. */
+  const mount = async (
+    ch: channel.Channel,
+    openWriter?: control.OpenWriter,
+  ): Promise<Mounted> => {
+    const controllers: control.Controller[] = [];
+    class TestController extends control.Controller {
+      constructor(props: aether.ComponentConstructorProps) {
+        super(props, openWriter);
+        controllers.push(this);
+      }
+    }
+    const Synnax = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: {
+        ...control.REGISTRY,
+        [control.Controller.TYPE]: TestController,
+      },
+      telemFactories: [],
+    });
+    const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <Synnax>
+        <WorkerClient>
+          <Control.Colors>
+            <Control.Controller name="Engine" source={source} authority={1}>
+              <Provider authority={1}>{children}</Provider>
+            </Control.Controller>
+          </Control.Colors>
+        </WorkerClient>
+      </Synnax>
+    );
+    const { result } = renderHook(
+      () => {
+        usePart("valve", "XV-1", [ch.key]);
+        return useSnapshot("valve");
+      },
+      { wrapper },
+    );
+    await expect.poll(() => controllers, POLL).toHaveLength(1);
+    const [controller] = controllers;
+    assert(controller.client != null);
+    // No transfer after this point is missed.
+    await controller.client.connect();
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    return { controller, holder: () => result.current.holder };
+  };
+
+  it("should name another window by its user, and not count it as its own", async () => {
+    const ch = await newStoredChannel(client, DataType.FLOAT32);
+    const { holder } = await mount(ch);
+    const key = await holdElsewhere(ch.key);
+    const { name } = await client.users.current.retrieve();
+    await expect
+      .poll(holder, POLL)
+      .toMatchObject({ key, name, person: true, mine: false });
+  });
+
+  // The control state can name the new writer before the reply to its open does.
+  it("should count a holder with its source as its own only while it opens", async () => {
+    const ch = await newStoredChannel(client, DataType.FLOAT32);
+    const { promise: gate, resolve: finishOpen } = Promise.withResolvers<void>();
+    const { controller, holder } = await mount(ch, async (c, config) => {
+      const writer = await c.openWriter(config);
+      await gate;
+      return writer;
+    });
+    controller.acquire();
+    await expect.poll(holder, POLL).toMatchObject({ mine: true });
+    expect(controller.state.status).toBeUndefined();
+    const key = await holdElsewhere(ch.key);
+    await expect.poll(holder, POLL).toMatchObject({ key, mine: true });
+    finishOpen();
+    await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
+  });
+
+  it("should count its own writer as its own after it opens", async () => {
+    const ch = await newStoredChannel(client, DataType.FLOAT32);
+    const { controller, holder } = await mount(ch);
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    await expect.poll(holder, POLL).toMatchObject({ mine: true });
+    controller.release();
+    await expect.poll(holder, POLL).toBeNull();
+  });
+});

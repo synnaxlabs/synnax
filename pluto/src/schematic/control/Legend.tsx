@@ -152,7 +152,7 @@ export interface LegendProps extends Omit<
 > {
   position?: sticky.XY;
   onPositionChange?: (position: sticky.XY) => void;
-  /** colors holds the colors that a person picked, by the key of the holder. */
+  /** colors holds the colors that a person picked, by the color key of the holder. */
   colors?: Record<string, color.Color>;
   onColorsChange?: (colors: Record<string, color.Color>) => void;
 }
@@ -189,13 +189,13 @@ export const Legend = ({
       empty
     >
       {groups.map((group) => {
-        const { key, absolute } = group.holder;
+        const { key, colorKey, absolute } = group.holder;
         return (
           <Entry
             key={`${key} ${absolute}`}
             group={group}
-            color={colors[key]}
-            onColorChange={(picked) => handleColorChange(key, picked)}
+            color={colors[colorKey]}
+            onColorChange={(picked) => handleColorChange(colorKey, picked)}
             onPickerVisibleChange={setPickerVisible}
           />
         );

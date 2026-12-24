@@ -99,9 +99,14 @@ describe("schematic/control/Icon", () => {
     it.each<[string, Held, string]>([
       ["an automation", PURGE, "Purge sequence has control. Click to take control."],
       [
-        "a person",
-        { ...PURGE, name: "Schematic (Maya)", person: true },
-        "Maya has control. Click to take control.",
+        "a schematic whose user is not known",
+        {
+          ...PURGE,
+          name: "Engine (maya)",
+          source: { type: "schematic", key: "engine" },
+          owner: { type: "user", key: "maya" },
+        },
+        "Engine (maya) has control. Click to take control.",
       ],
       [
         "this schematic",

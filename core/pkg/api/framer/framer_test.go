@@ -93,7 +93,7 @@ var _ = Describe("Framer", func() {
 				apiframer.WriterRequest,
 				apiframer.WriterResponse,
 			]{request: apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "gone", Name: "gone"},
+				ControlSubject: control.WriterSubject{Name: "gone"},
 				Keys:           keys,
 				Start:          telem.SecondTS,
 				Authorities:    []uint32{uint32(control.AuthorityAbsolute)},
@@ -768,7 +768,7 @@ var _ = Describe("Framer", func() {
 			Expect(client.Send(apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{ch.Key()},
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
 			Expect(apiSvc.Write(rootCtx(ctx), server)).To(MatchError(fmt.Sprintf(
@@ -784,7 +784,7 @@ var _ = Describe("Framer", func() {
 				Expect(client.Send(apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{distchannel.NewKey(1, 999999)},
-						ControlSubject: testSubject,
+						ControlSubject: testWriter,
 					},
 				})).To(Succeed())
 				Expect(
@@ -824,7 +824,7 @@ var _ = Describe("Framer", func() {
 			Expect(client.Send(apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{c.Key()},
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
 			Expect(client.Receive()).
@@ -935,7 +935,7 @@ var _ = Describe("Framer", func() {
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{data.Key()},
 					Start:          telem.SecondTS,
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			})).To(Succeed())
 			clock := openedClock(client)
@@ -970,7 +970,7 @@ var _ = Describe("Framer", func() {
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{data.Key()},
 					Start:          telem.SecondTS,
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 					SkipsLate:      true,
 				},
 			})).To(Succeed())
@@ -1040,7 +1040,7 @@ var _ = Describe("Framer", func() {
 			done := make(chan error, 1)
 			go func() { done <- validating.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "lengths"},
+				ControlSubject: control.WriterSubject{Name: "lengths"},
 				Keys:           channel.Keys{data.Key()},
 				Start:          telem.SecondTS,
 			}})).To(Succeed())
@@ -1079,7 +1079,7 @@ var _ = Describe("Framer", func() {
 			done := make(chan error, 1)
 			go func() { done <- validating.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "no time"},
+				ControlSubject: control.WriterSubject{Name: "no time"},
 				Keys:           channel.Keys{data.Key()},
 				Start:          telem.SecondTS,
 			}})).To(Succeed())
@@ -1101,6 +1101,71 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).
 				Should(Receive(MatchError(validate.ErrValidation)))
 		})
+
+		It("Should reply with the key of a subject that names the login", func(
+			ctx SpecContext,
+		) {
+			data := createStored(ctx, telem.Float32T)
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+			source := control.Reference{Type: "schematic", Key: uuid.New().String()}
+			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
+				ControlSubject: control.WriterSubject{
+					Name:   "Engine (ana)",
+					Group:  3,
+					Source: &source,
+				},
+				Keys:  channel.Keys{data.Key()},
+				Start: telem.SecondTS,
+			}})).To(Succeed())
+			opened := MustSucceed(client.Receive())
+			Expect(opened.Command).To(Equal(svcframer.WriterCommandOpen))
+			MustSucceed(uuid.Parse(opened.SubjectKey))
+			states := dist.Framer.ControlStates()
+			Expect(states).To(ContainElement(SatisfyAll(
+				HaveField("Resource", data.Key()),
+				HaveField("Subject", control.Subject{
+					Key:    opened.SubjectKey,
+					Name:   "Engine (ana)",
+					Group:  3,
+					Source: &source,
+					Owner:  svcframer.SubjectReference(root.ResourceID()),
+				}),
+			)))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+		})
+
+		DescribeTable("Should refuse a source that names no resource",
+			func(ctx SpecContext, source control.Reference, path, message string) {
+				data := createStored(ctx, telem.Float32T)
+				client, server := newStreams(ctx)
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						ControlSubject: control.WriterSubject{Source: &source},
+						Keys:           channel.Keys{data.Key()},
+					},
+				})).To(Succeed())
+				Expect(apiSvc.Write(rootCtx(ctx), server)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("control_subject.source."+path)),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry(
+				"with an unknown type",
+				control.Reference{Type: "clipboard", Key: "1"},
+				"type",
+				"invalid type: clipboard",
+			),
+			Entry(
+				"with no key",
+				control.Reference{Type: "schematic"},
+				"key",
+				"required",
+			),
+		)
 
 		DescribeTable(
 			"Should name a channel in a write error only when the subject can read it",
@@ -1129,7 +1194,7 @@ var _ = Describe("Framer", func() {
 				go func() { done <- apiSvc.Write(subject, server) }()
 				Expect(client.Send(apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
-						ControlSubject: control.Subject{Key: "hidden"},
+						ControlSubject: control.WriterSubject{Name: "hidden"},
 						Keys:           keys,
 						Start:          telem.SecondTS,
 					},
@@ -1265,7 +1330,7 @@ var _ = Describe("Framer", func() {
 						}()
 						Expect(client.Send(apiframer.WriterRequest{
 							Config: apiframer.WriterConfig{
-								ControlSubject: control.Subject{Name: "clocks"},
+								ControlSubject: control.WriterSubject{Name: "clocks"},
 								Keys:           keys,
 								Start:          10 * telem.SecondTS,
 							},
@@ -1421,7 +1486,7 @@ var _ = Describe("Framer", func() {
 				}()
 				Expect(client.Send(apiframer.WriterRequest{
 					Config: apiframer.WriterConfig{
-						ControlSubject: control.Subject{Name: "arrival"},
+						ControlSubject: control.WriterSubject{Name: "arrival"},
 						Keys:           channel.Keys{data.Key()},
 						Start:          telem.SecondTS,
 						ArrivalTimed:   true,

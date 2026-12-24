@@ -21,7 +21,15 @@ import {
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { array, errors, id } from "@synnaxlabs/x";
+import {
+  array,
+  control as xcontrol,
+  deep,
+  type destructor,
+  errors,
+  id,
+  observe,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -36,6 +44,8 @@ export type Status = z.infer<typeof statusZ>;
 export const controllerStateZ = z.object({
   name: z.string(),
   authority: z.number().default(0),
+  // What the controller commands for, such as a schematic.
+  source: xcontrol.referenceZ.optional(),
   status: statusZ.optional(),
   needsControlOf: channel.keyZ.array().default([]),
   // Bars the controller from writing or taking control on its own. It gives up any
@@ -76,6 +86,8 @@ export type OpenWriter = (
 const defaultOpenWriter: OpenWriter = async (client, config) =>
   await client.openWriter(config);
 
+const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
+
 interface InternalState {
   client: Synnax | null;
   instrumentation: Instrumentation;
@@ -112,6 +124,11 @@ export class Controller
   private readonly registry = new Map<AetherControllerTelem, null>();
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
+  /**
+   * The key of the control subject of the newest writer. It outlives the writer, whose
+   * release can reach the control state later.
+   */
+  private subjectKey?: string;
   /** Why the last writer ended with no release. Its status is already shown. */
   private lostErr?: Error;
   private acquirePromise?: Promise<void>;
@@ -126,6 +143,8 @@ export class Controller
   private readonly wanted = new Map<channel.Key, control.Authority>();
   /** Set while the controller holds only the channels it took one by one. */
   private partial = false;
+  /** Notifies when {@link holds} can give another answer. */
+  private readonly holdsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
 
@@ -137,8 +156,18 @@ export class Controller
     this.openWriter = openWriter;
   }
 
+  /**
+   * Grabs the controller around the caller from the current Aether context.
+   *
+   * @throws {Error} if there is none.
+   */
+  static use(ctx: aether.Context): Controller {
+    return ctx.get(CONTEXT_KEY);
+  }
+
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    ctx.set(CONTEXT_KEY, this);
     i.instrumentation = alamos.useInstrumentation(ctx);
     i.addStatus = status.useAdder(ctx);
     i.runAsync = status.useErrorHandler(ctx);
@@ -154,6 +183,22 @@ export class Controller
 
   override afterDelete(): void {
     this.release();
+  }
+
+  /**
+   * @returns true when the subject is the writer of this controller. The control state
+   * can name a new writer before the reply to its open brings its key, so while one
+   * opens, any subject with the source of this controller counts.
+   */
+  holds({ key, source }: control.Subject): boolean {
+    if (key === this.subjectKey) return true;
+    if (this.acquirePromise == null || source == null) return false;
+    return deep.equal(source, this.state.source);
+  }
+
+  /** Calls the handler when {@link holds} can give another answer. */
+  onHoldsChange(handler: () => void): destructor.Destructor {
+    return this.holdsObs.onChange(handler);
   }
 
   /**
@@ -238,7 +283,7 @@ export class Controller
     const states = await client.control.retrieve(channels);
     return states.filter(
       ({ subject, authority }) =>
-        subject.key !== this.key && authority > control.ZERO_AUTHORITY,
+        !this.holds(subject) && authority > control.ZERO_AUTHORITY,
     );
   }
 
@@ -340,6 +385,7 @@ export class Controller
     } finally {
       this.acquirePromise = undefined;
       this.acquireExplicit = false;
+      this.holdsObs.notify();
     }
   }
 
@@ -382,11 +428,12 @@ export class Controller
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
-        controlSubject: { key: this.key, name: this.state.name, person: true },
+        controlSubject: { name: this.state.name, source: this.state.source },
         authorities: needsControlOf.map((key) => this.authorityOf(key)),
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       this.writer = writer;
+      this.subjectKey = writer.subjectKey;
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)

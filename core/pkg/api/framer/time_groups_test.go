@@ -135,7 +135,7 @@ var _ = Describe("Writer time groups", func() {
 		if cfg.Start.IsZero() && !cfg.ArrivalTimed {
 			cfg.Start = 10 * telem.SecondTS
 		}
-		cfg.ControlSubject = control.Subject{Name: "time groups"}
+		cfg.ControlSubject = control.WriterSubject{Name: "time groups"}
 		Expect(client.Send(apiframer.WriterRequest{Config: cfg})).To(Succeed())
 		return client, done
 	}

@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -110,7 +111,7 @@ var _ = Describe("Writer", func() {
 			)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			ControlSubject: control.Subject{Key: "live", Name: "Live"},
+			ControlSubject: control.Subject{Name: "Live"},
 			Keys:           keys[:1],
 			Start:          10 * telem.SecondTS,
 			Sync:           new(true),
@@ -132,7 +133,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot write to time range")),
-			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
+			MatchError(MatchRegexp("because writer \\[Live\\]<.+> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -163,6 +164,88 @@ var _ = Describe("Writer", func() {
 		write(11)
 		Expect(MustCommit(w)).To(Equal(11*telem.SecondTS + 1))
 		Expect(w.Close()).To(Succeed())
+	})
+
+	Describe("The key of the control subject", func() {
+		task := &control.Reference{Type: "task", Key: uuid.New().String()}
+		// open opens a writer that names source, and returns its subject key.
+		open := func(
+			ctx SpecContext,
+			key channel.Key,
+			mode writer.Mode,
+			source *control.Reference,
+		) (string, error) {
+			GinkgoHelper()
+			s, opened, err := writerSvc.NewTimedStream(ctx, writer.Config{
+				ControlSubject: control.Subject{
+					Key:    "picked by the caller",
+					Name:   "rig",
+					Source: source,
+				},
+				Keys:  channel.Keys{key},
+				Start: 10 * telem.SecondTS,
+				Mode:  mode,
+			})
+			if err != nil {
+				return "", err
+			}
+			sCtx, cancel := signal.Isolated()
+			in, _ := confluencetestutil.Attach(s, 1)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				defer cancel()
+				in.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			})
+			return opened.SubjectKey, nil
+		}
+
+		DescribeTable("Should be new for each writer",
+			func(ctx SpecContext, mode writer.Mode, source *control.Reference) {
+				a := createStored(ctx, telem.Int64T).Key()
+				b := createStored(ctx, telem.Int64T).Key()
+				first := MustSucceed(open(ctx, a, mode, source))
+				second := MustSucceed(open(ctx, b, mode, source))
+				MustSucceed(uuid.Parse(first))
+				MustSucceed(uuid.Parse(second))
+				Expect(first).ToNot(Equal(second))
+				Expect(first).ToNot(Equal(task.Key))
+			},
+			Entry("with no source", writer.ModePersistStream, nil),
+			Entry(
+				"of a schematic",
+				writer.ModePersistStream,
+				&control.Reference{Type: "schematic", Key: uuid.New().String()},
+			),
+			Entry("of a task that only persists", writer.ModePersistOnly, task),
+		)
+
+		It("Should be the key of the task that opens the writer", func(
+			ctx SpecContext,
+		) {
+			a := createStored(ctx, telem.Int64T).Key()
+			b := createStored(ctx, telem.Int64T).Key()
+			Expect(open(ctx, a, writer.ModePersistStream, task)).To(Equal(task.Key))
+			Expect(open(ctx, b, writer.ModeStreamOnly, task)).To(Equal(task.Key))
+		})
+
+		It("Should refuse a second writer of a task on a channel", func(
+			ctx SpecContext,
+		) {
+			key := createStored(ctx, telem.Int64T).Key()
+			MustSucceed(open(ctx, key, writer.ModePersistStream, task))
+			Expect(open(ctx, key, writer.ModePersistStream, task)).Error().
+				To(MatchError(control.ErrSubjectTaken))
+		})
+
+		It("Should let two writers of a schematic open on a channel", func(
+			ctx SpecContext,
+		) {
+			key := createStored(ctx, telem.Int64T).Key()
+			sheet := &control.Reference{Type: "schematic", Key: uuid.New().String()}
+			MustSucceed(open(ctx, key, writer.ModePersistStream, sheet))
+			MustSucceed(open(ctx, key, writer.ModePersistStream, sheet))
+		})
 	})
 
 	DescribeTable("Should return ErrClosed when a canceled context ends the pipeline",
@@ -209,7 +292,7 @@ var _ = Describe("Writer", func() {
 			key := createStored(ctx, telem.Int64T).Key()
 			keys := channel.Keys{key}
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low", Name: "low"},
+				ControlSubject:   control.Subject{Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{1},
@@ -221,7 +304,7 @@ var _ = Describe("Writer", func() {
 				telem.NewSeriesV[int64](1),
 			}))).To(BeTrue())
 			holder := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject: control.Subject{Key: "high", Name: "high"},
+				ControlSubject: control.Subject{Name: "high"},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -456,12 +539,12 @@ var _ = Describe("Writer", func() {
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &free)
 			})).To(Succeed())
-			s, picked := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
+			s, opened := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{free.Key()},
 				Start:          10 * telem.SecondTS,
 			}))
-			Expect(picked).To(Equal(writer.PickedClocks{
+			Expect(opened.Clocks).To(Equal(writer.PickedClocks{
 				free.Key(): channel.Key(freeClock),
 			}))
 			sCtx, cancel := signal.Isolated()

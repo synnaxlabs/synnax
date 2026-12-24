@@ -145,7 +145,7 @@ Header header_of(const std::uint32_t channel) {
         .cluster = x::uuid::create(),
         .channels = {channel, channel + 1},
         .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .subject = {.name = "Writer", .group = 3},
         .task = x::uuid::create(),
         .rack = 5,
         .created = x::telem::Timestamp(42),
@@ -159,7 +159,7 @@ Header v1_header() {
         .cluster = uuid_of(0x01),
         .channels = {1, 2},
         .data_types = {x::telem::FLOAT32_T, x::telem::STRING_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .subject = {.name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 65537,
         .created = x::telem::Timestamp(1700000000000000000),
@@ -184,7 +184,6 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.cluster, expected.cluster);
     EXPECT_EQ(actual.channels, expected.channels);
     EXPECT_EQ(actual.data_types, expected.data_types);
-    EXPECT_EQ(actual.subject.key, expected.subject.key);
     EXPECT_EQ(actual.subject.name, expected.subject.name);
     EXPECT_EQ(actual.subject.group, expected.subject.group);
     EXPECT_EQ(actual.task, expected.task);
@@ -200,7 +199,7 @@ Header grouped_header() {
         .cluster = uuid_of(0x01),
         .channels = {1, 2, 3},
         .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .subject = {.name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 5,
         .created = x::telem::Timestamp(42),

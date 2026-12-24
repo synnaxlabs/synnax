@@ -561,9 +561,10 @@ struct WriterConfig {
     /// is empty, then all writes are executed with AUTHORITY_ABSOLUTE authority.
     std::vector<x::control::Authority> authorities;
 
-    /// @brief sets identifying information for the writer. The subject's key and
-    /// name will be used to identify the writer in control transfer scenarios.
-    x::control::Subject subject;
+    /// @brief says what opens the writer: a name, and the resource that it writes for
+    /// as source. Control states and transfers show both. The Core makes the key of the
+    /// subject.
+    x::control::WriterSubject subject;
 
     /// @brief sets whether the writer is configured to persist data, stream it, or
     /// both. Options are:

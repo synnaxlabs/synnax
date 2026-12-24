@@ -10,23 +10,35 @@
 import { color, control } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Config, EMPTY, Store } from "@/schematic/control/store";
+import { type Config, EMPTY, Store, userKeysOf } from "@/schematic/control/store";
 import type { control as aetherControl } from "@/telem/control/aether";
 
 const SELF = "schematic";
 const ORANGE = color.construct("#E9A23B");
-const CONFIG: Config = { self: SELF, authority: 1, picked: {} };
+const BLUE = color.construct("#20A4F3");
+const CONFIG: Config = {
+  authority: 1,
+  picked: {},
+  users: new Map([["u1", "Ada"]]),
+};
+/** What the subject of a schematic that a user has open says about itself. */
+const ADA = {
+  name: "Engine (ada)",
+  source: { type: "schematic", key: "engine" },
+  owner: { type: "user", key: "u1" },
+};
 
 const held = (
   resource: number,
   key: string,
   authority = 100,
-  subject: Partial<aetherControl.ColoredState["subject"]> = {},
-): aetherControl.ColoredState => ({
+  subject: Partial<aetherControl.HeldState["subject"]> = {},
+): aetherControl.HeldState => ({
   resource,
   authority,
-  subject: { key, name: key, group: 0, person: false, ...subject },
+  subject: { key, name: key, group: 0, ...subject },
   subjectColor: ORANGE,
+  mine: key === SELF,
 });
 
 describe("schematic/control/Store", () => {
@@ -47,6 +59,7 @@ describe("schematic/control/Store", () => {
       store.update(CONFIG, [held(1, "purge")]);
       expect(store.get("valve").holder).toEqual({
         key: "purge",
+        colorKey: "purge",
         name: "purge",
         person: false,
         mine: false,
@@ -56,15 +69,28 @@ describe("schematic/control/Store", () => {
       });
     });
 
-    it("should show a person by the name of the person", () => {
-      const subject = { name: "Engine (Ada)", person: true };
-      store.update(CONFIG, [held(1, "other", 1, subject)]);
+    it("should show another schematic as the user behind it", () => {
+      store.update(CONFIG, [held(1, "other", 1, ADA)]);
       expect(store.get("valve").holder).toMatchObject({ name: "Ada", person: true });
     });
 
-    it("should keep the full name of an automation with parentheses", () => {
-      store.update(CONFIG, [held(1, "purge", 1, { name: "Purge (rev 2)" })]);
-      expect(store.get("valve").holder?.name).toEqual("Purge (rev 2)");
+    it("should name a schematic by its subject while its user is not known", () => {
+      store.update({ ...CONFIG, users: new Map() }, [held(1, "other", 1, ADA)]);
+      const before = store.get("valve");
+      expect(before.holder).toMatchObject({ name: ADA.name, person: true });
+      store.update(CONFIG, [held(1, "other", 1, ADA)]);
+      const after = store.get("valve");
+      expect(after.holder?.name).toEqual("Ada");
+      expect(after.changes).toEqual(before.changes);
+    });
+
+    it.each([
+      ["a script", undefined],
+      ["a task", { type: "task", key: "281543696187393" }],
+    ])("should show %s of a user as an automation", (_, source) => {
+      const subject = { ...ADA, name: "Purge", source };
+      store.update(CONFIG, [held(1, "purge", 1, subject)]);
+      expect(store.get("valve").holder).toMatchObject({ name: "Purge", person: false });
     });
 
     it("should show a holder at zero authority as nobody", () => {
@@ -87,6 +113,15 @@ describe("schematic/control/Store", () => {
       expect(store.get("valve").holder?.color).toBeUndefined();
       store.update({ ...CONFIG, picked: { [SELF]: ORANGE } }, [held(1, SELF)]);
       expect(store.get("valve").holder?.color).toEqual(ORANGE);
+    });
+
+    it("should find the picked color of a schematic by its source", () => {
+      const picked = { [ADA.source.key]: BLUE };
+      store.update({ ...CONFIG, picked }, [held(1, "other", 1, ADA)]);
+      expect(store.get("valve").holder).toMatchObject({
+        colorKey: ADA.source.key,
+        color: BLUE,
+      });
     });
 
     it("should keep the snapshot of a part that did not change", () => {
@@ -226,5 +261,22 @@ describe("schematic/control/Store", () => {
       ["purge", false, ["XV-2", "XV-10"]],
       ["purge", true, ["F-1"]],
     ]);
+  });
+});
+
+describe("schematic/control/userKeysOf", () => {
+  it("should list the user of each schematic once, and of nothing else", () => {
+    const rack = { ...ADA, owner: { type: "rack", key: "65537" } };
+    const script = { ...ADA, source: undefined, owner: { type: "user", key: "u3" } };
+    const grace = { ...ADA, owner: { type: "user", key: "u0" } };
+    const states = [
+      held(1, "a", 1, ADA),
+      held(2, "a", 1, ADA),
+      held(3, "b", 1, rack),
+      held(4, "c", 1, script),
+      held(5, "d", 1, grace),
+      held(6, "e"),
+    ];
+    expect(userKeysOf(states)).toEqual(["u0", "u1"]);
   });
 });

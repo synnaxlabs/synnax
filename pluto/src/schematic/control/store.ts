@@ -7,16 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import type { channel, user } from "@synnaxlabs/client";
 import { color, compare, control, observe, TimeSpan, xy } from "@synnaxlabs/x";
 
-import type { control as aetherControl } from "@/telem/control/aether";
+import { control as aetherControl } from "@/telem/control/aether";
 
 /** Holder is who has control of a part. */
 export interface Holder {
   key: string;
-  /** name is the shortest true name: the person, or the automation. */
+  /** colorKey files the color that a person picks for the holder. */
+  colorKey: string;
+  /** name is the person, or the automation. */
   name: string;
+  /** person is true when a person sends the commands, from any schematic. */
   person: boolean;
   /** mine is true when this schematic is the holder. */
   mine: boolean;
@@ -63,17 +66,26 @@ export interface Placement {
 }
 
 export interface Config {
-  /** self is the key of the controller of this schematic. */
-  self: string;
   /** authority is what this schematic commands a free part with. */
   authority: control.Authority;
-  /** picked holds the colors that a person picked, by the key of the holder. */
+  /** picked holds the colors that a person picked, by the color key of the holder. */
   picked: Record<string, color.Color>;
+  /** users holds the names of the users that this client may read. */
+  users: ReadonlyMap<user.Key, string>;
 }
 
 const NOTICE = TimeSpan.seconds(3);
-// The name of a schematic's subject is "Schematic (Person)".
-const PERSON_NAME = /\(([^)]+)\)$/;
+
+/** @returns whether a person at a schematic is behind a subject. */
+const isPerson = ({ source }: control.Subject): boolean => source?.type === "schematic";
+
+/** @returns the keys of the users behind the subjects that are people. */
+export const userKeysOf = (states: aetherControl.HeldState[]): user.Key[] => {
+  const keys = states.flatMap(({ subject }) =>
+    isPerson(subject) && subject.owner?.type === "user" ? [subject.owner.key] : [],
+  );
+  return [...new Set(keys)].sort(compare.text);
+};
 
 const sameKeys = (a: ReadonlySet<string> | null, b: string[] | null): boolean =>
   a == null || b == null
@@ -107,8 +119,8 @@ const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
  * them. The icons, the legend, and the menu read it, so they always agree.
  */
 export class Store {
-  private config: Config = { self: "", authority: 0, picked: {} };
-  private states = new Map<channel.Key, aetherControl.ColoredState>();
+  private config: Config = { authority: 0, picked: {}, users: new Map() };
+  private states = new Map<channel.Key, aetherControl.HeldState>();
   /** shared holds the channels that writers of equal authority write together. */
   private shared: ReadonlySet<channel.Key> = new Set();
   private readonly parts = new Map<string, Part>();
@@ -168,7 +180,7 @@ export class Store {
     };
   }
 
-  update(config: Config, states: aetherControl.ColoredState[]): void {
+  update(config: Config, states: aetherControl.HeldState[]): void {
     this.config = config;
     this.states = new Map(states.map((s) => [s.resource, s]));
     this.compute();
@@ -201,7 +213,7 @@ export class Store {
     const channels = this.parts.get(part)?.channels ?? [];
     return channels.some((key) => {
       const state = this.states.get(key);
-      if (state == null || state.subject.key === this.config.self) return false;
+      if (state == null || state.mine) return false;
       if (state.authority === control.ZERO_AUTHORITY) return false;
       // On equal authority the first writer keeps a channel that is not shared.
       return this.shared.has(key)
@@ -263,28 +275,31 @@ export class Store {
   }
 
   private holderOf(channels: channel.Key[]): Holder | null {
-    const { self, picked } = this.config;
+    const { picked, users } = this.config;
     const states = channels.map((key) => {
       const state = this.states.get(key);
       // Zero authority gives the channel to anyone who wants it.
       return state?.authority === control.ZERO_AUTHORITY ? undefined : state;
     });
-    const mine = (s?: aetherControl.ColoredState): boolean => s?.subject.key === self;
     // This schematic is the holder only when it holds every channel.
-    const state = states.every(mine)
+    const state = states.every((s) => s?.mine)
       ? states[0]
-      : states.find((s) => s != null && !mine(s));
+      : states.find((s) => s != null && !s.mine);
     if (state == null) return null;
-    const { subject, authority, subjectColor } = state;
-    const { key, person } = subject;
+    const { subject, authority, subjectColor, mine } = state;
+    const { key, name, owner } = subject;
+    const colorKey = aetherControl.colorKey(subject);
+    const person = isPerson(subject);
     return {
       key,
-      name: (person ? PERSON_NAME.exec(subject.name)?.[1] : null) ?? subject.name,
+      colorKey,
+      // The name of a user that this client may not read is not known.
+      name: (person && owner != null ? users.get(owner.key) : null) ?? name,
       person,
-      mine: key === self,
+      mine,
       authority,
       absolute: authority === control.ABSOLUTE_AUTHORITY,
-      color: picked[key] ?? (key === self ? undefined : subjectColor),
+      color: picked[colorKey] ?? (mine ? undefined : subjectColor),
     };
   }
 

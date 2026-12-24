@@ -2287,13 +2287,11 @@ class Forwarder {
     std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
         auto config = this->config;
         config.start = start;
-        // The check must not take a channel from another writer, or clash with the
-        // subject of the writer that the Core still closes.
+        // The check must not take a channel from another writer.
         config.authorities = {0};
         config.err_on_unauthorized = false;
-        config.subject.key += ".check";
         // A persist only check claims only its start, so it does not join the claim of
-        // the live writer.
+        // the live writer, and the Core gives it a subject of its own.
         config.mode = synnax::framer::PersistOnly;
         config.on_late = nullptr;
         // close() cancels the check at the drain deadline, as it does a main open.

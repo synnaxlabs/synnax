@@ -104,7 +104,7 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 				Start:          useStamp(4.1),
 				Keys:           b,
 				TimeOf:         from[0],
-				ControlSubject: control.Subject{Name: "rig", Key: "rig"},
+				ControlSubject: control.Subject{Name: "rig"},
 			}))
 			Expect(MustSucceed(w.Write(frame.NewUnary(b[0], scaled(100))))).To(BeTrue())
 			MustSucceed2(w.Commit())
