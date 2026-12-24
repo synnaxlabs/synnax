@@ -1349,11 +1349,11 @@ only, except for the copy of extra times in step 3.
 
 - **Order**: The OPC UA read step and the ICD rename register in their own phases (36
   and 37), since their readers move with them. Every other holder step registers at
-  Phase 50 as a composition migration, and `v63_retire_indexes` runs last, so no
-  `restrict` link blocks it. They commit together. After the commit come the copy of
-  extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
-  converts graph Arcs to text goes before the retire. No writer opens during the
-  upgrade.
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last but for the
+  graph step, so no `restrict` link blocks it. They commit together. After the commit
+  come the copy of extra times, then `Task.SyncConfigs`, so task configs see the edits.
+  The step that converts graph Arcs to text goes right after the retire, so the text
+  names the final channels. No writer opens during the upgrade.
 - **Imports**: A file of v0.62 imports as the upgrade would have changed the same
   record. The version in the file tells it: each type holds its last v0.62 version as a
   fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
@@ -1363,9 +1363,11 @@ only, except for the copy of extra times in step 3.
   with one match it converts, with several it stays, and a warning names it.
   `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
   channel and no entry has stays, and a warning gives its line and
-  `time.of(<data channel>)`. A conversion that fails refuses neither the file nor the
-  bundle. When an index timed several channels, an import takes the one with the newest
-  sample at the import, the upgrade the one at the upgrade.
+  `time.of(<data channel>)`. A graph Arc becomes text as at the upgrade, but stays a
+  graph when the importer may not retrieve a channel of it or a folder above one, and
+  the warning then names no channel. A conversion that fails refuses neither the file
+  nor the bundle. When an index timed several channels, an import takes the one with the
+  newest sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.

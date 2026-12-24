@@ -18,7 +18,7 @@ import { Channel } from "@/channel";
 import { withCommand } from "@/schematic/node/command";
 import { ActivationDelayField } from "@/schematic/node/common/form/ActivationDelay";
 import { FillField, primaryFallback } from "@/schematic/node/common/form/Color";
-import { ControlChipField } from "@/schematic/node/common/form/Control";
+import { ControlIconField } from "@/schematic/node/common/form/Control";
 import { VALUE_WIDTH_INPUT_PROPS } from "@/schematic/node/common/form/input";
 import { LabelSections } from "@/schematic/node/common/form/Label";
 import { SizeField } from "@/schematic/node/common/form/Size";
@@ -51,7 +51,7 @@ const CommandTelemForm = ({ stateSection }: Pick<CommandProps, "stateSection">) 
           />
         </Input.Item>
         <ActivationDelayField />
-        <ControlChipField />
+        <ControlIconField />
       </Base.Section>
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />

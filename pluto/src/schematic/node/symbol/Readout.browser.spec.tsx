@@ -26,7 +26,6 @@ import type { aether } from "@/aether/aether";
 import { Node } from "@/schematic/node";
 import { Places } from "@/schematic/node/common/places";
 import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -103,7 +102,6 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     client,
     additionalRegistry: {
       ...symbolNode.REGISTRY,
-      ...controlTest.createRegistry(),
       [value.Value.TYPE]: Probe,
     },
     telemFactories: [factory],

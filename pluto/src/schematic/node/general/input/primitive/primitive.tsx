@@ -30,7 +30,8 @@ interface PrimitiveProps extends Partial<
   /** readback renders under the field and shows the value the device holds. */
   readback?: ReactNode;
   className?: string;
-  onSend?: (value: string) => void;
+  /** onSend returns false when the value did not go out, which leaves it an edit. */
+  onSend?: (value: string) => boolean | void;
 }
 
 export const Input = ({
@@ -88,7 +89,7 @@ export const Input = ({
             level={nodeSize.LEVELS[size]}
             variant="filled"
             onClick={() => {
-              onSend?.(shown);
+              if (onSend?.(shown) === false) return;
               draft.send();
             }}
             onClickDelay={new TimeSpan(onClickDelay ?? 0)}

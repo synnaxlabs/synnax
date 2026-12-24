@@ -9,10 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The pack squares the inner corners of each menu frame, and the button takes them. */
 :is(.console-core-badge__account, .console-core-badge__status) {
     justify-content: center;
-    border-radius: inherit;
     width: var(--pluto-height-medium);
     height: var(--pluto-height-medium);
     padding: 0;

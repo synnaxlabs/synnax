@@ -178,6 +178,9 @@ func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
 
 var testSubject = control.Subject{Name: "test_writer"}
 
+// testWriter is what a client writer tells about its subject.
+var testWriter = control.WriterSubject{Name: "test_writer"}
+
 // firstClock is the first key that countingClockKeys gives, which names no channel.
 const firstClock = cesium.ChannelKey(1<<20 | 1<<19)
 

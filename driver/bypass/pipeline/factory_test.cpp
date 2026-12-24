@@ -27,11 +27,15 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/bypass/pipeline/forwarder.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/spool/spool.h"
 #include "driver/task/status_cache.h"
 
 namespace driver::bypass::pipeline {
+/// @brief what the writer of a task tells about its subject.
+const auto TASK = control::testutil::writer_subject({.key = "task", .name = "task"});
+
 /// @returns a context on client with no outbox, which passes args to the context after
 /// its outbox.
 template<typename... Args>
@@ -87,7 +91,9 @@ TEST(CreateWriterFactory, OpensWriterThroughBus) {
         std::make_shared<control::States>()
     );
     const auto factory = create_writer_factory(ctx, x::uuid::create());
-    auto writer = ASSERT_NIL_P(factory->open_writer({.channels = {data.key}}, nullptr));
+    auto writer = ASSERT_NIL_P(
+        factory->open_writer({.channels = {data.key}, .subject = TASK}, nullptr)
+    );
     ASSERT_NIL(writer->close());
 }
 
@@ -119,7 +125,7 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     const auto task = x::uuid::create();
     const auto factory = create_writer_factory(ctx, task);
     auto writer = ASSERT_NIL_P(factory->open_writer(
-        {.channels = {data.key}, .time_groups = {{data.key}}},
+        {.channels = {data.key}, .subject = TASK, .time_groups = {{data.key}}},
         nullptr
     ));
     pipe.pause();
@@ -157,10 +163,7 @@ TEST(CreateStreamerFactory, OpensStreamerThroughBus) {
     const auto bus = std::make_shared<Bus>();
     const auto
         ctx = create_context(client, bus, std::make_shared<control::States>(), 7);
-    const auto factory = create_streamer_factory(
-        ctx,
-        x::control::Subject{.key = "factory_test", .name = "factory_test"}
-    );
+    const auto factory = create_streamer_factory(ctx, "factory_test");
     auto streamer = ASSERT_NIL_P(
         factory->open_streamer({.channels = {ch.key}}, nullptr)
     );
@@ -347,7 +350,9 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     Forwarder forwarder(
         gate,
         {.channels = {data.key},
-         .subject = {.key = "refused_spill", .name = "refused_spill"},
+         .subject = control::testutil::writer_subject(
+             {.key = "refused_spill", .name = "refused_spill"}
+         ),
          .time_groups = {{data.key}}},
         {.budget = budget,
          .on_open = [opened] { *opened = true; },
@@ -443,7 +448,9 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     Forwarder forwarder(
         gate,
         {.channels = {data.key},
-         .subject = {.key = "held_live", .name = "held_live"},
+         .subject = control::testutil::writer_subject(
+             {.key = "held_live", .name = "held_live"}
+         ),
          .time_groups = {{data.key}}},
         {.commit_frames = 10,
          .on_open = [opened] { *opened = true; },
@@ -542,7 +549,9 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
     Forwarder forwarder(
         gate,
         {.channels = pair.keys(),
-         .subject = {.key = "unstored_kept", .name = "unstored_kept"},
+         .subject = control::testutil::writer_subject(
+             {.key = "unstored_kept", .name = "unstored_kept"}
+         ),
          .time_groups = {pair.keys()}},
         {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .on_open = [opened] { *opened = true; },
@@ -597,7 +606,9 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
     Forwarder forwarder(
         gate,
         {.channels = pair.keys(),
-         .subject = {.key = "queued_kept", .name = "queued_kept"},
+         .subject = control::testutil::writer_subject(
+             {.key = "queued_kept", .name = "queued_kept"}
+         ),
          .time_groups = {pair.keys()}},
         {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .breaker = {.base_interval = x::telem::HOUR},
@@ -635,7 +646,9 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
     Forwarder forwarder(
         gate,
         {.channels = pair.keys(),
-         .subject = {.key = "backlog_kept", .name = "backlog_kept"},
+         .subject = control::testutil::writer_subject(
+             {.key = "backlog_kept", .name = "backlog_kept"}
+         ),
          .time_groups = {pair.keys()}},
         {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .on_open = [opened] { *opened = true; },
@@ -849,7 +862,9 @@ TEST(ForwarderTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
     Forwarder forwarder(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
         {.channels = header.channels,
-         .subject = {.key = header.task.to_string(), .name = "arc"},
+         .subject = control::testutil::writer_subject(
+             {.key = header.task.to_string(), .name = "arc"}
+         ),
          .time_groups = header.time_groups,
          .data_types =
              {{counter.key, x::telem::INT64_T}, {copy.key, x::telem::UINT8_T}}},

@@ -17,11 +17,9 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -283,17 +281,17 @@ func (s *Service) retrieve(
 }
 
 // writersOpened returns the names of the open writers that belong to none of tasks,
-// each with when the first writer of that name opened. A task opens its writers with
-// its key as the key of the control subject, or with its key, a dot, and a suffix.
+// each with when the first writer of that name opened. A writer belongs to the task
+// that
+// the source of its control subject names.
 func (s *Service) writersOpened(tasks []task.Task) map[string]telem.TimeStamp {
-	keys := set.New(lo.Map(tasks, func(t task.Task, _ int) string {
-		return t.Key.String()
-	})...)
+	ids := set.New(task.ResourceIDsFromTasks(tasks)...)
 	opened := make(map[string]telem.TimeStamp)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, w := range s.mu.writers {
-		if key, _, _ := strings.Cut(w.subject.Key, "."); keys.Contains(key) {
+		if src := w.subject.Source; src != nil &&
+			ids.Contains(resource.ID{Type: resource.Type(src.Type), Key: src.Key}) {
 			continue
 		}
 		name := w.subject.Name

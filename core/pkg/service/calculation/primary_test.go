@@ -252,7 +252,7 @@ var _ = Describe("Stored samples of an input", func() {
 				Start:          seconds(first, first)[0],
 				Sync:           new(true),
 				Authorities:    []control.Authority{auth},
-				ControlSubject: control.Subject{Name: name, Key: name},
+				ControlSubject: control.Subject{Name: name},
 			}))
 			clock := w.Clocks[data.Key()]
 			Expect(w.Write(frame.NewMulti(

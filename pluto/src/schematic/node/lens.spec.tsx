@@ -17,7 +17,6 @@ import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
 import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
@@ -43,7 +42,6 @@ const REGISTRY = {
   ...stateIndicator.REGISTRY,
   ...stringValue.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const Probe = (): ReactElement => (
