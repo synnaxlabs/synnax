@@ -133,6 +133,13 @@ var _ = Describe("Current", func() {
 				MustSucceed(os.Stat(path)).Mode().Perm(),
 			).To(Equal(os.FileMode(0o600)))
 			Expect(execute(path)).To(MatchError(os.ErrExist))
+
+			By("Not following a link")
+			target := filepath.Join(GinkgoT().TempDir(), "target")
+			link := filepath.Join(GinkgoT().TempDir(), "link.zip")
+			Expect(os.Symlink(target, link)).To(Succeed())
+			Expect(execute(link)).To(MatchError(os.ErrExist))
+			Expect(target).ToNot(BeAnExistingFile())
 		})
 	})
 })
