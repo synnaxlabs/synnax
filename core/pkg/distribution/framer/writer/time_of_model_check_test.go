@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -44,8 +45,7 @@ type modelOrder struct {
 	// seen makes a time_of writer send one value for each sample of its source that it
 	// saw live, stored or not, and at times one for a sample that did not come yet.
 	// Without it, the writer picks stored samples, leaves some out, and also sends
-	// wrong
-	// times.
+	// wrong times.
 	seen bool
 	// later stores a sample of the first channel at laterTime before the order starts.
 	later bool
@@ -64,6 +64,10 @@ type modelOrder struct {
 	failing bool
 	// deletes takes stored samples out of the source while the writers are open.
 	deletes bool
+	// text gives each time_of writer a second channel, whose samples differ in size.
+	text bool
+	// small gives the DB files that a few samples fill.
+	small bool
 }
 
 // modelWriter is one open of a writer of a channel of the chain.
@@ -79,6 +83,8 @@ type modelWriter struct {
 	// next is the number of the sample of the source that a time_of writer sends a
 	// value for next, in an order with seen.
 	next int
+	// texts is true when the writer writes the text channel too.
+	texts bool
 	// err is the first error of a call.
 	err error
 }
@@ -94,7 +100,9 @@ type modelSample struct {
 
 // modelLink is a channel of the chain.
 type modelLink struct {
-	key     cesium.ChannelKey
+	key cesium.ChannelKey
+	// text is the second channel of the time_of writer, or zero.
+	text    cesium.ChannelKey
 	samples []modelSample
 	// follower is the open time_of writer, and free the open writers with their own
 	// time.
@@ -115,6 +123,8 @@ type timeOfModel struct {
 	besideKey cesium.ChannelKey
 	besides   []telem.TimeStamp
 	syncFails *atomic.Bool
+	// options are the options of the DB beside those of each test DB.
+	options []cesium.Option
 	// pace holds the weight of the calls of each channel, so that one can lag behind.
 	pace []int
 	// first is the first time that a writer of the first channel can use, and now the
@@ -136,7 +146,7 @@ func (m *timeOfModel) fault(kind string) {
 // open opens the DB on the disk of the order, and returns the function that closes it.
 func (m *timeOfModel) open(ctx context.Context) func() {
 	GinkgoHelper()
-	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000))
+	m.db = newTestDBOn(ctx, m.disk, newTestRelay(10_000), m.options...)
 	stop := StartRun(m.db.Run)
 	return func() {
 		GinkgoHelper()
@@ -149,6 +159,14 @@ func (m *timeOfModel) open(ctx context.Context) func() {
 func (m *timeOfModel) held(ctx context.Context, i int) []telem.TimeStamp {
 	GinkgoHelper()
 	return m.db.stamps(ctx, m.links[i].key)
+}
+
+// keys returns the channels of l.
+func (l *modelLink) keys() []cesium.ChannelKey {
+	if l.text == 0 {
+		return []cesium.ChannelKey{l.key}
+	}
+	return []cesium.ChannelKey{l.key, l.text}
 }
 
 // latest returns the last time of a sample that a writer of l sent.
@@ -208,9 +226,8 @@ func fits(held, times []telem.TimeStamp, start, last telem.TimeStamp) bool {
 	return true
 }
 
-// framesAt returns a frame for w that holds the values from first on for each of keys
-// at
-// times.
+// framesAt returns a frame for w that holds the values from first on, for each of keys,
+// at times.
 func framesAt(
 	w *writer.Writer,
 	times []telem.TimeStamp,
@@ -365,6 +382,10 @@ func (m *timeOfModel) openFollower(ctx context.Context, i int) {
 	}
 	cfg := m.config(w, i)
 	cfg.TimeOf = channel.Key(m.links[i-1].key)
+	if l.text != 0 {
+		w.texts = true
+		cfg.Keys = append(cfg.Keys, channel.Key(l.text))
+	}
 	var err error
 	if w.w, err = m.db.svc.Open(ctx, cfg); err != nil {
 		m.notef("%s does not open at %d: %v", w.name, w.start, err)
@@ -513,6 +534,9 @@ func (m *timeOfModel) writeFollower(ctx context.Context, i int) {
 	before := m.held(ctx, i-1)
 	drain(m.db)
 	fr := framesAt(w.w, times, len(l.samples), l.key)
+	if l.text != 0 {
+		fr = fr.Append(channel.Key(l.text), textSeries(len(l.samples), len(times)))
+	}
 	var err error
 	if m.together && i == 1 {
 		wrote := make(chan error, 1)
@@ -546,6 +570,35 @@ func (m *timeOfModel) writeFollower(ctx context.Context, i int) {
 	l.record(w, times, refused, err == nil && w.commits)
 }
 
+// textOf returns the text of value n.
+func textOf(n int64) string {
+	return strconv.FormatInt(n, 10) + strings.Repeat("x", int(n%5))
+}
+
+// textSeries returns the texts of the n values from first on.
+func textSeries(first, n int) telem.Series {
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = textOf(int64(first + i))
+	}
+	return telem.NewSeriesV(texts...)
+}
+
+// numbersOf returns the values that series holds as numbers or as texts.
+func numbersOf(series telem.Series) []int64 {
+	GinkgoHelper()
+	if series.DataType != telem.StringT {
+		return series.Unmarshal[int64]()
+	}
+	texts := series.Unmarshal[string]()
+	values := make([]int64, len(texts))
+	for i, text := range texts {
+		values[i] = MustSucceed(strconv.ParseInt(strings.TrimRight(text, "x"), 10, 64))
+		Expect(text).To(Equal(textOf(values[i])))
+	}
+	return values
+}
+
 // drain takes the frames that the writes of db streamed.
 func drain(db *testDB) []frame.Frame {
 	GinkgoHelper()
@@ -569,7 +622,7 @@ func liveTimes(frames []frame.Frame, key channel.Key) map[int64]telem.TimeStamp 
 	for _, fr := range frames {
 		for k, series := range fr.Entries() {
 			if k == key {
-				for i, v := range series.Unmarshal[int64]() {
+				for i, v := range numbersOf(series) {
 					values[v] = place{
 						series.Clock, series.Alignment.AddSamples(uint32(i)),
 					}
@@ -596,22 +649,25 @@ func (m *timeOfModel) checkLive(
 	refused bool,
 ) {
 	GinkgoHelper()
-	live := liveTimes(drain(m.db), channel.Key(l.key))
-	if refused {
-		if len(live) > 0 {
-			m.fault("a refused value streams")
+	frames := drain(m.db)
+	for _, key := range l.keys() {
+		live := liveTimes(frames, channel.Key(key))
+		if refused {
+			if len(live) > 0 {
+				m.fault("a refused value streams")
+			}
+			continue
 		}
-		return
-	}
-	for i, t := range times {
-		got, ok := live[int64(len(l.samples)+i)]
-		switch {
-		case !ok:
-			m.fault("a value that is taken does not stream")
-		case got == 0:
-			m.fault("a value streams with no time")
-		case got != t:
-			m.fault("a value streams at a wrong time")
+		for i, t := range times {
+			got, ok := live[int64(len(l.samples)+i)]
+			switch {
+			case !ok:
+				m.fault("a value that is taken does not stream")
+			case got == 0:
+				m.fault("a value streams with no time")
+			case got != t:
+				m.fault("a value streams at a wrong time")
+			}
 		}
 	}
 }
@@ -752,13 +808,31 @@ func (m *timeOfModel) play(ctx context.Context) {
 	}
 }
 
-// checkStored checks that each stored value of link i has the time that its script
-// sent, that no refused value is stored, and that no committed one is missing.
-func (m *timeOfModel) checkStored(ctx context.Context, i int) {
+// checkStored checks each channel of each link, as checkChannel does.
+func (m *timeOfModel) checkStored(ctx context.Context) {
 	GinkgoHelper()
-	l := m.links[i]
-	values, stamps := m.db.values(ctx, telem.TimeRangeMax, l.key), m.held(ctx, i)
-	m.notef("c%d stores %d at %d", i, values, stamps)
+	for i, l := range m.links {
+		for _, key := range l.keys() {
+			m.checkChannel(ctx, i, key)
+		}
+	}
+}
+
+// checkChannel checks that each stored value of key, a channel of link i, has the time
+// that its script sent, that no refused value is stored, and that no committed one is
+// missing.
+func (m *timeOfModel) checkChannel(ctx context.Context, i int, key cesium.ChannelKey) {
+	GinkgoHelper()
+	var (
+		l      = m.links[i]
+		stamps = m.db.stamps(ctx, key)
+		values = make([]int64, 0, len(stamps))
+	)
+	for _, series := range MustSucceed(m.db.Read(ctx, telem.TimeRangeMax, key)).
+		Get(key).Series {
+		values = append(values, numbersOf(series)...)
+	}
+	m.notef("c%d stores %d at %d, text %t", i, values, stamps, key == l.text)
 	Expect(stamps).To(HaveLen(len(values)), "%v", m.log)
 	stored := make(set.Set[int64], len(values))
 	for j, v := range values {
@@ -784,6 +858,9 @@ func (m *timeOfModel) checkStored(ctx context.Context, i int) {
 		m.fault(kind)
 	}
 	for n, s := range l.samples {
+		if key == l.text && !s.by.texts {
+			continue
+		}
 		// A sync that fails takes samples back, and its writer reports it.
 		reported := m.failing && s.by.err != nil
 		if s.sure && !s.deleted && !reported && !stored.Contains(int64(n)) {
@@ -795,8 +872,8 @@ func (m *timeOfModel) checkStored(ctx context.Context, i int) {
 
 // storePairs writes data of v0.62 for the first channel to the disk. Some samples share
 // a time. A pointer can end inside such a group, and the channel then misses the rest
-// of
-// the group, since v0.62 stored no pointer that starts at the last time of another one.
+// of the group, since v0.62 stored no pointer that starts at the last time of another
+// one.
 func (m *timeOfModel) storePairs() {
 	GinkgoHelper()
 	var (
@@ -886,6 +963,11 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 	if o.failing {
 		m.disk = segmentSyncFS{FS: m.disk, failing: m.syncFails}
 	}
+	if o.small {
+		m.options = append(m.options, cesium.WithFileSizeCap(
+			[]telem.Size{16, 48, 200}[rng.IntN(3)],
+		))
+	}
 	for range o.followers + 1 {
 		m.links = append(m.links, &modelLink{key: GenerateChannelKey()})
 	}
@@ -893,8 +975,11 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 		m.storePairs()
 	}
 	closeDB := m.open(ctx)
-	for _, l := range m.links {
+	for i, l := range m.links {
 		Expect(m.db.CreateChannel(ctx, storedChannel(channel.Key(l.key)))).To(Succeed())
+		if o.text && i > 0 {
+			l.text = m.db.createStored(ctx, telem.StringT)
+		}
 	}
 	Expect(m.db.CreateChannel(
 		ctx, storedChannel(channel.Key(m.besideKey)),
@@ -903,15 +988,11 @@ func playOrder(ctx context.Context, o modelOrder, rng *rand.Rand) ([]string, []s
 		m.storeLater(ctx)
 	}
 	m.play(ctx)
-	for i := range m.links {
-		m.checkStored(ctx, i)
-	}
+	m.checkStored(ctx)
 	closeDB()
 	m.notef("the DB opens again")
 	closeDB = m.open(ctx)
-	for i := range m.links {
-		m.checkStored(ctx, i)
-	}
+	m.checkStored(ctx)
 	closeDB()
 	return m.found, m.log
 }
@@ -975,6 +1056,16 @@ var _ = Describe("Check: the time of a value in random orders of a chain", func(
 			modelOrder{
 				followers: 3, pairs: true, beside: true, later: true, deletes: true,
 			},
+		),
+		Entry("picked samples, in small files", uint64(13), uint64(150),
+			modelOrder{followers: 1, small: true}),
+		Entry("picked samples, with text in small files", uint64(14), uint64(150),
+			modelOrder{followers: 1, small: true, text: true}),
+		Entry(
+			"each sample as seen, two channels deep, with text in small files",
+			uint64(15),
+			uint64(150),
+			modelOrder{followers: 2, seen: true, small: true, text: true},
 		),
 	)
 })
