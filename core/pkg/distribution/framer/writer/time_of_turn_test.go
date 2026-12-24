@@ -16,7 +16,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -154,6 +156,23 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		expectStored(ctx, derived, 10, 12, 13)
 	})
 
+	It("Should store the samples ahead of a source that took its channel back", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		live := DeferClose(openLive(ctx, writer.ModePersistStream))
+		Expect(writeSource(live, 11)).To(BeTrue())
+		Expect(live.SetAuthority(writer.Config{
+			Authorities: []control.Authority{100},
+		})).To(Succeed())
+		Expect(writeSource(source, 12)).To(BeTrue())
+		openTimed(ctx)
+		writeTimed(10, 11, 12, 13)
+		Expect(writeSource(source, 13)).To(BeTrue())
+		Expect(timed.Close()).To(Succeed())
+		expectStored(ctx, derived, 10, 11, 12, 13)
+	})
+
 	It("Should keep the domain of a source that no writer takes the times of", func(
 		ctx SpecContext,
 	) {
@@ -163,9 +182,9 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		Expect(live.Close()).To(Succeed())
 		Expect(writeSource(source, 12)).To(BeTrue())
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		domains := make(map[uint32]bool)
+		domains := set.New[uint32]()
 		for _, s := range fr.Get(data).Series {
-			domains[s.Alignment.DomainIndex()] = true
+			domains.Add(s.Alignment.DomainIndex())
 		}
 		Expect(domains).To(HaveLen(1))
 		expectStored(ctx, data, 10, 12)
