@@ -341,6 +341,21 @@ Test-Check "A silent install of the same version starts a stopped Core" {
     $null = Wait-Core $newVersion
 }
 
+Test-Check "A silent install puts back a Core that an update lost" {
+    # A power loss between the two renames of an update leaves the service with no Core.
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $configHash = Get-Hash $config
+    $process = (Get-Core).ProcessId
+    & $synnax service stop
+    Wait-Process -Id $process -ErrorAction SilentlyContinue
+    Remove-Item $synnax
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $answer = Wait-Core $newVersion
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+    Assert ((Get-Hash $config) -eq $configHash) "the installer changed $config"
+}
+
 Test-Check "A refused update exits with an error and keeps the Core running" {
     $process = (Get-Core).ProcessId
     $code = Install-Core $Old

@@ -158,6 +158,11 @@ Section "MainSection" SEC01
             StrCpy $1 $1 -1
         ${EndIf}
         ${GetParent} $1 $INSTDIR
+        ; An update that lost power between its two renames leaves a service with no Core.
+        ${IfNot} ${FileExists} "$1"
+            SetOutPath "$INSTDIR"
+            File "/oname=$1" "synnax-server.exe"
+        ${EndIf}
         DetailPrint "Updating the Synnax service in $INSTDIR..."
         InitPluginsDir
         SetOutPath "$PLUGINSDIR"
