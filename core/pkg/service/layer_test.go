@@ -162,6 +162,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
+}
+
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
 // lets a new role retrieve objects.
 func storeRetrievePolicy(

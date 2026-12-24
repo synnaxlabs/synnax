@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -63,5 +63,22 @@ describe("select symbol draft", () => {
     await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
     await expect.element(getByText("C", { exact: true })).toBeInTheDocument();
     expect(isDirty(container)).toBe(false);
+  });
+});
+
+describe("select symbol corners", () => {
+  it("should be square where the field meets Set, and round elsewhere", async () => {
+    const { getByRole } = await renderThemed(
+      <Primitive.Select value="a" options={OPTIONS} onSend={vi.fn()} />,
+    );
+    const cornersOf = (name: string): string[] => {
+      const button = getByRole("button", { name }).element();
+      return ["left", "right"].map((side) =>
+        computed(button, `border-top-${side}-radius`),
+      );
+    };
+    const round = resolve("var(--pluto-border-radius)", "border-top-left-radius");
+    expect(cornersOf("Option A")).toEqual([round, "0px"]);
+    expect(cornersOf("Set")).toEqual(["0px", round]);
   });
 });

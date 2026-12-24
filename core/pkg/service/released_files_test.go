@@ -243,9 +243,10 @@ var _ = Describe("Files of core/v0.62.0", func() {
 				To(BeEmpty())
 		})
 
-		It("Should clear the channel input of a graph Arc", func(ctx SpecContext) {
-			Expect(arcInput(ctx, importReleased(ctx, "arc_graph.json", false))).
-				To(BeNumerically("==", 0))
+		// The only node of the graph has no edges, so the text leaves it out.
+		It("Should write a graph Arc as text with no channel", func(ctx SpecContext) {
+			key := importReleased(ctx, "arc_graph.json", false)
+			Expect(sourceOf(ctx, node, key)).To(BeEmpty())
 		})
 	})
 })

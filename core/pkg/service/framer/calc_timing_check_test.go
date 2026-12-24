@@ -42,8 +42,7 @@ type timedInput struct {
 
 // timedArrival is one frame of an input as a stream of the inputs gave it. The relay
 // gives every stream its frames in one order, so a calculation got them in that order
-// too. The time at which a spec wants to send a frame does not tell this: on a slow
-// host two writers can change their order.
+// too.
 type timedArrival struct {
 	// order is the number of the frame in the stream.
 	order int
@@ -194,6 +193,34 @@ func (t timedTask) frames(index int) []timedFrame {
 	}
 }
 
+// timedDelivery is the last sample of a frame of task that a stream of the inputs gave.
+type timedDelivery struct {
+	task int
+	last telem.TimeStamp
+}
+
+// liveOutput is an output of a live calculation. Its number is steps after the one of
+// the output of history at the index from.
+type liveOutput struct {
+	useOutput
+	from, steps int
+}
+
+// echo opens a calculation of input alone and returns a function that waits for its
+// first output. It runs in one step with the other calculations of input, so they have
+// then taken the first frame too. In that step they load what the store holds of their
+// other inputs, and a frame sent before its end can be there.
+func (c *useCore) echo(ctx context.Context, input string) func() {
+	GinkgoHelper()
+	output := c.calculation(ctx, "echo", input+" * 1")
+	s := c.stream(ctx, output)
+	return func() {
+		GinkgoHelper()
+		for len(outputsOf(s.next("no echo of %s", input), output, nil)) == 0 {
+		}
+	}
+}
+
 type timingCase struct {
 	tasks      []timedTask
 	expression string
@@ -213,6 +240,9 @@ type timingCase struct {
 	// behind is true when a sample arrives after a later output, so live gives its
 	// value 1 ns after that output, and history at its own stamp.
 	behind bool
+	// live holds the first live outputs, for a case that expects exactly them and then
+	// those of history.
+	live []liveOutput
 	// factor is the stride of the reduced reads and of the reduced stream. Defaults to
 	// 7.
 	factor int
@@ -308,11 +338,20 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				numInputs int
 				// twice holds each input sample that the stream gave again.
 				twice []telem.TimeStamp
+				// delivered holds each frame that the stream gave. The next frame waits
+				// for it, so two writers cannot change their order on a slow host.
+				delivered = make(chan timedDelivery, 2*len(frames))
 			)
 			for i := range keys {
 				firsts[i], reached[i] = keys[i][0], make(
 					map[telem.TimeStamp]timedArrival,
 				)
+			}
+			awaitStep := func() {}
+			if slices.ContainsFunc(frames, func(f timedFrame) bool {
+				return f.stamps[0] < frames[0].stamps[0]
+			}) {
+				awaitStep = c.echo(ctx, u.tasks[frames[0].task].channels[0])
 			}
 			sources, began := c.streamKeys(ctx, firsts), time.Now()
 			go func() {
@@ -327,26 +366,39 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 						for _, d := range res.Frame.Get(key).Series {
 							times := res.Frame.Get(channel.Key(d.Clock))
 							for _, t := range times.Series {
-								for _, stamp := range t.Unmarshal[telem.TimeStamp]() {
+								stamps := t.Unmarshal[telem.TimeStamp]()
+								for _, stamp := range stamps {
 									if _, ok := reached[i][stamp]; ok {
 										twice = append(twice, stamp)
 									}
 									reached[i][stamp] = arrival
+								}
+								if len(stamps) == 0 {
+									continue
+								}
+								select {
+								case delivered <- timedDelivery{i, stamps[len(stamps)-1]}:
+								default:
 								}
 							}
 						}
 					}
 				}
 			}()
+			// allSent closes once the sender ends. sent then holds when it wrote each
+			// sample.
+			allSent, sent := make(chan struct{}), make(map[float64]time.Duration)
 			go func() {
+				defer close(allSent)
 				defer GinkgoRecover()
-				for _, f := range frames {
+				for n, f := range frames {
 					time.Sleep(time.Until(began.Add(
 						time.Duration(f.at / u.speed * float64(time.Millisecond)),
 					)))
 					stamps := make([]telem.TimeStamp, len(f.stamps))
 					for k, ms := range f.stamps {
 						stamps[k] = useStamp(ms / 1000)
+						sent[seconds(ms)] = time.Since(began)
 					}
 					series := []telem.Series{telem.NewSeries(stamps)}
 					for range keys[f.task] {
@@ -362,6 +414,14 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 						)
 					}
 					Expect(w.Write(framed(w, series, keys[f.task]))).To(BeTrue())
+					Eventually(delivered).WithTimeout(10 * time.Second).
+						WithPolling(20 * time.Microsecond).
+						Should(Receive(Equal(
+							timedDelivery{f.task, stamps[len(stamps)-1]},
+						)))
+					if n == 0 {
+						awaitStep()
+					}
 					if u.tasks[f.task].sessions {
 						Expect(w.Close()).To(Succeed())
 					}
@@ -381,13 +441,14 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 					time.Duration(u.reconnect) * time.Millisecond,
 				)))
 			}
-			end := time.After(time.Until(began.Add(
-				time.Duration(
-					frames[len(frames)-1].at/u.speed*float64(time.Millisecond),
-				) + 4*time.Second,
-			)))
+			var (
+				sending <-chan struct{} = allSent
+				end     <-chan time.Time
+			)
 			for open := true; open; {
 				select {
+				case <-sending:
+					sending, end = nil, time.After(4*time.Second)
 				case res := <-s.responses:
 					expectRanges(res.Frame, output)
 					got = outputsOf(res.Frame, output, got)
@@ -434,7 +495,9 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				)
 			} else {
 				reduced.close()
-				live.expect(got, false, false)
+				if u.live == nil {
+					live.expect(got, false, false)
+				}
 				Expect(firstDifference(kept, everyNth(got, u.factor))).
 					To(BeEmpty(), "live with a stride")
 			}
@@ -450,9 +513,12 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				)
 			}
 			Expect(live.repeated(got, numbers)).To(BeEmpty(), live.describe(got))
+			if u.live != nil {
+				live.expectExact(got, numbers, inHistory)
+			}
 			replayed := live.replay()
 			for i, o := range got {
-				if u.behind {
+				if u.behind || u.live != nil {
 					break
 				}
 				var (
@@ -483,13 +549,6 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				Expect(breaks).To(BeNumerically("<=", *u.breaks))
 			}
 			// The longest wait for a quiet lead is 1.5 s.
-			sent := make(map[float64]time.Duration)
-			for _, f := range frames {
-				for _, ms := range f.stamps {
-					at := time.Duration(f.at / u.speed * float64(time.Millisecond))
-					sent[seconds(ms)] = max(sent[seconds(ms)], at)
-				}
-			}
 			for i, o := range got {
 				if live.at(o.stamp) < 0 {
 					continue
@@ -674,6 +733,19 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			SpecTimeout(time.Minute), lateStart(map[int]float64{1: 15})),
 		Entry("two tasks at 50 Hz, of which two samples of one are late",
 			SpecTimeout(time.Minute), lateStart(map[int]float64{0: 35})),
+		// Below, b leads from its sample at 47 ms on, and the a of 40 ms arrives later.
+		// It counts 1 ns after the last b. Once the next a arrives, a leads there with
+		// no sample of its own, so there is no output.
+		Entry("two tasks at 50 Hz, of which sample 3 of one is late",
+			SpecTimeout(time.Minute), lateThird(
+				10, liveOutput{useOutput{0.047, 3002}, 51, 2 - 49},
+			)),
+		Entry("two tasks at 50 Hz, of which samples 3 and 4 of one are late",
+			SpecTimeout(time.Minute), lateThird(
+				30,
+				liveOutput{useOutput{0.047, 3002}, 51, 2 - 49},
+				liveOutput{useOutput{0.067, 4002}, 51, 3 - 49},
+			)),
 		Entry("two valves, of which each moves alone", SpecTimeout(time.Minute),
 			timingCase{
 				tasks: []timedTask{
@@ -724,6 +796,20 @@ func lateStart(late map[int]float64) timingCase {
 		},
 		expression: "a + b", inputs: []int{0, 1}, value: timedSum, count: 52,
 	}
+}
+
+// lateThird returns a case of lateStart where the third frame of a is late by that many
+// milliseconds. live holds the live outputs after the one at 27 ms. No input leads up
+// to there, so each number counts the samples of both. In history, b leads only at the
+// last output, which is its sample 49, counted from 0.
+func lateThird(late float64, live ...liveOutput) timingCase {
+	u := lateStart(map[int]float64{2: late})
+	u.live = append([]liveOutput{
+		{useOutput{0.007, 1001}, 0, 0},
+		{useOutput{0.02, 1002}, 0, 1},
+		{useOutput{0.027, 2002}, 0, 2},
+	}, live...)
+	return u
 }
 
 var _ = Describe("Check: the live output of a sample that arrives late", func() {
@@ -1087,6 +1173,31 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	Expect(
 		got[len(got)-1].value,
 	).To(Equal(l.want[len(l.want)-1].value), "the last value")
+}
+
+// expectExact expects got and numbers to be those of l.live, and then those of history
+// after its last stamp, with none missing and no other.
+func (l liveRule) expectExact(got []useOutput, numbers, inHistory []telem.Alignment) {
+	GinkgoHelper()
+	var (
+		want        []useOutput
+		wantNumbers []telem.Alignment
+	)
+	for _, o := range l.live {
+		want = append(want, o.useOutput)
+		wantNumbers = append(
+			wantNumbers, inHistory[o.from]+telem.Alignment(o.steps),
+		)
+	}
+	last := want[len(want)-1].stamp
+	for n, o := range l.want {
+		if o.stamp > last {
+			want = append(want, o)
+			wantNumbers = append(wantNumbers, inHistory[n])
+		}
+	}
+	Expect(firstDifference(got, want)).To(BeEmpty(), l.describe(got))
+	Expect(numbers).To(Equal(wantNumbers), l.describe(got))
 }
 
 // firstDifference describes the first output where got and want differ, or returns "".
