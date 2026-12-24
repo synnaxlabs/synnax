@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	servertestutil "github.com/synnaxlabs/synnax/pkg/server/testutil"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
@@ -50,13 +51,15 @@ var _ = Describe("HttpRedirect", func() {
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
 				server.NewHTTPRedirectBranch(),
-				server.NewSimpleHTTPBranch(
-					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						received = true
-						w.WriteHeader(http.StatusOK)
-					}),
-					server.RoutingPolicyServeAlwaysPreferSecure,
-				),
+				&servertestutil.Branch{
+					Handler: http.HandlerFunc(
+						func(w http.ResponseWriter, r *http.Request) {
+							received = true
+							w.WriteHeader(http.StatusOK)
+						},
+					),
+					Policy: server.RoutingPolicyServeAlwaysPreferSecure,
+				},
 			},
 		})
 

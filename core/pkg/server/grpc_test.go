@@ -163,7 +163,7 @@ var _ = Describe("gRPC", func() {
 				canceled: make(chan struct{}),
 				release:  make(chan struct{}),
 			}
-			b := MustOpenContext(server.Open(server.Config{
+			b := MustOpenContext(server.Open(ctx, server.Config{
 				Listeners: []server.Listener{{Address: localhost}},
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Branches: []server.Branch{&server.GRPCBranch{

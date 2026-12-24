@@ -46,7 +46,7 @@ func openStreamData(
 			DataType: telem.Float32T,
 		}
 	}
-	keys := channel.KeysFromChannels(
+	keys := testutil.ChannelKeys(
 		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels)),
 	)
 	start := telem.SecondTS

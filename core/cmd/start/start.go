@@ -835,7 +835,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 // listen opens the server and runs it on a child of ctx. The server is newer than the
 // router, so it stops and drains before the streams of the router end.
 func (b *boot) listen(ctx context.Context) error {
-	rootServer, err := server.Open(server.Config{
+	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,

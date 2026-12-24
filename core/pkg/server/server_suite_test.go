@@ -35,7 +35,7 @@ func TestServer(t *testing.T) {
 // the run and closes the Server.
 func start(cfg server.Config) (s *server.Server, stop func(ctx context.Context)) {
 	GinkgoHelper()
-	s = MustOpenContext(server.Open(cfg))
+	s = MustOpenContext(server.Open(GinkgoT().Context(), cfg))
 	stopRun := StartRun(s.Run)
 	return s, func(ctx context.Context) {
 		stopRun()

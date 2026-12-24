@@ -409,7 +409,7 @@ var _ = Describe("Writer time groups", func() {
 					return errors.Is(err, cesium.ErrNoSampleAtStart)
 				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
-					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(
 					"time_of: channel %q: has no sample at the start. A writer with "+

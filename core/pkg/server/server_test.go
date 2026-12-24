@@ -58,16 +58,16 @@ var _ = Describe("Server", func() {
 		)
 	})
 	Describe("Validate", func() {
-		It("Should reject a listener with no port", func() {
-			Expect(server.Open(server.Config{
+		It("Should reject a listener with no port", func(ctx SpecContext) {
+			Expect(server.Open(ctx, server.Config{
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{
 					{Address: xnet.Address{Host: "localhost"}},
 				},
 			})).Error().To(MatchError(ContainSubstring("address.port: a listener requires a port")))
 		})
-		It("Should reject a listener with no host", func() {
-			Expect(server.Open(server.Config{
+		It("Should reject a listener with no host", func(ctx SpecContext) {
+			Expect(server.Open(ctx, server.Config{
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{
 					Address: xnet.Address{Port: new(uint16(0))},
@@ -118,7 +118,7 @@ var _ = Describe("Server", func() {
 		Expect(branches[1].met).To(BeTrue())
 	}, SpecTimeout(10*time.Second))
 	It("Should end the run when a Branch fails", func(ctx SpecContext) {
-		s := MustOpenContext(server.Open(server.Config{
+		s := MustOpenContext(server.Open(ctx, server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{&stuckBranch{}, failingBranch{}},
@@ -134,8 +134,8 @@ var _ = Describe("Server", func() {
 				Branches:  []server.Branch{&server.SecureHTTPBranch{}},
 			}
 		})
-		It("Should not open without a listener", func() {
-			Expect(server.Open(server.Config{})).Error().
+		It("Should not open without a listener", func(ctx SpecContext) {
+			Expect(server.Open(ctx, server.Config{})).Error().
 				To(MatchError(ContainSubstring("listeners")))
 		})
 		It("Should not close while it runs", func(ctx SpecContext) {
@@ -149,7 +149,7 @@ var _ = Describe("Server", func() {
 		It("Should release the sockets of a Server that never ran", func(
 			ctx SpecContext,
 		) {
-			s := MustSucceed(server.Open(cfg))
+			s := MustSucceed(server.Open(ctx, cfg))
 			Expect(s.Close(ctx)).To(Succeed())
 			Expect(s.Run(ctx)).To(MatchError(ContainSubstring("after close")))
 			lis := MustSucceed(net.Listen("tcp", xnet.HostPort(s.Addresses()[0], 0)))

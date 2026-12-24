@@ -166,9 +166,9 @@ var _ = Describe("HTTP", func() {
 			},
 		)
 
-		It(
-			"Should close a request that outlasts the shutdown timeout on Close",
-			func(ctx context.Context) {
+		DescribeTable(
+			"Should close a request that outlasts the drain on Close",
+			func(ctx SpecContext, shutdownTimeout, closeTimeout time.Duration) {
 				var (
 					started = make(chan struct{})
 					release = make(chan struct{})
@@ -182,7 +182,7 @@ var _ = Describe("HTTP", func() {
 					}),
 					false,
 					func(b *server.SecureHTTPBranch) {
-						b.ShutdownTimeout = 50 * time.Millisecond
+						b.ShutdownTimeout = shutdownTimeout
 					},
 				)
 				DeferCleanup(func() {
@@ -200,9 +200,13 @@ var _ = Describe("HTTP", func() {
 					sent <- err
 				}()
 				Eventually(started).Should(BeClosed())
-				stop(ctx)
+				closeCtx, cancel := context.WithTimeout(ctx, closeTimeout)
+				DeferCleanup(cancel)
+				stop(closeCtx)
 				Eventually(sent).Should(Receive(MatchError(io.EOF)))
 			},
+			Entry("past the shutdown timeout", 50*time.Millisecond, time.Hour),
+			Entry("past the end of the context", time.Hour, 50*time.Millisecond),
 		)
 	})
 
@@ -286,7 +290,7 @@ var _ = Describe("HTTP", func() {
 			entered = make(chan struct{})
 			causes  = make(chan error, 1)
 		)
-		s := MustOpenContext(server.Open(server.Config{
+		s := MustOpenContext(server.Open(ctx, server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.SecureHTTPBranch{
@@ -344,7 +348,7 @@ var _ = Describe("HTTP", func() {
 			return nil
 		})
 		StartRun(router.Run)
-		s := MustOpenContext(server.Open(server.Config{
+		s := MustOpenContext(server.Open(ctx, server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.SecureHTTPBranch{Router: router}},

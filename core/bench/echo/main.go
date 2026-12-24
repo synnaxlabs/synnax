@@ -104,7 +104,7 @@ func run(
 		endStreams()
 		err = errors.Combine(err, <-ran)
 	}()
-	srv, err := server.Open(server.Config{
+	srv, err := server.Open(ctx, server.Config{
 		Listeners: []server.Listener{{Address: listenAddr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{

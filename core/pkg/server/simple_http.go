@@ -19,7 +19,6 @@ import (
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -29,16 +28,6 @@ type SimpleHTTPBranch struct {
 	policy  RoutingPolicy
 	ins     alamos.Instrumentation
 	servers httpServers
-}
-
-func NewSimpleHTTPBranch(
-	handler http.Handler,
-	policy RoutingPolicy,
-) *SimpleHTTPBranch {
-	return &SimpleHTTPBranch{
-		policy:  policy,
-		handler: func(BranchContext) (http.Handler, error) { return handler, nil },
-	}
 }
 
 // Key implements Branch.
@@ -63,7 +52,7 @@ func (h *SimpleHTTPBranch) Serve(ctx context.Context, bc BranchContext) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           guardHandler(bc.FaultGuard, handler),
+		Handler:           bc.FaultGuard.Handler(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
@@ -99,17 +88,4 @@ func (s *httpServers) shutdown(ctx context.Context, ins alamos.Instrumentation) 
 			)
 		}
 	}
-}
-
-// guardHandler checks each panic of handler with guard before net/http recovers it.
-func guardHandler(guard fault.Guard, handler http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if p := recover(); p != nil {
-				guard.Check(p)
-				panic(p)
-			}
-		}()
-		handler.ServeHTTP(w, r)
-	})
 }
