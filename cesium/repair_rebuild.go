@@ -79,9 +79,7 @@ type span struct {
 	// tail is the number of stream bytes past end, in a last block that nothing checks.
 	tail int64
 	// prev is the last stamp of the pointers of the segment, or TimeStampMin, and next
-	// the first stamp of the later Commit that ends it, or TimeStampMax. When the
-	// writer of the clock wrote a segment that the gap made, prove sets prev to the
-	// last stamp of its key before the gap.
+	// the first stamp of the later Commit that ends it, or TimeStampMax.
 	prev, next telem.TimeStamp
 	// reason says why the span holds nothing to place, or is empty.
 	reason string
@@ -251,7 +249,6 @@ func (rp *repairer) prove(
 	}
 	pointers := pointersOf(segs, func(h held) bool { return keys.Contains(h.key) })
 	known := rp.known(segs, placed)
-	written := rp.written(known, placed)
 	for i := range spans {
 		s := &spans[i]
 		c := rp.after.named[s.cfg.ID]
@@ -275,13 +272,6 @@ func (rp *repairer) prove(
 		s := &spans[i]
 		if s.clock() || !s.proven {
 			continue
-		}
-		if written(*s) {
-			for _, p := range pointers[s.key] {
-				if past(p).Alignment == s.first {
-					s.prev = p.Last
-				}
-			}
 		}
 		l := lost[s.cfg.Clock]
 		if key, tr, ok := rp.deletedAfter(*s, l); ok {
@@ -316,24 +306,6 @@ func namesClock(c *log.Commit, known map[uint64]held) bool {
 		h, ok := known[s.Segment]
 		return ok && h.key == h.seg.Clock
 	})
-}
-
-// written returns a test of whether the gap made the segment of a span, and the later
-// Commit that ends it also names a segment of its clock. The writer of the clock then
-// wrote it, sample by sample, after the samples of its key before the gap. placed
-// holds the segments that the gap made.
-func (rp *repairer) written(known map[uint64]held, placed []placement) func(span) bool {
-	made := set.New[uint64]()
-	for _, p := range placed {
-		made.Add(p.id)
-	}
-	return func(s span) bool {
-		c := rp.after.named[s.cfg.ID]
-		return made.Contains(s.cfg.ID) && c != nil &&
-			slices.ContainsFunc(c.Slots, func(sl log.Slot) bool {
-				return known[sl.Segment].key == s.cfg.Clock
-			})
-	}
 }
 
 // lostStamps is what the repair knows of the stamps that a clock lost in the gap.
