@@ -60,7 +60,7 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 				}
 				want[key] = name
 			}
-			return w.RetireIndexes(ctx, nil, nil, nil, want)
+			return w.RetireIndexes(ctx, nil, nil, nil, nil, want)
 		})).To(Succeed())
 		var chs []channel.Channel
 		Expect(svc.NewRetrieve().Where(channel.MatchPaths(old...)).

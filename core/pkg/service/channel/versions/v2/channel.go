@@ -42,6 +42,10 @@ func (c Channel) GorpKey() Key { return c.Key() }
 
 var _ gorp.Entry[Key] = Tombstone{}
 
+// CopyOwed reports whether the stamps of r that time no channel are still to be copied
+// to its extra channel.
+func (r RetiredClock) CopyOwed() bool { return r.Extra != nil && !r.Copied }
+
 // Free returns true if the channel is not leased to a particular node i.e. it is a
 // non-leased virtual channel.
 func (c Channel) Free() bool { return c.Leaseholder == node.KeyFree }

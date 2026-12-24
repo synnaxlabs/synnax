@@ -106,7 +106,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				stays:           make(set.Set[channel.Key]),
 				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
-				owed:            make(map[channel.Key]channel.Key),
+				owed:            make(set.Set[channel.Key]),
 				retired:         make(map[channel.Key]retired.Channel),
 			}
 			if err = p.exec(
@@ -153,8 +153,8 @@ type retirePass struct {
 	// extra maps each index to the channel that takes its times at which no other
 	// channel has a sample.
 	extra map[channel.Key]channel.Key
-	// owed holds the entries of extra whose index has such times in storage.
-	owed map[channel.Key]channel.Key
+	// owed holds the indexes of extra that have such times in storage.
+	owed set.Set[channel.Key]
 	// retired holds each result of retiredChannel, which reads storage.
 	retired map[channel.Key]retired.Channel
 }
@@ -206,7 +206,7 @@ func (p *retirePass) exec(
 		return err
 	}
 	return p.channels.NewWriter(p.tx).RetireIndexes(
-		ctx, retiring, p.kept, p.owed, p.gone,
+		ctx, retiring, p.kept, p.extra, p.owed, p.gone,
 	)
 }
 
@@ -493,7 +493,7 @@ func (p *retirePass) keepExtra(
 			unread = append(unread, "`"+from+"`")
 			continue
 		}
-		p.owed[key] = p.extra[key]
+		p.owed.Add(key)
 		to, err := p.path(ctx, p.extra[key])
 		if err != nil {
 			return err

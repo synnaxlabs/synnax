@@ -140,9 +140,12 @@ RetiredClock struct {
     }
     extra Key?   {
         @doc value """
-            is the channel that the stamps of the clock that time no channel are still
-            to be copied to. Absent when no copy is left to do.
+            is the channel for the stamps of the clock that time no channel. The upgrade
+            or an import made it. Absent when neither did.
         """
+    }
+    copied bool = false {
+        @doc value "is true when no copy of stamps to extra is left to do."
     }
     users Key[]  {
         @doc value """

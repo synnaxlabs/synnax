@@ -398,6 +398,14 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
 			Expect(stampsAt(ctx, l, "daq_time_extra")).To(BeEmpty())
 			Expect(told(ctx, l, "Time channels")).To(BeEmpty())
+			var extra channel.Channel
+			Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths("daq_time_extra")).
+				Entry(&extra).Exec(ctx, n.DB)).To(Succeed())
+			clocks := MustSucceed(channel.RetiredClocks(ctx, n.DB))
+			Expect(clocks[daqTime.Key()]).To(SatisfyAll(
+				HaveField("Extra", HaveValue(Equal(extra.Key()))),
+				HaveField("Copied", BeTrue()),
+			))
 		},
 	)
 
