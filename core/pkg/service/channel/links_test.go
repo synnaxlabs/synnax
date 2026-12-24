@@ -557,7 +557,7 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(
 				ctx,
 				&channel.Channel{
-					LocalKey: local,
+					RawKey:   channel.Key(local),
 					Name:     "key_" + channel.Key(local).String(),
 					DataType: telem.Float32T,
 					Virtual:  true,
