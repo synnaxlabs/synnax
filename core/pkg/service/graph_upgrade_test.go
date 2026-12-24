@@ -147,13 +147,17 @@ func flow(a, b channelv1.Channel) graph.Graph {
 var _ = Describe("Graph upgrade", func() {
 	var n testutil.Node
 	BeforeEach(func(ctx SpecContext) { n = testutil.NewNode(ctx) })
-	sourceIn := func(ctx context.Context, key svcarc.Key) svcarc.Source {
+	arcIn := func(ctx context.Context, key svcarc.Key) svcarc.Base {
 		GinkgoHelper()
 		var a svcarc.Arc
 		Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 			Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 			Exec(ctx, n.DB)).To(Succeed())
-		return a.Base().Source
+		return a.Base()
+	}
+	sourceIn := func(ctx context.Context, key svcarc.Key) any {
+		GinkgoHelper()
+		return arcIn(ctx, key).Source.Variant
 	}
 	// kept returns the statuses that tell about the Arc of storeGraphArc.
 	kept := func(ctx context.Context, l *service.Layer) []status.Status[any] {
@@ -192,9 +196,7 @@ var _ = Describe("Graph upgrade", func() {
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 			unchanged := func(l *service.Layer) {
 				GinkgoHelper()
-				Expect(
-					sourceIn(ctx, key).Variant,
-				).To(Equal(svcarc.GraphSource{Graph: g}))
+				Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
 				for _, t := range tks {
 					Expect(autoStarts(ctx, n, t)).To(BeTrue())
 					Expect(taskStatuses(ctx, l.Status, n, t)).To(BeEmpty())
@@ -229,7 +231,7 @@ var _ = Describe("Graph upgrade", func() {
 			}
 			key, tks := storeGraphArc(ctx, n, g, "Pressure task")
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceIn(ctx, key).Variant).To(Equal(svcarc.GraphSource{Graph: g}))
+			Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
 			Expect(autoStarts(ctx, n, tks[0])).To(BeTrue())
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("missing required input")))
@@ -247,9 +249,7 @@ var _ = Describe("Graph upgrade", func() {
 		stays, _ := storeGraphArc(ctx, n, comparison(cs[0], cs[1]))
 		goes, _ := storeGraphArc(ctx, n, flow(cs[0], cs[1]))
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(
-			sourceIn(ctx, stays).Variant,
-		).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
+		Expect(sourceIn(ctx, stays)).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
 		Expect(sourceOf(ctx, n, goes)).To(Equal("pressure -> limit\n"))
 	})
 
@@ -263,7 +263,7 @@ var _ = Describe("Graph upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			made := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 				Name:   "New",
-				Source: sourceIn(ctx, key),
+				Source: arcIn(ctx, key).Source,
 			}}}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Arc.NewWriter(tx).Create(ctx, &made)
@@ -275,6 +275,7 @@ var _ = Describe("Graph upgrade", func() {
 					return u.Direction, u.Holder.Key == a.String()
 				})
 			}
+			// The Core fills the lists of an Arc after the start or the create.
 			Eventually(func(g Gomega) {
 				uses, err := l.Channel.Uses(
 					ctx, n.DB, []channel.Key{cs[0].Key(), cs[1].Key()},
@@ -285,7 +286,7 @@ var _ = Describe("Graph upgrade", func() {
 					g.Expect(want).To(HaveLen(1))
 					g.Expect(directions(u, key)).To(Equal(want))
 				}
-			}).Should(Succeed())
+			}).WithTimeout(10 * time.Second).Should(Succeed())
 
 			hash := func(ctx context.Context) string {
 				GinkgoHelper()
@@ -316,10 +317,23 @@ var _ = Describe("Graph upgrade", func() {
 					WithTimeout(10 * time.Second).
 					ShouldNot(Equal(before))
 			}
-			for _, c := range cs {
+			retype := func(dt telem.DataType, cs ...channelv1.Channel) {
+				GinkgoHelper()
 				changes(func(w channel.Writer) error {
-					return w.ChangeDataType(ctx, c.Key(), telem.Float64T)
+					for _, c := range cs {
+						if err := w.ChangeDataType(ctx, c.Key(), dt); err != nil {
+							return err
+						}
+					}
+					return nil
 				})
+			}
+			// Before the first change, the hash is that of the source, as it is for an
+			// Arc that does not compile. An Arc of two data types does not compile.
+			retype(telem.Float64T, cs...)
+			for _, c := range cs {
+				retype(telem.Float32T, c)
+				retype(telem.Float64T, c)
 			}
 			changes(func(w channel.Writer) error {
 				return w.Rename(ctx, cs[0].Key(), "renamed", false)

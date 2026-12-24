@@ -81,8 +81,7 @@ type RetiredIndexes struct {
 	// key.
 	Names []channel.Channel
 	// Convert moves the Arc off the index channels, once its texts name each other
-	// channel by its path. It sets the lists of an Arc whose graph becomes text. Nil
-	// when there is nothing to move.
+	// channel by its path. Nil when there is nothing to move.
 	Convert func(ctx context.Context, a *Arc) error
 }
 
@@ -125,12 +124,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			if retired.Convert != nil {
 				if err = retired.Convert(ctx, &a); err != nil {
 					return resource.ID{}, err
-				}
-				// Create refuses an Arc that has lists.
-				if b := a.Base(); len(b.Reads) > 0 || len(b.Writes) > 0 {
-					reads, writes = b.Reads, b.Writes
-					b.Reads, b.Writes = nil, nil
-					a.SetBase(b)
 				}
 			}
 		}

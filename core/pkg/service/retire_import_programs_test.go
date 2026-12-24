@@ -600,32 +600,6 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			},
 		)
 
-		It("Should store the channels of the text with it", func(ctx SpecContext) {
-			l := upgrade(ctx)
-			env := fileOf(before, arcv4.Source{Variant: arcv4.GraphSource{
-				Graph: connect(node("on", ai0), node("write", ai1)),
-			}})
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
-				write, err := imp.Decode(env, "pump.json")
-				if err = errors.Combine(err, imp.Err()); err != nil {
-					return err
-				}
-				id, err := write(ctx, tx, imex.ImportOptions{Allows: allows})
-				if err != nil {
-					return err
-				}
-				var a svcarc.Arc
-				err = l.Arc.NewRetrieve().
-					Where(svcarc.MatchKeys(uuid.MustParse(id.Key))).
-					Entry(&a).
-					Exec(ctx, tx)
-				Expect(a.Base().Reads).To(Equal([]channel.Key{ai0.Key()}))
-				Expect(a.Base().Writes).To(Equal([]channel.Key{ai1.Key()}))
-				return err
-			})).To(Succeed())
-		})
-
 		It("Should fail, and store nothing, when a read of the conversion fails", func(
 			ctx SpecContext,
 		) {
