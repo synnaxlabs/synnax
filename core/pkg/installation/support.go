@@ -12,7 +12,6 @@ package installation
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -197,26 +196,16 @@ func (c *collection) addState(dir string) {
 		}
 		return
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			c.fail(name, err)
-		}
-		return
-	}
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
+	entries, err := os.ReadDir(dir)
+	if errors.Skip(err, os.ErrNotExist) != nil {
 		c.fail(name, err)
 	}
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".json" {
 			c.add(path.Join(name, entry.Name()), func() ([]byte, error) {
-				return root.ReadFile(entry.Name())
+				return readFile(filepath.Join(dir, entry.Name()))
 			})
 		}
-	}
-	if err = root.Close(); err != nil {
-		c.fail(name, err)
 	}
 }
 
