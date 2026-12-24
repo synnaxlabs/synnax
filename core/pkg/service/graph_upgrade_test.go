@@ -69,7 +69,10 @@ func storeGraphArc(
 	markTaskChain(ctx, n.DB, chain[len(chain)-1].Key())
 	keys := make([]task.Key, len(tasks))
 	for i, name := range tasks {
-		cfg := arctask.Config{ArcKey: a.Base().Key}
+		cfg := arctask.Config{
+			ArcKey:      a.Base().Key,
+			Performance: arctask.PerformanceAuto,
+		}
 		cfg.Key, cfg.AutoStart = uuid.New(), true
 		Expect(gorp.WrapWriter[uuid.UUID, *arctask.Config](n.DB).Set(ctx, &cfg)).
 			To(Succeed())
@@ -260,7 +263,7 @@ var _ = Describe("Graph upgrade", func() {
 			)
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 			key, tks := storeGraphArc(ctx, n, build(cs[0], cs[1]), "Pressure task")
-			l := MustOpenContext(layer.Open(ctx, n))
+			l := layer.Start(ctx, n)
 			made := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 				Name:   "New",
 				Source: arcIn(ctx, key).Source,
