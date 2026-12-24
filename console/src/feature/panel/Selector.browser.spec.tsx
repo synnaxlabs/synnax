@@ -648,7 +648,9 @@ describe("Panel.Selector", () => {
       });
       await moveTo(row[0], to);
       await waitFor(() => expect(screen.queryByText(row[0].name)).toBeNull());
-      expect(Session.Panel.selectSelected(store.getState())).toEqual(row[1].key);
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(row[1].key),
+      );
     });
 
     // A second window renders from the same store, so its state stands in for it.
@@ -658,9 +660,10 @@ describe("Panel.Selector", () => {
         store.dispatch(Session.Panel.select({ key: row[0].key, windowKey: "other" }));
       });
       await moveTo(row[0], to);
-      const other = store.getState().panels.windows.other;
-      expect(other.selected).toEqual(row[1].key);
-      expect(other.panels[row[0].key]).toBeUndefined();
+      await waitFor(() =>
+        expect(store.getState().panels.windows.other.selected).toEqual(row[1].key),
+      );
+      expect(store.getState().panels.windows.other.panels[row[0].key]).toBeUndefined();
     });
 
     it("should keep a panel on the strip and selected when its move fails", async () => {
