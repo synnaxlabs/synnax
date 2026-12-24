@@ -205,7 +205,9 @@ then starts the Core by itself, within about a minute. To see which program uses
 port, run `synnax service status` on Windows or macOS, or read the Core log on Linux.
 
 If you snapshot the data folder before each update, you can turn off the backup with the
-`--no-update-backup` start flag. The Core then does not undo a failed update.
+`--no-update-backup` start flag. The Core then does not undo a failed update. Once the
+new Core opened the data, it also stays installed, because the old Core cannot read that
+data.
 
 <Divider.Divider x />
 

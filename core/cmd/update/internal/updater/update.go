@@ -230,7 +230,9 @@ func (c *change) check(ctx context.Context, to string) (bool, error) {
 		c.say(fmt.Sprintf("Core %s is already installed.", to))
 		return false, nil
 	}
-	c.updated = state == storage.UpdateCommitted
+	if c.backup, err = newestBackup(c.Installation.Data); err != nil {
+		return false, errors.Wrap(err, "failed to read the backups of the data")
+	}
 	return true, nil
 }
 
@@ -351,18 +353,23 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 	// The old Core undoes an update that did not commit by itself. After the commit,
 	// clients can reach Core to only while its Driver starts, so an undo loses at most
 	// the changes of those seconds.
-	if err == nil && state == storage.UpdateCommitted && !c.updated {
+	if err == nil && state == storage.UpdateCommitted {
 		var res storage.Restored
-		res, err = undoData(inst.Data)
+		res, err = undoData(inst.Data, c.backup)
 		c.sayMoved(res)
 	}
 	if err != nil {
+		advice := "Run `synnax update undo` as an administrator."
+		if errors.Is(err, errNoBackup) {
+			advice = "Fix the cause, then start the Core."
+		}
 		return c.startAgain(ctx, after(cause, errors.Wrapf(
 			err,
-			"Update to Core %s failed, and the data did not go back to Core %s. Run "+
-				"`synnax update undo` as an administrator. Cause",
+			"Update to Core %s failed, and the data did not go back to Core %s. %s "+
+				"Cause",
 			to,
 			from,
+			advice,
 		)))
 	}
 	// The service can have started Core to again after its error, and Windows does not

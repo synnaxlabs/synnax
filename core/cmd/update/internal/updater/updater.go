@@ -112,8 +112,8 @@ type change struct {
 	update installation.Update
 	// recordErr is the first error of record.
 	recordErr error
-	// updated is whether the data had the new version before the change.
-	updated bool
+	// backup is the name of the newest backup of the data before the change, if any.
+	backup string
 	// back is the older version that the change put back, if any.
 	back string
 }

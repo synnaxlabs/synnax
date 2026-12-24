@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -167,9 +168,36 @@ var _ = Describe("Update", func() {
 				))
 			})
 
+		It("Should keep the new Core when the update made no backup",
+			func(ctx SpecContext) {
+				// An undo to the backup of an earlier update would lose every change
+				// since then.
+				earlier := "0000000001-0.59.0"
+				storagetest.WriteBackup(h.data, earlier)
+				h.onStart = []func() error{func() error {
+					h.put("VERSION", "0.61.0")
+					return errDriver
+				}}
+				err := from(ctx, false)
+				Expect(err).To(MatchError(
+					"Update to Core 0.61.0 failed, and the data did not go back to " +
+						"Core 0.60.0. Fix the cause, then start the Core. Cause: the " +
+						"update made no backup. Before that: " + errDriver.Error(),
+				))
+				Expect(h.dataVersion()).To(Equal("0.61.0"))
+				Expect(h.installed()).To(Equal("0.61.0"))
+				Expect(h.calls).To(Equal([]string{
+					"stop 0.60.0", "start 0.61.0", "stop 0.61.0", "start 0.61.0",
+				}))
+				Expect(h.update()).
+					To(Equal(failed(installation.UpdateStepRestore, err)))
+			})
+
 		It("Should keep the new Core when the data does not go back",
 			func(ctx SpecContext) {
 				h.onStart = []func() error{func() error {
+					h.backUp()
+					h.put(filepath.Join("backups", "0000000001-0.60.0.tar"), "broken")
 					h.put("VERSION", "0.61.0")
 					return errDriver
 				}}
