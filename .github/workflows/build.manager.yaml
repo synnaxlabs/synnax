@@ -1,0 +1,173 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Builds the Core management tool as the archive that a Core embeds. The artifact
+# synnax-manager-<os> holds it.
+name: Build - Core management tool
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: macos or windows
+        type: string
+        required: true
+      version:
+        description: The version of the Core that embeds the tool
+        type: string
+        required: true
+      sign_binaries:
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_ID_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      KEYCHAIN_PASSWORD:
+        required: false
+      TURBO_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ inputs.os }})
+    # The signing keys must never reach a build bot, so this runner is a hosted one.
+    runs-on: ${{ inputs.os }}-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYNNAX_TS_ENV: prod
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      VERSION: ${{ inputs.version }}
+      TARGET: manager/src-tauri/target/release
+      ARCHIVE: core/pkg/manager/assets/manager.tar.gz
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          rust-src-dir: manager/src-tauri
+
+      - name: Build workspace packages
+        run: pnpm exec turbo build --filter "@synnaxlabs/manager^..."
+
+      # The Core and the tool read the version from this file. On macOS it is part of
+      # the bundle, so it must be there before the signature.
+      - name: Write the version of the tool
+        working-directory: manager/src-tauri
+        run: |
+          printf '%s' "$VERSION" > version
+          jq -n --arg version "$VERSION" \
+            '{version: $version, bundle: {resources: {version: "version"}}}' \
+            > release.tauri.conf.json
+
+      - name: Import Apple Developer Certificate
+        if: inputs.os == 'macos' && inputs.sign_binaries
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_NAME: build-${{ runner.name }}.keychain
+        run: .github/scripts/import_apple_certificate.sh
+
+      # Tauri signs the bundle, sends it to Apple, and puts Apple's answer in it.
+      - name: Build the tool (macOS, signed)
+        if: inputs.os == 'macos' && inputs.sign_binaries
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ env.CERT_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        working-directory: manager
+        run: pnpm exec tauri build --config src-tauri/release.tauri.conf.json
+
+      - name: Build the tool (macOS, unsigned)
+        if: inputs.os == 'macos' && !inputs.sign_binaries
+        working-directory: manager
+        run: pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-sign
+
+      - name: Build the tool (Windows)
+        if: inputs.os == 'windows'
+        working-directory: manager
+        run:
+          pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-bundle
+
+      - name: Set up trusted-signing-cli
+        id: signer
+        if: inputs.os == 'windows' && inputs.sign_binaries
+        uses: ./.github/actions/setup-trusted-signing-cli
+
+      - name: Sign the tool (Windows)
+        if: inputs.os == 'windows' && inputs.sign_binaries
+        shell: powershell
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SIGNER: ${{ steps.signer.outputs.path }}
+        run: >-
+          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
+          -c CodeSigningCertificateProfile -d "Synnax Core"
+          "$env:TARGET/synnax-manager.exe"
+
+      # Without COPYFILE_DISABLE, tar on macOS adds a ._ file for each file with
+      # extended attributes, and those break the signature of the bundle.
+      - name: Pack the tool
+        env:
+          COPYFILE_DISABLE: 1
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            FOLDER="$RUNNER_TEMP/manager"
+            mkdir "$FOLDER"
+            cp "$TARGET/synnax-manager.exe" manager/src-tauri/version "$FOLDER"
+          else
+            FOLDER="$TARGET/bundle/macos/Synnax Core.app"
+          fi
+          tar -czf "$ARCHIVE" -C "$FOLDER" .
+          tar -tzf "$ARCHIVE"
+
+      - name: Upload the tool as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-manager-${{ inputs.os }}
+          path: ${{ env.ARCHIVE }}
+          retention-days: 7
+          if-no-files-found: error
