@@ -88,6 +88,7 @@ export const createControl = (): TestControl => {
           subject: { key, name, source, owner, group: 0 },
           subjectColor: "#E9A23B",
           mine: key === SELF,
+          ownAuthority: 1,
         }),
       );
       this.setState((prev) => ({
@@ -120,7 +121,7 @@ export const click = async (
 };
 
 export interface TestProviderProps
-  extends PropsWithChildren, Partial<Pick<ProviderProps, "authority" | "colors">> {
+  extends PropsWithChildren, Pick<ProviderProps, "colors"> {
   /** disabled bars a person from taking control. */
   disabled?: boolean;
   editable?: boolean;
@@ -128,14 +129,13 @@ export interface TestProviderProps
 
 /** TestProvider is the controller and the control store of a schematic in view mode. */
 export const TestProvider = ({
-  authority = 1,
   colors,
   disabled,
   editable = false,
   children,
 }: TestProviderProps): ReactElement => (
-  <Control.Controller name="Schematic" authority={authority} disabled={disabled}>
-    <Provider authority={authority} colors={colors}>
+  <Control.Controller name="Schematic" authority={1} disabled={disabled}>
+    <Provider colors={colors}>
       <Diagram.Context value={{ ...Diagram.useContext(), editable }}>
         {children}
       </Diagram.Context>

@@ -53,6 +53,7 @@ export interface Item {
 
 /** Group is the parts that one holder has, apart for absolute control. */
 export interface Group {
+  /** holder has the highest authority that it has on a part of the group. */
   holder: Holder;
   items: Item[];
 }
@@ -66,8 +67,6 @@ export interface Placement {
 }
 
 export interface Config {
-  /** authority is what this schematic commands a free part with. */
-  authority: control.Authority;
   /** picked holds the colors that a person picked, by the color key of the holder. */
   picked: Record<string, color.Color>;
   /** users holds the names of the users that this client may read. */
@@ -119,7 +118,7 @@ const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
  * them. The icons, the legend, and the menu read it, so they always agree.
  */
 export class Store {
-  private config: Config = { authority: 0, picked: {}, users: new Map() };
+  private config: Config = { picked: {}, users: new Map() };
   private states = new Map<channel.Key, aetherControl.HeldState>();
   /** shared holds the channels that writers of equal authority write together. */
   private shared: ReadonlySet<channel.Key> = new Set();
@@ -217,8 +216,8 @@ export class Store {
       if (state.authority === control.ZERO_AUTHORITY) return false;
       // On equal authority the first writer keeps a channel that is not shared.
       return this.shared.has(key)
-        ? state.authority > this.config.authority
-        : state.authority >= this.config.authority;
+        ? state.authority > state.ownAuthority
+        : state.authority >= state.ownAuthority;
     });
   }
 
@@ -339,8 +338,12 @@ export class Store {
       if (holder == null) return;
       const id = `${holder.key} ${holder.absolute}`;
       const group = groups.get(id);
-      if (group == null) groups.set(id, { holder, items: [{ key, name }] });
-      else group.items.push({ key, name });
+      if (group == null) {
+        groups.set(id, { holder, items: [{ key, name }] });
+        return;
+      }
+      group.items.push({ key, name });
+      if (holder.authority > group.holder.authority) group.holder = holder;
     });
     return [...groups.values()].sort(({ holder: a }, { holder: b }) => {
       if (a.mine !== b.mine) return a.mine ? -1 : 1;

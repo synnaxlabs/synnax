@@ -49,12 +49,15 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
   const source = schematic.resourceID(uuid.create());
 
   /** Takes a channel for another window of the same schematic. */
-  const holdElsewhere = async (key: channel.Key): Promise<string> => {
+  const holdElsewhere = async (
+    key: channel.Key,
+    authorities: number = 200,
+  ): Promise<string> => {
     const writer = await client.openWriter({
       start: TimeStamp.now(),
       channels: [key],
       controlSubject: { name: "Engine (other window)", source },
-      authorities: 200,
+      authorities,
     });
     writers.push(writer);
     return writer.subjectKey;
@@ -63,6 +66,8 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
   interface Mounted {
     controller: control.Controller;
     holder: () => Holder | null;
+    /** Sends a command to the symbol, and returns whether it went out. */
+    send: () => boolean;
   }
 
   /** Mounts a schematic with one symbol that commands the channel. */
@@ -90,7 +95,7 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
         <WorkerClient>
           <Control.Colors>
             <Control.Controller name="Engine" source={source} authority={1}>
-              <Provider authority={1}>{children}</Provider>
+              <Provider>{children}</Provider>
             </Control.Controller>
           </Control.Colors>
         </WorkerClient>
@@ -98,8 +103,8 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     );
     const { result } = renderHook(
       () => {
-        usePart("valve", "XV-1", [ch.key]);
-        return useSnapshot("valve");
+        const { guard } = usePart("valve", "XV-1", [ch.key]);
+        return { guard, holder: useSnapshot("valve").holder };
       },
       { wrapper },
     );
@@ -109,7 +114,11 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     // No transfer after this point is missed.
     await controller.client.connect();
     controller.create(control.setChannelValue({ channel: ch.key }));
-    return { controller, holder: () => result.current.holder };
+    return {
+      controller,
+      holder: () => result.current.holder,
+      send: () => result.current.guard(() => {})(),
+    };
   };
 
   it("should name another window by its user, and not count it as its own", async () => {
@@ -138,6 +147,25 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     await expect.poll(holder, POLL).toMatchObject({ key, mine: true });
     finishOpen();
     await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
+  });
+
+  it("should stop a command to a part it did not take while another has it", async () => {
+    const [ch, other] = [
+      await newStoredChannel(client, DataType.FLOAT32),
+      await newStoredChannel(client, DataType.FLOAT32),
+    ];
+    const { controller, holder, send } = await mount(ch);
+    controller.create(control.setChannelValue({ channel: other.key }));
+    controller.setState((p) => ({ ...p, authority: 5 }));
+    const key = await holdElsewhere(ch.key, 2);
+    await expect.poll(holder, POLL).toMatchObject({ key });
+    // A writer over every channel would take the part with authority 5.
+    await expect.poll(send, POLL).toBe(true);
+    controller.takeChannels({ channels: [other.key] });
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    await expect.poll(send, POLL).toBe(false);
+    controller.release();
+    await expect.poll(send, POLL).toBe(true);
   });
 
   it("should count its own writer as its own after it opens", async () => {

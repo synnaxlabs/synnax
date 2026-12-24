@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, control } from "@synnaxlabs/client";
-import { color, type destructor } from "@synnaxlabs/x";
+import { color, control as xcontrol, type destructor } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -24,12 +24,15 @@ const heldStateZ = control.stateZ.extend({
   subjectColor: color.colorZ,
   /** Whether the subject is the controller around the component. */
   mine: z.boolean(),
+  /** The authority that the controller around the component commands the channel at. */
+  ownAuthority: xcontrol.authorityZ,
 });
 
 /** The control state of a channel, with what a reader needs to show its holder. */
 export interface HeldState extends control.State {
   subjectColor: color.Color;
   mine: boolean;
+  ownAuthority: control.Authority;
 }
 
 export const statesZ = z.object({
@@ -81,6 +84,7 @@ export class States extends aether.Leaf<typeof statesZ, InternalState> {
       ...s,
       subjectColor: colors.get(s.subject),
       mine: controller.holds(s.subject),
+      ownAuthority: controller.authorityOf(s.resource),
     }));
     this.setState((p) => ({ ...p, states }));
   }

@@ -71,7 +71,6 @@ import { useDuplicate } from "@/schematic/useDuplicate";
 import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { fade } from "@/vis/fade/aether";
-import { Staleness } from "@/vis/staleness";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -186,7 +185,6 @@ const LENS_SATURATION = CSS.variable("lens-saturation");
 const LENS_STRENGTH = CSS.variable("lens-strength");
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
-const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
 const NODE_SELECTOR = ".react-flow__node";
 const EDGE_SELECTOR = ".react-flow__edge";
 const PANE_SELECTOR = ".react-flow__pane";
@@ -495,17 +493,13 @@ export const Schematic = ({
 
   const [hovered, setHovered] = useState<Hovered | null>(null);
   // The control icon is inside the node, so moves over it close the tooltip instead.
-  // The stale badge beside the chip keeps the tooltip, which tells its sample age.
   const handleNodeMouseMove: NonNullable<
     BaseDiagram.DiagramProps["onNodeMouseMove"]
   > = (e, node) => {
     const { target, currentTarget: anchor } = e;
     // Moves over a dialog of the node reach it, though the dialog portals out of it.
     const inside = target instanceof Element && anchor.contains(target);
-    const overControl =
-      inside &&
-      target.closest(CONTROL_ICON_SELECTOR) != null &&
-      target.closest(STALE_BADGE_SELECTOR) == null;
+    const overControl = inside && target.closest(CONTROL_ICON_SELECTOR) != null;
     setHovered((prev) => {
       if (!inside || overControl || !(anchor instanceof HTMLElement)) return null;
       if (prev?.nodeKey === node.id) return prev;

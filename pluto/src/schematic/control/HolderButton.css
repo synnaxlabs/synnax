@@ -10,30 +10,35 @@
  */
 
 .pluto-holder-button {
+    --pluto-holder-tone: var(--pluto-holder-color, var(--pluto-gray-l9));
+    --pluto-bg: var(--pluto-gray-l1);
+    --pluto-hover-bg: color-mix(
+        in srgb,
+        var(--pluto-holder-tone) 22%,
+        var(--pluto-gray-l1)
+    );
+    --pluto-active-bg: var(--pluto-hover-bg);
+    --pluto-border-color: var(--pluto-gray-l6);
+    --pluto-hover-border-color: var(--pluto-holder-tone);
+    --pluto-active-border-color: var(--pluto-holder-tone);
+    --pluto-height: 20px;
+
     flex-shrink: 0;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: var(--pluto-height);
+
+    /* The size class holds a square button at 21 px. */
+    min-width: 0;
+    height: var(--pluto-height);
     padding: 0;
-    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
     border-radius: var(--pluto-border-radius-small);
-    background: var(--pluto-gray-l1);
-    color: var(--pluto-holder-color, var(--pluto-gray-l9));
+    color: var(--pluto-holder-tone);
 
     /* A larger target than the drawing, for a hurried click. */
     &::before {
         content: "";
         position: absolute;
         inset: -4px;
-    }
-
-    &:hover {
-        border-color: var(--pluto-holder-color, var(--pluto-gray-l9));
-        background: color-mix(
-            in srgb,
-            var(--pluto-holder-color, var(--pluto-gray-l9)) 22%,
-            var(--pluto-gray-l1)
-        );
     }
 }
 
@@ -44,18 +49,16 @@
 }
 
 .pluto-holder-button--mine {
-    color: var(--pluto-holder-color, var(--pluto-primary-z));
-
-    &:not(.pluto-holder-button--absolute, :hover) {
-        border-color: transparent;
-        background: transparent;
-    }
+    --pluto-holder-tone: var(--pluto-holder-color, var(--pluto-primary-z));
+    --pluto-bg: transparent;
+    --pluto-border-color: transparent;
 }
 
-.pluto-holder-button--absolute,
-.pluto-holder-button--absolute:hover {
-    border-color: var(--pluto-holder-color, var(--pluto-primary-z));
-    background: var(--pluto-holder-color, var(--pluto-primary-z));
+.pluto-holder-button--absolute {
+    --pluto-bg: var(--pluto-holder-tone);
+    --pluto-hover-bg: var(--pluto-holder-tone);
+    --pluto-border-color: var(--pluto-holder-tone);
+
     color: var(--pluto-gray-l0);
 }
 

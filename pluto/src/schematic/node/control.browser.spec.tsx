@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
+import { box } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -105,6 +106,22 @@ describe("Node control", () => {
       await fire("click", getByText("Set"));
       expect(sent()).toEqual([42]);
     });
+  });
+
+  it.each<[string, schematic.PlacedItem["item"][]]>([
+    ["nobody placed", []],
+    ["a person placed under the name", ["label", "control"]],
+    ["a person placed above the name", ["control", "label"]],
+  ])("should hold the symbol still when an icon that %s comes", async (_, items) => {
+    const { container, getByText, control } = await renderCommand("setpoint", {
+      places: { items: items.map((item) => ({ item, side: "bottom" })) },
+    });
+    const boxes = (): box.Box[] =>
+      [getByText("N1"), getByText("Set")].map((el) => box.construct(el));
+    const before = boxes();
+    await control.hold({ channel: COMMAND, key: "purge" });
+    expect(container.querySelector(".pluto-control-icon")).not.toBeNull();
+    expect(boxes()).toEqual(before);
   });
 
   describe("momentary button", () => {

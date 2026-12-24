@@ -29,6 +29,7 @@ import {
   errors,
   id,
   observe,
+  sync,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -143,7 +144,12 @@ export class Controller
   private readonly wanted = new Map<channel.Key, control.Authority>();
   /** Set while the controller holds only the channels it took one by one. */
   private partial = false;
-  /** Notifies when {@link holds} can give another answer. */
+  /**
+   * Orders the takes, returns, and releases, as each one reads the writer and the
+   * wanted authorities and then waits on the Core.
+   */
+  private readonly requests = sync.createMutex({});
+  /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
   private readonly holdsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
@@ -196,7 +202,10 @@ export class Controller
     return deep.equal(source, this.state.source);
   }
 
-  /** Calls the handler when {@link holds} can give another answer. */
+  /**
+   * Calls the handler when {@link holds} or {@link authorityOf} can give another
+   * answer.
+   */
   onHoldsChange(handler: () => void): destructor.Destructor {
     return this.holdsObs.onChange(handler);
   }
@@ -229,15 +238,21 @@ export class Controller
   /** Takes every channel that no writer holds with more authority. */
   acquire(): void {
     this.acquireExplicit = true;
+    // A take of some channels can still open the writer, with no authority on the rest.
+    const widens = this.partial && this.acquirePromise != null;
     this.wantAll();
-    this.internal.runAsync(() => this.doAcquire(), {
-      message: "Failed to acquire control",
-      name: this.state.name,
-    });
+    this.internal.runAsync(
+      async () => {
+        await this.doAcquire();
+        if (!widens || this.writer == null) return;
+        await this.setAuthority(this.state.needsControlOf, this.state.authority);
+      },
+      { message: "Failed to acquire control", name: this.state.name },
+    );
   }
 
   release(): void {
-    this.internal.runAsync(() => this.doRelease(), {
+    this.internal.runAsync(() => this.request(() => this.doRelease()), {
       message: "Failed to release control",
       name: this.state.name,
     });
@@ -248,18 +263,27 @@ export class Controller
    * the holder has absolute control.
    */
   takeChannels(take: Take): void {
-    this.internal.runAsync(() => this.doTakeChannels(takeZ.parse(take)), {
-      message: "Failed to take control",
-      name: this.state.name,
-    });
+    this.internal.runAsync(
+      () => this.request(() => this.doTakeChannels(takeZ.parse(take))),
+      { message: "Failed to take control", name: this.state.name },
+    );
   }
 
   /** Returns control of some channels, and closes the writer with the last one. */
   returnChannels(channels: channel.Key[]): void {
-    this.internal.runAsync(() => this.doReturnChannels(channels), {
+    this.internal.runAsync(() => this.request(() => this.doReturnChannels(channels)), {
       message: "Failed to return control",
       name: this.state.name,
     });
+  }
+
+  /** Carries out what a person asks for after all they asked for before. */
+  private async request(fn: () => Promise<void>): Promise<void> {
+    try {
+      await this.requests.runExclusive(fn);
+    } finally {
+      this.holdsObs.notify();
+    }
   }
 
   private wantAll(): void {
@@ -271,7 +295,8 @@ export class Controller
     return this.partial ? control.ZERO_AUTHORITY : this.state.authority;
   }
 
-  private authorityOf(key: channel.Key): control.Authority {
+  /** @returns the authority that this controller commands the channel with. */
+  authorityOf(key: channel.Key): control.Authority {
     return this.wanted.get(key) ?? this.defaultAuthority;
   }
 
@@ -311,6 +336,8 @@ export class Controller
           ? `${top.subject.name} has absolute control, which can't be taken.`
           : `${top.subject.name} has control that only absolute control can take.`,
       );
+    // A command can start to open a writer during the lookups above.
+    if (this.acquirePromise != null) await this.acquirePromise;
     const before = new Map(this.wanted);
     const wasPartial = this.partial;
     const opens = this.writer == null;

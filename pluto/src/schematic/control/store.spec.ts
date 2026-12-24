@@ -17,7 +17,6 @@ const SELF = "schematic";
 const ORANGE = color.construct("#E9A23B");
 const BLUE = color.construct("#20A4F3");
 const CONFIG: Config = {
-  authority: 1,
   picked: {},
   users: new Map([["u1", "Ada"]]),
 };
@@ -39,6 +38,7 @@ const held = (
   subject: { key, name: key, group: 0, ...subject },
   subjectColor: ORANGE,
   mine: key === SELF,
+  ownAuthority: 1,
 });
 
 describe("schematic/control/Store", () => {
@@ -198,6 +198,14 @@ describe("schematic/control/Store", () => {
       expect(store.isBlocked("valve")).toBe(blocked);
     });
 
+    it("should compare with what this schematic commands the part with", () => {
+      const holder = held(1, "purge", 1);
+      store.update(CONFIG, [{ ...holder, ownAuthority: 2 }]);
+      expect(store.isBlocked("valve")).toBe(false);
+      store.update(CONFIG, [{ ...holder, ownAuthority: 0 }]);
+      expect(store.isBlocked("valve")).toBe(true);
+    });
+
     it("should let equal authority write a shared channel", () => {
       store.setShared([1]);
       store.update(CONFIG, [held(1, "purge", 1)]);
@@ -237,6 +245,20 @@ describe("schematic/control/Store", () => {
       store.setPointed("pump");
       expect(store.getNotice()).toBeNull();
     });
+  });
+
+  it.each([
+    [100, 254],
+    [254, 100],
+  ])("should group parts held at %d and %d by the higher", (valve, pump) => {
+    store.update(CONFIG, [
+      held(1, "purge", valve),
+      held(2, "purge", pump),
+      held(3, "purge", pump),
+    ]);
+    const [{ holder, items }] = store.getGroups();
+    expect(items).toHaveLength(2);
+    expect(holder.authority).toEqual(254);
   });
 
   it("should group the parts by holder, with absolute control apart", () => {

@@ -36,7 +36,7 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
       authority={authority}
       disabled={isCurrentlyEditable || !canCommand}
     >
-      <Schematic.Control.Provider authority={authority} colors={colors}>
+      <Schematic.Control.Provider colors={colors}>
         {children}
       </Schematic.Control.Provider>
     </Control.Controller>

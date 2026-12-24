@@ -13,24 +13,19 @@ import { Color } from "@synnaxlabs/lyra/color";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import {
-  type color,
-  location,
-  type state,
-  type sticky,
-  TimeSpan,
-  TimeStamp,
-} from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
+import { type color, location, type state, type sticky } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
 import { describe, isLocked } from "@/schematic/control/describe";
 import { HolderButton } from "@/schematic/control/HolderButton";
-import { useActions, useRead, useStore } from "@/schematic/control/Provider";
-import type { Group } from "@/schematic/control/store";
+import { useActions, useRead } from "@/schematic/control/Provider";
+import type { Group, Store } from "@/schematic/control/store";
+import { usePointing } from "@/schematic/control/usePointing";
 import { Legend as Base } from "@/vis/legend";
 
-const READ = TimeSpan.milliseconds(400);
+const focus = (store: Store, parts: string[] | null): void => store.setFocus(parts);
+
 const BESIDE = {
   targetCorner: location.CENTER_RIGHT,
   dialogCorner: location.CENTER_LEFT,
@@ -63,21 +58,9 @@ const Entry = ({
   onPickerVisibleChange,
 }: EntryProps): ReactElement => {
   const { holder, items } = group;
-  const store = useStore();
   const { disabled, takeParts, returnParts } = useActions();
-  const [hovered, setHovered] = useState(false);
-  const joined = items.map(({ key }) => key).join();
-  // The effect also ends the hover of a line that goes away under the pointer.
-  useEffect(() => {
-    if (!hovered || store == null) return;
-    const parts = joined.split(",");
-    const start = TimeStamp.now();
-    store.setFocus(parts);
-    return () => {
-      store.setFocus(null);
-      if (TimeStamp.since(start).greaterThan(READ)) store.acknowledge(parts);
-    };
-  }, [hovered, store, joined]);
+  const parts = items.map(({ key }) => key);
+  const { pointing: _, ...pointer } = usePointing(parts, focus);
   const pointed = useRead((s) => items.some(({ key }) => s.getPointed() === key));
   const text = describeEntry(group, disabled);
   const inert = disabled || isLocked(holder);
@@ -90,8 +73,7 @@ const Entry = ({
         CSS.BE("control-legend", "entry"),
         pointed === true && CSS.BEM("control-legend", "entry", "pointed"),
       )}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      {...pointer}
     >
       <HolderButton
         holder={holder}
@@ -101,7 +83,6 @@ const Entry = ({
         tooltipLocation={BESIDE}
         onClick={(e) => {
           if (inert || e.detail > 1) return;
-          const parts = joined.split(",");
           if (holder.mine) returnParts(parts);
           else takeParts(parts);
         }}

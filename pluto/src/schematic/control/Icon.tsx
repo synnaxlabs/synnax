@@ -12,8 +12,8 @@ import "@/schematic/control/Icon.css";
 import type { Button } from "@synnaxlabs/lyra/button";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { type CSSProperties, type ReactElement, useEffect, useState } from "react";
+import { location } from "@synnaxlabs/x";
+import { type CSSProperties, type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
 import { describe, describeClick, isLocked } from "@/schematic/control/describe";
@@ -24,7 +24,8 @@ import {
   useSnapshot,
   useStore,
 } from "@/schematic/control/Provider";
-import type { Snapshot } from "@/schematic/control/store";
+import type { Snapshot, Store } from "@/schematic/control/store";
+import { usePointing } from "@/schematic/control/usePointing";
 import { Lens } from "@/schematic/lens";
 import { Tooltip as SymbolTooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
@@ -33,8 +34,8 @@ export const ICON_CLASS = CSS.B("control-icon");
 
 const SCALE = CSS.variable("control-icon-scale");
 
-// How long a person points at an icon to read that another took the part.
-const READ = TimeSpan.milliseconds(400);
+const point = (store: Store, parts: string[] | null): void =>
+  store.setPointed(parts?.[0] ?? null);
 
 export interface IconProps extends Omit<
   Button.ButtonProps,
@@ -83,22 +84,13 @@ const Shown = ({
   const spot = useRead((s) => s.getSpot(part));
   const scale = useRead((s) => s.getScale()) ?? 1;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [hovered, setHovered] = useState(false);
-  // The effect also ends the hover of an icon that goes away under the pointer, which
-  // gets no leave event.
-  useEffect(() => {
-    if (!hovered || store == null) return;
-    const start = TimeStamp.now();
-    store.setPointed(part);
-    return () => {
-      store.setPointed(null);
-      if (TimeStamp.since(start).greaterThan(READ)) store.acknowledge([part]);
-    };
-  }, [hovered, store, part]);
-  SymbolTooltip.useHidden(hovered || noticed);
+  const { pointing, ...pointer } = usePointing([part], point);
+  SymbolTooltip.useHidden(pointing || noticed);
   const idle = disabled || editable;
   const state = describe(holder, lost);
   const text = idle ? state : `${state} ${describeClick(holder)}`;
+  const answer =
+    idle || isLocked(holder) ? text : `${state} Click this icon to take control.`;
   const vars: CSSProperties = { ...style, [SCALE]: scale };
   if (floating && spot != null) {
     vars.left = spot.x;
@@ -130,8 +122,7 @@ const Shown = ({
           else if (isLocked(holder)) store?.refuse(part);
           else takeParts([part]);
         }}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
+        {...pointer}
         {...rest}
       >
         {changes > 0 && (
@@ -145,10 +136,7 @@ const Shown = ({
       {noticed && anchor != null && (
         <Tooltip.Frame anchor={anchor} location={location.BOTTOM_CENTER}>
           <Text.Text level="small" color={11}>
-            {state}{" "}
-            {isLocked(holder)
-              ? describeClick(holder)
-              : "Click this icon to take control."}
+            {answer}
           </Text.Text>
         </Tooltip.Frame>
       )}

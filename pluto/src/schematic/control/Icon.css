@@ -76,7 +76,8 @@
     animation: pluto-control-icon-settle 10s cubic-bezier(0.2, 0.6, 0.3, 1);
 }
 
-/* A part that another took from this schematic calls until a person points at it. */
+/* A part that another took from this schematic calls for ten seconds. The ring then
+   stays until a person points at it. */
 .pluto-control-icon--lost::after {
     content: "";
     position: absolute;
@@ -84,7 +85,7 @@
     border: 1.5px solid var(--pluto-holder-color, var(--pluto-gray-l9));
     border-radius: 6px;
     pointer-events: none;
-    animation: pluto-control-icon-call 1.1s ease-in-out infinite;
+    animation: pluto-control-icon-call 1.1s ease-in-out 9;
 }
 
 /* A command that could not go out points here. */

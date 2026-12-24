@@ -810,6 +810,35 @@ describe("control/aether/Controller", SUITE, () => {
       expect(await authorityOn(b)).toEqual(0);
     });
 
+    it("should take both of two channels asked for at once", async () => {
+      const { controller, a, b, authorityOn } = await setupPair();
+      controller.takeChannels({ channels: [a.key], absolute: true });
+      controller.takeChannels({ channels: [b.key], absolute: true });
+      await expect.poll(() => authorityOn(a), POLL).toEqual(255);
+      await expect.poll(() => authorityOn(b), POLL).toEqual(255);
+    });
+
+    it("should take a channel asked for right after the return of the last one", async () => {
+      const { controller, a, b, authorityOn } = await setupPair(
+        async (client, config) => {
+          const w = await client.openWriter(config);
+          return Object.assign(Object.create(w) as framer.Writer, {
+            close: async () => {
+              // The lookups of the take end before the writer closes.
+              for (let i = 0; i < 4; i++) await client.control.retrieve([a.key]);
+              await w.close();
+            },
+          });
+        },
+      );
+      controller.takeChannels({ channels: [a.key], absolute: true });
+      await expect.poll(() => authorityOn(a), POLL).toEqual(255);
+      controller.returnChannels([a.key]);
+      controller.takeChannels({ channels: [b.key], absolute: true });
+      await expect.poll(() => authorityOn(b), POLL).toEqual(255);
+      expect(await authorityOn(a)).toEqual(0);
+    });
+
     it("should take one step above the holder", async () => {
       const { controller, a, authorityOn } = await setupPair();
       await holdAt(a.key, 100);
@@ -924,6 +953,25 @@ describe("control/aether/Controller", SUITE, () => {
       controller.acquire();
       await expect.poll(() => authorityOn(b), POLL).toEqual(5);
       expect(await authorityOn(a)).toEqual(5);
+    });
+
+    it("should take every channel when asked while a take of one still opens", async () => {
+      const { openWriter, finishOpen } = gateWriter();
+      const configs: framer.WriterConfig[] = [];
+      const { controller, a, b, authorityOn } = await setupPair(
+        async (client, config) => {
+          configs.push(config);
+          return await openWriter(client, config);
+        },
+      );
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(() => configs, POLL).toHaveLength(1);
+      controller.setState((p) => ({ ...p, authority: 5 }));
+      controller.acquire();
+      finishOpen();
+      await expect.poll(() => authorityOn(b), POLL).toEqual(5);
+      expect(await authorityOn(a)).toEqual(5);
+      expect(configs).toHaveLength(1);
     });
 
     it("should not wait in line after a take that fails to open", async () => {

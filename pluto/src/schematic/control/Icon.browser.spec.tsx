@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { withMotion } from "@synnaxlabs/lyra/styletest";
 import { act, fireEvent } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -235,6 +236,13 @@ describe("schematic/control/Icon", () => {
       expect(queryByText(answer)).toBeNull();
     });
 
+    it("should offer no action to a person who cannot take control", async () => {
+      const { body, queryByText } = mount({ disabled: true });
+      await control.hold(PURGE);
+      await click(body());
+      expect(queryByText("Purge sequence has control.")).not.toBeNull();
+    });
+
     it("should send to a part that is free or of this schematic", async () => {
       const onSend = vi.fn();
       const { body } = mount({ onSend });
@@ -261,6 +269,21 @@ describe("schematic/control/Icon", () => {
       fireEvent.pointerLeave(icon()!);
       expect(getByTestId("valve").dataset.lost).toEqual("false");
       expect(icon()?.classList).not.toContain("pluto-control-icon--lost");
+    });
+
+    it("should stop the blink of the ring, and keep the ring", async () => {
+      const { icon } = mount();
+      await control.hold({ ...PURGE, key: SELF });
+      await control.hold(PURGE);
+      const { animationIterationCount, borderTopStyle } = withMotion(() => {
+        const { animationIterationCount, borderTopStyle } = getComputedStyle(
+          icon()!,
+          "::after",
+        );
+        return { animationIterationCount, borderTopStyle };
+      });
+      expect(Number(animationIterationCount)).toBeGreaterThan(0);
+      expect(borderTopStyle).toBe("solid");
     });
 
     it("should keep the loss when the pointer only passes over the icon", async () => {

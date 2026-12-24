@@ -53,8 +53,6 @@ export const useSnapshot = (part: string): Snapshot =>
 const NO_COLORS: Record<string, color.Color> = {};
 
 export interface ProviderProps extends PropsWithChildren {
-  /** authority is what the schematic commands a free part with. */
-  authority: xControl.Authority;
   /** colors holds the colors that a person picked, by the color key of the holder. */
   colors?: Record<string, color.Color>;
 }
@@ -64,7 +62,6 @@ export interface ProviderProps extends PropsWithChildren {
  * controller of the schematic, around the schematic and its legend.
  */
 export const Provider = ({
-  authority,
   colors = NO_COLORS,
   children,
 }: ProviderProps): ReactElement => {
@@ -84,8 +81,8 @@ export const Provider = ({
   );
   useLayoutEffect(() => {
     const names = new Map(users?.map(({ key, name }) => [key, name]));
-    store.update({ authority, picked: colors, users: names }, states);
-  }, [store, authority, colors, users, states]);
+    store.update({ picked: colors, users: names }, states);
+  }, [store, colors, users, states]);
   const { data: channels } = Channel.useResultMultiple(
     needsControlOf.length === 0 ? null : { where: { key: { in: needsControlOf } } },
   );
