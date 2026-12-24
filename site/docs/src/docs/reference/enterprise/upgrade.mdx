@@ -91,6 +91,10 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 The command works as it does for a
 [Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade).
 
+To update with no terminal, use the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal). It
+can also install the update after the current recordings end.
+
 If the Core runs in a terminal, download the new binary:
 
 <DownloadURL os="macos" />
@@ -116,6 +120,10 @@ Core again and stops with an error. The service keeps its settings in
 `C:\ProgramData\Synnax\config.yaml`, which the installer does not change. If you clear
 **Install Synnax as a Windows Service**, the installer removes the service. To update
 with no questions, [run the installer with `/S`](/reference/enterprise/service).
+
+From version 0.63 on, the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
+also update a Core service. It can install the update after the current recordings end.
 
 </Fragment>
 
@@ -256,26 +264,32 @@ and stops with a message such as:
 
 To go back, undo the update:
 
-1. Stop the Core.
+1. If the Core does not run as a service, stop the Core.
 2. Undo the update with the new binary:
 
    ```bash
    synnax update undo
    ```
 
-   For a Core service, the command uses the data folder of the service. On Linux, run it
-   with `sudo`. Otherwise, add the same `--data` flag as `synnax start`.
+   For a Core service, run the command as an administrator, with `sudo` on Linux and
+   macOS. It stops the service, uses the data folder of the service, and starts the old
+   Core. Otherwise, add the same `--data` flag as `synnax start`.
 
-   The command restores the backup of the last update and prints the Core version to
-   run. If `synnax update` installed the new binary, the undo also puts the old binary
-   back. If the Core already undid the update, the undo only puts the old binary back.
-   With no old binary to put back, it refuses.
+   The command restores the backup of the last update. If `synnax update` installed the
+   new binary, the undo also puts the old binary back. If the Core already undid the
+   update, the undo only puts the old binary back. With no old binary to put back, it
+   refuses.
 
    If an undo stops before it finishes, for example after a power loss, the Core refuses
    the data. Run `synnax update undo` again to finish that undo.
 
-3. If the undo did not put the old binary back, install that version of the Core. Then
-   start the Core.
+3. If the undo did not put the old binary back, it prints the version to run, and the
+   Core stays stopped. Install that version of the Core. Then start the Core. Without a
+   service, always start the Core yourself.
+
+On Windows and macOS, the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
+also go back.
 
 To restore a backup again, or to go back further, list the backups with
 `synnax update history`, then run `synnax update undo <backup>`. Each backup is named

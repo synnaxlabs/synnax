@@ -255,7 +255,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 540 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 564 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
