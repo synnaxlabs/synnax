@@ -17,7 +17,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -34,7 +34,10 @@ func writeBinary(path string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, r)
+	if _, err = io.Copy(out, r); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = out.Sync()
+	}
 	if err = errors.Combine(err, out.Close()); err != nil {
 		return err
 	}
@@ -69,7 +72,7 @@ func rename(from, to string) error {
 
 // replace moves the binary of inst to inst.Old, then moves the binary at staged in its
 // place.
-func replace(inst service.Installation, staged string) error {
+func replace(inst installation.Installation, staged string) error {
 	if err := rename(inst.Binary, inst.Old()); err != nil {
 		return err
 	}
@@ -81,7 +84,7 @@ func replace(inst service.Installation, staged string) error {
 
 // oldVersion returns the version of the binary that an update replaced, or an empty
 // string when there is none.
-func oldVersion(ctx context.Context, inst service.Installation) (string, error) {
+func oldVersion(ctx context.Context, inst installation.Installation) (string, error) {
 	if _, err := os.Stat(inst.Old()); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
@@ -90,14 +93,15 @@ func oldVersion(ctx context.Context, inst service.Installation) (string, error) 
 	return version.OfBinary(ctx, inst.Old())
 }
 
-// swapOld swaps the binary of inst with the one that an update replaced.
-func swapOld(inst service.Installation) error {
+// swapOld swaps the binary of inst with the one that an update replaced. swapped is
+// whether that one is in place, which is also true when only the last move failed.
+func swapOld(inst installation.Installation) (swapped bool, err error) {
 	swap := inst.Binary + ".swap"
-	if err := rename(inst.Binary, swap); err != nil {
-		return err
+	if err = rename(inst.Binary, swap); err != nil {
+		return false, err
 	}
-	if err := rename(inst.Old(), inst.Binary); err != nil {
-		return errors.Combine(err, rename(swap, inst.Binary))
+	if err = rename(inst.Old(), inst.Binary); err != nil {
+		return false, errors.Combine(err, rename(swap, inst.Binary))
 	}
-	return rename(swap, inst.Old())
+	return true, rename(swap, inst.Old())
 }

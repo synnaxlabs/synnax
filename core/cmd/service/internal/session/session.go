@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -28,21 +29,37 @@ import (
 	"go.uber.org/zap"
 )
 
-// Config describes the Core that Run runs. Each field is required.
+// Config describes the Core that Run runs.
 type Config struct {
 	// Path is the path of the config file.
+	//
+	// [REQUIRED]
 	Path string
 	// StateDir is the state folder, where Run reports the state of the Core.
+	//
+	// [REQUIRED]
 	StateDir string
 	// StopTimeout is how long the Core can take to stop.
+	//
+	// [REQUIRED]
 	StopTimeout time.Duration
+	// Starting is called before the Core starts. Its error is a warning in the log.
+	//
+	// [REQUIRED]
+	Starting func() error
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
 	// error is a warning in the log.
+	//
+	// [REQUIRED]
 	Ready func(context.Context) error
 	// GoBack returns how this computer can undo the last update of the data in a
 	// folder, or nil when it cannot. Its error is a warning in the log.
+	//
+	// [REQUIRED]
 	GoBack func(ctx context.Context, data string) (*installation.GoBack, error)
-	// Resume starts the update that waits, as IdleConfig.Resume does.
+	// Resume starts the update that waits, as idle.Config.Resume does.
+	//
+	// [REQUIRED]
 	Resume func(context.Context) error
 }
 
@@ -69,6 +86,9 @@ func Run(ctx context.Context, cfg Config) error {
 	})
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
+	}
+	if err = cfg.Starting(); err != nil {
+		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
 	reportGoBack := func() {
 		if data == "" {
@@ -185,8 +205,8 @@ func run(
 	}
 }
 
-// resumeWhenIdle calls ResumeWhenIdle in the background. The caller must call the
-// result to end it.
+// resumeWhenIdle calls idle.Watch in the background. The caller must call the result to
+// end it.
 func resumeWhenIdle(
 	ctx context.Context,
 	cfg Config,
@@ -197,7 +217,7 @@ func resumeWhenIdle(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ResumeWhenIdle(ctx, IdleConfig{
+		idle.Watch(ctx, idle.Config{
 			Instrumentation: ins,
 			StateDir:        cfg.StateDir,
 			Idle:            reporter.Idle,

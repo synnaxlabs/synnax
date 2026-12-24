@@ -19,15 +19,21 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var (
-	errPort = errors.New("the Core did not start: port 9090 is in use by nginx")
+	errDriver = errors.New("the Core did not start: the Driver does not load")
+	errPort   = errors.Mark(
+		errors.New("the Core did not start: port 9090 is in use by nginx"),
+		service.ErrPortInUse,
+	)
 	errStop = errors.New("the Core did not stop")
 	errDisk = errors.New("the disk is full")
 )
@@ -93,6 +99,7 @@ var _ = Describe("Update", func() {
 				"stop 0.60.0",
 				"start 0.61.0",
 				"stop 0.61.0",
+				"stop 0.61.0",
 				"start 0.60.0",
 				"finish 0.60.0 0.60.0",
 			}))
@@ -104,13 +111,13 @@ var _ = Describe("Update", func() {
 			func(ctx SpecContext) {
 				h.onStart = []func() error{func() error {
 					h.put("UPDATE_FAILED", "0.61.0")
-					return errPort
+					return errDriver
 				}}
 				err := from(ctx, false)
 				Expect(err).To(MatchError(
 					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Fix the " +
 						"cause and run `synnax update retry` before you update " +
-						"again. Cause: " + errPort.Error(),
+						"again. Cause: " + errDriver.Error(),
 				))
 				expectBack(err)
 			})
@@ -121,12 +128,12 @@ var _ = Describe("Update", func() {
 					if marker != "" {
 						h.put(marker, "0000000001-0.60.0\n0.61.0")
 					}
-					return errPort
+					return errDriver
 				}}
 				err := from(ctx, false)
 				Expect(err).To(MatchError(
 					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Cause: " +
-						errPort.Error(),
+						errDriver.Error(),
 				))
 				expectBack(err)
 			},
@@ -139,24 +146,67 @@ var _ = Describe("Update", func() {
 				h.onStart = []func() error{func() error {
 					h.backUp()
 					h.put("VERSION", "0.61.0")
-					return errPort
+					return errDriver
 				}}
 				err := from(ctx, false)
-				Expect(err).To(MatchError(errPort))
+				Expect(err).To(MatchError(errDriver))
 				expectBack(err)
+			})
+
+		It("Should name where the undo of the data moved telemetry",
+			func(ctx SpecContext) {
+				h.onStart = []func() error{func() error {
+					h.backUp()
+					h.put("VERSION", "0.61.0")
+					Expect(os.MkdirAll(filepath.Join(h.data, "cesium", "7"), 0o700)).
+						To(Succeed())
+					return errDriver
+				}}
+				Expect(from(ctx, false)).To(MatchError(errDriver))
+				Expect(h.out.String()).To(ContainSubstring(
+					"Moved the telemetry of channels created after the backup to " +
+						filepath.Join(h.data, "cesium", "orphaned-"),
+				))
+			})
+
+		It("Should keep the new Core when the update made no backup",
+			func(ctx SpecContext) {
+				// An undo to the backup of an earlier update would lose every change
+				// since then.
+				earlier := "0000000001-0.59.0"
+				storagetest.WriteBackup(h.data, earlier)
+				h.onStart = []func() error{func() error {
+					h.put("VERSION", "0.61.0")
+					return errDriver
+				}}
+				err := from(ctx, false)
+				Expect(err).To(MatchError(
+					"Update to Core 0.61.0 failed, and the data did not go back to " +
+						"Core 0.60.0. Fix the cause, then start the Core. Cause: the " +
+						"update made no backup. Before that: " + errDriver.Error(),
+				))
+				Expect(h.dataVersion()).To(Equal("0.61.0"))
+				Expect(h.installed()).To(Equal("0.61.0"))
+				Expect(h.calls).To(Equal([]string{
+					"stop 0.60.0", "start 0.61.0", "stop 0.61.0", "start 0.61.0",
+				}))
+				Expect(h.update()).
+					To(Equal(failed(installation.UpdateStepRestore, err)))
 			})
 
 		It("Should keep the new Core when the data does not go back",
 			func(ctx SpecContext) {
 				h.onStart = []func() error{func() error {
+					h.backUp()
+					h.put(filepath.Join("backups", "0000000001-0.60.0.tar"), "broken")
 					h.put("VERSION", "0.61.0")
-					return errPort
+					return errDriver
 				}}
 				err := from(ctx, false)
 				Expect(err).To(MatchError(And(
 					ContainSubstring("the data did not go back to Core 0.60.0"),
 					ContainSubstring("Run `synnax update undo`"),
-					ContainSubstring(errPort.Error()),
+					ContainSubstring(errDriver.Error()),
 				)))
 				Expect(h.installed()).To(Equal("0.61.0"))
 				Expect(h.calls).To(HaveLen(4))
@@ -167,16 +217,47 @@ var _ = Describe("Update", func() {
 		It("Should name both causes when the old Core does not start",
 			func(ctx SpecContext) {
 				h.onStart = []func() error{
-					func() error { return errPort },
+					func() error { return errDriver },
 					func() error { return errors.New("the disk is full") },
 				}
 				err := from(ctx, false)
 				Expect(err).To(MatchError(And(
 					ContainSubstring("Core 0.60.0 is back, but did not start"),
 					ContainSubstring("the disk is full"),
-					ContainSubstring(errPort.Error()),
+					ContainSubstring(errDriver.Error()),
 				)))
 				expectBack(err)
+			})
+	})
+
+	Describe("A port that another program holds", func() {
+		// The Core of the next start updates the data and then finds the port in use.
+		BeforeEach(func() {
+			h.onStart = []func() error{func() error {
+				h.backUp()
+				h.put("VERSION", "0.61.0")
+				return errPort
+			}}
+		})
+
+		It("Should keep the updated Core, which waits for the port",
+			func(ctx SpecContext) {
+				Expect(from(ctx, false)).To(Succeed())
+				Expect(h.calls).To(Equal([]string{"stop 0.60.0", "start 0.61.0"}))
+				Expect(h.installed()).To(Equal("0.61.0"))
+				Expect(h.dataVersion()).To(Equal("0.61.0"))
+				Expect(h.update()).To(HaveValue(Equal(done)))
+				Expect(h.out.String()).To(HaveSuffix(
+					"Updated to Core 0.61.0.\nWarning: " + errPort.Error() + ". The " +
+						"Core starts by itself once the port is free.\n",
+				))
+			})
+
+		It("Should put the old Core back when the update did not commit",
+			func(ctx SpecContext) {
+				h.onStart = []func() error{func() error { return errPort }}
+				Expect(from(ctx, false)).To(MatchError(errPort))
+				expectOld()
 			})
 	})
 
@@ -344,8 +425,8 @@ var _ = Describe("Update", func() {
 			})
 
 		It("Should end the wait when the new Core fails", func(ctx SpecContext) {
-			h.onStart = []func() error{func() error { return errPort }}
-			Expect(resume(ctx, true)).To(MatchError(errPort))
+			h.onStart = []func() error{func() error { return errDriver }}
+			Expect(resume(ctx, true)).To(MatchError(errDriver))
 			expectOld()
 			Expect(h.update().Phase).To(Equal(installation.UpdatePhaseFailed))
 			Expect(resume(ctx, true)).To(MatchError(updater.ErrNotWaiting))

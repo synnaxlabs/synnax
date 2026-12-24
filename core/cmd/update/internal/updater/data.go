@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 )
 
 const pollInterval = 250 * time.Millisecond
@@ -63,10 +64,36 @@ func updateState(
 	return state, nil
 }
 
-// undoData puts back the data from before the last update of the data in dir.
-func undoData(dir string) error {
-	return withBackups(dir, func(b *storage.Backups) error {
-		_, err := b.Undo()
+// newestBackup returns the name of the newest backup of the data in dir, or an empty
+// string when there is none.
+func newestBackup(dir string) (name string, err error) {
+	err = withBackups(dir, func(b *storage.Backups) error {
+		all, err := b.List()
+		if len(all) > 0 {
+			name = all[len(all)-1].Name
+		}
 		return err
 	})
+	return name, err
+}
+
+// errNoBackup is the error of undoData after an update that made no backup.
+var errNoBackup = errors.New("the update made no backup")
+
+// undoData puts back the data in dir from before its last update. before is the newest
+// backup from before that update. When it is still the newest, undoData returns
+// errNoBackup, because an undo would go back to an earlier update.
+func undoData(dir, before string) (res storage.Restored, err error) {
+	newest, err := newestBackup(dir)
+	if err != nil {
+		return storage.Restored{}, err
+	}
+	if newest == before {
+		return storage.Restored{}, errNoBackup
+	}
+	err = withBackups(dir, func(b *storage.Backups) (err error) {
+		res, err = b.Undo()
+		return err
+	})
+	return res, err
 }

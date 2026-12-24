@@ -164,6 +164,9 @@ func Run() error {
 	return svc.Run(name, scm.Handler{Session: session.Config{
 		Path:     ConfigPath(),
 		StateDir: installation.StateDir(),
+		// After an update, the new Core can fail before it is ready, such as when
+		// another program holds the port.
+		Starting: core().RestartAfterError,
 		Ready: func(ctx context.Context) error {
 			err := core().Configure()
 			tool, toolErr := tool()
@@ -185,7 +188,7 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	}
 	return goback.Find(
 		ctx,
-		Installation{Binary: binary}.Old(),
+		installation.Installation{Binary: binary}.Old(),
 		data,
 		func(version string) bool { return !manager.InVersion(version) },
 	)
@@ -318,7 +321,7 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	}
 	return errors.Combine(
 		err,
-		Installation{Binary: binary}.ForgetUpdate(installation.StateDir()),
+		installation.Installation{Binary: binary}.RemoveUpdate(installation.StateDir()),
 	)
 }
 
@@ -344,8 +347,8 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves.
-func Start() error { return core().Start() }
+// start starts the Core service. It returns at the launch, before the Core serves.
+func start() error { return core().Start() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running.

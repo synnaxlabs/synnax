@@ -436,7 +436,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"grouped_writer", "gw-1", 42},
+            .subject = x::control::WriterSubject{"grouped_writer", 42},
         }
     ));
 
@@ -451,7 +451,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now + 10 * x::telem::SECOND,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"other_writer", "ow-1", 99},
+            .subject = x::control::WriterSubject{"other_writer", 99},
         }
     ));
 

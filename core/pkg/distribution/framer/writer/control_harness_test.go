@@ -52,6 +52,8 @@ type testDB struct {
 	virtual map[channel.Key]channel.Channel
 	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
+	// full is what the writers read as the state of the disk.
+	full atomic.Bool
 }
 
 // storageConfig is the configuration of a Cesium writer before control moved to the
@@ -173,19 +175,19 @@ func newTestDBOn(
 	)
 	db := MustSucceed(cesium.Open(ctx, "", opts...))
 	db.SetRecordedClocks(nil)
-	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
+	tdb := &testDB{
+		DB:      db,
+		writes:  r.Stream,
+		virtual: make(map[channel.Key]channel.Channel),
+	}
+	tdb.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:           db,
 		Writes:       r,
 		RelayStopped: r.stopped,
 		Clock:        xtime.Real,
+		DiskFull:     tdb.full.Load,
 	}))
-	tdb := &testDB{
-		DB:      db,
-		svc:     svc,
-		writes:  r.Stream,
-		virtual: make(map[channel.Key]channel.Channel),
-	}
-	svc.SetChannelResolver(tdb)
+	tdb.svc.SetChannelResolver(tdb)
 	return tdb
 }
 

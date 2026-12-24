@@ -323,6 +323,16 @@ start. It makes reads slower.
 
 </Field.Item>
 
+<Field.Item name="--disk-reserve" type="int" env="SYNNAX_DISK_RESERVE">
+
+The free disk space, in megabytes, at which the Core stops saving telemetry. Live values
+and control go on. Saving starts again on its own once the free space is 1.25 times this
+number. The default is 1000, or 5 % of the disk if the disk is smaller than 20 GB. `0`
+never stops saving and never warns, so the Core can fill the disk and shut down. See
+[When the disk is full](/reference/enterprise/troubleshooting#the-disk-is-full).
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
@@ -726,10 +736,12 @@ The command checks that the new Core is for the computer and not older than the
 installed Core. For a [Core service](#service), it stops the service, puts the new
 binary in place of the old one, and starts the service. It then waits for the new Core
 to commit the update. If the new Core fails, the command puts the old Core back and
-starts it. Without a service, it only replaces the binary that runs the command, so stop
-the Core first and start it after. The old binary stays next to the new one, with an
-`.old` extension. When the installed Core is the same version, the command does nothing.
-It refuses while an update of the data has not finished, and after
+starts it. If the new Core only
+[finds its port in use](/reference/enterprise/upgrade#when-an-update-fails), the update
+stays. Without a service, it only replaces the binary that runs the command, so stop the
+Core first and start it after. The old binary stays next to the new one, with an `.old`
+extension. When the installed Core is the same version, the command does nothing. It
+refuses while an update of the data has not finished, and after
 `synnax service stop --hold` until an administrator starts the service. It also refuses
 when an update to that version failed before, until you run `synnax update retry`. For a
 service, the new binary can also run the command, such as for an update from a Core that
@@ -741,7 +753,9 @@ has no `update` command.
 - `--when-idle` -> download and check the new Core now, and install it once no task and
   no client records for 30 seconds. The wait goes on after a restart. A new update
   replaces the one that waits. For the Core service of Windows and macOS only.
-- `--timeout` -> how long to wait for the new Core to commit the update. Default `10m`.
+- `--timeout` -> on Linux, how long to wait for the new Core to commit the update.
+  Default `10m`. On Windows and macOS, the command waits as long as the new Core shows
+  progress.
 
 A Mac with no internet access can check `--signed`. Windows can too, when it already has
 the Microsoft root certificate that signs Synnax releases, which it gets with Windows

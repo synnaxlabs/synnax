@@ -62,6 +62,11 @@ func (l Listener) bindsIPv6Loopback() bool {
 	return l.Loopback && l.Address.Host == "localhost"
 }
 
+// ipv6LoopbackAddress returns the address of port on the IPv6 loopback interface.
+func ipv6LoopbackAddress(port int) string {
+	return net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
+}
+
 // bindAddress returns the address the Listener passes to Config.Listen.
 func (l Listener) bindAddress() string {
 	var host string
@@ -228,10 +233,10 @@ func (s *Server) start() (err error) {
 
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
 // over IPv4. A machine without IPv6 cannot bind it, and the Listener still serves
-// IPv4, so a failed bind is only logged.
+// IPv4, so a failed bind is only logged. listen already refused a port that another
+// program holds there.
 func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
-	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
-	bound, err := s.Listen(sCtx, "tcp", addr)
+	bound, err := s.Listen(sCtx, "tcp", ipv6LoopbackAddress(port))
 	if err != nil {
 		s.L.Warn(
 			"failed to bind the IPv6 loopback interface, serving IPv4 only",

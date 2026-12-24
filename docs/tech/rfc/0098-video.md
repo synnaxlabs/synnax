@@ -52,6 +52,10 @@ ships it. Each sample is a 2-byte header and one frame:
 | 1    | Codec | 1 is H.264, 2 is H.265                        |
 | 2-   | Frame | One access unit in Annex B form               |
 
+The codec is in the header, not in the data type, because it is a setting that can
+change on the camera while its channel stays the same. A new codec is then a new number
+in the header, not a new type in each language.
+
 One sample decodes to one picture, and decode order is display order, so a stream has no
 B-frames. This is the chunk that WebCodecs takes with no extra description. Go,
 TypeScript, and Python each get a constructor and an accessor for a frame. Arc already
@@ -65,9 +69,9 @@ know. The check sits beside that of the data type
 each later reader trusts the header.
 
 A `video` channel is virtual only until Phase 11: the Core refuses a stored one, both on
-a create and on the type change that Phase 52 of RFC 0120 adds. A segment written before
-then would have the plain variable trailer, which Phase 11 can change for the type
-(§4.2).
+a create and on the type change that Phase 52 of RFC 0120 adds. So the channel dialogs
+of the Console offer `video` only for a virtual channel. A segment written before then
+would have the plain variable trailer, which Phase 11 can change for the type (§4.2).
 
 ### 3.1 Cameras
 
@@ -348,7 +352,7 @@ broken frame.
 | 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
 | 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
 | 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
-| 11    | Settle the trailers of video segments               | `cesium/internal/segment`, `cesium/internal/domain`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                             | 5, 10      |
+| 11    | Settle the trailers of video segments               | `cesium/internal/segment`, `cesium/internal/domain`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`, `console/src/platform/channel`                                                                                                                                             | 5, 10      |
 | 12    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 11      |
 | 13    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 12         |
 

@@ -144,7 +144,8 @@ func installTool(ctx context.Context, out io.Writer, tool manager.Tool) error {
 }
 
 // Launch starts the Core service after a change of it, writes each step of the start to
-// w, and waits until the Core serves. It starts nothing while a hold is on.
+// w, and waits until the Core serves. It starts nothing while a hold is on. Its error
+// is marked with ErrPortInUse when another program holds a port of the Core.
 func Launch(ctx context.Context, w io.Writer) error {
 	return launch.Start(ctx, w, launchConfig())
 }
@@ -157,7 +158,7 @@ func launchConfig() launch.Config {
 	return launch.Config{
 		Dir:   StateDir(),
 		Gate:  core(),
-		Start: Start,
+		Start: start,
 		Look:  core().Look(),
 	}
 }
@@ -178,18 +179,21 @@ func hold() error {
 func CheckHold() error { return launch.CheckHold(StateDir(), core()) }
 
 // Lookup returns the Core service on this host, or false when none is installed.
-func Lookup() (Installation, bool, error) {
+func Lookup() (installation.Installation, bool, error) {
 	binary, installed, err := installedBinary()
 	if err != nil || !installed {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
 	if err = v.ReadInConfig(); err != nil {
-		return Installation{}, false, errors.Wrap(
+		return installation.Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",
 		)
 	}
-	return Installation{Binary: binary, Data: v.GetString(cmdstart.FlagData)}, true, nil
+	return installation.Installation{
+		Binary: binary,
+		Data:   v.GetString(cmdstart.FlagData),
+	}, true, nil
 }

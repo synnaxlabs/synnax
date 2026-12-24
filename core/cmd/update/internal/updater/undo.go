@@ -67,6 +67,10 @@ func (u Updater) Undo(ctx context.Context, undo Undo) (err error) {
 	if old, err := oldVersion(ctx, inst); err == nil && old != "" {
 		c.update.To = &old
 	}
+	// An undo replaces an update that waits, as a new update does.
+	if err = removeBinary(inst.Waiting()); err != nil {
+		return err
+	}
 	return c.finish(ctx, c.undoService(ctx, undo))
 }
 
@@ -93,8 +97,14 @@ func (c *change) undoService(ctx context.Context, undo Undo) error {
 	default:
 		return c.startAgain(ctx, err)
 	}
-	c.step(installation.UpdateStepStart)
-	if startErr := c.Start(ctx, c.out); startErr != nil {
+	// The service can have started the newer Core again during the undo, when that Core
+	// stopped with an error before.
+	startErr := c.Stop()
+	if startErr == nil {
+		c.step(installation.UpdateStepStart)
+		startErr = c.Start(ctx, c.out)
+	}
+	if startErr != nil {
 		return after(err, errors.Wrapf(
 			startErr,
 			"Core %s is back, but did not start",
@@ -106,8 +116,7 @@ func (c *change) undoService(ctx context.Context, undo Undo) error {
 }
 
 // checkUndo returns an error when undo has nothing to do, so that the Core does not
-// stop
-// for nothing. It then asks whether to go on when undo loses telemetry.
+// stop for nothing. It then asks whether to go on when undo loses telemetry.
 func (c *change) checkUndo(ctx context.Context, undo Undo) error {
 	var (
 		all    []storage.Backup
@@ -191,12 +200,7 @@ func (c *change) goBack(
 		return back, false, nil
 	}
 	c.say(fmt.Sprintf("Restored backup %s.", res.Backup.Name))
-	if res.OrphanedDir != "" {
-		c.say(fmt.Sprintf(
-			"Moved the telemetry of channels created after the backup to %s.",
-			res.OrphanedDir,
-		))
-	}
+	c.sayMoved(res)
 	if back, err = c.putBack(ctx, res.Backup.Version); err != nil {
 		err = errors.Wrapf(
 			err,
@@ -208,6 +212,16 @@ func (c *change) goBack(
 		c.say(coreToRun(res.Backup))
 	}
 	return back, true, err
+}
+
+// sayMoved prints where res put telemetry that the older data does not hold.
+func (c *change) sayMoved(res storage.Restored) {
+	if res.OrphanedDir != "" {
+		c.say(fmt.Sprintf(
+			"Moved the telemetry of channels created after the backup to %s.",
+			res.OrphanedDir,
+		))
+	}
 }
 
 // restore restores the backup, or undoes the last update.
@@ -228,13 +242,18 @@ func coreToRun(b storage.Backup) string {
 	return fmt.Sprintf("Run Core %s on the data.", b.Version)
 }
 
-// putBack swaps the binary with the one of oldFor, and returns the version of that one.
+// putBack swaps the binary with the one of oldFor, and returns the version of that one,
+// or an empty string when it is not in place.
 func (c *change) putBack(ctx context.Context, v string) (string, error) {
 	old, err := c.oldFor(ctx, v)
 	if err != nil || old == "" {
 		return "", err
 	}
-	return old, swapOld(c.Installation)
+	swapped, err := swapOld(c.Installation)
+	if !swapped {
+		return "", err
+	}
+	return old, err
 }
 
 // oldFor returns the version of the binary that an update replaced, when that one is

@@ -81,8 +81,8 @@ class ControllerStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class LegendStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "Legend";
+class ControlStatesStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "ControlStates";
   override schema = stubStateZ;
 }
 
@@ -119,7 +119,7 @@ class GridStub extends aether.Leaf<typeof stubStateZ> {
 export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
   [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
+  [ControlStatesStub.TYPE]: ControlStatesStub,
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,

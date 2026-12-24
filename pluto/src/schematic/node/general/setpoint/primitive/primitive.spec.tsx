@@ -181,6 +181,15 @@ describe("setpoint symbol", () => {
       expect(onSend.mock.calls).toEqual([[5], [5]]);
     });
 
+    it("should keep the edit through a new target when the value did not go out", () => {
+      const onSend = vi.fn(() => false);
+      const { container, input, rerender } = sendFive(onSend);
+      expect(onSend).toHaveBeenCalledExactlyOnceWith(5);
+      rerender(<Primitive.Setpoint onSend={onSend} value={4} />);
+      expect(input.value).toBe("5");
+      expect(isDirty(container)).toBe(true);
+    });
+
     it("should follow the target once it reports another value", () => {
       const onSend = vi.fn();
       const { container, input, rerender } = sendFive(onSend);

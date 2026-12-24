@@ -135,6 +135,7 @@ var _ = Describe("Update with a Core service", func() {
 				"stop synnax",
 				"start synnax",
 				"stop synnax",
+				"stop synnax",
 				"start synnax",
 			}))
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
@@ -229,6 +230,7 @@ var _ = Describe("Update with a Core service", func() {
 				Expect(systemctl.Calls()).To(Equal([]string{
 					"stop synnax",
 					"start synnax",
+					"stop synnax",
 					"stop synnax",
 					"start synnax",
 				}))
@@ -447,7 +449,11 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(out.String()).To(HaveSuffix(
 				"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 			))
-			Expect(systemctl.Calls()).To(Equal([]string{"stop synnax", "start synnax"}))
+			Expect(systemctl.Calls()).To(Equal([]string{
+				"stop synnax",
+				"stop synnax",
+				"start synnax",
+			}))
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
 		})

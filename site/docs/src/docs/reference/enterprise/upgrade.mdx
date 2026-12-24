@@ -204,8 +204,15 @@ synnax update retry
 
 For a Core that does not run as a service, add `--data <data folder>`.
 
+When another program uses the port of the new Core, the update stays, because the old
+Core needs the same port. Stop that program, or give the Core another port. The service
+then starts the Core by itself, within about a minute. To see which program uses the
+port, run `synnax service status` on Windows or macOS, or read the Core log on Linux.
+
 If you snapshot the data folder before each update, you can turn off the backup with the
-`--no-update-backup` start flag. The Core then does not undo a failed update.
+`--no-update-backup` start flag. The Core then does not undo a failed update. Once the
+new Core opened the data, it also stays installed, because the old Core cannot read that
+data.
 
 <Divider.Divider x />
 

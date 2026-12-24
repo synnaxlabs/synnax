@@ -57,10 +57,11 @@ var _ = Describe("Undo", func() {
 		func(ctx SpecContext) {
 			Expect(undo(ctx)).To(Succeed())
 			Expect(h.calls).To(Equal([]string{
-				"stop 0.61.0", "start 0.60.0", "finish 0.60.0 0.60.0",
+				"stop 0.61.0", "stop 0.60.0", "start 0.60.0", "finish 0.60.0 0.60.0",
 			}))
 			Expect(h.seen).To(Equal([]installation.Update{
 				record(installation.UpdatePhaseRunning, installation.UpdateStepStop),
+				record(installation.UpdatePhaseRunning, installation.UpdateStepInstall),
 				record(installation.UpdatePhaseRunning, installation.UpdateStepStart),
 				record(installation.UpdatePhaseDone, installation.UpdateStepStart),
 			}))
@@ -169,6 +170,44 @@ var _ = Describe("Undo", func() {
 			Expect(h.update()).To(HaveValue(Equal(update)))
 		})
 
+	It("Should leave the Core stopped when its binary stays", func(ctx SpecContext) {
+		// No file can replace a folder.
+		Expect(
+			os.MkdirAll(filepath.Join(h.cfg.Installation.Binary+".swap", "x"), 0o700),
+		).
+			To(Succeed())
+		err := undo(ctx)
+		Expect(err).To(MatchError(HavePrefix(
+			"failed to put back the binary at " + h.cfg.Installation.Binary + ": ",
+		)))
+		// The newer Core would update the restored data again.
+		Expect(h.calls).To(Equal([]string{"stop 0.61.0"}))
+		Expect(h.installed()).To(Equal("0.61.0"))
+		Expect(h.dataVersion()).To(Equal("0.60.0"))
+		Expect(h.out.String()).To(HaveSuffix("Run Core 0.60.0 on the data.\n"))
+		update := record(
+			installation.UpdatePhaseFailed,
+			installation.UpdateStepInstall,
+		)
+		update.To, update.Error = nil, new(err.Error())
+		Expect(h.update()).To(HaveValue(Equal(update)))
+	})
+
+	It("Should replace an update that waits", func(ctx SpecContext) {
+		next := h.cfg.Installation.Waiting()
+		versiontest.WriteBinary(next, "0.62.0")
+		Expect(installation.WriteUpdate(h.cfg.StateDir, installation.Update{
+			From:     "0.61.0",
+			To:       new("0.62.0"),
+			Phase:    installation.UpdatePhaseWaiting,
+			Step:     installation.UpdateStepDownload,
+			WhenIdle: true,
+		})).To(Succeed())
+		Expect(undo(ctx)).To(Succeed())
+		Expect(h.installed()).To(Equal("0.60.0"))
+		Expect(next).ToNot(BeAnExistingFile())
+	})
+
 	It("Should say that the old Core did not start", func(ctx SpecContext) {
 		h.onStart = []func() error{func() error { return errPort }}
 		Expect(undo(ctx)).To(MatchError(
@@ -177,7 +216,7 @@ var _ = Describe("Undo", func() {
 		Expect(h.installed()).To(Equal("0.60.0"))
 		// The computer fits the old Core also when the old Core does not start.
 		Expect(h.calls).To(HaveExactElements(
-			"stop 0.61.0", "start 0.60.0", "finish 0.60.0 0.60.0",
+			"stop 0.61.0", "stop 0.60.0", "start 0.60.0", "finish 0.60.0 0.60.0",
 		))
 	})
 

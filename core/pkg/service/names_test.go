@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -234,7 +235,8 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	return b.Key
 }
 
-// sourceOf returns the text of the Arc with key, or the body of its graph function.
+// sourceOf returns the text of the Arc with key, or the body of the function of a graph
+// Arc, also when the upgrade wrote the graph as text.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
@@ -243,12 +245,33 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 		Exec(ctx, n.DB)).To(Succeed())
 	switch src := a.Base().Source.Variant.(type) {
 	case svcarc.TextSource:
-		return src.Text.Materialize().Raw
+		raw := src.Text.Materialize().Raw
+		if a.Base().Name == "graph" {
+			return graphBodies(raw)[0]
+		}
+		return raw
 	case svcarc.GraphSource:
 		return src.Graph.Functions[0].Body.Raw
 	}
 	Fail("unexpected source")
 	return ""
+}
+
+// graphBodies returns the body of each function of a graph that the upgrade wrote as
+// the text raw. The graphs of these specs hold no nodes, so no declaration has a list
+// of triggers, and the body starts at the first brace after the inputs.
+func graphBodies(raw string) []string {
+	GinkgoHelper()
+	decls := strings.Split("\n"+raw, "\nfunc ")[1:]
+	bodies := make([]string, 0, len(decls))
+	for _, decl := range decls {
+		_, rest, ok := strings.Cut(decl, ")")
+		Expect(ok).To(BeTrue(), raw)
+		i := strings.Index(rest, "{")
+		Expect(i).To(BeNumerically(">=", 0), raw)
+		bodies = append(bodies, strings.TrimSpace(rest[i:]))
+	}
+	return bodies
 }
 
 // expressionOf returns the expression of the stored calculation that writes the channel

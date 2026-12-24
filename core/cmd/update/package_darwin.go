@@ -39,7 +39,7 @@ func customize(group *cobra.Command) {
 			if err := service.CheckHold(); err != nil {
 				return err
 			}
-			inst, err := installation(true)
+			inst, err := lookup(true)
 			if err != nil {
 				return err
 			}

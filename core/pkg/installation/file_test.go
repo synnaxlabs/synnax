@@ -104,6 +104,28 @@ var _ = Describe("Files", func() {
 			Expect(entries[0].Name()).To(Equal("hold.json"))
 		})
 
+		It("Should read a hold while writes replace it", func() {
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				for range 30 {
+					// Windows can refuse a write while a read has the file open.
+					Eventually(installation.WriteHold).WithArguments(dir, hold).
+						Should(Succeed())
+				}
+			}()
+			for writing := true; writing; {
+				select {
+				case <-done:
+					writing = false
+				default:
+					Expect(installation.ReadHold(dir)).Error().ToNot(HaveOccurred())
+				}
+			}
+		})
+
 		It("Should reject a hold with no start type", func() {
 			Expect(installation.WriteHold(dir, installation.Hold{User: "ada"})).
 				To(MatchError(validate.ErrValidation))
@@ -124,7 +146,7 @@ var _ = Describe("Files", func() {
 			WhenIdle: true,
 		}
 
-		It("Should keep an update until its removal", func() {
+		It("Should keep an update", func() {
 			Expect(installation.ReadUpdate(dir)).To(BeNil())
 			before := telem.NewTimeStamp(time.Now())
 			Expect(installation.WriteUpdate(dir, update)).To(Succeed())
@@ -135,8 +157,6 @@ var _ = Describe("Files", func() {
 			want.Process, want.Started, want.Updated = read.Process, read.Started,
 				read.Updated
 			Expect(read).To(Equal(want))
-			Expect(installation.RemoveUpdate(dir)).To(Succeed())
-			Expect(installation.ReadUpdate(dir)).To(BeNil())
 		})
 
 		It("Should replace the last update", func() {
@@ -166,10 +186,6 @@ var _ = Describe("Files", func() {
 			put("update.json", `{"phase": "running", "step": "verify"}`)
 			Expect(installation.ReadUpdate(dir)).Error().
 				To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should remove nothing when there is no update", func() {
-			Expect(installation.RemoveUpdate(dir)).To(Succeed())
 		})
 	})
 })

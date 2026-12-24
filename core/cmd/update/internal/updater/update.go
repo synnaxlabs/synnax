@@ -16,6 +16,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -68,9 +69,10 @@ type File struct {
 //
 // With a service, it stops the Core, replaces its binary, starts it, and waits until
 // the new Core commits the update. When the new Core fails, File puts the old Core
-// back, starts it, and returns an error. With no service, it only replaces the binary.
-// It does nothing when the version is already installed. With whenIdle, it only keeps
-// the checked binary for Resume.
+// back, starts it, and returns an error. When only another program on its port keeps
+// the new Core from serving, the update stays, and File prints the cause. With no
+// service, it only replaces the binary. It does nothing when the version is already
+// installed. With whenIdle, it only keeps the checked binary for Resume.
 func (u Updater) File(ctx context.Context, f File, whenIdle bool) error {
 	return u.update(ctx, request{whenIdle: whenIdle, stage: func(
 		ctx context.Context,
@@ -228,7 +230,9 @@ func (c *change) check(ctx context.Context, to string) (bool, error) {
 		c.say(fmt.Sprintf("Core %s is already installed.", to))
 		return false, nil
 	}
-	c.updated = state == storage.UpdateCommitted
+	if c.backup, err = newestBackup(c.Installation.Data); err != nil {
+		return false, errors.Wrap(err, "failed to read the backups of the data")
+	}
 	return true, nil
 }
 
@@ -272,8 +276,7 @@ func (c *change) install(ctx context.Context, staged, to string) error {
 }
 
 // startAgain starts the service after a change that failed with cause. It returns
-// cause,
-// with the error of the start.
+// cause, with the error of the start.
 func (c *change) startAgain(ctx context.Context, cause error) error {
 	if err := c.Start(ctx, c.out); err != nil {
 		return after(cause, errors.Wrap(err, "the Core did not start again"))
@@ -305,6 +308,17 @@ func (c *change) start(ctx context.Context, to string) error {
 		)
 	}
 	switch {
+	// The old Core needs the same port. Beside a program on only 127.0.0.1, an old Core
+	// can start, but the clients of this computer then reach that program.
+	case state == storage.UpdateCommitted && errors.Is(startErr, service.ErrPortInUse):
+		c.say(
+			fmt.Sprintf("Updated to Core %s.", to),
+			fmt.Sprintf(
+				"Warning: %s. The Core starts by itself once the port is free.",
+				startErr,
+			),
+		)
+		return nil
 	case startErr != nil, state == storage.UpdateUndone:
 		return c.restore(ctx, to, startErr)
 	case state == storage.UpdateCommitted:
@@ -336,21 +350,34 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 		return after(cause, err)
 	}
 	state, err := updateState(ctx, inst.Data, to, 0)
-	// The old Core undoes an update that did not commit by itself. No client reached
-	// Core to, so the undo of one that did commit loses nothing.
-	if err == nil && state == storage.UpdateCommitted && !c.updated {
-		err = undoData(inst.Data)
+	// The old Core undoes an update that did not commit by itself. After the commit,
+	// clients can reach Core to only while its Driver starts, so an undo loses at most
+	// the changes of those seconds.
+	if err == nil && state == storage.UpdateCommitted {
+		var res storage.Restored
+		res, err = undoData(inst.Data, c.backup)
+		c.sayMoved(res)
 	}
 	if err != nil {
+		advice := "Run `synnax update undo` as an administrator."
+		if errors.Is(err, errNoBackup) {
+			advice = "Fix the cause, then start the Core."
+		}
 		return c.startAgain(ctx, after(cause, errors.Wrapf(
 			err,
-			"Update to Core %s failed, and the data did not go back to Core %s. Run "+
-				"`synnax update undo` as an administrator. Cause",
+			"Update to Core %s failed, and the data did not go back to Core %s. %s "+
+				"Cause",
 			to,
 			from,
+			advice,
 		)))
 	}
-	if err = rename(inst.Old(), inst.Binary); err != nil {
+	// The service can have started Core to again after its error, and Windows does not
+	// replace the binary of a Core that runs.
+	if err = c.Stop(); err == nil {
+		err = rename(inst.Old(), inst.Binary)
+	}
+	if err != nil {
 		return c.startAgain(ctx, after(cause, err))
 	}
 	c.back = from

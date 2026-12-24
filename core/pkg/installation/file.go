@@ -48,7 +48,7 @@ func WriteHold(dir string, h Hold) error { return secureAndWrite(dir, holdFile, 
 func RemoveHold(dir string) error { return remove(dir, holdFile) }
 
 // ReadUpdate returns the last update in the state folder dir, or nil when it holds
-// none. The process that wrote it can be gone: see Update.Live.
+// none. The process that wrote it can be gone.
 func ReadUpdate(dir string) (*Update, error) { return read[Update](dir, updateFile) }
 
 // WriteUpdate stores u in the state folder dir, which it creates if it does not exist.
@@ -62,10 +62,6 @@ func WriteUpdate(dir string, u Update) error {
 	return secureAndWrite(dir, updateFile, u)
 }
 
-// RemoveUpdate removes the last update from the state folder dir. It does nothing when
-// dir holds none.
-func RemoveUpdate(dir string) error { return remove(dir, updateFile) }
-
 type content interface {
 	State | Hold | Update
 	Validate() error
@@ -76,7 +72,7 @@ func read[T content](dir, name string) (*T, error) {
 		return nil, err
 	}
 	path := filepath.Join(dir, name)
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -91,6 +87,24 @@ func read[T content](dir, name string) (*T, error) {
 		return nil, errors.Wrapf(err, "failed to read %s", path)
 	}
 	return &v, nil
+}
+
+const (
+	readAttempts = 10
+	readInterval = 20 * time.Millisecond
+)
+
+// readFile returns the content of the file at path. It waits for a write that replaces
+// the file at that moment.
+func readFile(path string) ([]byte, error) {
+	for range readAttempts - 1 {
+		data, err := os.ReadFile(filepath.Clean(path))
+		if !isBeingReplaced(err) {
+			return data, err
+		}
+		time.Sleep(readInterval)
+	}
+	return os.ReadFile(filepath.Clean(path))
 }
 
 func remove(dir, name string) error {

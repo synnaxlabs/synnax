@@ -108,9 +108,7 @@ var _ = Describe("Reporter", func() {
 			Expect(read().Cause).To(Equal(cause))
 			r.Running(nil)
 			clock.Advance(time.Second)
-			Eventually(
-				func() *installation.Cause { return read().Cause },
-			).Should(BeNil())
+			Eventually(current).Should(HaveField("Cause", BeNil()))
 		})
 
 		It("Should keep a hold", func() {

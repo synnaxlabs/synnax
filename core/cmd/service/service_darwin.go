@@ -72,6 +72,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
+				Starting:    func() error { return nil },
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
@@ -113,12 +114,12 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.
-// macOS
-// had no Core service before the management tool, so an undo never removes the tool.
+// macOS had no Core service before the management tool, so an undo never removes the
+// tool.
 func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
 	return goback.Find(
 		ctx,
-		Installation{Binary: core().Binary()}.Old(),
+		installation.Installation{Binary: core().Binary()}.Old(),
 		data,
 		func(string) bool { return false },
 	)
@@ -171,18 +172,12 @@ func uninstall(ctx context.Context, _ io.Writer) error {
 	if err := core().Uninstall(); err != nil {
 		return err
 	}
-	// The binary is gone, so no undo can put the old one back.
-	inst := Installation{Binary: core().Binary()}
-	err := errors.Combine(
-		inst.ForgetUpdate(StateDir()),
-		errors.Skip(os.Remove(inst.Old()), os.ErrNotExist),
-	)
-	return errors.Combine(tool().Remove(ctx), err)
+	return tool().Remove(ctx)
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves. For
+// start starts the Core service. It returns at the launch, before the Core serves. For
 // a user other than root, the control job of the service does it.
-func Start() error {
+func start() error {
 	if os.Geteuid() != 0 {
 		return core().RequestStart()
 	}

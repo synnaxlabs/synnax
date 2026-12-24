@@ -54,6 +54,7 @@ var _ = Describe("Handler", func() {
 		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
 		handler = scm.Handler{Session: session.Config{
+			Starting: func() error { return nil },
 			Ready: func(context.Context) error {
 				calls++
 				return errors.New("no rights")

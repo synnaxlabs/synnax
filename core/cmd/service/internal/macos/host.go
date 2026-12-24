@@ -18,10 +18,12 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
@@ -166,8 +168,8 @@ func (h Host) Update() error {
 	return h.updateControl()
 }
 
-// Uninstall stops the Core and removes the service, its binary, and a hold. It keeps
-// the config, the data, and the logs.
+// Uninstall stops the Core and removes the service, its binaries, a hold, and the last
+// update. It keeps the config, the data, and the logs.
 func (h Host) Uninstall() error {
 	if installed, err := h.Installed(); err != nil {
 		return err
@@ -189,12 +191,26 @@ func (h Host) Uninstall() error {
 	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
+	if err := h.removeUpdate(); err != nil {
+		return err
+	}
 	if target, err := os.Readlink(h.linkPath()); err == nil && target == h.Binary() {
 		if err = os.Remove(h.linkPath()); err != nil {
 			return err
 		}
 	}
 	return errors.Combine(os.Remove(h.jobPath(coreLabel)), os.Remove(h.Binary()))
+}
+
+// removeUpdate removes the last update, and each binary that an update keeps beside the
+// one of the service.
+func (h Host) removeUpdate() error {
+	inst := installation.Installation{Binary: h.Binary()}
+	err := inst.RemoveUpdate(h.StateDir())
+	for _, path := range []string{inst.Old(), inst.New()} {
+		err = errors.Combine(err, errors.Skip(os.Remove(path), os.ErrNotExist))
+	}
+	return err
 }
 
 var errNotInstalled = errors.New(
@@ -327,7 +343,13 @@ func (h Host) TurnOff() error { return h.launchctl("disable", target(coreLabel))
 
 // TurnOn implements launch.Gate.
 func (h Host) TurnOn(installation.StartType) error {
-	return h.launchctl("enable", target(coreLabel))
+	err := h.launchctl("enable", target(coreLabel))
+	// launchctl exits with the error number of the system.
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok &&
+		exit.ExitCode() == int(syscall.EPERM) {
+		return errors.Mark(err, fs.ErrPermission)
+	}
+	return err
 }
 
 func target(label string) string { return domain + "/" + label }

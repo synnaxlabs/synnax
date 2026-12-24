@@ -13,7 +13,6 @@ import {
   border,
   caseconv,
   color as xcolor,
-  control,
   filter,
   notation,
   spatial,
@@ -173,24 +172,12 @@ export interface LabelConfigZ extends LabelConfigZSchema {}
 export const labelConfigZ: LabelConfigZ = labelConfigZSchema;
 export interface LabelConfig extends z.infer<typeof labelConfigZ> {}
 const controlStateConfigZSchema = z.object({
-  /**
-   * authority is the control authority requested when the symbol acquires its command
-   * channel. Defaults to absolute authority when unset.
-   */
-  authority: zod.nullToUndefined(control.authorityZ),
-  /** hidden hides the control state widget. */
+  /** hidden hides the control state of the symbol. */
   hidden: z.boolean().default(false),
-  /** chipHidden hides the authority chip. */
-  chipHidden: z.boolean().default(false),
-  /** indicatorHidden hides the state indicator. */
-  indicatorHidden: z.boolean().default(false),
 });
 type ControlStateConfigZSchema = typeof controlStateConfigZSchema;
 export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
-/**
- * ControlStateConfig is the control authority and state display configuration for
- * actuated symbols.
- */
+/** ControlStateConfig is the display configuration of the control state of a symbol. */
 export const controlStateConfigZ: ControlStateConfigZ = controlStateConfigZSchema;
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
 const readoutConfigZSchema = z.object({

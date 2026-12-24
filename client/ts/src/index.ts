@@ -42,6 +42,7 @@ export {
   ContiguityError,
   ControlError,
   DisconnectedError,
+  DiskFullError,
   ExpiredLicenseError,
   ExpiredTokenError,
   InProgressError,
