@@ -109,6 +109,15 @@ export interface GoBackZ extends GoBackZSchema {}
 /** GoBack is the undo of the last update of a Core. */
 export const goBackZ: GoBackZ = goBackZSchema;
 export interface GoBack extends z.infer<typeof goBackZ> {}
+const setupZSchema = z.object({
+  /** username is the username of the user that needs a password. */
+  username: z.string(),
+});
+type SetupZSchema = typeof setupZSchema;
+export interface SetupZ extends SetupZSchema {}
+/** Setup is what a person must still do before the first login. */
+export const setupZ: SetupZ = setupZSchema;
+export interface Setup extends z.infer<typeof setupZ> {}
 const holdZSchema = z.object({
   /** user is the name of the administrator that stopped the Core. */
   user: z.string(),
@@ -361,6 +370,11 @@ const stateZSchema = z.object({
   cause: zod.nullToUndefined(causeZ),
   /** goBack is the undo of the last update, when this computer can do it. */
   goBack: goBackZ.optional(),
+  /**
+   * setup is the first setup, while the password that the Core made at its first start
+   * still logs in.
+   */
+  setup: setupZ.optional(),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}

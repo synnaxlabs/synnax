@@ -261,6 +261,18 @@ var _ = Describe("Reporter", func() {
 		Expect(read().GoBack).To(Equal(back))
 	})
 
+	It("Should write the first setup that is left, until nothing is", func() {
+		r := open()
+		left := &installation.Setup{Username: "synnax"}
+		r.Setup(left)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("Setup", left))
+		r.Setup(nil)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("Setup", BeNil()))
+		r.Close(nil)
+	})
+
 	Describe("Close", func() {
 		It("Should write the cause of a failure without the wait", func() {
 			r := open()
@@ -307,6 +319,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(nil)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
+		r.Setup(nil)
 		r.Stopping()
 		r.Close(nil)
 		Expect(dir).ToNot(BeADirectory())

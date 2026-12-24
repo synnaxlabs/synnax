@@ -99,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/setup"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -397,6 +398,8 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
+	// Setup finds whether the first setup is left.
+	Setup *setup.Service
 	// ArcTask owns the stored configuration records of the arc task type.
 	ArcTask *arctask.Service
 	// RackTask owns the stored configuration records of the rack_status task type.
@@ -1167,6 +1170,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Authenticators:  authenticators,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
+		return nil, err
+	}
+	setupCfg := setup.ServiceConfig{
+		Instrumentation: cfg.Child("setup"),
+		Password:        l.Password,
+	}
+	// A person sets the password through a login with the old one, and a password in
+	// the start settings replaces theirs at the next start.
+	if authenticators.Password != nil && cfg.RootCredentials.Password == "" &&
+		cfg.RootPasswordFile != "" {
+		setupCfg.Username = cfg.RootCredentials.Username
+		setupCfg.PasswordFile = cfg.RootPasswordFile
+	}
+	if l.Setup, err = setup.NewService(setupCfg); !ok(err, nil) {
 		return nil, err
 	}
 	if rootPasswordChanged {
