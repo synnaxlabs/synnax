@@ -12,6 +12,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod copy;
+mod export;
 mod panel;
 mod service;
 mod setup;
@@ -28,7 +29,7 @@ use std::sync::{Mutex, PoisonError};
 
 use panel::Panel;
 use snapshot::{Change, Snapshot};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use watch::Watcher;
 
 /// Starts the tool with its icon only, as the login entry does.
@@ -63,7 +64,7 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -135,8 +136,12 @@ fn core(watcher: State<'_, Watcher>) -> Snapshot {
 }
 
 #[tauri::command]
-fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change) {
-    watcher.change(&app, change);
+fn change(app: AppHandle, window: WebviewWindow, watcher: State<'_, Watcher>, change: Change) {
+    match change {
+        Change::Log => export::open_log(&app),
+        Change::SupportFile => export::save_support_file(&window),
+        _ => watcher.change(&app, change, |_| Ok(())),
+    }
 }
 
 #[tauri::command]
@@ -156,7 +161,7 @@ fn question(waiting: State<'_, Question>) -> Option<String> {
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
     let url = watcher.console().ok_or("the Core serves no address")?;
-    service::open_url(&url).map_err(|e| e.to_string())
+    service::show(url.as_ref()).map_err(|e| e.to_string())
 }
 
 // Windows blocks forever when a command that is not async makes a window.

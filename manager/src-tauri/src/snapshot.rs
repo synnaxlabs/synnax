@@ -35,7 +35,7 @@ pub enum Condition {
     Unknown,
 }
 
-/// A change of the Core that a person can ask for.
+/// What a person can ask of the Core: a change, or a copy of its log or a support file.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Change {
@@ -43,9 +43,11 @@ pub enum Change {
     Stop,
     Restart,
     SetPort { port: u16 },
+    Log,
+    SupportFile,
 }
 
-/// The last change that a person asked for.
+/// What a person asked for last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Request {
     pub change: Change,

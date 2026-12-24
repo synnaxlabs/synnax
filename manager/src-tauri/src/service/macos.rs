@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -92,9 +93,9 @@ fn process_start(process: u32) -> std::io::Result<Option<i64>> {
     Ok(Some(milliseconds * 1_000_000))
 }
 
-/// Makes the change. It blocks until the change is done, and asks for an administrator
-/// first when the change needs one.
-pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
+/// Makes the change, and returns the data that the Core answers. It blocks until the
+/// change is done, and asks for an administrator first when the change needs one.
+pub fn change(change: Change, held: bool) -> Result<Vec<u8>, Refusal> {
     let line = line(change, held);
     if change == Change::Start && !held {
         return request(&line, &[]);
@@ -126,18 +127,20 @@ fn line(change: Change, held: bool) -> String {
         Change::Stop => "stop".to_owned(),
         Change::Restart => "restart".to_owned(),
         Change::SetPort { port } => format!("set port {port}"),
+        Change::Log => "log".to_owned(),
+        Change::SupportFile => "support-file".to_owned(),
     }
 }
 
 /// Sends a request to the control job, and returns its answer.
-fn request(line: &str, authorization: &[u8]) -> Result<(), Refusal> {
+fn request(line: &str, authorization: &[u8]) -> Result<Vec<u8>, Refusal> {
     let mut socket = UnixStream::connect(SOCKET)
         .map_err(|e| Refusal::Failed(format!("the Core service does not answer: {e}")))?;
     socket.set_write_timeout(Some(SEND_TIMEOUT))?;
     socket.set_read_timeout(Some(ANSWER_TIMEOUT))?;
     socket.write_all(&[line.as_bytes(), b"\n", authorization].concat())?;
-    let mut answer = String::new();
-    socket.read_to_string(&mut answer)?;
+    let mut answer = Vec::new();
+    socket.read_to_end(&mut answer)?;
     read_answer(&answer)
 }
 
@@ -161,10 +164,14 @@ pub fn is_file_vault_on() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-/// Opens the address in the browser of the user.
-pub fn open_url(url: &str) -> std::io::Result<()> {
-    Command::new("/usr/bin/open").arg(url).status()?;
-    Ok(())
+/// Opens an address or a file in the program that the user has for it.
+pub fn show(target: &OsStr) -> std::io::Result<()> {
+    let status = Command::new("/usr/bin/open").arg(target).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("no program can open it"))
+    }
 }
 
 #[cfg(test)]
@@ -184,6 +191,8 @@ mod tests {
             line(Change::Stop, false),
             line(Change::Restart, false),
             line(port, false),
+            line(Change::Log, false),
+            line(Change::SupportFile, false),
         ];
         assert_eq!(contract["requests"], serde_json::json!(lines));
     }

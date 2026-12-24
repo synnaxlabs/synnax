@@ -42,7 +42,7 @@ fn pretend_dir() -> Option<PathBuf> {
 struct Source {
     /// The folder with its state.
     dir: PathBuf,
-    change: fn(Change, bool) -> Result<(), Refusal>,
+    change: fn(Change, bool) -> Result<Vec<u8>, Refusal>,
 }
 
 impl Source {
@@ -187,8 +187,14 @@ impl Watcher {
         self.check();
     }
 
-    /// Asks the system for the change, unless it works on another one.
-    pub fn change(&self, app: &AppHandle, change: Change) {
+    /// Asks the system for the change, unless it works on another one. `deliver` gets the
+    /// data that the Core answers.
+    pub fn change(
+        &self,
+        app: &AppHandle,
+        change: Change,
+        deliver: impl FnOnce(&[u8]) -> Result<(), Refusal> + Send + 'static,
+    ) {
         let (held, process) = {
             let mut inner = self.inner();
             if matches!(&inner.snapshot.request, Some(Request { error: None, .. })) {
@@ -208,7 +214,7 @@ impl Watcher {
         let app = app.clone();
         let make = self.source.change;
         thread::spawn(move || {
-            let result = make(change, held);
+            let result = make(change, held).and_then(|data| deliver(&data));
             let watcher = app.state::<Self>();
             if result.is_ok() && change == Change::Start {
                 watcher.wait_for_start(process);
@@ -299,6 +305,8 @@ mod tests {
             Change::Stop,
             Change::Restart,
             Change::SetPort { port: 9091 },
+            Change::Log,
+            Change::SupportFile,
         ] {
             for held in [false, true] {
                 let Err(Refusal::Failed(reason)) = (source.change)(change, held) else {

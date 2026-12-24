@@ -77,7 +77,7 @@ describe("Window", () => {
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
-      expect(buttonNames()).toEqual(names);
+      expect(buttonNames()).toEqual([...names, "Log", "Save support file"]);
     });
 
     it("should show what records, the address, the version, and the data folder", () => {
@@ -107,7 +107,7 @@ describe("Window", () => {
       const locked = screen
         .queryAllByLabelText("Needs an administrator")
         .map((lock) => lock.closest("button")?.textContent.trim());
-      expect(locked).toEqual(names);
+      expect(locked).toEqual([...names, "Log", "Save support file"]);
     });
 
     it("should show the start steps of a Core that cannot start", () => {
@@ -144,6 +144,28 @@ describe("Window", () => {
       );
       fireEvent.click(button(/^Restart/));
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it.each<[string, Core.Change]>([
+      ["Log", { type: "log" }],
+      ["Save support file", { type: "support_file" }],
+    ])("should ask for a copy on %s", (name, copy) => {
+      const { change } = renderWindow(pretendSnapshot("failed"));
+      fireEvent.click(button(new RegExp(`^${name}`)));
+      expect(change).toHaveBeenCalledExactlyOnceWith(copy);
+    });
+
+    it.each<[Core.Change, string]>([
+      [{ type: "log" }, "Failed to open the log"],
+      [{ type: "support_file" }, "Failed to save the support file"],
+    ])("should say why the tool has no copy (%#)", (change, message) => {
+      renderWindow(
+        pretendSnapshot("running", {
+          snapshot: { request: { change, error: "the disk is full" } },
+        }),
+      );
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.getByText("The disk is full.")).toBeTruthy();
     });
 
     it("should bring back an icon that the user hid", () => {

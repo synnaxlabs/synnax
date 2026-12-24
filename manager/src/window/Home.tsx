@@ -267,6 +267,21 @@ const Notes = (): ReactElement | null => {
   );
 };
 
+const Help = (): ReactElement => (
+  <Group>
+    <Flex.Box x gap="small" justify="center">
+      <Change.Button change={{ type: "log" }} size="small">
+        <Icon.Log />
+        Log
+      </Change.Button>
+      <Change.Button change={{ type: "support_file" }} size="small">
+        <Icon.Export />
+        Save support file
+      </Change.Button>
+    </Flex.Box>
+  </Group>
+);
+
 export interface HomeProps {
   /** Called when a button needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
@@ -301,6 +316,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         )}
         {condition !== "failed" && <Facts />}
         <Notes />
+        <Help />
       </Groups>
     </>
   );

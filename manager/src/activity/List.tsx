@@ -9,14 +9,13 @@
 
 import "@/activity/List.css";
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
-import { Core } from "@/core";
 import { CSS } from "@/css";
 
 interface ItemProps {
@@ -30,7 +29,7 @@ const Item = ({ activity, markStaysStopped }: ItemProps): ReactElement => (
     <Text.Text el="span" color={10} overflow="fade" grow>
       {activity.name}
     </Text.Text>
-    {markStaysStopped && Core.staysStopped(activity) ? (
+    {markStaysStopped && installation.staysStopped(activity) ? (
       <Text.Text el="span" level="small" status="warning">
         Stays stopped
       </Text.Text>

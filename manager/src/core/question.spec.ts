@@ -30,7 +30,7 @@ const writer: installation.Activity = {
 const ask = (
   question: Core.Question,
   activities: installation.Activity[],
-): Core.Prompt =>
+): installation.Prompt =>
   Core.describeQuestion(
     question,
     pretendSnapshot("running", { state: { activities } }),

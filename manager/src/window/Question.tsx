@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -77,7 +78,8 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
   const { message, detail } = Core.describeQuestion(question, core);
   // The tasks that a person must start again come first, so a long list hides none.
   const activities = (core.state?.activities ?? []).toSorted(
-    (a, b) => Number(Core.staysStopped(b)) - Number(Core.staysStopped(a)),
+    (a, b) =>
+      Number(installation.staysStopped(b)) - Number(installation.staysStopped(a)),
   );
   const interrupts = question !== "port" && activities.length > 0;
   return (
