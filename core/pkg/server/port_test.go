@@ -22,6 +22,42 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("Listener", func() {
+	Describe("CheckPort", func() {
+		// hold binds a free port and returns it as a listener of the Core.
+		hold := func() (net.Listener, server.Listener) {
+			GinkgoHelper()
+			held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			return held, server.Listener{
+				Address: xnet.Address{
+					Host: "localhost",
+					Port: new(uint16(addr.Port)),
+				},
+				Loopback: true,
+			}
+		}
+
+		It("Should let go of a port that the Core can bind", func() {
+			held, listener := hold()
+			Expect(held.Close()).To(Succeed())
+			Expect(listener.CheckPort()).To(Succeed())
+			Expect(listener.CheckPort()).To(Succeed())
+		})
+
+		It("Should name the program that holds the port", func() {
+			held, listener := hold()
+			DeferClose(held)
+			inUse := MustBeOk(
+				errors.AsType[*server.PortInUseError](listener.CheckPort()),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
+		})
+	})
+})
+
 var _ = Describe("PortInUseError", func() {
 	It("Should name the port and the program that holds it", func() {
 		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))

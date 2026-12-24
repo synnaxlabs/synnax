@@ -65,6 +65,16 @@ func listen(l Listener) (net.Listener, error) {
 	}
 }
 
+// CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
+// bind it now. It returns a *PortInUseError when another program holds the port.
+func (l Listener) CheckPort() error {
+	bound, err := listen(l)
+	if err != nil {
+		return err
+	}
+	return bound.Close()
+}
+
 // portHolder returns the name of the program that listens on port, or an empty name
 // when it finds none.
 func portHolder(port uint16) (string, error) {
