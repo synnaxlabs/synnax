@@ -168,7 +168,7 @@ func (p *retirePass) exec(
 	if err != nil {
 		return err
 	}
-	if retiring, err = p.refused(ctx, retiring, effects.Restricts); err != nil {
+	if retiring, err = p.refused(retiring, effects.Restricts); err != nil {
 		return err
 	}
 	if err = p.stay(ctx, retiring, stored); err != nil {
@@ -234,68 +234,24 @@ func keyOf(e gorp.DeleteEffect) (channel.Key, error) {
 	return channel.ParseKey(e.Target.Key)
 }
 
-// refused returns retiring without each index that a record still refuses to give up,
-// or whose samples a record reads while no data channel has its times. A warning names
-// each one with its records, but not one that a task writes, as it still gets samples.
+// refused returns retiring without each index that a record of restricts writes, as it
+// still gets samples.
 func (p *retirePass) refused(
-	ctx context.Context,
 	retiring channel.Keys,
 	restricts []gorp.DeleteEffect,
 ) (channel.Keys, error) {
-	var (
-		holders = make(map[channel.Key][]string)
-		written = make(set.Set[channel.Key])
-	)
+	written := make(set.Set[channel.Key])
 	for _, e := range restricts {
+		if !writes(e) {
+			continue
+		}
 		key, err := keyOf(e)
 		if err != nil {
 			return nil, err
 		}
-		if referenceOf(e) == p.stream ||
-			p.reads(e) && len(p.users[key]) > 0 {
-			continue
-		}
-		name, err := p.name(ctx, p.tx, e.Holder)
-		if err != nil {
-			return nil, err
-		}
-		holders[key] = append(holders[key], name)
-		if writes(e) {
-			written.Add(key)
-		}
+		written.Add(key)
 	}
-	kept := slices.DeleteFunc(slices.Clone(retiring), func(key channel.Key) bool {
-		return len(holders[key]) > 0
-	})
-	var parts []string
-	for _, key := range slices.Sorted(maps.Keys(holders)) {
-		if written.Contains(key) {
-			continue
-		}
-		path, err := p.path(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		slices.Sort(holders[key])
-		parts = append(parts, fmt.Sprintf(
-			"`%s`, which these use: %s",
-			path,
-			strings.Join(slices.Compact(holders[key]), ", "),
-		))
-	}
-	if len(parts) == 0 {
-		return kept, nil
-	}
-	if err := p.warn(
-		ctx,
-		"Kept time channels that a record needs",
-		"Each channel now has timestamps of its own, so these channels time no other "+
-			"channel. New samples do not go to them: "+strings.Join(parts, "; ")+
-			". Choose a data channel there, then delete the time channel.",
-	); err != nil {
-		return nil, err
-	}
-	return kept, nil
+	return slices.DeleteFunc(slices.Clone(retiring), written.Contains), nil
 }
 
 // stay makes each index that is not in retiring a channel that times none, or deletes

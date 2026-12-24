@@ -272,7 +272,8 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// MigrateEntry finishes the change of an entry that Decode decoded from a version
 	// older than Ladder.Latest, where the change needs resources read through tx. old
 	// is the entry before the change, in the shape of a version that Ladder decodes.
-	// Normalize and Import run it before ReconcileEntry.
+	// Normalize and Import run it before ReconcileEntry. They drop each reference with
+	// no target after all the steps of such an entry, so the steps can read its key.
 	//
 	// [OPTIONAL] - nil when Ladder makes the whole change.
 	MigrateEntry func(
@@ -759,28 +760,31 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	normalize := func(ctx context.Context, tx gorp.Tx) error {
-		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
-			return err
-		}
-		if older && s.cfg.MigrateEntry != nil {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-				return err
-			}
-		}
-		if s.cfg.ReconcileEntry != nil {
-			return s.cfg.ReconcileEntry(ctx, tx, e)
-		}
-		return nil
-	}
-	// encodeChecked encodes e. MigrateEntry can put a reference back that has no
-	// target, for the steps after it, so an entry from an older version drops those
-	// again.
-	encodeChecked := func(
+	migrate := older && s.cfg.MigrateEntry != nil
+	// convert returns e in its stored form, after change when change is not nil.
+	convert := func(
 		ctx context.Context,
 		tx gorp.Tx,
+		change func() error,
 	) (msgpack.EncodedJSON, error) {
-		if older {
+		if migrate {
+			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
+				return nil, err
+			}
+		} else if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
+			return nil, err
+		}
+		if s.cfg.ReconcileEntry != nil {
+			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
+				return nil, err
+			}
+		}
+		if change != nil {
+			if err := change(); err != nil {
+				return nil, err
+			}
+		}
+		if migrate {
 			if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 				return nil, err
 			}
@@ -789,25 +793,19 @@ func (s *Service[T, E]) Decode(
 	}
 	return Decoded{
 		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
-				return nil, err
-			}
-			return encodeChecked(ctx, tx)
+			return convert(ctx, tx, nil)
 		},
 		importAs: func(
 			ctx context.Context,
 			tx gorp.Tx,
 			name string,
 		) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
-				return nil, err
+			if !older || s.cfg.ImportEntry == nil {
+				return convert(ctx, tx, nil)
 			}
-			if older && s.cfg.ImportEntry != nil {
-				if err := s.cfg.ImportEntry(ctx, tx, name, e); err != nil {
-					return nil, err
-				}
-			}
-			return encodeChecked(ctx, tx)
+			return convert(ctx, tx, func() error {
+				return s.cfg.ImportEntry(ctx, tx, name, e)
+			})
 		},
 	}, nil
 }

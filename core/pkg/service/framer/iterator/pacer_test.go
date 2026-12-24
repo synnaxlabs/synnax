@@ -245,7 +245,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		var times []telem.Series
 		for i, k := range fr.RawKeys() {
 			if k == key && !fr.ShouldExcludeRaw(i) {
-				times = append(times, MustBeOk(fr.Time(i)))
+				times = append(times, MustBeOK(fr.Time(i)))
 			}
 		}
 		return stamps(times)

@@ -130,7 +130,7 @@ var _ = Describe("Staged index facts", func() {
 		Expect(facts(ctx)).To(BeEmpty())
 	})
 
-	It("Should let storage continue a clock once its fact is gone", func(
+	It("Should keep new data off an index channel once its fact is gone", func(
 		ctx SpecContext,
 	) {
 		index, data := key(901), key(902)
@@ -140,7 +140,7 @@ var _ = Describe("Staged index facts", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).DeleteIndexFacts(ctx)
 		})).To(Succeed())
-		Expect(clockOf(ctx, data)).To(Equal(index))
+		Expect(clockOf(ctx, data)).ToNot(Equal(index))
 	})
 
 	It("Should read the facts that its transaction stages and clears", func(

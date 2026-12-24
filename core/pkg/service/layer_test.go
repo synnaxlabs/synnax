@@ -85,7 +85,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	pagerdutyv2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	panelv0 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -247,7 +246,7 @@ func storeReadConfigV4(
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key
@@ -2263,10 +2262,6 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
-		pn := panel.Panel{Name: "Panel", Group: &g.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Panel.NewWriter(tx).Create(ctx, &pn)
-		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2281,16 +2276,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			Expect(l.Panel.NewRetrieve().
-				Where(panel.MatchKeys(pn.Key)).Entry(&pn).Exec(ctx, db)).
-				To(Succeed())
-			return []*project.Key{
-				sch.Project,
-				lp.Project,
-				lg.Project,
-				tb.Project,
-				pn.Project,
-			}
+			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
 		}
 	})
 
@@ -2316,7 +2302,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
 			})).To(MatchError(
-				"group: a schematic sits only in a group under a project: validation error",
+				"parent: a project group sits only under a project: validation error",
 			))
 			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
 		},

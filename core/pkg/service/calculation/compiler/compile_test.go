@@ -404,7 +404,7 @@ var _ = Describe("Join", func() {
 			compileCalc(ctx, "join_order", "return join_order_b + join_order_a"),
 		)
 		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(arcjoin.Automatic))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
@@ -419,7 +419,7 @@ var _ = Describe("Join", func() {
 			"return join_primary_b + join_primary_a",
 			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
 		))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(1))
 	})
 
@@ -432,7 +432,7 @@ var _ = Describe("Join", func() {
 			"return join_arrival_a + join_arrival_v",
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(v.Key()))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
@@ -445,7 +445,7 @@ var _ = Describe("Join", func() {
 			"join_no_index",
 			"return join_no_index_a + join_no_index_s",
 		))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})
@@ -465,7 +465,7 @@ var _ = Describe("Join", func() {
 			"return join_picked_a + join_picked_scaled",
 			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
 		))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 		Expect(mod.Primary).To(Equal(scaled.Key()))
@@ -481,7 +481,7 @@ var _ = Describe("Join", func() {
 			"return join_unclocked_a + join_unclocked_u",
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(u.Key()))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
@@ -501,7 +501,7 @@ var _ = Describe("Join", func() {
 			"return join_chain_a + join_chain_c",
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(chained.Key()))
-		n := MustBeOk(joinNode(mod))
+		n := MustBeOK(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})

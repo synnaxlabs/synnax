@@ -114,10 +114,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if err = w.checkGroup(ctx, prev, next); err != nil {
+	if err := w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	if err = validateDescription(next); err != nil {
@@ -292,7 +292,7 @@ func (w Writer) ChangeDataType(
 // Delete deletes the channel with the given key, along with its storage. Unless
 // allowBuiltin is true, deleting a built-in channel returns an error. When a writer
 // holds the channel, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// cesium.ErrOpen. Delete fails as Service.CheckOwedTimes does.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
@@ -458,7 +458,7 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored); err != nil {
+	if err := checkCreatedNames(channels, stored); err != nil {
 		return err
 	}
 	written, err := w.allocateNew(ctx, channels, opts)
@@ -670,7 +670,7 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
 // and writes them to the table. When the transaction commits, it records them in the
-// external non-virtual set.
+// external non-virtual set, and gives storage the keys of new channels of timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
@@ -717,8 +717,12 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
+	madeClock := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
+			if madeClock {
+				w.svc.syncRecordedClocks(context.Background())
+			}
 			return
 		}
 		w.svc.mu.Lock()
@@ -842,17 +846,24 @@ func (w Writer) delete(
 	keys Keys,
 	planned *gorp.DeleteEffects,
 ) error {
+	if err := w.svc.CheckOwedTimes(keys...); err != nil {
+		return err
+	}
 	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var claimed Keys
+	var (
+		claimed      Keys
+		droppedClock bool
+	)
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
+			droppedClock = droppedClock || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -887,6 +898,9 @@ func (w Writer) delete(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
+		if droppedClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
 			w.svc.drops.push(pending, release)

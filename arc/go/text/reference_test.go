@@ -45,7 +45,7 @@ var _ = Describe("Reference", func() {
 	) string {
 		GinkgoHelper()
 		refs := text.References(src, parser.Config{})
-		return text.Rewrite(src, []text.Edit{MustBeOk(edit(refs[len(refs)-1]))})
+		return text.Rewrite(src, []text.Edit{MustBeOK(edit(refs[len(refs)-1]))})
 	}
 
 	DescribeTable("Edit",

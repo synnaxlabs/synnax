@@ -73,6 +73,11 @@ export const CHANNEL_QUERY: Channel.ListQuery = {
   where: { not: { dataType: { eq: DataType.VIDEO } } },
 };
 
+/** Finds the channels that a sparkline can draw. */
+export const SPARKLINE_CHANNEL_QUERY: Channel.ListQuery = {
+  where: { not: { dataType: { in: DataType.ALL.filter((t) => !t.isNumeric) } } },
+};
+
 /**
  * TelemForm renders telemetry sections; place it inside `Form.Sections`. The children
  * are sections that go after the source.

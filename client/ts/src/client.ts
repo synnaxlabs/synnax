@@ -682,8 +682,6 @@ export default class Synnax extends framer.Client {
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
         ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
         opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
-        panel: (keys, to) => this.panels.setGroupRequest(keys, to),
-        project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         rtsp_camera: (keys, to) => this.rtsp.cameras.setGroupRequest(keys, to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),

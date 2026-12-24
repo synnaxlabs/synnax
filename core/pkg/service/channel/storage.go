@@ -12,7 +12,6 @@ package channel
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -146,40 +144,48 @@ func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], er
 	return recorded, nil
 }
 
-// syncRecordedClocks gives storage the key of each index channel that IndexFacts tells
-// of, so no writer takes one as the clock of a group with no index. recordedMu orders
-// the calls, so the last read of the table wins. A failed read logs its error and
-// leaves the set as it was.
+// syncRecordedClocks calls setRecordedClocks for the table of s. recordedMu orders the
+// calls, so the last read of the table wins. A failed read logs its error and leaves
+// the set as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
 	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
-		s.cfg.L.Error("failed to read the index channels for storage", zap.Error(err))
+		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
 	}
 }
 
-// setRecordedClocks gives ts the storage key of each index channel that IndexFacts
-// tells of. A failed read leaves the set of ts as it was.
+// setRecordedClocks gives ts the key of each stored channel in the table of db whose
+// samples can be the stamps of other channels, so no writer adds the stamps of its data
+// to one, and no delete of data takes samples of one. A failed read leaves the set of
+// ts as it was.
 func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
-	staged, err := stagedIndexFacts(db)
+	retired, err := RetiredClocks(ctx, db)
 	if err != nil {
 		return err
 	}
-	indexes := lo.PickBy(staged, func(_ Key, f v3.StagedIndexFact) bool {
-		return f.IsIndex
-	})
-	facts, err := IndexFactsOf(ctx, db, slices.Collect(maps.Keys(indexes)))
-	if err != nil {
+	var channels []Channel
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
+		Exec(ctx, db); err != nil {
 		return err
 	}
-	keys := make([]cesium.ChannelKey, 0, len(facts))
-	for key, f := range facts {
-		if !f.Virtual && !key.Free() {
-			keys = append(keys, cesium.ChannelKey(key))
+	var recorded []cesium.ChannelKey
+	for _, c := range channels {
+		// A channel that timed others keeps their stamps when its data type changes.
+		if _, timed := retired[c.Key()]; recordsClock(c) || timed && isStored(c) {
+			recorded = append(recorded, cesium.ChannelKey(c.Key()))
 		}
 	}
-	ts.SetRecordedClocks(keys)
+	ts.SetRecordedClocks(recorded)
 	return nil
+}
+
+// isStored reports whether storage holds c.
+func isStored(c Channel) bool { return !c.Virtual && !c.Key().Free() }
+
+// recordsClock reports whether c is a channel of timestamps that storage holds.
+func recordsClock(c Channel) bool {
+	return c.DataType == telem.TimestampT && isStored(c)
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key

@@ -63,8 +63,9 @@ func Purge(
 	if err = checkClocks(stored, removed); err != nil {
 		return nil, err
 	}
-	// The delete must not end a clock that has a channel record, such as an index of a
-	// store that no Core of this version opened, which has no index facts yet.
+	// The delete must not end a clock that has a channel record. Only the keys are
+	// read, since a store that no Core of this version opened holds records of an older
+	// shape.
 	recorded, err := recordedKeys(ctx, db, storedKeys(stored))
 	if err != nil {
 		return nil, err

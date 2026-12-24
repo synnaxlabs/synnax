@@ -109,7 +109,7 @@ var _ = Describe("Reduced time", func() {
 		for i, dt := range dataTypes {
 			data[i] = channel.Channel{Name: "reduced_" + string(dt), DataType: dt}
 		}
-		return channel.KeysFromChannels(MustSucceed(dist.CreateChannels(ctx, data)))
+		return testutil.ChannelKeys(MustSucceed(dist.CreateChannels(ctx, data)))
 	}
 	// stampsFrom returns count stamps one second apart from second.
 	stampsFrom := func(second, count int) telem.Series {
@@ -473,9 +473,9 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		err := iter.Error()
-		dataErr := MustBeOk(errors.AsType[cesium.ChannelError](err))
+		dataErr := MustBeOK(errors.AsType[cesium.ChannelError](err))
 		Expect(dataErr.Key).To(Equal(uint32(data)))
-		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
+		clockErr := MustBeOK(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(uint32(clock)))
 		Expect(clockErr.Err).To(MatchError(ErrFault))
 		Expect(iter.Close()).To(MatchError(err))

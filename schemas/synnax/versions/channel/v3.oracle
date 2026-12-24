@@ -36,7 +36,8 @@ Channel struct {
         @doc value "is the human-readable channel name."
     }
     data_type   telem.DataType {
-        @doc value "is the data type of samples stored in this channel."
+        @doc value         "is the data type of samples stored in this channel."
+        @validate required
     }
     virtual     bool           {
         @doc value """
@@ -45,7 +46,8 @@ Channel struct {
         """
     }
     description string = "" {
-        @doc value "is free text that says what the channel holds."
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
     }
     group       group.Key?     {
         @doc value "is the group the channel sits in, if any."

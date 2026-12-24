@@ -33,11 +33,15 @@ class Subject(BaseModel):
         name: Is a human-readable name for the subject.
         group: Is an optional identifier shared by subjects from the same logical group
             (e.g., all writers from the same Driver rack).
+        person: Is true when a person commands through the subject, such as an operator
+            on a schematic. False means an automation, such as an Arc program or a
+            script.
     """
 
     key: str = Field(min_length=1)
     name: str = Field(min_length=1)
     group: int = Field(default=0, ge=0, le=4294967295)
+    person: bool = False
 
 
 class State[R](BaseModel):

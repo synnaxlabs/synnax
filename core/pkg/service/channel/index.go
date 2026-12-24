@@ -103,7 +103,7 @@ func ClearIndexFacts(ctx context.Context, tx gorp.Tx, keys Keys) error {
 }
 
 // DeleteIndexFacts deletes the facts of every channel, which ends the upgrade from
-// index channels. After the commit, storage takes any key as a clock.
+// index channels.
 func (w Writer) DeleteIndexFacts(ctx context.Context) error {
 	staged, err := stagedIndexFacts(w.tx)
 	if err != nil {
@@ -114,11 +114,6 @@ func (w Writer) DeleteIndexFacts(ctx context.Context) error {
 			return err
 		}
 	}
-	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			w.svc.syncRecordedClocks(context.Background())
-		}
-	})
 	return nil
 }
 

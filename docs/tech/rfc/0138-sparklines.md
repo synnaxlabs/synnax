@@ -128,8 +128,7 @@ value { ...  sparkline Sparkline = {} }
   version 7 first, the group goes into version 8.
 - `time_span` stops at 1 h because the Core reads every sample of the span to reduce it:
   100 channels at 1 kHz hold 360 million samples in 1 h. §3.5 sets a time limit for that
-  case, and a miss lowers the cap to 10 min before the release. A cap is easy to raise
-  later and hard to lower.
+  case, and the build meets it. A cap is easy to raise later and hard to lower.
 - Oracle refuses a length rule on a list (`oracle/analyzer/validate_domains.go`), so the
   form takes at most four extra channels, and a cell that holds more draws the first
   four.
@@ -251,9 +250,19 @@ beside the line streams every sample.
 
 ### 3.4 The palette
 
-- The pane of a numeric channel shows its newest value and a plot of the last 2 min, 144
-  px high, under the facts. Text, index, and video channels show no plot. The two are
-  one `Value` with a sparkline, as in a table.
+- The pane of a channel that opens in a plot shows its newest value and a plot of its
+  last 2 min of data, 144 px high, under the facts. A channel that opens in a log or a
+  video view shows no plot. That leaves out a numeric virtual channel that no
+  calculation writes: it stores no samples, so it has no last 2 min to show. A user who
+  may not read the data of the channel sees no plot either. The two are one `Value` with
+  a sparkline, as in a table, in a worker view of its own (`value.View`), because the
+  pane has no table to draw it.
+- A label names the span: "Last 2 min of data". It stays true for a channel that stopped
+  long ago, whose plot ends at its newest sample. The number of a stopped channel takes
+  the warning color and its line dims, as in a table.
+- The plot takes the room that the facts leave, up to 144 px. It keeps at least 72 px
+  beside the list, and 36 px in the shorter pane under the list, where the line goes
+  beside the number and the label hides. Past that, a long calculation fades sooner.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -262,23 +271,24 @@ beside the line streams every sample.
 - **Typing opens few previews**: A person can pause for longer than 150 ms between
   letters, so a letter that changes the top result can open one preview. A result that
   stays highlighted keeps its plot. A longer wait after a letter was rejected: it saves
-  about 20 kB, and the pane would have to know what moved the highlight.
+  about 35 kB, and the pane would have to know what moved the highlight.
 - **One preview for each stop**: A preview reads the channel's newest value and the
-  window of §3.2, at most about 20 kB in all at 256 spans. A read that comes back for a
+  window of §3.2, at most about 35 kB in all at 512 spans. A read that comes back for a
   result no longer shown is dropped. Reads are not cancelled, and earlier previews are
   not kept: a second look reads again. The feed holds a closed stream for 5 s, so going
   back and forth does not change the stream.
 - **No spinner**: The line appears when it arrives, inside the limit of §3.5. A channel
-  with no samples says "No data yet".
+  with no samples says "No data yet", and one that writes only NaN says so.
 - The dialog sits above the window's canvases, so it needs a surface of its own.
   `Canvas` gets a 2D-only form: its context lists only the two 2D canvases, never asks
   for WebGL, and fails loudly if a line plot is put in it. That context is a type of its
   own with no `gl`, not a stub, and it works in both ways that `Canvas` hands its
   surfaces to the worker. Opening WebGL on first use was rejected, because each surface
   compiles its line programs and reports a missing GPU when it opens.
-- `Canvas.useRegion` measures from the first canvas on the page
-  (`pluto/src/vis/canvas/Canvas.tsx`), so a part in a second canvas gets the wrong
-  origin. Phase 2 makes it measure from the canvas that holds the part.
+- `Canvas.useRegion` measured from the first canvas on the page
+  (`pluto/src/vis/canvas/Canvas.tsx`), so a part in a second canvas got the wrong
+  origin. Phase 2 makes it measure from the canvas that holds the part, and throw when
+  there is none.
 
 For channels only, this replaces principle 5 and §5.4 of RFC 0124, the live values line
 of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
@@ -293,7 +303,7 @@ of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
 | Lay out and draw 100 sparklines                                    | 2 ms a frame on an M-series Mac      |
 | From a stop on a result to its line, on a local Core               | 300 ms, the 150 ms wait included     |
 | Hold an arrow key through 90 results                               | at most two previews, no extra WebGL |
-| Type a name of ten letters                                         | at most ten previews, about 200 kB   |
+| Type a name of ten letters                                         | at most ten previews, about 350 kB   |
 | Time a key press waits on a preview                                | none                                 |
 | A table with no sparkline against `main`                           | no change past noise                 |
 
@@ -303,8 +313,21 @@ the other limits. Specs pin the read counts, because those do not depend on the 
 The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work: 0.3 to
 0.5 MB, 0.7 to 1.9 s with the file cache warm, 1.9 ms a frame, and 39 kB. The memory
 limit was 10 kB before the build, which was too low: the points and their stamps alone
-take 6 kB. The 1 h read was not measured with a cold cache. That must happen before the
-release.
+take 6 kB. The 1 h read was then measured with a cold cache. The file cache was dropped
+before each of six reads: it held 0 MB of the data before a read and all 1.5 GB after
+it. The lines took 0.65 to 0.73 s, against 0.50 to 0.56 s warm in the same session, so
+the cap stays at 1 h. The first warm times are higher, probably because of the other
+work on the Mac. A slower disk takes longer in proportion.
+
+The build of Phase 2 measured these on the same day. A preview read 28 to 34 kB. The
+limit for ten previews was 200 kB before the build, which counted 256 spans, but a wide
+pane asks for 512. A name of ten letters opened one preview at 120 ms and at 260 ms a
+letter. An arrow held through 31 results opened two previews and no WebGL context, with
+no task over 50 ms. A stop took 233 to 264 ms to show the line of a live channel, and
+349 to 381 ms for a stopped one, which is over the limit. The client finds the window
+empty, then finds the newest sample, then reads the window that ends there, and each
+read waits 50 ms to join others. That wait stays, because it makes one read of the 100
+sparklines of a table.
 
 ## 4 What this RFC does not cover
 
@@ -325,16 +348,17 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   channel whose average holds a NaN, and that no window returns more than about `count`
   points. The specs of the line plot pass with only the name of the limit changed. It
   tests each place of the number, a cell too small for a line, and that a table from the
-  last stable release draws as before. Phase 2 tests that a passed result reads nothing,
-  that a held key opens at most two previews, that a late read is dropped, that the
-  facts do not wait, that 40 steps open no WebGL context, that a canvas in a dialog
-  measures from itself, and that the 2D-only form draws in both handoff modes.
+  last stable release draws as before. Phase 2 tests that a passed result creates no
+  canvas and a stop creates one with no WebGL, that the facts do not wait, that the plot
+  fits under a calculation in a short pane, that a stopped, an empty, and a NaN channel
+  each say so, that a canvas in a dialog measures from itself, and that the 2D-only form
+  draws in both handoff modes.
 - **Compatibility**: The upgrade from table version 6 gives the new group its defaults,
   for stored and imported tables. In the TypeScript client, a line plot's request
   changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
   kept.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                       | Depends on |
-| ----- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs` | -          |
-| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`                                                                                   | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                    | Depends on |
+| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
+| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |

@@ -1922,7 +1922,7 @@ var _ = Describe("Graph", func() {
 
 				Expect(g.ClearRuntimeStatus(ctx, calc.Key())).To(Succeed())
 
-				held := MustBeOk(fetchStatus(ctx, calc.Key()))
+				held := MustBeOK(fetchStatus(ctx, calc.Key()))
 				Expect(held.Description).To(Equal(st.Description))
 			},
 		)
@@ -2038,7 +2038,7 @@ var _ = Describe("Graph", func() {
 				open(ctx, "failed_success")
 				report(ctx, status.VariantError)
 				report(ctx, status.VariantSuccess)
-				Expect(MustBeOk(fetchStatus(ctx, calc.Key())).Variant).
+				Expect(MustBeOK(fetchStatus(ctx, calc.Key())).Variant).
 					To(Equal(status.VariantSuccess))
 				Expect(g.Failed(ctx, calc.Key())).To(BeFalse())
 			},

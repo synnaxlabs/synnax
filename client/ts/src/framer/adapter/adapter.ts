@@ -54,8 +54,6 @@ export class ReadAdapter {
   keys: Set<channel.Key>;
   codec: Codec;
   private fetched: channel.Payload[] = [];
-  // calculated holds the requested channels that calculations write.
-  private calculated = new Set<channel.Key>();
 
   private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
@@ -94,7 +92,6 @@ export class ReadAdapter {
             }),
           )
         : null;
-    this.calculated = new Set(fetched.filter((c) => c.calculated).map((c) => c.key));
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
@@ -121,28 +118,13 @@ export class ReadAdapter {
    * their clocks. The first lookup picks how every column is keyed. A key keys
    * every column by key. A path keys each column by the text that names it, and a key
    * lookup by its channel's path.
-   * @param streamed - Whether a stream sent the frame. The time series beside the
-   * samples of calculations alone then repeats stamps that the clock streams in a frame
-   * of its own, so it times the samples but is no column of the clock.
    */
-  adapt(frm: Frame, streamed: boolean = false): Frame {
-    const out = this.keep(streamed ? this.dropRepeated(frm) : frm);
+  adapt(frm: Frame): Frame {
+    const out = this.keep(frm);
     frm.forEach((k, s) => {
       if (s.clock === k) addTime(out, s);
     });
     return out;
-  }
-
-  // Returns frm without the columns of each clock that only calculations name in it.
-  private dropRepeated(frm: Frame): Frame {
-    const repeated = new Set<channel.Key | channel.Name>();
-    const stored = new Set<channel.Key>();
-    frm.forEach((k, s) => {
-      if (this.calculated.has(k as channel.Key)) repeated.add(s.clock);
-      else if (k !== s.clock) stored.add(s.clock);
-    });
-    stored.forEach((clock) => repeated.delete(clock));
-    return repeated.size === 0 ? frm : frm.filter((k) => !repeated.has(k));
   }
 
   private keep(frm: Frame): Frame {

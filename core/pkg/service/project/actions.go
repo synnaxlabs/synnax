@@ -11,7 +11,6 @@ package project
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -21,39 +20,38 @@ func (CreatePayload) Handle(Project) (Project, error) {
 	return Project{}, actions.CoreOnlyError("a project create")
 }
 
-// Handle applies the set to the project's name or group.
+// Handle applies the set to the project's name.
 func (p SetPayload) Handle(proj Project) (Project, error) {
 	return edit(proj, patch.Set(p))
 }
 
-// Handle applies the remove to the project's name or group.
+// Handle applies the remove to the project's name.
 func (p RemovePayload) Handle(proj Project) (Project, error) {
 	return edit(proj, patch.Remove(p))
 }
 
-// Handle applies the insert to the project's name or group.
+// Handle applies the insert to the project's name.
 func (p InsertPayload) Handle(proj Project) (Project, error) {
 	return edit(proj, patch.Insert(p))
 }
 
-// Handle applies the move to the project's name or group.
+// Handle applies the move to the project's name.
 func (p MovePayload) Handle(proj Project) (Project, error) {
 	return edit(proj, patch.Move(p))
 }
 
 // document is the part of a project that path actions edit.
 type document struct {
-	Name  string     `json:"name"`
-	Group *group.Key `json:"group,omitzero"`
+	Name string `json:"name"`
 }
 
 // edit applies a path action to a copy of the project's document. An action outside the
 // document, such as a path to the project's key, is rejected.
 func edit(p Project, a patch.Action) (Project, error) {
-	d, err := patch.Edit(document{Name: p.Name, Group: p.Group}, a)
+	d, err := patch.Edit(document{Name: p.Name}, a)
 	if err != nil {
 		return Project{}, err
 	}
-	p.Name, p.Group = d.Name, d.Group
+	p.Name = d.Name
 	return p, nil
 }
