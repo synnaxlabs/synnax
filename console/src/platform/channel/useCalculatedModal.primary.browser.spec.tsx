@@ -23,7 +23,6 @@ import {
   findDialogTriggerByText,
   getInputItem,
   MONACO_TIMEOUT,
-  pickOption,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -115,6 +114,19 @@ const expectPrimaryOptions = async (
   );
 };
 
+/** Picks ch in the empty field and waits until the field shows it. */
+const pickPrimary = async (ch: channel.Channel): Promise<void> => {
+  const trigger = await findDialogTriggerByText(EMPTY);
+  await fire(() => fireEvent.click(trigger));
+  const option = await screen.findByRole(
+    "option",
+    { name: new RegExp(ch.name) },
+    { timeout: MONACO_TIMEOUT },
+  );
+  await fire(() => fireEvent.click(option));
+  await findDialogTriggerByText(ch.name);
+};
+
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("primary input", () => {
     it("should list only the channels that the expression reads as the user types", async () => {
@@ -153,9 +165,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await userEvent.click(await findEditor());
       await userEvent.keyboard(`return ${second.name}`);
-      fireEvent.click(await findDialogTriggerByText(EMPTY));
-      await pickOption(second.name, "Search channels...");
-      await findDialogTriggerByText(second.name);
+      await pickPrimary(second);
       await replaceAtEnd(second.name, first.name);
       await findDialogTriggerByText(EMPTY);
       await fire(() => fireEvent.click(findButton("Create")));
@@ -243,9 +253,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expression: `return ${first.name} + ${second.name}`,
       });
       await openModal(calc.output);
-      fireEvent.click(await findDialogTriggerByText(EMPTY));
-      await pickOption(second.name, "Search channels...");
-      await findDialogTriggerByText(second.name);
+      await pickPrimary(second);
       const unknown = uniqueName("unknown");
       await replaceAtEnd(second.name, unknown);
       await findDialogTriggerByText(EMPTY);
@@ -274,9 +282,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await userEvent.click(await findEditor());
       await userEvent.keyboard(`return ${untimed.name} + ${timed.name}`);
-      fireEvent.click(await findDialogTriggerByText(EMPTY));
-      await pickOption(untimed.name, "Search channels...");
-      await findDialogTriggerByText(untimed.name);
+      await pickPrimary(untimed);
       await act(async () => {
         fireEvent.click(findButton("Create"));
       });
