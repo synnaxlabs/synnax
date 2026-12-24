@@ -23,8 +23,7 @@ interface StatusRecord {
 }
 
 /**
- * Returns the row of a resource that owns a status: its icon, its name, and its
- * status.
+ * Returns the row of a resource that owns a status: its icon, name, and status.
  * @param useRetrieve - Retrieves the record that holds the status.
  */
 export const createStatusContent = <R extends StatusRecord>(

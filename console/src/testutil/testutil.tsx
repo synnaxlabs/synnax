@@ -347,9 +347,8 @@ export const renderLinkedModal = async (
 ): Promise<void> => {
   const { handler, modals } = await renderLinkHook(useLink);
   await handler({ client, key });
-  const opened = modals.getState();
-  assert.lengthOf(opened, 1);
-  const [entry] = opened;
+  assert.lengthOf(modals.getState(), 1);
+  const [entry] = modals.getState();
   const { wrapper } = await createConsoleWrapper({ client });
   await act(async () => {
     render(
