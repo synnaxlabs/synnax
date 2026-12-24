@@ -17,10 +17,12 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
@@ -322,7 +324,13 @@ func (h Host) TurnOff() error { return h.launchctl("disable", target(coreLabel))
 
 // TurnOn implements launch.Gate.
 func (h Host) TurnOn(installation.StartType) error {
-	return h.launchctl("enable", target(coreLabel))
+	err := h.launchctl("enable", target(coreLabel))
+	// launchctl exits with the error number of the system.
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok &&
+		exit.ExitCode() == int(syscall.EPERM) {
+		return errors.Mark(err, fs.ErrPermission)
+	}
+	return err
 }
 
 func target(label string) string { return domain + "/" + label }
