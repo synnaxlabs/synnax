@@ -59,29 +59,29 @@ func (s *Sampler) Sample(fr framer.Frame) framer.Frame {
 			out = out.Append(key, series.Downsample(s.factor))
 			continue
 		}
-		for _, counted := range s.count(uint32(clock), series) {
-			out = out.Append(key, counted)
-		}
+		out = s.appendCounted(out, key, uint32(clock), series)
 	}
 	return out
 }
 
-// count returns the kept samples of series, which is on the own clock key. A series
-// that spans runs of the clock with counts that do not follow each other gives a
-// series for each run.
-func (s *Sampler) count(key uint32, series telem.Series) []telem.Series {
+// appendCounted appends the kept samples of series, which is on the given own clock, to
+// out under key. A series that spans runs of the clock with counts that do not follow
+// each other gives a series for each run.
+func (s *Sampler) appendCounted(
+	out framer.Frame,
+	key channel.Key,
+	own uint32,
+	series telem.Series,
+) framer.Frame {
 	if series.Len() == 0 {
-		return []telem.Series{series}
+		return out.Append(key, series)
 	}
-	c, ok := s.clocks[key]
+	c, ok := s.clocks[own]
 	if !ok {
 		c = &clock{domains: make(map[uint32][]*run)}
-		s.clocks[key] = c
+		s.clocks[own] = c
 	}
-	var (
-		factor = int64(s.factor)
-		out    []telem.Series
-	)
+	factor := int64(s.factor)
 	for {
 		n := series.Len()
 		at, covered := c.at(telem.AlignmentBounds{
@@ -98,7 +98,7 @@ func (s *Sampler) count(key uint32, series telem.Series) []telem.Series {
 		head.Alignment = telem.Alignment((at%factor + factor) % factor)
 		counted := head.Downsample(s.factor)
 		counted.Alignment = alignment + counted.Alignment - head.Alignment
-		if out = append(out, counted); covered >= n {
+		if out = out.Append(key, counted); covered >= n {
 			return out
 		}
 		series = rest
