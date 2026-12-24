@@ -6483,6 +6483,7 @@ public:
     /// @brief the opens and commits that a block refused.
     std::atomic<std::size_t> refusals = 0;
     std::atomic<std::size_t> live_writes = 0;
+    std::atomic<std::size_t> live_opens = 0;
     /// @brief runs before each open of a writer that only persists.
     std::function<void()> on_open = [] {};
 
@@ -6554,7 +6555,10 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
-        if (config.mode == synnax::framer::PersistOnly) this->on_open();
+        if (config.mode == synnax::framer::PersistOnly)
+            this->on_open();
+        else
+            this->live_opens++;
         std::lock_guard lock(this->mu);
         for (const auto &[key, type]: config.data_types)
             if (std::ranges::find(config.channels, key) == config.channels.end())
@@ -6816,6 +6820,25 @@ TEST_F(ForwarderMissingTest, SendsNoSampleTwiceAfterALostConnection) {
     ASSERT_EQ(this->server->taken(1), Times{});
     ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
     ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should keep the missing samples while the disk of the Core is full, with
+/// the live writer open, and send each one once the disk has room.
+TEST_F(ForwarderMissingTest, KeepsTheMissingSamplesWhileTheDiskOfTheCoreIsFull) {
+    const auto header = this->spool_backlog();
+    this->server->block(3, always(), synnax::errors::DISK_FULL);
+    const auto forwarder = this->open(header);
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), 3);
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->live_opens.load(), 1);
     ASSERT_EQ(forwarder->dropped().total(), 0);
 }
 
