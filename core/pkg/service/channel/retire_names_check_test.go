@@ -44,11 +44,11 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 					ch := channel.Channel{
 						Name:     fmt.Sprintf("clock_%c%s", 'a'+i, suffix),
 						DataType: telem.TimestampT,
-						IsIndex:  true,
 					}
 					if err := w.Create(ctx, &ch); err != nil {
 						return err
 					}
+					StageIndexFacts(ctx, tx, ch.Key())
 					keys, old = append(keys, ch.Key()), append(old, ch.Name)
 				}
 			}

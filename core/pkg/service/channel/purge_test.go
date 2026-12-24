@@ -291,10 +291,9 @@ var _ = Describe("Purge", func() {
 				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(
 					ctx,
 					&channel.Channel{
-						Name:        "recorded",
-						Leaseholder: low[0].Lease(),
-						LocalKey:    low[0].LocalKey(),
-						DataType:    telem.Int64T,
+						Name:     "recorded",
+						RawKey:   low[0],
+						DataType: telem.Int64T,
 					},
 				)
 			})).To(Succeed())

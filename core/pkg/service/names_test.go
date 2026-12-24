@@ -70,6 +70,12 @@ func markAppliedBefore(
 	markApplied(ctx, db, namespace, keys...)
 }
 
+// hostKeyV062 returns the key that a v0.62 Core gave to channel i of the host, which
+// counts from 1.
+func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
+	return distchannel.NewKey(n.Identity.HostKey, i)
+}
+
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
 // name passes applied, a channel v1 record for each name, and the folders. edit changes
 // the records before they are stored. It returns the records.
@@ -93,9 +99,9 @@ func storeV062(
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:    name,
+			RawKey:  distchannel.FreeKey,
+			Virtual: true,
 		}
 	}
 	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
@@ -104,7 +110,7 @@ func storeV062(
 		stored[i] = channelv1.Channel{
 			Name:        k.Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    k.LocalKey,
+			LocalKey:    k.Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}

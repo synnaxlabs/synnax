@@ -188,7 +188,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		context.CancelFunc,
 	) {
 		GinkgoHelper()
-		if (*baseChannels)[0].LocalKey == 0 {
+		if (*baseChannels)[0].Key() == 0 {
 			createBases(ctx, baseChannels)
 		}
 		calcs := MustSucceed(creator.CreateMany(ctx, calculations))

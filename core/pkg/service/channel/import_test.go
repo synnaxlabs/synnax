@@ -26,10 +26,10 @@ var _ = Describe("ImportFactsOf", func() {
 		removed = distchannel.NewKey(1, 1)
 		deleted = distchannel.NewKey(1, 4)
 		data    = channel.Channel{
-			Name: "ai_0", Leaseholder: 1, LocalKey: 2, DataType: telem.Float32T,
+			Name: "ai_0", RawKey: distchannel.NewKey(1, 2), DataType: telem.Float32T,
 		}
 		plain = channel.Channel{
-			Name: "note", Leaseholder: 1, LocalKey: 3, DataType: telem.Float32T,
+			Name: "note", RawKey: distchannel.NewKey(1, 3), DataType: telem.Float32T,
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -61,11 +61,10 @@ var _ = Describe("ImportFactsOf", func() {
 		ctx SpecContext,
 	) {
 		stays := channel.Channel{
-			Name:        "lab_time_2",
-			Leaseholder: 1,
-			LocalKey:    5,
-			DataType:    telem.TimestampT,
-			Virtual:     true,
+			Name:     "lab_time_2",
+			RawKey:   distchannel.NewKey(1, 5),
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 			Set(ctx, &stays)).To(Succeed())

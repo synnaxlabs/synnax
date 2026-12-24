@@ -30,9 +30,8 @@ type Name = versions.Name
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 type Channel = versions.Channel
 
 // CommandStatePair is the pair of channels that writes to one port.

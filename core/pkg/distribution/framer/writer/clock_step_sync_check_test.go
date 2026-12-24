@@ -39,6 +39,7 @@ var _ = Describe("Handoff step sync", func() {
 				Random:    rand.NewPCG(1, 2),
 				ClockKeys: newClockKeys,
 			}))
+			st.TS.SetRecordedClocks(nil)
 			DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(st.Run))
 			host := testutil.NewNode(ctx, distribution.LayerConfig{

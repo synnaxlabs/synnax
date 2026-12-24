@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -34,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -103,9 +103,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		n = testutil.NewNode(ctx)
 		old = MustSucceed(layer.Open(ctx, n))
 		proj = project.Project{Name: "Upgraded"}
-		daqTime = channel.Channel{
-			Name: "daq_time", DataType: telem.TimestampT, IsIndex: true,
-		}
+		daqTime = channel.Channel{Name: "daq_time", DataType: telem.TimestampT}
 		ai0 = channel.Channel{Name: "ai_0", DataType: telem.Float32T}
 		ai1 = channel.Channel{Name: "ai_1", DataType: telem.Float32T}
 		store(ctx, func(tx gorp.Tx) error {
@@ -116,11 +114,16 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			if err := w.Create(ctx, &daqTime); err != nil {
 				return err
 			}
-			ai0.LocalIndex, ai1.LocalIndex = daqTime.LocalKey, daqTime.LocalKey
 			if err := w.Create(ctx, &ai0); err != nil {
 				return err
 			}
-			return w.Create(ctx, &ai1)
+			if err := w.Create(ctx, &ai1); err != nil {
+				return err
+			}
+			channeltestutil.StageIndexFacts(
+				ctx, tx, daqTime.Key(), ai0.Key(), ai1.Key(),
+			)
+			return nil
 		})
 		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0, ai1)
 		write(ctx, telem.NewSeriesSecondsTSV(4), ai1)
@@ -295,7 +298,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 				{Name: "trig", DataType: telem.Float32T},
 				{Name: "stamp_in", DataType: telem.TimestampT},
 			} {
-				ch.Virtual, ch.Leaseholder = true, node.KeyFree
+				ch.Virtual, ch.RawKey = true, channel.FreeKey
 				if err := w.Create(ctx, &ch); err != nil {
 					return err
 				}
@@ -476,17 +479,18 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		// No task holds mark_time. It stays, since only its own samples tell of it.
 		var markTime, mark channel.Channel
 		BeforeEach(func(ctx SpecContext) {
-			markTime = channel.Channel{
-				Name: "mark_time", DataType: telem.TimestampT, IsIndex: true,
-			}
+			markTime = channel.Channel{Name: "mark_time", DataType: telem.TimestampT}
 			mark = channel.Channel{Name: "mark", DataType: telem.Float32T}
 			store(ctx, func(tx gorp.Tx) error {
 				w := old.Channel.NewWriter(tx)
 				if err := w.Create(ctx, &markTime); err != nil {
 					return err
 				}
-				mark.LocalIndex = markTime.LocalKey
-				return w.Create(ctx, &mark)
+				if err := w.Create(ctx, &mark); err != nil {
+					return err
+				}
+				channeltestutil.StageIndexFacts(ctx, tx, markTime.Key(), mark.Key())
+				return nil
 			})
 			key := uint32(markTime.Key())
 			w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -560,7 +564,6 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		found := at(ctx, l, "daq_time")
 		Expect(found).To(HaveLen(1))
 		Expect(found[0].Key()).To(Equal(daqTime.Key()))
-		Expect(found[0].IsIndex).To(BeFalse())
 		expectTimes(ctx, l, daqTime.Key(), 1, 2, 3, 4)
 		var got log.Log
 		Expect(l.Log.NewRetrieve().
@@ -726,15 +729,14 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		) {
 			cs[1].DataType = telem.TimestampT
 		})
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
-		}))
-		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+		names := []string{"daq_time", "ai_0", "ai_1"}
+		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Leaseholder,
-				LocalKey:    k.LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  1,
 				DataType:    telem.Float32T,
 			}
 		})
