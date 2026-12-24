@@ -19,10 +19,19 @@
 #include "driver/tcp/keepalive.h"
 
 namespace driver::tcp::keepalive {
+namespace {
+#ifdef __APPLE__
+// macOS names the idle time TCP_KEEPALIVE.
+constexpr int IDLE_OPTION = TCP_KEEPALIVE;
+#else
+constexpr int IDLE_OPTION = TCP_KEEPIDLE;
+#endif
+}
+
 std::error_code enable(const int socket) {
     const std::array<std::tuple<int, int, int>, 4> options{{
         {SOL_SOCKET, SO_KEEPALIVE, 1},
-        {IPPROTO_TCP, TCP_KEEPIDLE, static_cast<int>(IDLE.seconds())},
+        {IPPROTO_TCP, IDLE_OPTION, static_cast<int>(IDLE.seconds())},
         {IPPROTO_TCP, TCP_KEEPINTVL, static_cast<int>(INTERVAL.seconds())},
         {IPPROTO_TCP, TCP_KEEPCNT, COUNT},
     }};

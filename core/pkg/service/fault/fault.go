@@ -37,7 +37,6 @@ const (
 	cleanKey      = "storage_fault/clean"
 	deletesKey    = "storage_fault/deletes"
 	metadataKey   = "storage_fault/metadata"
-	droppedKey    = "storage_fault/samples_dropped"
 	takenBackKey  = "storage_fault/samples_taken_back"
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
@@ -400,17 +399,6 @@ func build(err error) status.Status[any] {
 			"Storage skipped the directory of channel %s, whose metadata file is "+
 				"missing or invalid, or whose index cannot load. Its files stay. A "+
 				"crash during a channel create can leave such a directory. %s",
-			key,
-			err.Error(),
-		)
-	case errors.Is(err, cesium.ErrSamplesDropped):
-		key := channelKey(err)
-		st.Key = droppedKey + "/" + key
-		st.Message = "Dropped samples that have no timestamps"
-		st.Description = fmt.Sprintf(
-			"A writer committed samples of channel %s that have no timestamps, so "+
-				"storage did not keep them. Writes go on. Check the writers of the "+
-				"channel, then delete this status. %s",
 			key,
 			err.Error(),
 		)

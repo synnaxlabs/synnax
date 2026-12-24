@@ -583,8 +583,10 @@ struct WriterConfig {
     std::vector<std::vector<channel::Key>> time_groups;
 
     /// @brief the channel whose stored stamps the channels of the writer take. Zero
-    /// names no channel. When the disk of the Core fills, the next write fails with
-    /// synnax::errors::DISK_FULL, also if the disk has room again by then.
+    /// names no channel. The channels of the writer are then time group 0, and each
+    /// frame holds its time: the stamps of stored samples of time_of. The Core refuses
+    /// a write with a time at which time_of has no stored sample, and fails a write
+    /// with synnax::errors::DISK_FULL while its disk is full.
     channel::Key time_of = 0;
 
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
@@ -657,8 +659,9 @@ public:
     /// 2. The frame may not have series for any channel not specified in the
     /// WriterConfig when opening the writer.
     /// 3. A time added with x::telem::Frame::emplace_time must name a group of
-    /// WriterConfig::time_groups by its position, once per frame, and hold timestamp
-    /// or int64 samples that increase.
+    /// WriterConfig::time_groups by its position, or 0 for a writer with
+    /// WriterConfig::time_of, once per frame, and hold timestamp or int64 samples that
+    /// increase.
     /// 4. The time and each series of a group must have the same number of samples.
     ///
     /// For more information, see
@@ -752,8 +755,8 @@ private:
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
-    /// @brief the clock of each time group of cfg, by position, from the reply to the
-    /// open. Empty when cfg declares no time groups.
+    /// @brief the clock of each time group of cfg, by position, or the one clock of a
+    /// writer with time_of, from the reply to the open. Empty for any other writer.
     std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.

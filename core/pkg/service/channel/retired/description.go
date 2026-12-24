@@ -85,21 +85,22 @@ func readLines(reads []Read) []string {
 	var lines []string
 	read := make(set.Set[channel.Key])
 	for _, r := range reads {
-		if !read.Contains(r.Channel.Key) {
-			read.Add(r.Channel.Key)
+		if read.Contains(r.Channel.Key) {
+			continue
+		}
+		read.Add(r.Channel.Key)
+		lines = append(lines, fmt.Sprintf(
+			"It reads the time of `%s` in place of `%s`, which is gone.",
+			r.Source.Path, r.Channel.Path,
+		))
+		if other, ok := r.other(); ok {
 			lines = append(lines, fmt.Sprintf(
-				"It reads the time of `%s` in place of `%s`, which is gone.",
-				r.Source.Path, r.Channel.Path,
+				"`%s` also had the times of other channels, such as `%s`. A time at "+
+					"which `%s` has no sample no longer counts.",
+				r.Channel.Path,
+				other.Path,
+				r.Source.Path,
 			))
-			if other, ok := r.other(); ok {
-				lines = append(lines, fmt.Sprintf(
-					"`%s` also had the times of other channels, such as `%s`. A time at "+
-						"which `%s` has no sample no longer counts.",
-					r.Channel.Path,
-					other.Path,
-					r.Source.Path,
-				))
-			}
 		}
 	}
 	return lines
@@ -111,7 +112,7 @@ func byChannel(stops []Stop) [][]Stop {
 		channel                  channel.Key
 		writes, authority, input bool
 	}
-	groups := lo.PartitionBy(stops, func(s Stop) kind {
+	return lo.PartitionBy(stops, func(s Stop) kind {
 		return kind{
 			channel:   s.Channel.Key,
 			writes:    len(s.Writes) > 0,
@@ -119,7 +120,6 @@ func byChannel(stops []Stop) [][]Stop {
 			input:     s.Input,
 		}
 	})
-	return groups
 }
 
 // stopText returns the text for stops, the uses of one channel that need one change.

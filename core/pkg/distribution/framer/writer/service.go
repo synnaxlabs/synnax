@@ -38,7 +38,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // Config is the configuration necessary for opening a Writer or StreamWriter.
@@ -111,9 +110,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
-	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
-	// its sample at Start. Samples written ahead of the source wait until the source
-	// commits their stamps. Needs Start.
+	// TimeOf is the stored data channel whose samples time the channels of Keys. A
+	// write holds the time of each sample, and fails when TimeOf stores no sample at
+	// one of them. A write can leave out samples of TimeOf. Needs Start, the time of a
+	// stored sample of TimeOf.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
@@ -303,24 +303,19 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// DiskFull reports whether the disk has no room for samples, and how often it ran
-	// out of room. While it is full, a write that streams stores nothing, and any other
-	// write fails with storage.ErrDiskFull. So does each write of a writer with
-	// Config.TimeOf set from then on, since samples that the disk refused leave no
-	// stamps to place later samples on. Each write calls it, so it must not block.
+	// DiskFull reports whether the disk has no room for samples. While it is full, a
+	// write that streams stores nothing, and any other write fails with
+	// storage.ErrDiskFull. So does a write of a writer with Config.TimeOf, since
+	// storage
+	// holds no sample of a live source then. Each write calls it, so it must not block.
 	//
 	// [OPTIONAL] - Defaults to a disk that is never full.
-	DiskFull func() (full bool, times uint64)
+	DiskFull func() bool
 	// Clock times the AutoIndexPersistInterval of each writer, and the first alignment
 	// of each channel that is not stored. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
-	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
-	// after its client is gone, so no caller gets them. It must not block.
-	//
-	// [OPTIONAL] - Defaults to a log of the error at the Error level.
-	ErrorHandler func(error)
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -347,7 +342,6 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.DiskFull = override.Nil(cfg.DiskFull, other.DiskFull)
-	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -401,18 +395,10 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{
 		Clock:    xtime.Real,
-		DiskFull: func() (bool, uint64) { return false, 0 },
+		DiskFull: func() bool { return false },
 	}, cfgs...)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.ErrorHandler == nil {
-		cfg.ErrorHandler = func(err error) {
-			cfg.L.Error(
-				"dropped samples of a writer whose client is gone",
-				zap.Error(err),
-			)
-		}
 	}
 	return &Service{
 		cfg:      cfg,

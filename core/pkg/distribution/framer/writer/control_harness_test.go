@@ -52,8 +52,8 @@ type testDB struct {
 	virtual map[channel.Key]channel.Channel
 	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
-	// fills counts the calls of setFull. The writers see a full disk while it is odd.
-	fills atomic.Uint64
+	// full is what the writers read as the state of the disk.
+	full atomic.Bool
 }
 
 // storageConfig is the configuration of a Cesium writer before control moved to the
@@ -141,19 +141,21 @@ func mustOpenRelayDB(ctx context.Context, r *testRelay) *testDB {
 	return openTestDBOn(ctx, fs.NewMem(), r)
 }
 
-// setFull sets whether the writers see a full disk.
-func (db *testDB) setFull(full bool) {
-	if was, _ := db.diskFull(); was != full {
-		db.fills.Add(1)
-	}
-}
-
-func (db *testDB) diskFull() (bool, uint64) {
-	fills := db.fills.Load()
-	return fills%2 == 1, (fills + 1) / 2
-}
-
 func openTestDBOn(
+	ctx context.Context,
+	fsys fs.FS,
+	r *testRelay,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	db := newTestDBOn(ctx, fsys, r, extra...)
+	DeferCloseContext(db.DB)
+	StartRun(db.Run)
+	return db
+}
+
+// newTestDBOn opens a test DB that the caller runs and closes.
+func newTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
 	r *testRelay,
@@ -171,8 +173,7 @@ func openTestDBOn(
 		},
 		extra...,
 	)
-	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
-	StartRun(db.Run)
+	db := MustSucceed(cesium.Open(ctx, "", opts...))
 	db.SetRecordedClocks(nil)
 	tdb := &testDB{
 		DB:      db,
@@ -184,7 +185,7 @@ func openTestDBOn(
 		Writes:       r,
 		RelayStopped: r.stopped,
 		Clock:        xtime.Real,
-		DiskFull:     tdb.diskFull,
+		DiskFull:     tdb.full.Load,
 	}))
 	tdb.svc.SetChannelResolver(tdb)
 	return tdb

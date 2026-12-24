@@ -34,7 +34,7 @@ var _ = Describe("ServiceConfig", func() {
 				Writes:       confluence.NewStream[relay.Response](1),
 				RelayStopped: make(chan struct{}),
 				Clock:        timetestutil.NewClock(time.Unix(0, 0)),
-				DiskFull:     func() (bool, uint64) { return false, 0 },
+				DiskFull:     func() bool { return false },
 			}
 			Expect(cfg.Validate()).To(Succeed())
 			drop(&cfg)

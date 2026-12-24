@@ -477,10 +477,10 @@ func (s *Layer) Run(ctx context.Context) error {
 	return g.Wait()
 }
 
-// DiskFull reports whether the disk has no room for telemetry, and how many times it
-// became full since OpenLayer. The first reading comes in OpenLayer, and the later ones
-// while Run runs. It never blocks and is safe for concurrent use.
-func (s *Layer) DiskFull() (full bool, times uint64) { return s.disk.state() }
+// DiskFull reports whether the disk has no room for telemetry. The first reading comes
+// in OpenLayer, and the later ones while Run runs. It never blocks and is safe for
+// concurrent use.
+func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller

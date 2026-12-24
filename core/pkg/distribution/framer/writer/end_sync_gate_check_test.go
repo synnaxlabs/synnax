@@ -11,7 +11,6 @@ package writer_test
 
 import (
 	"context"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -33,6 +31,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -150,9 +149,10 @@ func (g *endGate) writeSource(second int) (bool, error) {
 
 // writeData writes a batch of the data, whose samples are the seconds from second on.
 func (g *endGate) writeData(second int) (bool, error) {
-	return g.data.Write(frame.NewUnary(
-		g.key,
-		telem.NewSeries(endGateValues(second, endGateBatch)),
+	return g.data.Write(clockedFrame(
+		g.data,
+		channel.Keys{g.key},
+		endGateSeconds(second, endGateBatch)...,
 	))
 }
 
@@ -225,23 +225,17 @@ func openEndGateSource(
 	)
 }
 
-// openEndGate opens the two sessions of a stretch from second first on, that of data in
-// mode, writes their first batch, and commits the data. sourceCommits and autoCommit
-// turn on the auto commit of the two sessions. A commit of a session of data with no
-// auto commit syncs.
-func openEndGate(
+// openEndGateData opens a session on the data of g that takes the times of its source.
+func openEndGateData(
 	ctx context.Context,
 	db *testDB,
-	src, data cesium.ChannelKey,
+	g *endGate,
 	mode writer.Mode,
 	first int,
-	sourceCommits, autoCommit bool,
-) *endGate {
+	autoCommit bool,
+) *writer.Writer {
 	GinkgoHelper()
-	g := &endGate{first: first, src: channel.Key(src), key: channel.Key(data)}
-	g.source = openEndGateSource(ctx, db, "source", first, sourceCommits, g.src)
-	Expect(g.writeSource(first)).To(BeTrue())
-	g.data = MustSucceed(db.svc.Open(ctx, writer.Config{
+	return MustSucceed(db.svc.Open(ctx, writer.Config{
 		ControlSubject:           control.Subject{Key: "data", Name: "data"},
 		Keys:                     channel.Keys{g.key},
 		TimeOf:                   g.src,
@@ -252,6 +246,25 @@ func openEndGate(
 		AutoIndexPersistInterval: telem.Hour,
 		Sync:                     new(true),
 	}))
+}
+
+// openEndGate opens the two sessions of a stretch from second first on, that of data in
+// mode, writes their first batch, and commits the data. The session of the source
+// commits each write, and autoCommit does so for that of data. A commit of a session of
+// data with no auto commit syncs.
+func openEndGate(
+	ctx context.Context,
+	db *testDB,
+	src, data cesium.ChannelKey,
+	mode writer.Mode,
+	first int,
+	autoCommit bool,
+) *endGate {
+	GinkgoHelper()
+	g := &endGate{first: first, src: channel.Key(src), key: channel.Key(data)}
+	g.source = openEndGateSource(ctx, db, "source", first, true, g.src)
+	Expect(g.writeSource(first)).To(BeTrue())
+	g.data = openEndGateData(ctx, db, g, mode, first, autoCommit)
 	Expect(g.writeData(first)).To(BeTrue())
 	Expect(g.commit()).To(BeTrue())
 	return g
@@ -272,61 +285,6 @@ func expectEndGate(
 	}
 	slices.Sort(seconds)
 	Expect(seconds).To(HaveExactElements(want))
-}
-
-// endGateReports holds the reports of a DB on samples that it dropped, each as the
-// counts that endGateDrops returns.
-type endGateReports struct {
-	mu      sync.Mutex
-	reports []map[cesium.ChannelKey]int
-}
-
-// option returns the option of a DB that reports to r.
-func (r *endGateReports) option() cesium.Option {
-	return cesium.WithErrorHandler(func(err error) {
-		if !errors.Is(err, cesium.ErrSamplesDropped) {
-			return
-		}
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.reports = append(r.reports, endGateDrops(err))
-	})
-}
-
-// endGateDrops returns the count of dropped samples of each channel that err names. A
-// member that names no channel or count, or a channel twice, counts -1. It returns nil
-// for an error that drops no samples.
-func endGateDrops(err error) map[cesium.ChannelKey]int {
-	if !errors.Is(err, cesium.ErrSamplesDropped) {
-		return nil
-	}
-	members := errors.UnwrapMulti(err)
-	if members == nil {
-		members = []error{err}
-	}
-	counts := make(map[cesium.ChannelKey]int, len(members))
-	for _, member := range members {
-		var chErr cesium.ChannelError
-		n := -1
-		if errors.As(member, &chErr) {
-			if _, scanErr := fmt.Sscanf(
-				chErr.Err.Error(), "count %d:", &n,
-			); scanErr != nil {
-				n = -1
-			}
-		}
-		if _, twice := counts[chErr.Key]; twice {
-			n = -1
-		}
-		counts[chErr.Key] = n
-	}
-	return counts
-}
-
-func (r *endGateReports) all() []map[cesium.ChannelKey]int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.reports)
 }
 
 // errEndGateFault is the fault of a held sync.
@@ -442,7 +400,6 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 					data,
 					writer.ModePersistStream,
 					firstOf(i),
-					true,
 					false,
 				)
 				ready := make(chan struct{}, sourceBatches)
@@ -494,16 +451,15 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			hold *syncHold,
 			now xtime.Clock,
 			mode writer.Mode,
-			sourceCommits, autoCommit bool,
-			opts ...cesium.Option,
+			autoCommit bool,
 		) (*testDB, *endGate) {
 			GinkgoHelper()
-			db := openEndGateDB(ctx, syncHoldFS{FS: fs, hold: hold}, now, opts...)
+			db := openEndGateDB(ctx, syncHoldFS{FS: fs, hold: hold}, now)
 			DeferCleanup(hold.free)
 			src := db.createStored(ctx, telem.Int64T)
 			data := db.createStored(ctx, telem.Int64T)
 			g := openEndGate(
-				ctx, db, src, data, mode, endGateOld, sourceCommits, autoCommit,
+				ctx, db, src, data, mode, endGateOld, autoCommit,
 			)
 			Expect(g.writeSource(endGateOld + endGateBatch)).To(BeTrue())
 			Expect(g.writeData(endGateOld + endGateBatch)).To(BeTrue())
@@ -537,7 +493,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			func(ctx SpecContext, mode writer.Mode) {
 				hold := newSyncHold()
 				db, g := openHeld(
-					ctx, xfs.NewMem(), hold, xtime.Real, mode, true, false,
+					ctx, xfs.NewMem(), hold, xtime.Real, mode, false,
 				)
 				Expect(errors.Join(commitInClose(hold, g))).To(Succeed())
 				Expect(g.data.Close()).To(Succeed())
@@ -565,18 +521,25 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			}
 		}
 
-		// A commit during the close gets its fault. After the close, the writer of the
-		// source is gone, so the session of data goes on, and its close gives the count
-		// of the samples that it drops, which the DB does not report again.
+		// finish commits and closes the session of data, and returns the errors.
+		finish := func(g *endGate) error {
+			GinkgoHelper()
+			err := endGateWithin("the commit", func() error {
+				authorized, err := g.commit()
+				return endGateCall("the commit", authorized, err)
+			})
+			return errors.Join(err, endGateWithin("the close", g.data.Close))
+		}
+
+		// A commit during the close gets its fault. After the close, the stamps are
+		// gone,
+		// so the commit fails.
 		DescribeTable("Should store no sample at a stamp that the failed close of the "+
-			"session of the source lost, and report each loss",
+			"session of the source lost, and fail the commit",
 			func(ctx SpecContext, mode writer.Mode, during bool) {
 				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
-				reports := &endGateReports{}
 				hold.fault = errEndGateFault
-				db, g := openHeld(
-					ctx, fs, hold, xtime.Real, mode, true, false, reports.option(),
-				)
+				db, g := openHeld(ctx, fs, hold, xtime.Real, mode, false)
 				if during {
 					closeErr, commitErr := commitInClose(hold, g)
 					Expect(closeErr).To(MatchError(errEndGateFault))
@@ -586,11 +549,8 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				} else {
 					hold.free()
 					Expect(g.source.Close()).To(MatchError(errEndGateFault))
-					Expect(g.commit()).To(BeTrue())
-					Expect(endGateDrops(g.data.Close())).To(Equal(
-						map[cesium.ChannelKey]int{uint32(g.key): endGateBatch},
-					))
-					Expect(reports.all()).To(BeEmpty())
+					Expect(finish(g)).
+						To(MatchError(ContainSubstring("took back the stamps")))
 				}
 				expectStored(ctx, db, fs, g, endGateValues(endGateOld, endGateBatch))
 			},
@@ -629,16 +589,6 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				expectEndGate(ctx, from, keys[1], slices.Concat(data, next))
 			}
 		}
-		// finish commits and closes the session of data, and returns the errors.
-		finish := func(g *endGate) error {
-			GinkgoHelper()
-			err := endGateWithin("the commit", func() error {
-				authorized, err := g.commit()
-				return endGateCall("the commit", authorized, err)
-			})
-			return errors.Join(err, endGateWithin("the close", g.data.Close))
-		}
-
 		// The failed close takes the samples out of view.
 		DescribeTable(
 			"Should give an error, and leave the source to the next session, "+
@@ -649,7 +599,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				now := timetestutil.NewClock(time.Now())
 				hold.fault = errEndGateFault
 				// Each write of both sessions commits, and nothing syncs yet.
-				db, g := openHeld(ctx, fs, hold, now, mode, true, true)
+				db, g := openHeld(ctx, fs, hold, now, mode, true)
 				data := uint32(g.key)
 				all := endGateValues(endGateOld, 2*endGateBatch)
 				expectEndGate(ctx, db, data, all)
@@ -712,22 +662,37 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			),
 		)
 
-		// The samples of the session of data lack stamps that the session of the source
-		// holds and has not committed.
-		DescribeTable("Should close, and report each sample that it drops, while the "+
-			"session of the source has not committed the stamps",
+		DescribeTable(
+			"Should refuse a write, and leave the source to the next session, "+
+				"while the session of the source has not committed the stamps",
 			func(ctx SpecContext, mode writer.Mode, commits bool) {
-				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
-				reports := &endGateReports{}
-				db, g := openHeld(
-					ctx, fs, hold, xtime.Real, mode, false, true, reports.option(),
+				fs := WrapFaultyFS(xfs.NewMem())
+				db := openEndGateDB(ctx, fs, xtime.Real)
+				g := &endGate{
+					src: channel.Key(db.createStored(ctx, telem.Int64T)),
+					key: channel.Key(db.createStored(ctx, telem.Int64T)),
+				}
+				g.source = openEndGateSource(
+					ctx,
+					db,
+					"source",
+					endGateOld,
+					false,
+					g.src,
 				)
-				hold.free()
-				Expect(endGateDrops(finish(g))).To(Equal(
-					map[cesium.ChannelKey]int{uint32(g.key): 2 * endGateBatch},
+				Expect(g.writeSource(endGateOld)).To(BeTrue())
+				_, authorized := MustSucceed2(g.source.Commit())
+				Expect(authorized).To(BeTrue())
+				g.data = openEndGateData(ctx, db, g, mode, endGateOld, true)
+				next := endGateOld + endGateBatch
+				Expect(g.writeSource(next)).To(BeTrue())
+				Expect(g.writeData(next)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("has no stored sample at")),
 				))
-				Expect(reports.all()).To(BeEmpty())
-				var source []int64
+				Expect(endGateWithin("the close", g.data.Close)).
+					To(MatchError(validate.ErrValidation))
+				source := endGateValues(endGateOld, endGateBatch)
 				if commits {
 					Expect(endGateWithin("the commit of the source", func() error {
 						_, authorized, err := g.source.Commit()
@@ -754,7 +719,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 		DescribeTable("Should close while deletes of its range come in",
 			func(ctx SpecContext, mode writer.Mode) {
 				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
-				db, g := openHeld(ctx, fs, hold, xtime.Real, mode, true, true)
+				db, g := openHeld(ctx, fs, hold, xtime.Real, mode, true)
 				hold.free()
 				remove := func() error {
 					return db.DeleteTimeRange(

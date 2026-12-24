@@ -224,7 +224,7 @@ class Frame:
     @overload
     def __getitem__(self, key: npt.NDArray[np.bool_]) -> DataFrame:
         """Selects the rows of to_df() where the boolean mask is true. The mask has one
-        value for each row of to_df(). When the caller may not read the time of a
+        value for each row of to_df(). When the frame does not hold the time of a
         channel, the result has a RangeIndex.
         """
 

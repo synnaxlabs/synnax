@@ -47,7 +47,6 @@ import {
   RepeatedUsernameError,
   RequiresTLS,
   RouteError,
-  SamplesDroppedError,
   Timeout,
   UnauthorizedError,
   UnexpectedError,
@@ -103,18 +102,6 @@ describe("decode", () => {
     ["sy.auth.access_denied_other", AuthError],
   ])("does not decode %s as a refusal", (type, expected) => {
     expect(errors.decode({ type, data: "unknown" })).toBeInstanceOf(expected);
-  });
-
-  test("decodes dropped samples as a SamplesDroppedError and a ValidationError", () => {
-    const decoded = errors.decode({
-      type: "sy.validation.unstamped",
-      data: "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
-    });
-    expect(SamplesDroppedError.matchExact(decoded)).toBe(true);
-    expect(ValidationError.matches(decoded)).toBe(true);
-    expect(decoded?.message).toBe(
-      "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
-    );
   });
 
   test("decodes every error type the Core sends to its own class", async () => {

@@ -450,9 +450,11 @@ var _ = Describe("Pad", func() {
 		w := MustSucceed(segment.NewWriter(h, cfg))
 		Expect(w.Write(pattern(100))).To(Succeed())
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ := w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ = w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		length, tail := w.Commit()
 		got := make([]byte, segment.BlockSize)
 		s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: tail}

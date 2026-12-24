@@ -257,8 +257,22 @@ func writeServiceConfig(
 		DetachReferences: resolver.detachReferences,
 		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
+		InlineReads:      inlineReads,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
+}
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Targets))
+	for i := range c.Inline.Targets {
+		keys[i] = &c.Inline.Targets[i].Channel.Channel
+	}
+	return keys
 }
 
 func scanServiceConfig(

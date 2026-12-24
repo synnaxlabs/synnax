@@ -8,7 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
-import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeSeries,
+  DataType,
+  MultiSeries,
+  Series,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -582,6 +588,24 @@ describe("the time of a write", () => {
     const fr = await adapter.adapt({ time: new Series(samples), 3: [1, 2] });
     expect(fr.series[1].dataType.equals(DataType.TIMESTAMP)).toBe(true);
     expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
+  });
+
+  it("should send each nanosecond of a time that a read gives in two parts", async () => {
+    // A double holds none of these times.
+    const [a, b, c] = [
+      1767225600000000001n,
+      1767225600000000003n,
+      1767225700000000007n,
+    ];
+    const time = new MultiSeries([stamps([a, b], 0n, 77), stamps([c], 9n, 77)]);
+    const adapter = await openWrite(["d"], [stored], [1]);
+    for (const fr of [
+      await adapter.adapt({ time, d: [1, 2, 3] }),
+      await adapter.adapt(["time", "d"], [time, [1, 2, 3]]),
+    ]) {
+      expect(fr.get(1).series).toHaveLength(1);
+      expect(Array.from(fr.get(1).as("bigint"))).toEqual([a, b, c]);
+    }
   });
 
   it("should drop the clock that a time from a read names", async () => {

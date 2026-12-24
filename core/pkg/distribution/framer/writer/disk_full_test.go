@@ -153,7 +153,7 @@ var _ = Describe("Writes on a full disk", func() {
 			}))
 			seen := make(set.Set[telem.Alignment])
 			for second := telem.TimeStamp(10); second < 19; second++ {
-				db.setFull(second >= 13 && second < 16)
+				db.full.Store(second >= 13 && second < 16)
 				Expect(write(waiting, second)).To(BeFalse())
 				Expect(write(w, second)).To(BeTrue())
 				values, at := streamed(ctx)
@@ -207,13 +207,13 @@ var _ = Describe("Writes on a full disk", func() {
 				})).To(Succeed())
 			}
 			writes(10, true)
-			db.setFull(full)
+			db.full.Store(full)
 			writes(11, true)
 			setAuthority(200)
 			writes(12, false)
 			setAuthority(50)
 			writes(13, true)
-			db.setFull(false)
+			db.full.Store(false)
 			writes(14, true)
 			Expect(stored(ctx)).To(Equal(expected))
 		},
@@ -236,7 +236,7 @@ var _ = Describe("Writes on a full disk", func() {
 			cfg.AutoIndexPersistInterval = 10 * telem.Millisecond
 			w := MustOpen(db.svc.Open(ctx, cfg))
 			for second := telem.TimeStamp(10); second < 13; second++ {
-				db.setFull(second == 12)
+				db.full.Store(second == 12)
 				Expect(w.Write(timedFrame(
 					w, []telem.TimeStamp{second}, keys, telem.NewSeriesV(int64(second)),
 				))).To(BeTrue())
@@ -267,7 +267,7 @@ var _ = Describe("Writes on a full disk", func() {
 				return res
 			}
 			for second := telem.TimeStamp(10); second < 16; second++ {
-				db.setFull(second == 12 || second == 13)
+				db.full.Store(second == 12 || second == 13)
 				Expect(exec(writer.Request{
 					Command: writer.CommandWrite,
 					Frame: frame.NewMulti(
@@ -297,7 +297,7 @@ var _ = Describe("Writes on a full disk", func() {
 	) {
 		open(ctx, "holder", 200, true)
 		send, clocks := flow(ctx, controlConfig("task", 100, keys...))
-		db.setFull(true)
+		db.full.Store(true)
 		Expect(send(writer.Request{
 			Command: writer.CommandWrite,
 			Frame: frame.NewMulti(
@@ -319,7 +319,7 @@ var _ = Describe("Writes on a full disk", func() {
 			send, _ := flow(ctx, controlConfig(
 				"task", 200, append(slices.Clone(keys), virtual)...,
 			))
-			db.setFull(true)
+			db.full.Store(true)
 			Expect(send(writer.Request{
 				Command: writer.CommandWrite,
 				Frame:   frame.NewUnary(virtual, telem.NewSeriesV[int64](10)),
@@ -333,10 +333,10 @@ var _ = Describe("Writes on a full disk", func() {
 	) {
 		w := open(ctx, "task", 200, false)
 		Expect(write(w, 10)).To(BeTrue())
-		db.setFull(true)
+		db.full.Store(true)
 		Expect(write(w, 11)).To(BeTrue())
 		MustSucceed2(w.Commit())
-		db.setFull(false)
+		db.full.Store(false)
 		Expect(stored(ctx)).To(Equal([]int64{10}))
 	})
 
@@ -346,7 +346,7 @@ var _ = Describe("Writes on a full disk", func() {
 		second := open(ctx, "second", 100, true)
 		Expect(write(first, 10)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{10, 10}))
-		db.setFull(true)
+		db.full.Store(true)
 		Expect(write(first, 11)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{11, 11}))
 		Expect(second.SetAuthority(writer.Config{
@@ -355,7 +355,7 @@ var _ = Describe("Writes on a full disk", func() {
 		Expect(write(first, 12)).To(BeFalse())
 		Expect(write(second, 12)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{12, 12}))
-		db.setFull(false)
+		db.full.Store(false)
 		Expect(write(first, 13)).To(BeFalse())
 		Expect(write(second, 13)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{13, 13}))
@@ -364,41 +364,77 @@ var _ = Describe("Writes on a full disk", func() {
 
 	It("Should stream through a writer that opens while the disk is full, and store "+
 		"once the disk has room", func(ctx SpecContext) {
-		db.setFull(true)
+		db.full.Store(true)
 		w := open(ctx, "late", 200, true)
 		Expect(write(w, 10)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{10, 10}))
 		Expect(stored(ctx)).To(BeEmpty())
-		db.setFull(false)
+		db.full.Store(false)
 		Expect(write(w, 11)).To(BeTrue())
 		Expect(dataValues(streamed(ctx))).To(Equal([]int64{11, 11}))
 		Expect(stored(ctx)).To(Equal([]int64{11}))
 	})
 
-	It("Should refuse the writes of a time_of writer that opens while the disk is full",
-		func(ctx SpecContext) {
-			derived := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-				Key:      derived,
-				DataType: telem.Int64T,
-			})).To(Succeed())
+	DescribeTable("Should refuse the writes of a time_of writer while the disk is full",
+		func(ctx SpecContext, fullAtOpen bool) {
+			derived := channel.Key(db.createStored(ctx, telem.Int64T))
 			Expect(write(open(ctx, "source", 200, true), 10)).To(BeTrue())
-			db.setFull(true)
-			cfg := controlConfig("derived", 200, channel.Key(derived))
+			db.full.Store(fullAtOpen)
+			cfg := controlConfig("derived", 200, derived)
 			cfg.TimeOf = keys[0]
 			w := MustSucceed(db.svc.Open(ctx, cfg))
-			Expect(w.Write(frame.NewUnary(
-				channel.Key(derived), telem.NewSeriesV[int64](10),
+			db.full.Store(true)
+			Expect(w.Write(timedFrame(
+				w,
+				[]telem.TimeStamp{10},
+				channel.Keys{derived},
+				telem.NewSeriesV[int64](10),
 			))).Error().To(MatchError(storage.ErrDiskFull))
 			Expect(w.Close()).To(MatchError(storage.ErrDiskFull))
-		})
+			Expect(db.stamps(ctx, cesium.ChannelKey(derived))).To(BeEmpty())
+		},
+		Entry("that opens before the disk fills", false),
+		Entry("that opens on the full disk", true),
+	)
+
+	It("Should store each sample of a time_of writer at its time when the disk was "+
+		"full between two writes", func(ctx SpecContext) {
+		derived := channel.Key(db.createStored(ctx, telem.Int64T))
+		source := open(ctx, "source", 200, true)
+		Expect(write(source, 10)).To(BeTrue())
+		Expect(write(source, 11)).To(BeTrue())
+		cfg := controlConfig("derived", 200, derived)
+		cfg.TimeOf, cfg.EnableAutoCommit = keys[0], new(true)
+		w := MustOpen(db.svc.Open(ctx, cfg))
+		derive := func(second telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(timedFrame(
+				w,
+				[]telem.TimeStamp{second},
+				channel.Keys{derived},
+				telem.NewSeriesV(int64(second)),
+			))).To(BeTrue())
+		}
+		derive(10)
+		db.full.Store(true)
+		Expect(write(source, 12)).To(BeTrue())
+		db.full.Store(false)
+		Expect(write(source, 13)).To(BeTrue())
+		derive(11)
+		derive(13)
+		key := cesium.ChannelKey(derived)
+		Expect(db.values(ctx, telem.TimeRangeMax, key)).To(Equal([]int64{10, 11, 13}))
+		Expect(db.stamps(ctx, key)).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS, 11 * telem.SecondTS, 13 * telem.SecondTS,
+		}))
+	})
 
 	It("Should refuse a write that only stores until the disk has room",
 		func(ctx SpecContext) {
 			cfg := controlConfig("spool", 200, keys...)
 			cfg.Mode, cfg.EnableAutoCommit = writer.ModePersistOnly, new(true)
 			refused := MustSucceed(db.svc.Open(ctx, cfg))
-			db.setFull(true)
+			db.full.Store(true)
 			Expect(refused.Write(timedFrame(
 				refused,
 				[]telem.TimeStamp{10},
@@ -407,153 +443,10 @@ var _ = Describe("Writes on a full disk", func() {
 				telem.NewSeriesV[int64](10),
 			))).Error().To(MatchError(storage.ErrDiskFull))
 			Expect(refused.Close()).To(MatchError(storage.ErrDiskFull))
-			db.setFull(false)
+			db.full.Store(false)
 			Expect(write(MustOpen(db.svc.Open(ctx, cfg)), 10)).To(BeTrue())
 			Expect(stored(ctx)).To(Equal([]int64{10}))
 		})
-
-	DescribeTable(
-		"Should store no sample of a time_of writer at the time of another",
-		func(ctx SpecContext, steps ...func(source, derive func(second telem.TimeStamp))) {
-			derived := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-				Key:      derived,
-				DataType: telem.Int64T,
-			})).To(Succeed())
-			w := open(ctx, "source", 200, true)
-			source := func(second telem.TimeStamp) {
-				GinkgoHelper()
-				Expect(write(w, second)).To(BeTrue())
-			}
-			source(10)
-			cfg := controlConfig("derived", 200, channel.Key(derived))
-			cfg.TimeOf, cfg.EnableAutoCommit = keys[0], new(true)
-			d := MustSucceed(db.svc.Open(ctx, cfg))
-			var failed error
-			derive := func(second telem.TimeStamp) {
-				if failed == nil {
-					_, failed = d.Write(frame.NewUnary(
-						channel.Key(derived), telem.NewSeriesV(int64(second)),
-					))
-				}
-			}
-			derive(10)
-			for i, step := range steps {
-				db.setFull(i == 1)
-				step(source, derive)
-			}
-			Expect(d.Close()).To(MatchError(storage.ErrDiskFull))
-			values := db.values(ctx, telem.TimeRangeMax, derived)
-			Expect(failed).To(MatchError(storage.ErrDiskFull))
-			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
-				values,
-				func(v int64, _ int) telem.TimeStamp {
-					return telem.TimeStamp(v) * telem.SecondTS
-				},
-			)), "values %v", values)
-			Expect(values).To(ContainElement(int64(10)))
-		},
-		Entry("that is behind its source when the disk fills",
-			func(source, derive func(telem.TimeStamp)) {
-				source(11)
-				source(12)
-				derive(11)
-			},
-			func(source, derive func(telem.TimeStamp)) {
-				source(13)
-				derive(12)
-				derive(13)
-			},
-			func(source, derive func(telem.TimeStamp)) {
-				source(14)
-				derive(14)
-				source(15)
-				derive(15)
-			},
-		),
-		Entry("that is ahead of its source when the disk fills",
-			func(source, derive func(telem.TimeStamp)) {
-				source(11)
-				derive(11)
-				derive(12)
-			},
-			func(source, derive func(telem.TimeStamp)) {
-				source(12)
-				source(13)
-				derive(13)
-			},
-			func(source, derive func(telem.TimeStamp)) {
-				source(14)
-				derive(14)
-				source(15)
-				derive(15)
-			},
-		),
-		Entry("that writes nothing while the disk is full",
-			func(source, derive func(telem.TimeStamp)) {
-				source(11)
-				derive(11)
-			},
-			func(source, _ func(telem.TimeStamp)) {
-				source(12)
-				source(13)
-			},
-			func(source, derive func(telem.TimeStamp)) {
-				source(14)
-				source(15)
-				source(16)
-				for second := telem.TimeStamp(12); second < 17; second++ {
-					derive(second)
-				}
-			},
-		),
-	)
-
-	DescribeTable(
-		"Should store no sample of a time_of writer at the time of another when "+
-			"its source lost a channel",
-		func(ctx SpecContext, autoCommit bool) {
-			derived := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-				Key:      derived,
-				DataType: telem.Int64T,
-			})).To(Succeed())
-			source := open(ctx, "source", 200, autoCommit)
-			Expect(write(source, 10)).To(BeTrue())
-			cfg := controlConfig("derived", 200, channel.Key(derived))
-			cfg.TimeOf, cfg.EnableAutoCommit = keys[0], new(true)
-			d := MustSucceed(db.svc.Open(ctx, cfg))
-			for value := int64(10); value < 13; value++ {
-				Expect(d.Write(frame.NewUnary(
-					channel.Key(derived), telem.NewSeriesV(value),
-				))).To(BeTrue())
-			}
-			Expect(write(source, 11)).To(BeTrue())
-			MustOpen(db.svc.Open(ctx, controlConfig("other", 250, keys[1])))
-			db.setFull(true)
-			Expect(write(source, 12)).To(BeFalse())
-			db.setFull(false)
-			Expect(write(source, 13)).To(BeFalse())
-			Expect(write(source, 14)).To(BeFalse())
-			if !autoCommit {
-				MustSucceed2(source.Commit())
-			}
-			Expect(d.Close()).To(
-				MatchError(cesium.ErrSamplesDropped),
-				"stored at %v", db.stamps(ctx, derived),
-			)
-			values := db.values(ctx, telem.TimeRangeMax, derived)
-			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
-				values,
-				func(v int64, _ int) telem.TimeStamp {
-					return telem.TimeStamp(v) * telem.SecondTS
-				},
-			)), "values %v", values)
-			Expect(values).To(Equal([]int64{10, 11}))
-		},
-		Entry("with auto commit", true),
-		Entry("with explicit commits", false),
-	)
 
 	DescribeTable(
 		"Should store the uncommitted samples of a session that lost control",
@@ -565,11 +458,11 @@ var _ = Describe("Writes on a full disk", func() {
 			other := MustSucceed(db.svc.Open(
 				ctx, controlConfig("other", 250, keys[:lost]...),
 			))
-			db.setFull(true)
+			db.full.Store(true)
 			Expect(write(w, 12)).To(BeFalse())
 			MustSucceed2(w.Commit())
 			Expect(other.Close()).To(Succeed())
-			db.setFull(false)
+			db.full.Store(false)
 			Expect(write(w, 13)).To(BeTrue())
 			MustSucceed2(w.Commit())
 			for _, ch := range keys {

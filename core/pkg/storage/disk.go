@@ -114,16 +114,14 @@ type diskReading struct {
 
 // disk watches the free space of the disk that holds the telemetry.
 type disk struct {
-	ins     alamos.Instrumentation
-	fs      vfs.FS
-	dir     string
-	clock   xtime.Clock
-	reserve uint64
-	onError func(error)
-	onClear func(error)
-	// changes counts the times that the disk became full or got room again. It is odd
-	// while the disk is full.
-	changes  atomic.Uint64
+	ins      alamos.Instrumentation
+	fs       vfs.FS
+	dir      string
+	clock    xtime.Clock
+	reserve  uint64
+	onError  func(error)
+	onClear  func(error)
+	full     atomic.Bool
 	since    time.Time
 	reported time.Time
 	// readings holds the reading of each of the last hours, the oldest first.
@@ -171,15 +169,6 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 	return d
 }
 
-// state returns true while the disk is full, and how many times it became full.
-func (d *disk) state() (full bool, times uint64) {
-	if d == nil {
-		return false, 0
-	}
-	changes := d.changes.Load()
-	return changes%2 == 1, (changes + 1) / 2
-}
-
 // run reads the free space on an interval until ctx ends.
 func (d *disk) run(ctx context.Context) error {
 	due := make(chan struct{}, 1)
@@ -215,17 +204,17 @@ func (d *disk) run(ctx context.Context) error {
 // update applies a reading of the free space.
 func (d *disk) update(free uint64) {
 	now := d.clock.Now()
-	full, _ := d.state()
+	full := d.full.Load()
 	switch {
 	case !full && free <= d.reserve:
 		d.since, d.reported = now, now
-		d.changes.Add(1)
+		d.full.Store(true)
 		d.clearLow()
 		d.onError(DiskFullError{Since: telem.NewTimeStamp(now)})
 	// The extra quarter keeps a disk at the reserve from switching on each reading.
 	case full && free > d.reserve+d.reserve/4:
 		d.readings = nil
-		d.changes.Add(1)
+		d.full.Store(false)
 		d.onClear(ErrDiskFull)
 	case full && now.Sub(d.reported) >= diskReportInterval:
 		d.reported = now

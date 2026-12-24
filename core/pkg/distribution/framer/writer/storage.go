@@ -41,9 +41,6 @@ func (s *Service) newStorage(
 	gated Config,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
-	// The read comes before the open, so a time_of writer that the disk fills under
-	// fails.
-	_, fullTimes := s.cfg.DiskFull()
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
@@ -120,7 +117,6 @@ func (s *Service) newStorage(
 		g,
 		leased,
 		releaseStored,
-		fullTimes,
 	), picked, nil
 }
 

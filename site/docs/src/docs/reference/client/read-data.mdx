@@ -255,9 +255,8 @@ in `client.readCSV(tr, channels, { latest: 100 })`. `readTDMS` takes the same op
 The first line holds `time`, then the channel names. Each line holds one timestamp, in
 nanoseconds since the Unix epoch (UTC), then the samples of each channel at that
 timestamp, in time order. A cell is empty where its channel has no sample at that
-timestamp. An index channel that you give has no column of its own: its timestamps are
-in the `time` column. A channel named `time` takes its key after its name, as in
-`time (1048577)`. Lines end in `\n`.
+timestamp. A channel named `time` takes its key after its name, as in `time (1048577)`.
+Lines end in `\n`.
 
 A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
 front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
@@ -303,11 +302,10 @@ await tdms.pipeTo(Writable.toWeb(createWriteStream("tank.tdms")));
 </Client.Tabs>
 
 The `time` group holds a `time` channel with one timestamp per row, then the float
-channels. An index channel that you give has no channel of its own: its timestamps are
-in the `time` channel. A float channel holds NaN where it has no sample, and NI tools
-read NaN as no value. Each channel of a different data type gets a group of its own,
-with a `time` channel of the timestamps of its samples, then the samples. Reductions and
-virtual channels work as in a [CSV export](#export-to-csv).
+channels. A float channel holds NaN where it has no sample, and NI tools read NaN as no
+value. Each channel of a different data type gets a group of its own, with a `time`
+channel of the timestamps of its samples, then the samples. Reductions and virtual
+channels work as in a [CSV export](#export-to-csv).
 
 <Divider.Divider x />
 

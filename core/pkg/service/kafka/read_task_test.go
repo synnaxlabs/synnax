@@ -170,10 +170,8 @@ var _ = Describe("Read task", func() {
 			setFull := func(full bool) {
 				GinkgoHelper()
 				disk.full.Store(full)
-				Eventually(func() bool {
-					got, _ := layer.DiskFull()
-					return got
-				}).WithTimeout(15 * time.Second).Should(Equal(full))
+				Eventually(layer.DiskFull).WithTimeout(15 * time.Second).
+					Should(Equal(full))
 			}
 			DeferCleanup(setFull, false)
 			send(10)

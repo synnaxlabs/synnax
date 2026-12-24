@@ -66,9 +66,8 @@ type entry struct {
 type call struct {
 	// key is the channel whose level the call sets, or 0 for every channel.
 	key channel.Key
-	// value is the text of the level, and level what it can be.
+	// value is the text of the level.
 	value string
-	level levels
 	// triggers tell what makes the call. Two calls with one trigger act together. A
 	// call at the start of a stage has one for each way to start the stage.
 	triggers []string
@@ -531,7 +530,6 @@ func newAuthority(texts []*source, nodes []nodeUse) authority {
 			a.calls = append(a.calls, call{
 				key:      n.key,
 				value:    n.value,
-				level:    levelOf(n.value),
 				triggers: []string{n.trigger},
 				source:   -1,
 				node:     n.node,
@@ -661,12 +659,11 @@ func (s *source) reads(start, end int) (key channel.Key) {
 
 // arguments returns the call of set_authority that fn is, with its channel and level.
 func (s *source) arguments(fn parser.IFunctionContext) call {
-	c := call{source: s.index, level: levels{hi: absolute}, triggers: []string{""}}
+	c := call{source: s.index, triggers: []string{""}}
 	give := func(name string, e parser.IExpressionContext) {
 		start, end := e.GetStart().GetStart(), e.GetStop().GetStop()+1
 		if name == "value" {
 			c.value = string(s.runes[start:end])
-			c.level = levelOf(c.value)
 			c.valueStart, c.valueEnd = start, end
 			return
 		}

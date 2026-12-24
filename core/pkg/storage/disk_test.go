@@ -126,11 +126,6 @@ var _ = Describe("Free space of the disk", func() {
 			}).Should(BeNumerically(">", before))
 		}
 	}
-	full := func(l *storage.Layer) bool {
-		isFull, _ := l.DiskFull()
-		return isFull
-	}
-
 	DescribeTable("Should stop saving at the reserve, and start again at 1.25 times it",
 		func(
 			ctx SpecContext,
@@ -140,18 +135,16 @@ var _ = Describe("Free space of the disk", func() {
 		) {
 			disk.total, disk.free = size, reserve+1
 			l := open(ctx, cfg)
-			Expect(full(l)).To(BeFalse())
+			Expect(l.DiskFull()).To(BeFalse())
 			disk.set(reserve, nil)
 			read(0)
-			Expect(full(l)).To(BeTrue())
+			Expect(l.DiskFull()).To(BeTrue())
 			disk.set(reserve+reserve/4, nil)
 			read(0)
-			Expect(full(l)).To(BeTrue())
+			Expect(l.DiskFull()).To(BeTrue())
 			disk.set(reserve+reserve/4+1, nil)
 			read(0)
-			Expect(full(l)).To(BeFalse())
-			_, times := l.DiskFull()
-			Expect(times).To(Equal(uint64(1)))
+			Expect(l.DiskFull()).To(BeFalse())
 		},
 		Entry("of 1 GB on a large disk", total, storage.LayerConfig{}, gb),
 		Entry("of 5 % of a small disk", 2*gb, storage.LayerConfig{}, gb/10),
@@ -181,7 +174,7 @@ var _ = Describe("Free space of the disk", func() {
 		again, cleared = disk.events()
 		Expect(again).To(BeEmpty())
 		Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskFull)))
-		Expect(full(l)).To(BeFalse())
+		Expect(l.DiskFull()).To(BeFalse())
 	})
 
 	It("Should report a disk that is full at the open before any write", func(
@@ -189,7 +182,7 @@ var _ = Describe("Free space of the disk", func() {
 	) {
 		disk.free = 0
 		l := open(ctx)
-		Expect(full(l)).To(BeTrue())
+		Expect(l.DiskFull()).To(BeTrue())
 		raised, _ := disk.events()
 		Expect(raised).To(ConsistOf(
 			storage.DiskFullError{Since: telem.NewTimeStamp(start)},
@@ -202,10 +195,10 @@ var _ = Describe("Free space of the disk", func() {
 		read(0)
 		disk.set(0, syscall.EIO)
 		read(0)
-		Expect(full(l)).To(BeTrue())
+		Expect(l.DiskFull()).To(BeTrue())
 		disk.set(500*gb, nil)
 		read(0)
-		Expect(full(l)).To(BeFalse())
+		Expect(l.DiskFull()).To(BeFalse())
 	})
 
 	DescribeTable("Should never stop saving", func(
@@ -214,7 +207,7 @@ var _ = Describe("Free space of the disk", func() {
 		err error,
 	) {
 		disk.free, disk.err = 0, err
-		Expect(full(open(ctx, cfg))).To(BeFalse())
+		Expect(open(ctx, cfg).DiskFull()).To(BeFalse())
 		raised, _ := disk.events()
 		Expect(raised).To(BeEmpty())
 	},
@@ -236,7 +229,7 @@ var _ = Describe("Free space of the disk", func() {
 	})
 
 	It("Should never report a Layer that OpenLayer did not open", func() {
-		Expect(full(&storage.Layer{})).To(BeFalse())
+		Expect((&storage.Layer{}).DiskFull()).To(BeFalse())
 	})
 
 	It("Should refuse a negative reserve", func(ctx SpecContext) {

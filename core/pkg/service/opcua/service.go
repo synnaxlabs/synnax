@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
@@ -179,9 +180,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				tx gorp.Tx,
 				name string,
+				opts imex.ImportOptions,
+				older bool,
 				c *ReadConfig,
 			) error {
-				return importTimes(ctx, cfg.Status, tx, name, c)
+				if !older {
+					return nil
+				}
+				warning, ok, err := importTimes(ctx, tx, name, c)
+				if err != nil || !ok {
+					return err
+				}
+				return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
 			},
 			ValidateEntry: validateReadConfig,
 		},

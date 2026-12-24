@@ -6881,6 +6881,8 @@ TEST_F(ForwarderMissingTest, WaitsForAHoldOfASpillOfTheLiveWriter) {
     );
     ASSERT_NIL(forwarder->write(frame_at(all.front())));
     ASSERT_AWAITED_SAME(this->server->live_writes.load(), 1);
+    // A write waits for a Core that is not stalled yet, by a clock that stands still.
+    this->clock->advance(std::chrono::seconds(1));
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder->write(frame_at(all.at(i))));
     this->server->stall(false);

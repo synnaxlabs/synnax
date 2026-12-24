@@ -106,18 +106,6 @@ var _ = Describe("Pointers", func() {
 		Expect(ok).To(BeFalse())
 	})
 
-	DescribeTable(
-		"Should report whether a pointer continues the stretch of another",
-		func(next telem.Alignment, want bool) {
-			prev := state.Pointer{Alignment: telem.NewAlignment(2, 5), Samples: 3}
-			Expect(state.Pointer{Alignment: next}.Follows(prev)).To(Equal(want))
-		},
-		Entry("at the sample after its last", telem.NewAlignment(2, 8), true),
-		Entry("with a sample missing between them", telem.NewAlignment(2, 9), false),
-		Entry("over its last sample", telem.NewAlignment(2, 7), false),
-		Entry("in another domain", telem.NewAlignment(3, 0), false),
-	)
-
 	It("Should keep its pointers when the slice it was made of changes", func() {
 		in := []state.Pointer{a, b, c}
 		ps := state.NewPointers(in...)
