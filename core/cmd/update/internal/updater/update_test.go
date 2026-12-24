@@ -199,10 +199,8 @@ var _ = Describe("Update", func() {
 	})
 
 	It("Should update the Core when it cannot show the steps", func(ctx SpecContext) {
-		// No file can replace a folder that holds something.
-		Expect(os.MkdirAll(
-			filepath.Join(h.cfg.StateDir, "update.json", "x"), 0o700,
-		)).To(Succeed())
+		// The new Core is a file, so it cannot hold a folder.
+		h.cfg.StateDir = filepath.Join(h.next, "state")
 		h.cfg.Start = func(context.Context, io.Writer) error { return nil }
 		h.cfg.Stop = func() error { return nil }
 		Expect(from(ctx, false)).To(MatchError(
