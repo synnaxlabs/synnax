@@ -28,21 +28,25 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 			host := testutil.NewNode(ctx)
 			keys := createData(ctx, host, "held_source", "held_data")
 			src, data := keys[0], keys[1]
-			open := func(
+			config := func(
 				name string,
 				authority control.Authority,
 				key, timeOf channel.Key,
-			) *writer.Writer {
-				GinkgoHelper()
-				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				start telem.TimeStamp,
+			) writer.Config {
+				return writer.Config{
 					ControlSubject:   control.Subject{Key: name, Name: name},
 					Keys:             channel.Keys{key},
 					TimeOf:           timeOf,
-					Start:            10 * telem.SecondTS,
+					Start:            start * telem.SecondTS,
 					Authorities:      []control.Authority{authority},
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
-				}))
+				}
+			}
+			open := func(cfg writer.Config) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 			}
 			// lengths returns the number of stored samples of the source and the data.
 			lengths := func() (source, values int64) {
@@ -58,14 +62,23 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 				Expect(iter.Close()).To(Succeed())
 				return source, values
 			}
-			first := open("first", 100, src, 0)
+			first := open(config("first", 100, src, 0, 10))
 			seconds := []telem.TimeStamp{10, 11, 12, 13}
-			Expect(first.Write(clockedFrame(first, keys[:1], seconds...))).
+			Expect(first.Write(clockedFrame(first, keys[:1], seconds[:1]...))).
 				To(BeTrue())
-			second := open("second", 200, src, 0)
 			_, authorized := MustSucceed2(first.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(first.Write(clockedFrame(first, keys[:1], seconds[1:]...))).
+				To(BeTrue())
+			second := open(config("second", 200, src, 0, 14))
+			_, authorized = MustSucceed2(first.Commit())
 			Expect(authorized).To(BeFalse())
-			early := open("early", 100, data, src)
+			Expect(host.Framer.OpenWriter(ctx, config("early", 100, data, src, 11))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("has no sample at the start")),
+			))
+			early := open(config("early", 100, data, src, 10))
 			Expect(early.Write(clockedFrame(early, keys[1:], seconds...))).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -73,12 +86,12 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 				))
 			Expect(early.Close()).To(MatchError(validate.ErrValidation))
 			source, values := lengths()
-			Expect(source).To(BeZero())
+			Expect(source).To(Equal(int64(1)))
 			Expect(values).To(BeZero())
 			Expect(second.Close()).To(Succeed())
 			_, authorized = MustSucceed2(first.Commit())
 			Expect(authorized).To(BeTrue())
-			late := open("late", 100, data, src)
+			late := open(config("late", 100, data, src, 10))
 			Expect(late.Write(clockedFrame(late, keys[1:], seconds...))).To(BeTrue())
 			_, authorized = MustSucceed2(late.Commit())
 			Expect(authorized).To(BeTrue())

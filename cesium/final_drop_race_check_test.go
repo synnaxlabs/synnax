@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a commit of data past the stamps while the clock ends its "+
+var _ = Describe("Check: a write of data at the last stamps while the clock ends its "+
 	"stretch", func() {
 	DescribeTable("Should store each sample that the clock stamped", func(
 		ctx SpecContext,
@@ -49,25 +49,24 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 			Start:    10 * telem.SecondTS,
 			Types:    types,
 		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2, 3)),
-			nil,
-		))
 
-		// The commit finds one stamp, and stops at its first read of a segment. The
+		// The write finds one stamp, and stops at its first read of a segment. The
 		// clock stamps the other two samples and ends its stretch meanwhile.
 		hold.arm()
-		committed := make(chan error, 1)
+		written := make(chan error, 1)
 		go func() {
-			_, _, err := w.Commit(ctx, nil)
-			committed <- err
+			_, _, err := w.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2, 3)),
+				nil,
+			)
+			written <- err
 		}()
 		Eventually(hold.held).Should(BeClosed())
 		writeStamps(ctx, clock, idx, 11, 12)
 		end(ctx, db, clock, idx)
 		hold.unhold()
-		Eventually(committed).Should(Receive(BeNil()))
+		Eventually(written).Should(Receive(BeNil()))
 
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
