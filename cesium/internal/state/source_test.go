@@ -211,7 +211,7 @@ var _ = Describe("Source", func() {
 			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
 			Expect(data.Close()).To(Succeed())
 			Expect(next.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
-			expectClaimFrom(s, 6, 121)
+			expectClaimFrom(ctx, s, 6, 121)
 		})
 
 		DescribeTable("Should refuse a move, and keep the pin of the old clock", func(

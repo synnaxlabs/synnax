@@ -53,11 +53,11 @@ func (db *DB) timeOfClock(
 	if found && clock != source {
 		return clock, nil
 	}
-	timesItself := found
-	if !found {
-		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
-			return 0, err
-		}
+	// A recorded channel that another clock times now can still hold older samples on
+	// its own stamps.
+	timesItself, err := db.engine.storesOwnStamps(source)
+	if err != nil {
+		return 0, err
 	}
 	if timesItself {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
@@ -65,7 +65,10 @@ func (db *DB) timeOfClock(
 			"the source of a group times itself",
 		)))
 	}
-	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
+	if !found {
+		return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
+	}
+	return clock, nil
 }
 
 // planMoves readies the moves of the checked frame of w, a writer with a source, onto

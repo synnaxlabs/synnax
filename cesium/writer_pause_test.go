@@ -792,15 +792,25 @@ var _ = Describe("Pause moves", func() {
 					Start: next * telem.SecondTS,
 				}))
 				declared := w.Clocks()[0]
-				step(ctx, w, d1, d2, d5)
-				step(ctx, w, d1, d2, d5)
+				// stepAt writes the frame of d1 and d2 at next, and of d5 at the
+				// second at of the source.
+				stepAt := func(at telem.TimeStamp) cesium.Frame {
+					GinkgoHelper()
+					fr := frameAt(declared, next, d1, d2).
+						Append(w.Clocks()[1], telem.NewSeriesSecondsTSV(at)).
+						Append(d5, telem.NewSeriesV(int64(next)))
+					next++
+					return mustWrite(ctx, w, fr)
+				}
+				stepAt(10)
+				stepAt(11)
 				pause(ctx, w, 62, keys(d1), d2)
 				step(ctx, w, d2)
 				mustCommit(ctx, w)
 				// The frame is the 63rd pause of d1. Its sample of d5 moves to the
 				// picked clock, so the plan waits for source to sync the stamps of d5
 				// on idx, and the Write checks the frame again.
-				fr := step(ctx, w, d1, d2, d5)
+				fr := stepAt(12)
 				Expect(syncs.Load()).To(BeEquivalentTo(1))
 				Expect(clockOf(fr, d1)).To(Equal(declared))
 				fr = pause(ctx, w, 1, keys(d1), d2)

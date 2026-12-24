@@ -2505,7 +2505,7 @@ var _ = Describe("Writer", func() {
 				Expect(between.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 				silent(ctx, between)
 				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				expectClaimFrom(s, 5, 111)
+				expectClaimFrom(ctx, s, 5, 111)
 			},
 			Entry("after a close", func(_ SpecContext, w *state.Writer) {
 				Expect(w.Close()).To(Succeed())
@@ -2551,7 +2551,7 @@ var _ = Describe("Writer", func() {
 				Error().To(Succeed())
 			Expect(first.Close()).To(Succeed())
 			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
-			expectClaimFrom(s, 6, 111)
+			expectClaimFrom(ctx, s, 6, 111)
 		})
 
 		DescribeTable(
@@ -2575,7 +2575,7 @@ var _ = Describe("Writer", func() {
 				Expect(between.Commit(nil, early)).Error().To(Succeed())
 				release(ctx, between)
 				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				expectClaimFrom(s, 5, 211)
+				expectClaimFrom(ctx, s, 5, 211)
 			},
 			Entry("after a close", func(_ SpecContext, w *state.Writer) {
 				Expect(w.Close()).To(Succeed())
@@ -2605,7 +2605,7 @@ var _ = Describe("Writer", func() {
 				silent, w := open(clockWriter(200, false, 5)), inheriting(105, 5)
 				Expect(silent.Close()).To(Succeed())
 				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				expectClaimFrom(s, 5, 111)
+				expectClaimFrom(ctx, s, 5, 111)
 			},
 		)
 

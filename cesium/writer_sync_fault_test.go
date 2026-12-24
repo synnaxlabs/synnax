@@ -435,6 +435,15 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Start:    10 * telem.SecondTS,
 			Bounded:  true,
 		}))
+		MustSucceed2(clock.Write(
+			ctx,
+			telem.MultiFrame([]cesium.ChannelKey{idx, src}, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](10, 11),
+			}),
+			nil,
+		))
+		MustSucceed2(clock.Commit(ctx, nil))
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -458,18 +467,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Start:   10 * telem.SecondTS,
 			Bounded: true,
 		}))
-		MustSucceed2(clock.Write(
+		MustSucceed2(w.Write(
 			ctx,
-			telem.MultiFrame([]cesium.ChannelKey{idx, src}, []telem.Series{
+			telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11),
 				telem.NewSeriesV[int64](10, 11),
 			}),
-			nil,
-		))
-		MustSucceed2(clock.Commit(ctx, nil))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11)),
 			nil,
 		))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -1097,8 +1100,11 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Start: 10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{data, data2},
-			[]telem.Series{telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)},
+			[]cesium.ChannelKey{idx, data, idx2, data2},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](1),
+				telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](2),
+			},
 		))
 		MustSucceed2(w.Commit(ctx, nil))
 		faults.segmentSyncs.Store(true)

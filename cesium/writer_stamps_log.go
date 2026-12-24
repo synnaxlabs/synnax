@@ -80,27 +80,35 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 		}
 		p.next = a
 	}
-	for n > 0 {
-		stamps, err := p.e.stampSeries(p.clock, p.next, n, p.last)
+	for first := true; n > 0; first = false {
+		r, ok, err := p.e.nextPointer(p.clock, max(p.last, p.start))
+		if err == nil && ok && !holds(r.Pointer, p.next) {
+			r, ok, err = p.e.nextPointer(p.clock, p.last+1)
+		}
 		if err != nil {
 			return pieces, err
 		}
-		if k := uint32(stamps.Len()); k > 0 {
-			last := piece{
-				alignment: p.next,
-				samples:   k,
-				clock:     p.clock,
-				times:     stamps,
+		// The read stays in one pointer, so it reads no part that holds none of the
+		// samples.
+		follows := ok && holds(r.Pointer, p.next)
+		if ok && !follows {
+			p.next = r.Pointer.Alignment
+		}
+		var stamps telem.Series
+		if ok {
+			end := r.Pointer.Alignment.AddSamples(r.Pointer.Samples)
+			stamps, err = p.e.stampSeries(
+				p.clock,
+				p.next,
+				min(n, uint32(end-p.next)),
+				p.last,
+			)
+			if err != nil {
+				return pieces, err
 			}
-			pieces = append(pieces, last)
-			p.next, p.last, n = p.next.AddSamples(k), last.last(), n-k
-			continue
 		}
-		r, ok, err := p.e.nextPointer(p.clock, p.last+1)
-		if err != nil {
-			return pieces, err
-		}
-		if !ok {
+		k := uint32(stamps.Len())
+		if k == 0 {
 			return pieces, errors.Wrapf(
 				index.ErrDiscontinuous,
 				"clock <%d> has no stamp after %v for the last %d samples",
@@ -109,7 +117,20 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 				n,
 			)
 		}
-		p.next = r.Pointer.Alignment
+		if follows && !first {
+			last := &pieces[len(pieces)-1]
+			last.samples += k
+			last.times.Data = append(last.times.Data, stamps.Data...)
+			last.times.TimeRange.End = stamps.TimeRange.End
+		} else {
+			pieces = append(pieces, piece{
+				alignment: p.next,
+				samples:   k,
+				clock:     p.clock,
+				times:     stamps,
+			})
+		}
+		p.next, p.last, n = p.next.AddSamples(k), pieces[len(pieces)-1].last(), n-k
 	}
 	return pieces, nil
 }
@@ -480,7 +501,10 @@ func (w *logWriter) writeData(
 			}
 			lk, s := w.byKey[keys[i]], whole[i]
 			to := w.cuts[i] + sampleBytes(s, w.cuts[i], p.samples)
-			s.Data, s.Alignment, s.Clock = s.Data[w.cuts[i]:to], p.alignment, p.clock
+			s.Data, s.Alignment = s.Data[w.cuts[i]:to], p.alignment
+			if w.streamed || w.stamps.source != 0 {
+				s.Clock = p.clock
+			}
 			w.track(lk, p.alignment, p.samples, p.first(), p.last())
 			if !w.unstored {
 				if err := w.append(ctx, lk, s.Data); err != nil {
