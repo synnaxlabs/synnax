@@ -126,7 +126,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		Expect(file.Sync()).To(Succeed())
 		Expect(file.Close()).To(Succeed())
 		shorten(size)
-		id := MustBeOk(log.HeaderDB(unclean))
+		id := MustBeOK(log.HeaderDB(unclean))
 		at := int64(log.FramesStart)
 		for {
 			off := log.NextMagic(unclean, 0, at)
@@ -198,7 +198,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		func(ctx SpecContext, size int64) {
 			fault := &reopenFault{}
 			db, last, timers := openPending(ctx, size, fault)
-			id := MustBeOk(log.HeaderDB(unclean))
+			id := MustBeOK(log.HeaderDB(unclean))
 			start := fault.offset
 			closeDB := run(ctx, db)
 			var timer *time.Timer
@@ -249,7 +249,7 @@ var _ = Describe("Repair of a short data segment", func() {
 	It(
 		"reports the first durable range when takeover refuses the second",
 		func(ctx SpecContext) {
-			id := MustBeOk(log.HeaderDB(unclean))
+			id := MustBeOK(log.HeaderDB(unclean))
 			fault := &reopenFault{offset: -1}
 			fault.beforeWrite = func(b []byte, off int64) error {
 				if off < log.FramesStart {

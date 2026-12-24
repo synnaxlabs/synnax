@@ -617,6 +617,49 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("touches", () => {
+    // Each edit targets its own field and touches "all".
+    const setupTouches = () => {
+      const store = setupStore({
+        reduce: (state, acts) => ({ ...reducer(state, acts), touches: ["all"] }),
+      });
+      prime(store.docs, "k", { a: 0, b: 0 });
+      return store;
+    };
+    const recordAll = (controller: actions.Controller<string, Doc, Action>) =>
+      controller.recordEntry("k", [set("a", 1)], [set("a", 0)], ["all"]);
+
+    it("makes an entry stale that targets what a remote frame touches", () => {
+      const { controller } = setupTouches();
+      recordAll(controller);
+      controller.applyRemote("k", 1, "foreign", [set("b", 1)]);
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("makes an entry stale when a remote frame lands beside a pending edit", async () => {
+      const { controller } = setupTouches();
+      recordAll(controller);
+      await controller.dispatch("k", [set("a", 2)]);
+      controller.applyRemote("k", 1, "foreign", [set("b", 1)]);
+      controller.prepareUndo("k")?.commit();
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("makes an entry stale that targets what an unrecorded edit touches", async () => {
+      const { controller } = setupTouches();
+      recordAll(controller);
+      await controller.dispatch("k", [set("b", 1)], { unrecorded: true });
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
+    it("keeps an entry that only touches what a remote frame touches", async () => {
+      const { controller } = setupTouches();
+      await controller.dispatch("k", [set("a", 1)]);
+      controller.applyRemote("k", 1, "foreign", [set("b", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+  });
+
   describe("prepareRedo", () => {
     it("returns null when the redo stack is empty", () => {
       const { docs, controller } = setupStore();
