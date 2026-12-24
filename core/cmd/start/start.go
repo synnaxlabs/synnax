@@ -531,6 +531,11 @@ func (b *boot) prepare() (err error) {
 
 	// The first run on a large data folder takes time, so the lines above come first.
 	restrictServiceDirs(b.cfg)
+	if *b.cfg.autoCert || !*b.cfg.insecure {
+		if err = cmdcert.CheckDir(b.cfg.certFactoryConfig.LoaderConfig); err != nil {
+			return err
+		}
+	}
 	if *b.cfg.autoCert {
 		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
 			return errors.Wrap(err, "failed to generate auto certs")

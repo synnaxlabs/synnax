@@ -99,7 +99,7 @@ Section "MainSection" SEC01
 
     ; An installed service updates through the update of the new Core, which waits
     ; until the new Core commits the update and starts the old Core if it fails.
-    nsExec::ExecToStack 'sc query SynnaxCore'
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" query SynnaxCore'
     Pop $0
     Pop $1
     ${If} $0 == 0
@@ -126,7 +126,7 @@ Section "MainSection" SEC01
         SetOutPath "$INSTDIR"
 
         ; An update to the same version does not start a service that is stopped.
-        nsExec::ExecToStack 'sc start SynnaxCore'
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" start SynnaxCore'
         Pop $0
         Pop $1
         ; 1056: the service runs already.
@@ -152,10 +152,11 @@ Section "MainSection" SEC01
         ${If} $InstallService == ${BST_CHECKED}
             DetailPrint "Installing Synnax as Windows Service..."
 
+            ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
             ${Else}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
             ${EndIf}
             Pop $0
 
@@ -179,7 +180,7 @@ Section "MainSection" SEC01
 
     FileOpen $0 "$INSTDIR\synnax.bat" w
     FileWrite $0 "@echo off$\r$\n"
-    FileWrite $0 "synnax-server.exe %*$\r$\n"
+    FileWrite $0 '"$INSTDIR\synnax-server.exe" %*$\r$\n'
     FileClose $0
 
     # Add to system PATH using EnVar (requires EnVar.dll in x86-unicode folder)
