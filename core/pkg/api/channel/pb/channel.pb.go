@@ -96,13 +96,6 @@ type Channel struct {
 	// data_type is the data type of samples stored in this channel (e.g., float64, int32,
 	// timestamp).
 	DataType string `protobuf:"bytes,4,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
-	// is_index is true if this is an index channel. Index channels must have int64 values
-	// (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-	// nanosecond timestamps.
-	IsIndex bool `protobuf:"varint,5,opt,name=is_index,json=isIndex,proto3" json:"is_index,omitempty"`
-	// index is the channel used to index this channel's values, associating each value
-	// with a timestamp.
-	Index uint32 `protobuf:"varint,6,opt,name=index,proto3" json:"index,omitempty"`
 	// virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `protobuf:"varint,7,opt,name=virtual,proto3" json:"virtual,omitempty"`
@@ -185,20 +178,6 @@ func (x *Channel) GetDataType() string {
 		return x.DataType
 	}
 	return ""
-}
-
-func (x *Channel) GetIsIndex() bool {
-	if x != nil {
-		return x.IsIndex
-	}
-	return false
-}
-
-func (x *Channel) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Channel) GetVirtual() bool {
@@ -532,14 +511,12 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xd6\x03\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xb1\x03\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x03 \x01(\rR\vleaseholder\x12\x1b\n" +
-	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x19\n" +
-	"\bis_index\x18\x05 \x01(\bR\aisIndex\x12\x14\n" +
-	"\x05index\x18\x06 \x01(\rR\x05index\x12\x18\n" +
+	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x18\n" +
 	"\avirtual\x18\a \x01(\bR\avirtual\x12\x18\n" +
 	"\abuiltin\x18\b \x01(\bR\abuiltin\x12;\n" +
 	"\vconcurrency\x18\t \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x19\n" +
@@ -553,7 +530,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01B\b\n" +
 	"\x06_groupB\a\n" +
 	"\x05_pathB\x0e\n" +
-	"\f_calculationJ\x04\b\v\x10\f\"<\n" +
+	"\f_calculationJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +

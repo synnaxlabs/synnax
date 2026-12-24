@@ -56,6 +56,11 @@ func timeOfInput(key channel.Key) string { return fmt.Sprintf("time_of_%d", key)
 // span is a range of runes of a text.
 type span struct{ start, end int }
 
+// CallsTimeOf reports whether expression calls time.of, also in a placeholder of a
+// format string. A comment or the text of a string that holds such a call does not
+// count.
+func CallsTimeOf(expression string) bool { return len(timeOfCalls(expression)) > 0 }
+
 // timeOfCalls returns the span of each call of time.of in src by the span of its
 // argument. It finds the calls in the placeholders of format strings too.
 func timeOfCalls(src string) map[span]span {

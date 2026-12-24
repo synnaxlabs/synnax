@@ -140,10 +140,9 @@ var _ = Describe("Relay", func() {
 		It("Should fail the streamers when Run returns", func(ctx SpecContext) {
 			n := testutil.OpenNode(GinkgoT().Context())
 			stored := MustSucceed(n.CreateChannels(ctx, []channel.Channel{{
-				Name:        "run_stored",
-				Virtual:     true,
-				Leaseholder: node.KeyBootstrapper,
-				DataType:    telem.Float32T,
+				Name:     "run_stored",
+				Virtual:  true,
+				DataType: telem.Float32T,
 			}}))[0]
 			Expect(stored.Key().Free()).To(BeFalse())
 			sCtx, res := flow(ctx, n.Framer.NewStreamer, channel.Keys{stored.Key()})
@@ -1101,7 +1100,7 @@ var _ = Describe("Relay", func() {
 				channels := newChannelSet()
 				svc := testutil.NewNode(ctx)
 				for i, ch := range channels {
-					ch.Leaseholder = node.KeyFree
+					ch.RawKey = channel.FreeKey
 					ch.Virtual = true
 					channels[i] = ch
 				}
@@ -1165,24 +1164,24 @@ var _ = Describe("Relay", func() {
 		newChannels := func(
 			ctx context.Context,
 			n int,
-			leaseholder node.Key,
+			key channel.Key,
 		) []channel.Channel {
 			GinkgoHelper()
 			chs := make([]channel.Channel, n)
 			ts := time.Now().UnixNano()
 			for i := range chs {
 				chs[i] = channel.Channel{
-					Name:        fmt.Sprintf("ch_%d_%d", ts, i),
-					Virtual:     true,
-					DataType:    telem.Int64T,
-					Leaseholder: leaseholder,
+					Name:     fmt.Sprintf("ch_%d_%d", ts, i),
+					Virtual:  true,
+					DataType: telem.Int64T,
+					RawKey:   key,
 				}
 			}
 			return MustSucceed(svc.CreateChannels(ctx, chs))
 		}
 		newFreeChannels := func(ctx context.Context, n int) []channel.Channel {
 			GinkgoHelper()
-			return newChannels(ctx, n, node.KeyFree)
+			return newChannels(ctx, n, channel.FreeKey)
 		}
 
 		It(
@@ -1245,9 +1244,8 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should deliver the open ack when the streamer subscribes only to stored channels",
 			func(ctx SpecContext) {
-				// Channels with no explicit leaseholder are assigned to the host node
-				// and are served by the storage tap. This exercises the ack path for a
-				// demand whose keys are all stored.
+				// The storage tap serves stored channels. This exercises the ack path
+				// for a demand whose keys are all stored.
 				chs := MustSucceed(svc.CreateChannels(ctx, newChannelSet()))
 				keys := testutil.ChannelKeys(chs)
 
@@ -1426,8 +1424,8 @@ var _ = Describe("Relay", func() {
 
 			DescribeTable(
 				"Should deliver a write issued immediately after a key update ack",
-				func(ctx SpecContext, leaseholder node.Key) {
-					keys := testutil.ChannelKeys(newChannels(ctx, 1, leaseholder))
+				func(ctx SpecContext, key channel.Key) {
+					keys := testutil.ChannelKeys(newChannels(ctx, 1, key))
 					req, res := openStreamer()
 					req.Inlet() <- relay.Request{Keys: keys, AckRequested: true}
 					var ack relay.Response
@@ -1449,8 +1447,8 @@ var _ = Describe("Relay", func() {
 					Expect(got.Ack).To(BeFalse())
 					Expect(got.Frame.Count()).To(Equal(1))
 				},
-				Entry("on a free channel", node.KeyFree),
-				Entry("on a channel leased to this node", node.KeyBootstrapper),
+				Entry("on a free channel", channel.FreeKey),
+				Entry("on a channel leased to this node", channel.Key(0)),
 			)
 
 			It(
@@ -1740,7 +1738,7 @@ func freeScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	for i, ch := range channels {
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		ch.Virtual = true
 		channels[i] = ch
 	}

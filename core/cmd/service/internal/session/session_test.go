@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -112,6 +113,22 @@ var _ = Describe("Run", func() {
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Cause).To(BeNil())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should close the log when the Core stops", func(ctx SpecContext) {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		// The crash log in this folder stays open until the process ends.
+		DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+		write(valid + "log-file-path: '" + path + "'\n")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		Expect(path).To(BeAnExistingFile())
+		// Windows deletes no file that is open.
+		Expect(os.Remove(path)).To(Succeed())
 	}, SpecTimeout(2*time.Minute))
 
 	It("Should stop a Core that still starts", func(ctx SpecContext) {

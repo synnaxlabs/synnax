@@ -31,7 +31,15 @@ if [ "${CONSOLE_ENABLED:-false}" = true ] && [ ! -s pkg/console/dist/index.html 
     echo "The Core build has no web Console in core/pkg/console/dist." >&2
     exit 1
 fi
-if [ "${MANAGER_ENABLED:-false}" = true ] && [ ! -s pkg/manager/assets/manager.tar.gz ]; then
-    echo "The Core build has no management tool in core/pkg/manager/assets." >&2
-    exit 1
+if [ "${MANAGER_ENABLED:-false}" = true ]; then
+    archive=pkg/manager/assets/manager.tar.gz
+    # The versionPath of pkg/manager.
+    version="Synnax Core.app/Contents/Resources/version"
+    if [ "$(go env GOOS)" = windows ]; then
+        version=version
+    fi
+    if ! tar -tzf "$archive" | sed 's|^\./||' | grep -Fx "$version" > /dev/null; then
+        echo "The Core build has no management tool with $version in core/$archive." >&2
+        exit 1
+    fi
 fi

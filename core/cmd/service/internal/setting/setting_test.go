@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -42,11 +43,11 @@ var _ = Describe("Parse", func() {
 		},
 		Entry("another setting", "password", "9091", "the setting is not known"),
 		Entry("no setting", "", "9091", "the setting is not known"),
-		Entry("no value", setting.Port, "", "from 1 to 65535"),
-		Entry("port 0", setting.Port, "0", "from 1 to 65535"),
-		Entry("a port that is too large", setting.Port, "65536", "from 1 to 65535"),
-		Entry("a negative port", setting.Port, "-1", "from 1 to 65535"),
-		Entry("an address", setting.Port, "localhost:9091", "from 1 to 65535"),
+		Entry("no value", "port", "", "from 1 to 65535"),
+		Entry("port 0", "port", "0", "from 1 to 65535"),
+		Entry("a port that is too large", "port", "65536", "from 1 to 65535"),
+		Entry("a negative port", "port", "-1", "from 1 to 65535"),
+		Entry("an address", "port", "localhost:9091", "from 1 to 65535"),
 	)
 })
 
@@ -77,7 +78,7 @@ var _ = Describe("Change", func() {
 	}
 	set := func(ctx SpecContext, port uint16) error {
 		GinkgoHelper()
-		change := MustSucceed(setting.Parse(setting.Port, fmt.Sprint(port)))
+		change := MustSucceed(setting.Parse("port", strconv.Itoa(int(port))))
 		return change.Apply(ctx, cfg)
 	}
 	BeforeEach(func() {

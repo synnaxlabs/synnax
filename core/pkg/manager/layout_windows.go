@@ -32,8 +32,9 @@ func System(serviceDir string) Tool {
 	}
 }
 
-// firstVersion is the first version of the Core that has the tool.
-const firstVersion = "0.63.0"
+// firstVersion is older than each candidate of 0.63.0, the first version of the Core
+// that has the tool.
+const firstVersion = "0.63.0-0"
 
 // InVersion reports whether Core version v has the tool.
 func InVersion(v string) bool {

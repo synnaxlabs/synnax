@@ -108,9 +108,7 @@ var _ = Describe("Authorization", func() {
 	It("Should do each request of the management tool", func() {
 		Expect(host.Install(binary)).To(Succeed())
 		core := newCore(host.Binary())
-		tool := readContract()
-		Expect(macos.ControlRight).To(Equal(tool.Right))
-		for _, request := range tool.Requests {
+		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(Equal("ok\n"), request)
 			if strings.HasPrefix(request, "update") || request == "undo" {
 				Expect(core.args()).To(HavePrefix("update "))
@@ -243,7 +241,7 @@ var _ = Describe("Authorization", func() {
 			Expect(os.WriteFile(filepath.Join(security.dir, "refuse"), nil, 0o600)).
 				To(Succeed())
 			Expect(host.Install(binary)).To(MatchError(And(
-				ContainSubstring("failed to write the right "+macos.ControlRight),
+				ContainSubstring("failed to write the right "+readContract().Right),
 				ContainSubstring("NO (-60005)"),
 			)))
 			Expect(filepath.Glob(filepath.Join(

@@ -1427,7 +1427,8 @@ func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
 ) {
-	if !atypes.CheckChannel(ctx, channelSym) {
+	if !atypes.CheckChannel(ctx, channelSym) ||
+		!atypes.CheckWritable(ctx, channelSym) {
 		return
 	}
 	// Validate we're in a function context (channel writes only allowed in imperative

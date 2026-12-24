@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -426,13 +425,12 @@ func otherWhereFields() []TableEntry {
 
 // storedChannel returns a free virtual channel named name with key in the folder g, to
 // write past the writer.
-func storedChannel(name string, key channel.LocalKey, g *group.Key) channel.Channel {
+func storedChannel(name string, key channel.Key, g *group.Key) channel.Channel {
 	return channel.Channel{
-		Name:        name,
-		Leaseholder: node.KeyFree,
-		LocalKey:    key,
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Group:       g,
+		Name:     name,
+		RawKey:   channel.FreeKey + key,
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Group:    g,
 	}
 }

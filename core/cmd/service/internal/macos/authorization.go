@@ -20,16 +20,16 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ControlRight is the macOS authorization right that lets a person stop the Core and
+// controlRight is the macOS authorization right that lets a person stop the Core and
 // change it. The program that sends a request to the control job gets it from macOS,
 // which asks the person for Touch ID or a password.
-const ControlRight = "com.synnaxlabs.core.manage"
+const controlRight = "com.synnaxlabs.core.manage"
 
 // authorizationSize is the size of the external form of an authorization
 // (kAuthorizationExternalFormLength).
 const authorizationSize = 32
 
-// controlRule is the rule of ControlRight. Only a member of the admin group gets the
+// controlRule is the rule of controlRight. Only a member of the admin group gets the
 // right, and macOS asks again for each authorization. The control job must check an
 // authorization within the timeout, in seconds.
 const controlRule = `<?xml version="1.0" encoding="UTF-8"?>
@@ -60,12 +60,12 @@ const controlRule = `<?xml version="1.0" encoding="UTF-8"?>
 
 var errNotAuthorized = errors.New("only an administrator can do this")
 
-// authorize returns nil when the authorization in its external form gives ControlRight.
+// authorize returns nil when the authorization in its external form gives controlRight.
 func (h Host) authorize(authorization []byte) error {
 	// The program waits without end for the rest of an authorization that is too short.
 	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, h.Security, "-q", "authorize", "-i", ControlRight)
+	cmd := exec.CommandContext(ctx, h.Security, "-q", "authorize", "-i", controlRight)
 	cmd.Stdin = bytes.NewReader(authorization)
 	err := cmd.Run()
 	if _, refused := errors.AsType[*exec.ExitError](err); refused {
@@ -74,15 +74,15 @@ func (h Host) authorize(authorization []byte) error {
 	return err
 }
 
-// writeRight gives macOS the rule of ControlRight. It replaces a rule that exists,
+// writeRight gives macOS the rule of controlRight. It replaces a rule that exists,
 // because macOS lets every user add a right that does not.
 func (h Host) writeRight() error {
 	return h.changeRight(controlRule, "write")
 }
 
-// removeRight removes ControlRight, if macOS has it.
+// removeRight removes controlRight, if macOS has it.
 func (h Host) removeRight() error {
-	err := exec.Command(h.Security, "authorizationdb", "read", ControlRight).Run()
+	err := exec.Command(h.Security, "authorizationdb", "read", controlRight).Run()
 	if _, missing := errors.AsType[*exec.ExitError](err); missing {
 		return nil
 	}
@@ -93,7 +93,7 @@ func (h Host) removeRight() error {
 }
 
 func (h Host) changeRight(rule, action string) error {
-	cmd := exec.Command(h.Security, "authorizationdb", action, ControlRight)
+	cmd := exec.Command(h.Security, "authorizationdb", action, controlRight)
 	cmd.Stdin = strings.NewReader(rule)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -101,7 +101,7 @@ func (h Host) changeRight(rule, action string) error {
 			err,
 			"failed to %s the right %s: %s",
 			action,
-			ControlRight,
+			controlRight,
 			strings.TrimSpace(string(out)),
 		)
 	}

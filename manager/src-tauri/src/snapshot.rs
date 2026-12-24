@@ -12,7 +12,8 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::release::Version;
@@ -163,11 +164,20 @@ pub struct Report {
     /// When that process started, in nanoseconds since 1970. Windows itself says which
     /// process is the one of the service.
     #[cfg(target_os = "macos")]
+    #[serde(deserialize_with = "read_time")]
     pub started: i64,
     #[serde(default)]
     pub addresses: Vec<Address>,
     #[serde(default)]
     cause: Option<Cause>,
+}
+
+/// Reads a time, which the Core writes as a string because JavaScript rounds a number of
+/// that size.
+fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
+    String::deserialize(value)?
+        .parse()
+        .map_err(D::Error::custom)
 }
 
 impl Report {
@@ -218,8 +228,10 @@ pub struct Update {
     /// The ID of the process of the updater.
     process: u32,
     /// When that process started, in nanoseconds since 1970.
+    #[serde(deserialize_with = "read_time")]
     started: i64,
     /// When the updater last wrote, in nanoseconds since 1970.
+    #[serde(deserialize_with = "read_time")]
     pub updated: i64,
 }
 
@@ -396,7 +408,7 @@ mod tests {
             "phase": phase,
             "step": step,
             "process": 412,
-            "started": 1_700_000_000_000_000_000_i64,
+            "started": "1700000000000000000",
             "cause": cause.map(|kind| json!({ "type": kind, "message": "" })),
         }))
         .unwrap()
@@ -508,8 +520,8 @@ mod tests {
             "when_idle": step == "download",
             "undo": false,
             "process": 512,
-            "started": 1_700_000_000_000_000_000_i64,
-            "updated": 1_700_000_001_000_000_000_i64,
+            "started": "1700000000000000000",
+            "updated": "1700000001000000000",
         });
         let update = Update::deserialize(&value).unwrap();
         UpdateFile { value, update }
@@ -577,6 +589,31 @@ mod tests {
             value["error"],
             "the updater stopped before the end of the update"
         );
+    }
+
+    /// The specs of the Core check that it writes this file and the one of the update.
+    #[test]
+    fn reads_what_the_core_writes() {
+        let state: Value =
+            serde_json::from_str(include_str!("../../../core/testdata/manager/state.json"))
+                .unwrap();
+        let report = Report::deserialize(&state).unwrap();
+        assert_eq!(report.phase, Phase::Running);
+        assert_eq!(report.process, 412);
+        #[cfg(target_os = "macos")]
+        assert_eq!(report.started, 1_766_500_000_123_000_000);
+        assert_eq!(report.addresses[0].host, "test-cell-2");
+        assert_eq!(report.addresses[0].port, 9090);
+        assert!(!report.addresses[0].secure);
+
+        let update: Value =
+            serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
+                .unwrap();
+        let update = Update::deserialize(&update).unwrap();
+        assert_eq!(update.updater(), Some((512, 1_766_500_000_123_000_000)));
+        assert_eq!(update.updated, 1_766_500_360_000_000_000);
+        assert_eq!(update.to.as_deref(), Some("0.64.0"));
+        assert!(update.is_on());
     }
 
     #[test]

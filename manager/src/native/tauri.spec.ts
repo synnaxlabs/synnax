@@ -17,27 +17,27 @@ import { Native } from "@/native";
 
 const STARTED = 1_700_000_000_000_000_000n;
 
-// As the native side sends it: with the names of the state file.
+// As the native side sends it: with the names of the state file, and times as strings.
 const SNAPSHOT = {
   host: "test-cell-2",
   condition: "held",
   icon_hidden: false,
   file_vault: true,
-  hold: { user: "ana", created: Number(STARTED), start_type: "delayed" },
+  hold: { user: "ana", created: String(STARTED), start_type: "delayed" },
   state: {
     version: "0.63.0",
     data: "/Library/Application Support/synnax-core/data",
     phase: "stopped",
     step: "driver",
     process: 412,
-    started: Number(STARTED),
-    updated: Number(STARTED),
+    started: String(STARTED),
+    updated: String(STARTED),
     addresses: [],
     activities: [
       {
         type: "task",
         name: "Load cells",
-        started: Number(STARTED),
+        started: String(STARTED),
         auto_start: false,
       },
     ],

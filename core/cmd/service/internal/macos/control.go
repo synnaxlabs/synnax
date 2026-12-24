@@ -191,7 +191,7 @@ type request struct {
 // setting and a value, "update" or "update-when-idle" with a version, "update-file",
 // "update-file-when-idle", "update-resume", "update-cancel", and "undo". After such a
 // line comes the external form of a macOS authorization, which must give the right
-// ControlRight. After that comes the content of the file, as answer.NewFile reads it.
+// controlRight. After that comes the content of the file, as answer.NewFile reads it.
 //
 // An update and an undo go on in another process, which reads the rest and answers.
 func (h Host) Answer(conn net.Conn, actions Actions) error {

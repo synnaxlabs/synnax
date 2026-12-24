@@ -264,6 +264,9 @@ Test-Check "A fresh silent install starts the service" {
     $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
     Assert ($path -contains $program) "the installer did not add $program to the PATH"
     Wait-Tool $oldVersion
+    $printed = & "$program\synnax.bat" version
+    Assert ("$printed" -match [regex]::Escape($oldVersion)) `
+        "the synnax command printed '$printed', not the version $oldVersion"
 }
 
 Test-Check "A silent install of a newer version updates the Core" {
@@ -511,6 +514,15 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert ($code -eq 0) "an install over the kept data exited with $code, not 0"
     Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
         "a Core installed again does not open the kept data"
+}
+
+Test-Check "A fresh silent install does not read the old default config file" {
+    Uninstall-Core
+    $unread = "$env:SystemDrive\usr\local\synnax\config.yaml"
+    New-Item -ItemType File -Force $unread -Value "insecure: [true" | Out-Null
+    try { $code = Install-Core $New } finally { Remove-Item $unread }
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
 }
 
 Test-Check "A silent install with /NOSERVICE leaves no service" {

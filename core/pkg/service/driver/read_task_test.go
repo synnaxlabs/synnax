@@ -604,8 +604,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
 						"channel %s: has no time in the write. Add \"time\", or "+
-							"open the writer with arrival_timed or time_of: "+
-							"validation error",
+							"open the writer with arrival_timed: validation error",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

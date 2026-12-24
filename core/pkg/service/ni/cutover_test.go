@@ -19,11 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -57,18 +55,10 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = channeltestutil.OpenGroups(ctx, node.DB)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
+		groups = env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 	})
@@ -403,26 +393,23 @@ var _ = Describe("Cutover", func() {
 			return ports
 		}
 
-		It("Should keep the first port in number order, log the others, and keep "+
-			"each channel on its index", func(ctx SpecContext) {
+		It("Should keep the first port in number order, and log the "+
+			"others", func(ctx SpecContext) {
 			index := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			inTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &index)
 			})
 			data := []channel.Channel{
 				{
-					Name:       channeltestutil.UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
 				},
 				{
-					Name:       channeltestutil.UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
 				},
 			}
 			inTx(ctx, func(tx gorp.Tx) error {
@@ -466,9 +453,6 @@ var _ = Describe("Cutover", func() {
 				Entries(&got).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(got).To(HaveLen(2))
-			for _, ch := range got {
-				Expect(ch.Index()).To(Equal(index.Key()))
-			}
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		})
 
@@ -521,21 +505,18 @@ var _ = Describe("Cutover", func() {
 				idx := channel.Channel{
 					Name:     channeltestutil.UniqueChannelName(),
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				inTx(ctx, func(tx gorp.Tx) error {
 					return channels.NewWriter(tx).Create(ctx, &idx)
 				})
 				data := []channel.Channel{
 					{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float32T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float32T,
 					},
 					{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float32T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float32T,
 					},
 				}
 				inTx(ctx, func(tx gorp.Tx) error {
@@ -580,9 +561,6 @@ var _ = Describe("Cutover", func() {
 					Entries(&got).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(got).To(HaveLen(2))
-				for _, ch := range got {
-					Expect(ch.Index()).To(Equal(index))
-				}
 				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			})
 		})

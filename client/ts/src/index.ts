@@ -65,7 +65,6 @@ export {
   QueryError,
   RepeatedUsernameError,
   RouteError,
-  SamplesDroppedError,
   SessionEndedError,
   TooLargeError,
   UnauthorizedError,

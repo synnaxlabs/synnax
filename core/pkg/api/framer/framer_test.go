@@ -673,7 +673,7 @@ var _ = Describe("Framer", func() {
 
 		It("Should return an error when a key has no channel", func(ctx SpecContext) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:       channel.Keys{distchannel.NewKey(data.Leaseholder, 9999)},
+				Keys:       channel.Keys{distchannel.NewKey(data.Key().Lease(), 9999)},
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
@@ -1153,7 +1153,7 @@ var _ = Describe("Framer", func() {
 			Expect(res.Err.Type).To(Equal("sy.validation"))
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				`channel %q: has no time in the write. Add "time", or open the writer `+
-					`with arrival_timed or time_of`,
+					`with arrival_timed`,
 				data.Name,
 			)))
 			Expect(client.CloseSend()).To(Succeed())

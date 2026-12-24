@@ -1204,7 +1204,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Project) {
 		return nil, err
 	}
-	l.ImEx = imex.NewService()
+	imports := indexImport{
+		ins:          cfg.Child("import"),
+		framer:       cfg.Distribution.Framer,
+		channels:     l.Channel,
+		calculations: l.Calculation,
+		statuses:     l.Status,
+	}
+	l.ImEx = imex.NewService(imex.ServiceConfig{
+		Moves: imports.moves,
+		PlanMove: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			env imex.Envelope,
+			opts imex.ImportOptions,
+			target gorp.Target,
+		) (string, bool, error) {
+			return programImport{
+				indexImport: imports, arcs: l.Arc,
+			}.planMove(ctx, snap, env, opts, target)
+		},
+	})
 	if l.Schematic, err = schematic.OpenService(ctx, schematic.ServiceConfig{
 		Instrumentation: cfg.Child("schematic"),
 		DB:              cfg.Distribution.DB,
@@ -1594,6 +1614,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Calculation:     l.Calculation,
 			Signals:         l.Signals,
 			ImEx:            l.ImEx,
+			ImportRetired: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				a arc.Arc,
+				opts imex.ImportOptions,
+			) (arc.RetiredIndexes, error) {
+				return programImport{
+					indexImport: imports, arcs: l.Arc,
+				}.retired(ctx, tx, a, opts)
+			},
 		},
 	); !ok(err, l.Arc) {
 		return nil, err
@@ -1693,6 +1723,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
+			l.Sift.PositionMigration(),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
@@ -1723,14 +1754,29 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				RecordOf: l.TaskHolders.RecordOf,
 				Uses:     timeUses,
 				Views:    channelViews,
-				Stream: gorp.ReferenceID{
-					Table: taskconfig.TableName(sift.StreamTaskType),
-					Name:  "channels",
-				},
-				Unlist: unlistStreamed(l.Sift.Stream),
+				Stream:   streamedChannels,
+				Unlist:   unlistStreamed(l.Sift.Stream),
 			}),
+			indexRetirement{
+				storage:      cfg.Storage.TS,
+				framer:       cfg.Distribution.Framer,
+				channels:     l.Channel,
+				calculations: l.Calculation,
+				arcs:         l.Arc,
+				plots:        l.LinePlot,
+				policies:     l.RBAC.Policy,
+				statuses:     l.Status,
+				name:         holderName(l.Resource, l.TaskHolders),
+				stream:       streamedChannels,
+				unlist:       unlistStreamed(l.Sift.Stream),
+			}.migration(),
 		),
 	}); !ok(err, nil) {
+		return nil, err
+	}
+	// The times that the migration marks must be in their new channels before a writer
+	// opens.
+	if err = l.Channel.CopyExtraTimes(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	// The migrations can change configs and the records they reference, so the tasks
@@ -2029,7 +2075,6 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
-			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
@@ -2067,6 +2112,12 @@ func holderName(
 		}
 		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
+}
+
+// streamedChannels is the reference of a Sift stream to the channels that it sends.
+var streamedChannels = gorp.ReferenceID{
+	Table: taskconfig.TableName(sift.StreamTaskType),
+	Name:  "channels",
 }
 
 // channelViews are the references of the records that only show a channel to a person.
