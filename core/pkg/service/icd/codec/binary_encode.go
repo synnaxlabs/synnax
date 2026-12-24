@@ -210,20 +210,25 @@ func newCheckedField(
 	b := f.Base()
 	field, err := newBinaryEncodeField(f)
 	if err != nil {
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return binaryEncodeField{}, err
+		}
 		return binaryEncodeField{
 			base:      b.BaseField,
 			condition: condition{mux: -1},
-		}, at(icd.FieldKey{}, err)
+		}, nil
 	}
 	if binding >= 0 {
 		if err = field.bind(m.Bindings[binding].DataType); err != nil {
 			if err = at(b.Key, err); err != nil {
-				return field, err
+				return binaryEncodeField{}, err
 			}
 		}
 	}
 	if err = field.bits.CheckLength(m.Payload); err != nil {
-		return field, at(icd.FieldKey{}, err)
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return binaryEncodeField{}, err
+		}
 	}
 	return field, nil
 }
