@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -153,11 +154,15 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		return
 	}
 	for _, address := range core.Addresses {
+		encrypted := "not encrypted"
 		if address.Secure {
-			c.Printf("Address: %s (encrypted)\n", address.Host)
-		} else {
-			c.Printf("Address: %s (not encrypted)\n", address.Host)
+			encrypted = "encrypted"
 		}
+		hostPort := net.HostPort(
+			net.Address{Host: address.Host, Port: &address.Port},
+			0,
+		)
+		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
 	if core.Phase != installation.PhaseRunning {
 		return

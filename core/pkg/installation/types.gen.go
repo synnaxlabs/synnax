@@ -562,8 +562,10 @@ func (u *Activity) SetBase(base BaseActivity) {
 
 // Address is one address that the Core serves.
 type Address struct {
-	// Host is the host and port that the Core listens on.
+	// Host is the host that the Core listens on.
 	Host string `json:"host" msgpack:"host"`
+	// Port is the port that the Core listens on.
+	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
 	Secure bool `json:"secure" msgpack:"secure"`
 }

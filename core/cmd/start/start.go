@@ -738,7 +738,8 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		b.addresses,
 		func(a net.Address, _ int) installation.Address {
 			return installation.Address{
-				Host:   net.HostPort(a, 0),
+				Host:   a.Host,
+				Port:   lo.FromPtr(a.Port),
 				Secure: !*b.cfg.insecure,
 			}
 		},

@@ -147,7 +147,11 @@ var _ = Describe("Reporter", func() {
 
 	It("Should write each phase of a Core that serves", func() {
 		r := open()
-		addresses := []installation.Address{{Host: "localhost:9090", Secure: true}}
+		addresses := []installation.Address{{
+			Host:   "localhost",
+			Port:   9090,
+			Secure: true,
+		}}
 		activities := []installation.Activity{
 			{Variant: installation.TaskActivity{
 				BaseActivity: installation.BaseActivity{

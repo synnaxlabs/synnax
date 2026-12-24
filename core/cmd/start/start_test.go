@@ -124,7 +124,8 @@ var _ = Describe("Core", func() {
 				g.Expect(state.Step).To(Equal(installation.StepDriver))
 				g.Expect(state.Activities).To(BeEmpty())
 				g.Expect(state.Addresses).To(ConsistOf(And(
-					HaveField("Host", MatchRegexp(`^127\.0\.0\.1:[1-9]\d*$`)),
+					HaveField("Host", "127.0.0.1"),
+					HaveField("Port", Not(BeZero())),
 					HaveField("Secure", BeFalse()),
 				)))
 			}).Should(Succeed())

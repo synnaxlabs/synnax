@@ -65,8 +65,9 @@ var _ = Describe("FormatStatus", func() {
 	It("Should show the addresses and what records of a Core that serves", func() {
 		core := state(installation.PhaseRunning)
 		core.Addresses = []installation.Address{
-			{Host: "127.0.0.1:9090"},
-			{Host: "core.local:9091", Secure: true},
+			{Host: "127.0.0.1", Port: 9090},
+			{Host: "core.local", Port: 9091, Secure: true},
+			{Host: "fe80::1", Port: 9092, Secure: true},
 		}
 		core.Activities = []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -85,6 +86,7 @@ var _ = Describe("FormatStatus", func() {
 			ContainSubstring("Status:  Running (PID: 42)\n"),
 			ContainSubstring("Address: 127.0.0.1:9090 (not encrypted)\n"),
 			ContainSubstring("Address: core.local:9091 (encrypted)\n"),
+			ContainSubstring("Address: [fe80::1]:9092 (encrypted)\n"),
 			ContainSubstring(
 				"Recording:\n  Task    Fuel pressure\n  Client  Notebook\n",
 			),
@@ -118,7 +120,7 @@ var _ = Describe("FormatStatus", func() {
 	DescribeTable("Stopped Cores", func(phase installation.Phase, want string) {
 		core := state(phase)
 		core.Cause = portInUse
-		core.Addresses = []installation.Address{{Host: "127.0.0.1:9090"}}
+		core.Addresses = []installation.Address{{Host: "127.0.0.1", Port: 9090}}
 		Expect(format(service.StatusInfo{
 			Installed: true,
 			State:     "Stopped",

@@ -111,7 +111,10 @@ Activity union on type extends BaseActivity {
 
 Address struct {
     host   string {
-        @doc value "is the host and port that the Core listens on."
+        @doc value "is the host that the Core listens on."
+    }
+    port   uint16 {
+        @doc value "is the port that the Core listens on."
     }
     secure bool   {
         @doc value "is whether the address serves TLS."

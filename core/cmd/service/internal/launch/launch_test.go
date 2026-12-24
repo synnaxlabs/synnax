@@ -79,7 +79,10 @@ var _ = Describe("Launch", func() {
 					return state.Step, err
 				}).Should(Equal(installation.StepData))
 				time.Sleep(50 * time.Millisecond)
-				reporter.Running([]installation.Address{{Host: "127.0.0.1:9090"}})
+				reporter.Running([]installation.Address{{
+					Host: "127.0.0.1",
+					Port: 9090,
+				}})
 			}()
 			return nil
 		}
