@@ -361,7 +361,7 @@ var _ = Describe("ToText", func() {
 					"value": 200.0, "channel": 2,
 				}},
 			),
-			"node b (control.set_authority) never starts in a graph",
+			"node b (control.set_authority) does not start on the Core in a graph",
 		),
 		Entry("a negation whose helper has the name of a function of the graph",
 			withFunctions(

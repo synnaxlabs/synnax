@@ -26,7 +26,7 @@ const { Content } = Editor.TABS[arc.TYPE_RESOURCE_ID.type];
 await Content.preload();
 
 describe("Arc editor", () => {
-  it("shows that a graph Arc is not supported", async () => {
+  it("shows that a graph Arc cannot be edited", async () => {
     const a = await client.arcs.create({
       name: uniqueName("arc"),
       type: "automation",

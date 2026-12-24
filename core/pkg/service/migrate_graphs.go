@@ -32,9 +32,8 @@ func newGraphMigration(arcs *arc.Service, statuses *status.Service) gorp.Migrati
 	return migrate.New(
 		"v63_graph_arcs_to_text",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			var all []arc.Arc
-			if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &all).
-				Exec(ctx, tx); err != nil {
+			all, err := storedArcs(ctx, tx)
+			if err != nil {
 				return err
 			}
 			var changed []arc.Arc

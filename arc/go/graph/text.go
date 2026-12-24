@@ -167,9 +167,12 @@ func (w *textWriter) resolveNodes() {
 		if h, ok := logicHelpers[typ]; ok && !w.isFunction(typ) {
 			tn.name = w.helper(typ, h)
 		}
-		// A graph holds each number as a float64, and the node takes only a u8.
+		// A graph holds the value as a float64. The Core refuses it and the Driver
+		// takes it, so text would start on the Core where the graph does not.
 		if tn.name == "control.set_authority" {
-			w.failf("node %s (%s) never starts in a graph", n.Key, tn.name)
+			w.failf(
+				"node %s (%s) does not start on the Core in a graph", n.Key, tn.name,
+			)
 		}
 		w.nodes[n.Key] = tn
 	}

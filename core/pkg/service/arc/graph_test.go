@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -210,10 +211,44 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
 	})
 
+	It("Should not change a graph whose text does not compile", func(
+		ctx SpecContext,
+	) {
+		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+		g := graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+			Edges: graph.Edges{{
+				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+				Kind:   ir.EdgeKindContinuous,
+			}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": {"type": "on", "channel": float64(ch.Key())},
+				"b": {"type": "write", "channel": float64(ch.Key())},
+			},
+		}
+		a := heldGraph(g)
+		err := convert(ctx, &a)
+		Expect(err).To(SatisfyAll(
+			MatchError(graph.ErrNoText),
+			MatchError(ContainSubstring("its text does not compile")),
+		))
+		Expect(err).ToNot(MatchError(arc.ErrGraphCompile))
+		Expect(a).To(Equal(heldGraph(g)))
+	})
+
 	It("Should keep the graph and return the error when any of its reads fails",
 		func(ctx SpecContext) {
-			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			src := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			dst := createIn(ctx, "", channeltestutil.UniqueChannelName())
 			g := graph.Graph{
+				Functions: ir.Functions{{
+					Key: "f",
+					Outputs: types.Params{
+						{Name: ir.DefaultOutputParam, Type: types.F32()},
+					},
+					Body: ir.Body{Raw: "{ return " + src.Name + " }"},
+				}},
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
 				Edges: graph.Edges{{
 					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
@@ -221,8 +256,8 @@ var _ = Describe("ConvertGraph", func() {
 					Kind:   ir.EdgeKindContinuous,
 				}},
 				Inputs: map[string]msgpack.EncodedJSON{
-					"a": {"type": "on", "channel": float64(ch.Key())},
-					"b": {"type": "write", "channel": float64(ch.Key())},
+					"a": {"type": "on", "channel": float64(src.Key())},
+					"b": {"type": "write", "channel": float64(dst.Key())},
 				},
 			}
 			convertAfter := func(a *arc.Arc, reads int) (left int, err error) {

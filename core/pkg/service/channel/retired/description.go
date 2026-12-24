@@ -72,7 +72,8 @@ func Description(res Result) string {
 		lines = append(lines, fmt.Sprintf(
 			"%s reads %s. That channel no longer gets the times of %s, only those that "+
 				"a task or an Arc writes to it.",
-			subject, path,
+			subject,
+			path,
 			join(lo.Map(ch.Users, func(u User, _ int) string {
 				return "`" + u.Path + "`"
 			})),

@@ -103,7 +103,9 @@ func comparison(a, b channelv1.Channel) graph.Graph {
 	}
 	return graph.Graph{
 		Nodes: graph.Nodes{
-			{Key: "a", Position: spatial.XY{X: 10, Y: 20}}, {Key: "b"}, {Key: "ge"},
+			{Key: "a", Position: spatial.XY{X: 10, Y: 20}},
+			{Key: "b"},
+			{Key: "ge"},
 			{Key: "set"},
 		},
 		Edges: graph.Edges{
@@ -184,7 +186,9 @@ var _ = Describe("Graph upgrade", func() {
 						ContainSubstring("edges feed 2 params of node ge"),
 						ContainSubstring("The Arc does what it did before the upgrade"),
 						ContainSubstring("write the program as text"),
-						HaveSuffix("export it: the file lists its nodes and connections."),
+						HaveSuffix(
+							"export it: the file lists its nodes and connections.",
+						),
 					)),
 				)))
 			}

@@ -29,8 +29,8 @@ var ErrGraphCompile = errors.Wrap(graph.ErrNoText, "the graph does not compile")
 // ConvertGraph writes the graph source of a as text that runs as the graph did, with
 // the channels of tx. It does not change an Arc that holds text, or one whose graph no
 // text replaces. For the latter it returns an error that wraps graph.ErrNoText and says
-// why: the graph or its text does not compile, or the graph has no text form. It returns
-// a failed read of tx as it is.
+// why: the graph or its text does not compile, or the graph has no text form. It
+// returns a failed read of tx as it is.
 func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	b := a.Base()
 	src, ok := b.Source.Variant.(GraphSource)
@@ -59,7 +59,11 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 		return r.err
 	}
 	if err != nil {
-		return errors.Wrapf(graph.ErrNoText, "its text does not compile: %s", err.Error())
+		return errors.Wrapf(
+			graph.ErrNoText,
+			"its text does not compile: %s",
+			err.Error(),
+		)
 	}
 	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(raw)}}}
 	a.SetBase(b)
