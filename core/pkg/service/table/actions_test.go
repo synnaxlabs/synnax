@@ -677,7 +677,7 @@ var _ = Describe("Path actions", func() {
 			next := MustSucceed(table.Reduce(create2x2(), set(
 				configPath("value"),
 				"Pressure",
-				patch.Guard{Path: configPath("variant"), Value: "value"},
+				patch.Guard{Path: configPath("variant"), Value: "readout"},
 			)))
 			Expect(asText(configOf(next, "a")).Value).To(BeEmpty())
 		})

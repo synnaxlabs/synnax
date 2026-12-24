@@ -719,7 +719,7 @@ describe("table queries", () => {
       await waitFor(() => {
         const next = result.current.cell;
         expect(next?.variant).toEqual("readout");
-        if (next?.variant === "value") expect(next.units).toEqual("psi");
+        if (next?.variant === "readout") expect(next.units).toEqual("psi");
       });
     });
 

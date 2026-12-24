@@ -15,9 +15,12 @@ package v14
 import (
 	"context"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
+	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
 // telemNode returns the v14 node of a stored button, input, select, setpoint, or gauge,
@@ -53,16 +56,10 @@ func telemNode(
 		}
 		return InputNodeConfig{InputSymbolConfig: InputSymbolConfig{
 			LabeledConfig: labeled,
-			SettableConfig: vis.SettableConfig{
-				CommandConfig: vis.CommandConfig{
-					CommandChannel: v.CommandChannel,
-					OnClickDelay:   v.OnClickDelay,
-					FillColor:      fixed(v.FillColor),
-				},
-				StalenessConfig: vis.StalenessConfig{StalenessTimeout: v.StalenessTimeout},
-				StateChannel:    v.StateChannel,
-				Disabled:        v.Disabled,
-			},
+			SettableConfig: migrateSettable(
+				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
+				v.FillColor, v.Disabled,
+			),
 			Size:       v.Size,
 			Dimensions: v.Dimensions,
 			Control:    control,
@@ -75,16 +72,10 @@ func telemNode(
 		}
 		return SelectNodeConfig{SelectSymbolConfig: SelectSymbolConfig{
 			LabeledConfig: labeled,
-			SelectConfig: vis.SelectConfig{SettableConfig: vis.SettableConfig{
-				CommandConfig: vis.CommandConfig{
-					CommandChannel: v.CommandChannel,
-					OnClickDelay:   v.OnClickDelay,
-					FillColor:      fixed(v.FillColor),
-				},
-				StalenessConfig: vis.StalenessConfig{StalenessTimeout: v.StalenessTimeout},
-				StateChannel:    v.StateChannel,
-				Disabled:        v.Disabled,
-			}},
+			SelectConfig: vis.SelectConfig{SettableConfig: migrateSettable(
+				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
+				v.FillColor, v.Disabled,
+			)},
 			Size:       v.Size,
 			Control:    control,
 			InlineSize: v.InlineSize,
@@ -97,18 +88,14 @@ func telemNode(
 		return SetpointNodeConfig{SetpointSymbolConfig: SetpointSymbolConfig{
 			LabeledConfig: labeled,
 			SetpointConfig: vis.SetpointConfig{
-				SettableConfig: vis.SettableConfig{
-					CommandConfig: vis.CommandConfig{
-						CommandChannel: v.CommandChannel,
-						OnClickDelay:   v.OnClickDelay,
-						FillColor:      fixed(v.FillColor),
-					},
-					StalenessConfig: vis.StalenessConfig{
-						StalenessTimeout: v.StalenessTimeout,
-					},
-					StateChannel: v.StateChannel,
-					Disabled:     v.Disabled,
-				},
+				SettableConfig: migrateSettable(
+					v.CommandChannel,
+					v.StateChannel,
+					v.OnClickDelay,
+					v.StalenessTimeout,
+					v.FillColor,
+					v.Disabled,
+				),
 				Units: v.Units,
 			},
 			Size:       v.Size,
@@ -130,12 +117,14 @@ func telemNode(
 		return GaugeNodeConfig{GaugeSymbolConfig: GaugeSymbolConfig{
 			LabeledConfig:      labeled,
 			NumericTelemConfig: telem,
-			StalenessConfig:    vis.StalenessConfig{StalenessTimeout: v.StalenessTimeout},
-			StrokeColor:        fixed(v.StrokeColor),
-			Bounds:             spatial.Endpoints(v.Bounds),
-			BarWidth:           v.BarWidth,
-			Units:              v.Units,
-			Level:              v.Level,
+			StalenessConfig: vis.StalenessConfig{
+				StalenessTimeout: v.StalenessTimeout,
+			},
+			StrokeColor: fixed(v.StrokeColor),
+			Bounds:      spatial.Endpoints(v.Bounds),
+			BarWidth:    v.BarWidth,
+			Units:       v.Units,
+			Level:       v.Level,
 		}}, true, nil
 	}
 	return nil, false, nil
@@ -152,4 +141,22 @@ func migrateControl(
 	}
 	control, err := MigrateControlStateConfig(ctx, oldControl)
 	return labeled, control, err
+}
+
+func migrateSettable(
+	command, state channel.Key,
+	onClickDelay, stalenessTimeout telem.TimeSpan,
+	fill *xcolor.Color,
+	disabled bool,
+) vis.SettableConfig {
+	return vis.SettableConfig{
+		CommandConfig: vis.CommandConfig{
+			CommandChannel: command,
+			OnClickDelay:   onClickDelay,
+			FillColor:      fixed(fill),
+		},
+		StalenessConfig: vis.StalenessConfig{StalenessTimeout: stalenessTimeout},
+		StateChannel:    state,
+		Disabled:        disabled,
+	}
 }

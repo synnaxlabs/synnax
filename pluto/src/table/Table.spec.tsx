@@ -23,6 +23,7 @@ import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -100,7 +101,11 @@ describe("Table", () => {
     recorder = canvasTest.record();
     wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+      additionalRegistry: {
+        ...aetherTable.REGISTRY,
+        ...value.REGISTRY,
+        ...bandStrip.REGISTRY,
+      },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
     });
@@ -560,8 +565,8 @@ describe("Table", () => {
       return radii;
     };
 
-    // CSS rounds the table's outer corners on the corner <td>, so a cell painting its
-    // background on the canvas has to clip to the same radius or it fills the corner
+    // CSS rounds the table's outer corners on the corner <td>, so a cell that draws a
+    // sparkline to its edge has to clip to the same radius or it fills the corner
     // square. The indicators hold the first row and column when shown, leaving the
     // bottom-right cell as the only data cell at a corner.
     it("rounds only the bottom-right cell when the indicators are shown", async () => {
@@ -864,6 +869,8 @@ describe("Table", () => {
 
     it("should blank the value cells a move displaces until it ends", async () => {
       const keys = ["a", "b", "c"];
+      const band = { key: "low", threshold: 0, color: "#ff0000" };
+      const redline = { bands: [band], smooth: false };
       const project = await client.projects.create({ name: "move_values" });
       const created = await client.tables.create({
         project: project.key,
@@ -871,7 +878,7 @@ describe("Table", () => {
         rows: [
           {
             size: ROW_SIZE,
-            cells: keys.map((k) => ({ key: k, config: VALUE_CONFIG })),
+            cells: keys.map((k) => ({ key: k, config: { ...VALUE_CONFIG, redline } })),
           },
         ],
         columns: keys.map(() => ({ size: COL_SIZE })),
@@ -883,7 +890,7 @@ describe("Table", () => {
         </Table.Suspended>,
         { wrapper },
       );
-      // The left edges of the cells the next render draws, ascending.
+      // The left edges of the cells and the bars the next render draws, ascending.
       const drawn = (): number[] => {
         const before = scissors().length;
         pumpRender();
@@ -892,12 +899,16 @@ describe("Table", () => {
           .map((s) => box.topLeft(s.args[0] as box.Box).x)
           .sort((a, b) => a - b);
       };
-      const ALL = keys.map((_, i) => Indicator.SIZE + i * COL_SIZE);
+      const edges = (i: number): number[] => {
+        const left = Indicator.SIZE + i * COL_SIZE;
+        return [left, left + 16];
+      };
+      const ALL = keys.flatMap((_, i) => edges(i));
       await waitFor(() => expect(drawn()).toEqual(ALL));
       // A lands past B, so A and B slide and C stays put.
       press(c.getByText("A"), { x: 100, y: 5 });
       await frame();
-      await waitFor(() => expect(drawn()).toEqual([ALL[2]]));
+      await waitFor(() => expect(drawn()).toEqual(edges(2)));
       release({ x: 100, y: 5 });
       await waitFor(() => expect(drawn()).toEqual(ALL));
     });

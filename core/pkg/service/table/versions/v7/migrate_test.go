@@ -69,6 +69,29 @@ var _ = Describe("MigrateCellConfig", func() {
 				Sparkline:      sparkline,
 			}},
 		),
+		Entry("value with a fill below its bands",
+			v6.CellConfig{Variant: v6.ValueCellConfig{
+				FillColor:        &c,
+				TextColor:        &c,
+				StalenessTimeout: 5,
+				Redline: color.Scale{Bands: []color.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+			}},
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				ReadoutConfig: vis.ReadoutConfig{
+					NumericTelemConfig: vis.NumericTelemConfig{RollingAverage: 1},
+					StalenessConfig: vis.StalenessConfig{
+						StalenessTimeout: 5 * telem.Second,
+					},
+					TextColor: fixed,
+					Redline: colorv3.Scale{Bands: []colorv3.Band{
+						{Key: "b", Threshold: 7, Color: c},
+					}},
+				},
+				Sparkline: sparkline,
+			}},
+		),
 		Entry("text with absent colors",
 			v6.CellConfig{Variant: v6.TextCellConfig{Value: "Pressure"}},
 			v7.CellConfig{Variant: v7.TextCellConfig{Value: "Pressure"}},
@@ -193,7 +216,7 @@ var _ = Describe("Migration", func() {
 			Expect(cells[1].Key).To(Equal("value"))
 			value, ok := cells[1].Config.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
-			Expect(value.FillColor).To(Equal(fixed(3)))
+			Expect(value.FillColor).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))

@@ -124,7 +124,7 @@ const shownBy = async (
 ): Promise<channel.Key | undefined> => {
   const { rows } = await reader.tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const folderResource = (g: group.Group) =>
