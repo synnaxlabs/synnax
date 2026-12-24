@@ -109,6 +109,8 @@ core/pkg/manager/assets/*
 core/pkg/console/update/*
 !core/pkg/console/update/.gitkeep
 console/src-tauri/release.tauri.conf.json
+manager/src-tauri/release.tauri.conf.json
+manager/src-tauri/version
 
 # |||| PROFILING ||||
 

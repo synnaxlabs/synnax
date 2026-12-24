@@ -1070,6 +1070,31 @@ jobs:
             needs.resolve.outputs.core_driver_version }}).
           prerelease: ${{ inputs.prerelease }}
 
+  build-manager:
+    name: Build the management tool
+    needs: resolve
+    if: inputs.core
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: ${{ matrix.os }}
+      sign_binaries: true
+      version: ${{ needs.resolve.outputs.core_version }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
   # The Core embeds the Console and the Driver. When the run releases one, the build
   # downloads it from the draft, which holds every file after that build and the
   # manifest job pass. If not, it downloads the newest published release on the train. A
@@ -1077,11 +1102,11 @@ jobs:
   # its own. Without one, a run with no Console or Driver skips the Core.
   build-core:
     name: Build Core
-    needs: [resolve, draft-core, manifest-console, build-driver]
+    needs: [resolve, draft-core, build-manager, manifest-console, build-driver]
     if: >-
-      !cancelled() && needs.draft-core.result == 'success' && (!inputs.console ||
-      needs.manifest-console.result == 'success') && (!inputs.driver ||
-      needs.build-driver.result == 'success')
+      !cancelled() && needs.draft-core.result == 'success' && needs.build-manager.result
+      == 'success' && (!inputs.console || needs.manifest-console.result == 'success') &&
+      (!inputs.driver || needs.build-driver.result == 'success')
     uses: ./.github/workflows/build.synnax.yaml
     permissions:
       actions: read
@@ -1092,6 +1117,7 @@ jobs:
       macos: true
       ubuntu: true
       core: true
+      manager: true
       sign_binaries: true
       use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.core_version }}

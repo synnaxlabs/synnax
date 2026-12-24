@@ -10,8 +10,9 @@
 # included in the file licenses/APL.txt.
 
 # Fails when a Core build lacks a file that it must embed. DRIVER_ENABLED=true needs the
-# Driver binary for the target GOOS in pkg/driver/assets, and CONSOLE_ENABLED=true
-# needs the web Console in pkg/console/dist.
+# Driver binary for the target GOOS in pkg/driver/assets, CONSOLE_ENABLED=true needs the
+# web Console in pkg/console/dist, and MANAGER_ENABLED=true needs the management tool in
+# pkg/manager/assets.
 
 set -eu
 
@@ -28,5 +29,9 @@ if [ "${DRIVER_ENABLED:-false}" = true ]; then
 fi
 if [ "${CONSOLE_ENABLED:-false}" = true ] && [ ! -s pkg/console/dist/index.html ]; then
     echo "The Core build has no web Console in core/pkg/console/dist." >&2
+    exit 1
+fi
+if [ "${MANAGER_ENABLED:-false}" = true ] && [ ! -s pkg/manager/assets/manager.tar.gz ]; then
+    echo "The Core build has no management tool in core/pkg/manager/assets." >&2
     exit 1
 fi
