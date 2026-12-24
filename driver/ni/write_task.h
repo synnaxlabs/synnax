@@ -73,15 +73,23 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
+        std::set<synnax::channel::Key> states;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
-            if (ch->free_running)
+            if (ch->free_running) {
                 this->generators.push_back(std::move(ch));
-            else if (
-                const auto key = ch->cmd_ch_key;
-                !this->channels.try_emplace(key, std::move(ch)).second
-            )
+                return;
+            }
+            if (!states.insert(ch->state_ch_key).second) {
+                ch_cfg.field_err(
+                    "state_channel",
+                    "another channel in the task writes its state to it"
+                );
+                return;
+            }
+            const auto key = ch->cmd_ch_key;
+            if (!this->channels.try_emplace(key, std::move(ch)).second)
                 ch_cfg.field_err(
                     "cmd_channel",
                     "another channel in the task takes commands from it"

@@ -508,6 +508,52 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
     EXPECT_NE(p.error().message().find("channels.1.cmd_channel"), std::string::npos);
 }
 
+/// @brief it should refuse two outputs that write their state to one channel, instead
+/// of leaving one of them with no state channel.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "NI 9263",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    const auto state = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("state"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto output = [&](const int port) {
+        const auto cmd = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("cmd"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+        return x::json::json{
+            {"type", "ao_voltage"},
+            {"device", dev.key.to_string()},
+            {"key", "voltage" + std::to_string(port)},
+            {"port", port},
+            {"disabled", false},
+            {"range", {{"lower", 0}, {"upper", 5}}},
+            {"state_channel", state.key},
+            {"cmd_channel", cmd.key},
+            {"custom_scale", {{"type", "none"}}}
+        };
+    };
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels", x::json::json::array({output(0), output(1)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(p.error().message().find("channels.1.state_channel"), std::string::npos);
+}
+
 /// @brief it should give a function generator beside a commanded output no command or
 /// state channel, and leave its write slot unused after the commanded value.
 TEST_F(GeneratorWriteTest, testFunctionGeneratorIsNotCommanded) {
