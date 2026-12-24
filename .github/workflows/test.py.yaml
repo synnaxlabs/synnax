@@ -285,9 +285,9 @@ jobs:
           (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
           (runner.os != 'macOS' || runner.arch != 'X64' || !inputs.macos) &&
           !inputs.lowest
-        # An Intel Mac takes up to 25 minutes when it is the only macOS row. A hang fails
-        # here, so the log names the step.
-        timeout-minutes: 35
+        # An Intel Mac takes up to 25 minutes, and the other rows take about one. A hang
+        # fails here, so the log names the step.
+        timeout-minutes: ${{ matrix.os == 'macos-26-intel' && 35 || 10 }}
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
