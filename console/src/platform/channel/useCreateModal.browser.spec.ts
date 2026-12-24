@@ -103,7 +103,7 @@ describe("useCreateModal", () => {
     });
   });
 
-  describe("video", () => {
+  describe("data type", () => {
     const openDataTypes = async (): Promise<void> => {
       fireEvent.click(screen.getByRole("button", { name: "Data type float32" }));
       await screen.findByText("Timestamp");
