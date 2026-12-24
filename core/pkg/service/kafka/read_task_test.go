@@ -413,8 +413,7 @@ var _ = Describe("Read task", func() {
 
 	// holdWrite holds the first write of samples of key until release is called or the
 	// spec ends. The returned channel closes once that write is held. Other writes
-	// pass,
-	// since Cesium also writes its log after a writer opens.
+	// pass, since Cesium also writes its log after a writer opens.
 	holdWrite := func(key channel.Key) (<-chan struct{}, func()) {
 		GinkgoHelper()
 		var (
