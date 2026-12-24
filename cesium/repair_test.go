@@ -3845,6 +3845,37 @@ var _ = Describe("Repair", func() {
 			Expect(values).To(Equal([]int64{10, 11, 100, 102}))
 		})
 
+		It("Should not place it when a writer of its clock goes on with it", func(
+			ctx SpecContext,
+		) {
+			// The sample at 100 seconds fills the first segment of data. The last
+			// writer goes on with the segment of 12 seconds, so its frame names that
+			// segment and the clock.
+			capped = append(capped, cesium.WithFileSizeCap(24))
+			session(ctx, func(db *cesium.DB) {
+				commitEach(ctx, db, keys[:1], stretch(10, 4))
+				commitEach(ctx, db, keys[1:], stretch(10, 2))
+				w := live(ctx, db, later, idx)
+				step(ctx, w, keys[:1], later)
+				commitEach(ctx, db, keys[1:], []telem.TimeStamp{later})
+				step(ctx, w, keys[:1], later+1)
+				commitEach(ctx, db, keys[1:], []telem.TimeStamp{12})
+				Expect(w.Close(ctx)).To(Succeed())
+				commitEach(ctx, db, keys, []telem.TimeStamp{later + 2})
+			})
+			breakBetween(4, 5)
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
+			Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Samples", BeEquivalentTo(1)),
+				HaveField("Reason", freeStamp),
+			)))
+			stamps, values := read(ctx)
+			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
+			Expect(values).To(Equal([]int64{10, 11, 100, 102}))
+		})
+
 		It("Should place a new segment of a key that starts after its clock, when the "+
 			"writer of the clock wrote it", func(ctx SpecContext) {
 			// No sample of data has the stamp of 10 seconds. Its writer fills its first
