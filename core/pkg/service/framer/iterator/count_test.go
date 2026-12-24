@@ -70,7 +70,7 @@ var _ = Describe("Reads of a count of samples", Ordered, func() {
 			expDense, expSparse, expOther, expCalc []float32,
 		) {
 			keys := channel.Keys{dense, sparse, other, calc}
-			iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 				Keys:      keys,
 				Bounds:    telem.TimeRangeMax,
 				ChunkSize: 2,
@@ -87,7 +87,7 @@ var _ = Describe("Reads of a count of samples", Ordered, func() {
 					}
 				}
 			}
-			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
 			Expect(got).To(Equal(map[channel.Key][]float32{
 				dense: expDense, sparse: expSparse, other: expOther, calc: expCalc,
 			}))
@@ -111,12 +111,13 @@ var _ = Describe("Reads of a count of samples", Ordered, func() {
 
 	It("Should return no frame when no channel has a sample", func(ctx SpecContext) {
 		keys := channel.Keys{dense}
-		iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 			Keys:      keys,
 			Bounds:    telem.NewRangeSeconds(50, 60),
 			ChunkSize: 2,
 		}))
 		Expect(iter.ReadNewest(2, keys, keys)).To(BeEmpty())
 		Expect(iter.ReadOldest(2, keys, keys)).To(BeEmpty())
+		Expect(iter.Close()).To(Succeed())
 	})
 })

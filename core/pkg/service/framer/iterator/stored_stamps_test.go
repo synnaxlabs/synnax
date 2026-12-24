@@ -250,7 +250,7 @@ var _ = Describe("Converted stamps that repeat or fall", func() {
 		func(ctx SpecContext, newest bool, expected []telem.TimeStamp) {
 			c := openConverted(ctx, stampsAt(1, 2, 2, 3, 3, 4), stampsAt(1))
 			keys := channel.Keys{c.clock.Key()}
-			iter := MustOpen(c.iterator.Open(ctx, iterator.Config{
+			iter := MustSucceed(c.iterator.Open(ctx, iterator.Config{
 				Keys:      keys,
 				Bounds:    telem.TimeRangeMax,
 				ChunkSize: 1,
@@ -265,7 +265,7 @@ var _ = Describe("Converted stamps that repeat or fall", func() {
 					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
 			}
-			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
 			Expect(stamps).To(Equal(expected))
 		},
 		Entry("the newest", true, stampsAt(3, 3, 4)),

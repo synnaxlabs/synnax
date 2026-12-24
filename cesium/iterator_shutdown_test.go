@@ -204,6 +204,16 @@ func openShutdownDB(
 // wholeRead is a chunk size that holds the samples of writeShutdownPair in one chunk.
 const wholeRead = 8
 
+// firstRead returns the folder of the channel that an automatic span of channels 2 and
+// 1 reads first.
+func firstRead(chunkSize int64) string {
+	if chunkSize >= wholeRead {
+		return "2/"
+	}
+	// The end of a cut chunk is the stamp of the next sample.
+	return "1/"
+}
+
 // synctest needs a testing.T to wait until shutdown blocks on the active read.
 func duringShutdown(
 	t *testing.T,
@@ -245,12 +255,7 @@ func duringShutdown(
 		var moved bool
 		go func() { moved = it.Next(ctx, cesium.AutoSpan) }()
 		synctest.Wait()
-		if chunkSize >= wholeRead {
-			g.Expect(block.name).To(HavePrefix("2/"))
-		} else {
-			// The end of a cut chunk is the stamp of the next sample.
-			g.Expect(block.name).To(HavePrefix("1/"))
-		}
+		g.Expect(block.name).To(HavePrefix(firstRead(chunkSize)))
 		stop := func() {
 			cancel()
 			synctest.Wait()
