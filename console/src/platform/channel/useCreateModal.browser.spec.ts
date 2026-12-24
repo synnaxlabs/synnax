@@ -106,16 +106,14 @@ describe("useCreateModal", () => {
   });
 
   describe("creation", () => {
-    it("should create a stored data channel with no index and close the modal", async () => {
+    it("should create a stored data channel and close the modal", async () => {
       await openModal();
       const name = uniqueName("noidx");
       setName(name);
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
         expect(created.virtual).toBe(false);
-        expect(created.isIndex).toBe(false);
         expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
       });
       await waitFor(() =>
@@ -132,7 +130,6 @@ describe("useCreateModal", () => {
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
         expect(created.virtual).toBe(true);
-        expect(created.index).toEqual(0);
       });
     });
 

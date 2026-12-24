@@ -685,17 +685,8 @@ type Picks = Record<string, impact.Effect>;
 
 const recordKey = (e: impact.Entry): string => resource.idToString(e.record);
 
-/**
- * How the user clears a blocker: a selector when it offers drop, a check when it offers
- * only delete, and nothing in the dialog when it offers neither.
- */
-type PickKind = "choice" | "check" | "stuck";
-
-const kindOf = (e: impact.Entry): PickKind => {
-  if (e.choices.includes("drop")) return "choice";
-  if (e.choices.includes("delete")) return "check";
-  return "stuck";
-};
+/** Returns whether the user can clear the blocker e in the dialog, with a selector. */
+const isPickable = (e: impact.Entry): boolean => e.choices.includes("drop");
 
 /** Returns the choices that the entries of each record of plan offer, by record. */
 const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
@@ -744,27 +735,17 @@ const blockedOf = (count: number, { noun }: ChangeSpec): string =>
   count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
 /**
- * Returns what to do about the blockers, counted by kind. The user removes the channel
- * from each stuck one.
+ * Returns what to do about count blockers, of which the dialog can clear pickable. The
+ * user removes the channel from each other one.
  */
-const blockedNextOf = (
-  { choice, check, stuck }: Record<PickKind, number>,
-  plural: boolean,
-): string => {
-  const count = choice + check + stuck;
+const blockedNextOf = (count: number, pickable: number, plural: boolean): string => {
   const channel = plural ? "channels" : "channel";
-  if (stuck === count)
+  if (pickable === 0)
     return count === 1
       ? `Remove the ${channel} from it, or cancel.`
       : `Remove the ${channel} from each one, or cancel.`;
-  const options = `"${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
-  const pick =
-    choice === 0
-      ? `Check "${PICK_LABEL}"`
-      : check === 0
-        ? `Select ${options}`
-        : `Check "${PICK_LABEL}", or select ${options},`;
-  if (stuck > 0)
+  const pick = `Select "${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
+  if (pickable < count)
     return `${pick} where it shows, remove the ${channel} from the rest, or cancel.`;
   return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
 };
@@ -943,9 +924,6 @@ const UPDATING: FooterStatus = { variant: "loading", message: "Updating the reco
 
 /** Matches the checks and the selector triggers of the picks, in document order. */
 const PICK_CONTROLS = `.${CSS.BE("impact", "pick")} :is(input, button)`;
-
-/** The label of every check that deletes a blocking record too. */
-const PICK_LABEL = "Delete too";
 
 /** The mark of a record that blocked a delete. */
 const USES = "Uses the channel";
@@ -1219,41 +1197,24 @@ const Entry = ({
   const note = entry.record.type === "task" ? TASK_NOTES[pick] : undefined;
   let control: ReactNode = null;
   if (entry.effect === "restrict")
-    switch (kindOf(entry)) {
-      case "choice":
-        control = (
-          <ChoiceSelect
-            name={name}
-            choices={entry.choices}
-            value={pick}
-            plural={plural}
-            mark={mark}
-            note={note}
-            disabled={disabled}
-            onChange={(effect) => onPick([key], effect)}
-          />
-        );
-        break;
-      case "check":
-        control = (
-          <Check
-            label={PICK_LABEL}
-            nameID={`${id}-name`}
-            picked={pick === "delete"}
-            mark={mark}
-            note={note}
-            disabled={disabled}
-            onChange={(v) => onPick([key], v ? "delete" : "cancel")}
-          />
-        );
-        break;
-      case "stuck":
-        control = unpicked && (
-          <Text.Text level="small" className={CSS.BE("impact", "error")}>
-            {USES}
-          </Text.Text>
-        );
-    }
+    control = isPickable(entry) ? (
+      <ChoiceSelect
+        name={name}
+        choices={entry.choices}
+        value={pick}
+        plural={plural}
+        mark={mark}
+        note={note}
+        disabled={disabled}
+        onChange={(effect) => onPick([key], effect)}
+      />
+    ) : (
+      unpicked && (
+        <Text.Text level="small" className={CSS.BE("impact", "error")}>
+          {USES}
+        </Text.Text>
+      )
+    );
   else if (toggle != null && toggles(toggle, entry))
     control = (
       <Check
@@ -1342,7 +1303,7 @@ const Group = ({
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
-  const choices = pickable && entries.some((e) => kindOf(e.entry) === "choice");
+  const choices = pickable && entries.some((e) => isPickable(e.entry));
   const toggled = entries.filter((e) => toggles(toggle, e.entry));
   const checkedCount =
     toggle == null
@@ -1688,12 +1649,7 @@ const Dialog = ({
   }, [ready, painted]);
   const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
-  // A "Delete too" pick adds its channel to the change.
-  const added =
-    view?.plan.entries.filter(
-      (e) => e.record.type === "channel" && picks[recordKey(e)] === "delete",
-    ).length ?? 0;
-  const plural = names.length + added > 1;
+  const plural = names.length > 1;
   // After the Core refused a stale plan, the text names the records as they are now.
   const heading = view?.heading;
   const named = heading?.names ?? names;
@@ -1706,14 +1662,15 @@ const Dialog = ({
       (e) => e.effect === "restrict" && picks[recordKey(e)] == null,
     );
     if (blockers.length > 0) {
-      const kinds: Record<PickKind, number> = { choice: 0, check: 0, stuck: 0 };
-      for (const e of blockers) kinds[kindOf(e)]++;
       setUnpicked(new Set(blockers.map(recordKey)));
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        // A pick adds a deleted channel, not a channel that a blocker uses.
-        description: blockedNextOf(kinds, names.length > 1),
+        description: blockedNextOf(
+          blockers.length,
+          blockers.filter(isPickable).length,
+          plural,
+        ),
       });
       return;
     }

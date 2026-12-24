@@ -5415,7 +5415,6 @@ describe("Kafka read form", () => {
       );
       await deploy(container, draft.key);
       const read = await retrieveChannel(sent.key);
-      expect([read.isIndex, read.index]).toEqual([false, 0]);
       fireEvent.click(await screen.findByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0].time).toBeUndefined(),

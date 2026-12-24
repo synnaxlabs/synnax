@@ -1104,10 +1104,6 @@ describe("Read", () => {
     );
     await deploy(container, draft.key);
     const read = await retrieveChannel(sent.key);
-    expect([read.isIndex, read.index]).toEqual([false, 0]);
-    const reads = await retrieveReads(httpServer.key);
-    const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);

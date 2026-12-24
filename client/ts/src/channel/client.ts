@@ -110,16 +110,6 @@ export class Channel {
    * This property is mostly for internal use.
    */
   readonly leaseholder: number;
-  /**
-   * The key of the index channel that holds the times of the channel. An earlier
-   * release made such channels. It is 0 for a channel that this release makes.
-   */
-  readonly index: Key;
-  /**
-   * Whether an earlier release made the channel as an index channel. It is false for a
-   * channel that this release makes.
-   */
-  readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
   readonly builtin: boolean;
   /**
@@ -159,8 +149,6 @@ export class Channel {
     name,
     leaseholder = 0,
     key = 0,
-    isIndex = false,
-    index = 0,
     builtin = false,
     virtual = false,
     frameClient,
@@ -181,8 +169,6 @@ export class Channel {
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
-    this.index = zod.parse(keyZ, index, { label: "channel index" });
-    this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
     this.calculated = calculated;
@@ -215,8 +201,6 @@ export class Channel {
         name: this.name,
         dataType: this.dataType.valueOf(),
         leaseholder: this.leaseholder,
-        index: this.index,
-        isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
         calculated: this.calculated,
@@ -526,8 +510,7 @@ export class Client extends query.Retriever<
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
-   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have,
-   * such as `isIndex` or `index`.
+   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have.
    *
    * @example
    * ```typescript

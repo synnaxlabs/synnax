@@ -297,9 +297,6 @@ describe("impact dialog", () => {
       await openDelete(client, [ch]);
       const choice = await findChoiceOf(task.name);
       expect(choice).toHaveAccessibleName(`${task.name} ${BLOCKS}`);
-      expect(
-        screen.queryByRole("checkbox", { name: `${task.name} Delete too` }),
-      ).toBeNull();
       fireEvent.click(choice);
       await screen.findByRole("option", { name: (n) => n.startsWith(REMOVE) });
       const options = screen
