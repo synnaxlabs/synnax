@@ -216,25 +216,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
-	// The channel limit counts each non-virtual channel, and checkStorage raises the
-	// key counters above each key. Declare takes the built-ins out after the scan. This
-	// is the only walk of the table: no index holds Virtual.
-	var channels []Channel
-	if err = gorp.BindValues(s.table.NewRetrieve(), &channels).
-		Exec(ctx, cfg.DB); !ok(
-		err,
-		nil,
-	) {
+	keys, err := s.loadKeys(ctx)
+	if !ok(err, nil) {
 		return nil, err
 	}
-	keys := KeysFromChannels(channels)
-	nonVirtual := make(Keys, 0, len(keys))
-	for i, c := range channels {
-		if !c.Virtual {
-			nonVirtual = append(nonVirtual, keys[i])
-		}
-	}
-	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.
 	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
@@ -254,6 +239,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
+}
+
+// loadKeys returns the key of each stored channel, and adds the non-virtual ones to the
+// external non-virtual set.
+func (s *Service) loadKeys(ctx context.Context) (Keys, error) {
+	// The channel limit counts each non-virtual channel, and checkStorage raises the
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
+	var channels []Channel
+	if err := gorp.BindValues(s.table.NewRetrieve(), &channels).
+		Exec(ctx, s.db); err != nil {
+		return nil, err
+	}
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	return keys, nil
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.

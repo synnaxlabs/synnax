@@ -337,8 +337,27 @@ func (s *Service) planHeals(
 			h.entries = append(h.entries, e)
 		}
 	}
+	if h.kept, err = s.countKept(h.heals, listed, allowed); err != nil {
+		return healing{}, err
+	}
+	deleted, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
+	if err != nil {
+		return healing{}, err
+	}
+	h.entries = append(h.entries, deleted...)
+	slices.SortFunc(h.entries, impact.CompareEntries)
+	return h, nil
+}
+
+// countKept returns the count of the records that heals keep, less those in listed and
+// those that allowed does not accept. A nil allowed accepts each record.
+func (s *Service) countKept(
+	heals []channel.Heal,
+	listed set.Set[resource.ID],
+	allowed func(resource.ID) (bool, error),
+) (uint32, error) {
 	kept := make(set.Set[resource.ID])
-	for _, heal := range h.heals {
+	for _, heal := range heals {
 		for _, holder := range heal.Kept {
 			record := s.cfg.RecordOf(holder)
 			if listed.Contains(record) || kept.Contains(record) {
@@ -347,7 +366,7 @@ func (s *Service) planHeals(
 			if allowed != nil {
 				ok, err := allowed(record)
 				if err != nil {
-					return healing{}, err
+					return 0, err
 				}
 				if !ok {
 					continue
@@ -356,14 +375,7 @@ func (s *Service) planHeals(
 			kept.Add(record)
 		}
 	}
-	h.kept = uint32(len(kept))
-	deleted, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
-	if err != nil {
-		return healing{}, err
-	}
-	h.entries = append(h.entries, deleted...)
-	slices.SortFunc(h.entries, impact.CompareEntries)
-	return h, nil
+	return uint32(len(kept)), nil
 }
 
 // apply heals each channel of h in the transaction of w, and leaves on the deleted

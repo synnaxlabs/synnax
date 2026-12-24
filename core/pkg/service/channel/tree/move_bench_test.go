@@ -85,17 +85,7 @@ func openMoveBench(b *testing.B) moveBench {
 		b.Fatalf("failed to open the channels: %v", err)
 	}
 	services = append(services, m.channels)
-	if m.bindings, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
-		DB:   db,
-		Name: "binding",
-		References: []gorp.Reference[string, *binding]{
-			channelReference(func(b *binding) []*channel.Key {
-				return []*channel.Key{&b.Channel}
-			}),
-		},
-	}); err != nil {
-		b.Fatalf("failed to open the bindings: %v", err)
-	}
+	m.bindings = openBindings(b, db)
 	services = append(services, m.bindings)
 	if err = m.channels.Heal(ctx); err != nil {
 		b.Fatalf("failed to start healing: %v", err)
@@ -110,6 +100,24 @@ func openMoveBench(b *testing.B) moveBench {
 		b.Fatalf("failed to open the tree: %v", err)
 	}
 	return m
+}
+
+// openBindings opens the table of the bindings in db. The caller closes it.
+func openBindings(b *testing.B, db *gorp.DB) *gorp.Table[string, *binding] {
+	b.Helper()
+	bindings, err := gorp.OpenTable(b.Context(), gorp.TableConfig[string, *binding]{
+		DB:   db,
+		Name: "binding",
+		References: []gorp.Reference[string, *binding]{
+			channelReference(func(b *binding) []*channel.Key {
+				return []*channel.Key{&b.Channel}
+			}),
+		},
+	})
+	if err != nil {
+		b.Fatalf("failed to open the bindings: %v", err)
+	}
+	return bindings
 }
 
 // folder creates a channel folder.

@@ -786,13 +786,19 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels))
 	}
+	w.recordCreated(externalCreatedKeys, slices.ContainsFunc(toCreate, recordsClock))
+	return nil
+}
+
+// recordCreated keeps keys in the external non-virtual set when the transaction
+// commits. When madeIndex is true, it then gives storage the recorded clocks.
+func (w Writer) recordCreated(keys Keys, madeIndex bool) {
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Insert(externalCreatedKeys...)
+		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
-	madeIndex := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
 			if madeIndex {
@@ -801,10 +807,9 @@ func (w Writer) allocateAndWrite(
 			return
 		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
+		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 	})
-	return nil
 }
 
 // validateStored refuses a channel of toCreate that has storage and the wrong shape for
