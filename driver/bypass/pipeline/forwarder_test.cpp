@@ -6279,6 +6279,32 @@ protected:
         return header;
     }
 
+    /// @brief stores in the spool a backlog that the Core does not hold, and damages
+    /// the frame at 20 at the first open of a writer that only persists.
+    /// @returns the header and the path of the segment.
+    [[nodiscard]] std::pair<spool::Header, std::filesystem::path> spool_damaged() {
+        auto header = three_groups();
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto t: {10, 20, 30, 40})
+            EXPECT_NIL(writer->write(frame_at(t)));
+        EXPECT_NIL(writer->close());
+        const auto key = this->spool->segments().front();
+        const auto path = this->dir / (std::to_string(key) + ".seg");
+        this->server->on_open = [path, done = false]() mutable {
+            if (!std::exchange(done, true)) damage(path);
+        };
+        return {header, path};
+    }
+
+    /// @brief damages the middle of the segment at path, which is before its last
+    /// frame, so the segment still opens.
+    static void damage(const std::filesystem::path &path) {
+        const auto middle = std::filesystem::file_size(path) / 2;
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(static_cast<std::streamoff>(middle));
+        file.write("bad!", 4);
+    }
+
     [[nodiscard]] std::unique_ptr<Forwarder>
     open(const spool::Header &header, const std::shared_ptr<Budget> &budget = nullptr) {
         ForwarderConfig config{
@@ -6563,12 +6589,7 @@ TEST_F(ForwarderMissingTest, SetsAsideASegmentThatItCannotReadAgain) {
     const auto key = this->spool->segments().front();
     const auto path = this->dir / (std::to_string(key) + ".seg");
     this->on_read = [path, done = false]() mutable {
-        if (std::exchange(done, true)) return;
-        // Before the last frame, so the segment still opens.
-        const auto middle = std::filesystem::file_size(path) / 2;
-        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-        file.seekp(static_cast<std::streamoff>(middle));
-        file.write("bad!", 4);
+        if (!std::exchange(done, true)) damage(path);
     };
     const auto forwarder = this->open(header);
     ASSERT_TRUE(this->drained());
@@ -6577,6 +6598,37 @@ TEST_F(ForwarderMissingTest, SetsAsideASegmentThatItCannotReadAgain) {
     ASSERT_EQ(this->server->taken(1), Times{});
     ASSERT_EQ(this->server->taken(2), at({10}));
     ASSERT_EQ(this->server->taken(3), at({10}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should commit the frames that it sent before a frame that fails its
+/// checks, before it sets the segment aside.
+TEST_F(ForwarderMissingTest, CommitsTheFramesBeforeAFrameThatItCannotRead) {
+    const auto [header, path] = this->spool_damaged();
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_TRUE(std::filesystem::exists(path.string() + ".bad"));
+    for (const std::uint32_t channel: {1, 2, 3})
+        ASSERT_EQ(this->server->taken(channel), at({10}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should keep a segment with a frame that fails its checks while the Core
+/// refuses the frames before it, and send them once the Core takes them.
+TEST_F(ForwarderMissingTest, KeepsTheFramesBeforeAFrameThatItCannotReadInAHold) {
+    const auto [header, path] = this->spool_damaged();
+    this->server->block(2, always(), x::errors::HELD, true);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->waits_for_hold());
+    ASSERT_FALSE(std::filesystem::exists(path.string() + ".bad"));
+    ASSERT_EQ(this->server->taken(1), Times{});
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_TRUE(std::filesystem::exists(path.string() + ".bad"));
+    for (const std::uint32_t channel: {1, 2, 3})
+        ASSERT_EQ(this->server->taken(channel), at({10}));
     ASSERT_EQ(forwarder->dropped().total(), 0);
 }
 

@@ -2757,7 +2757,13 @@ class Forwarder {
                 const auto before = reader->offset();
                 auto [fr, read_err] = reader->read();
                 if (read_err) {
-                    if (unconfirmed > 0) reader->mark_sent();
+                    if (unconfirmed > 0) {
+                        // No later replay sends the frames of a segment set aside.
+                        if (spool::is_bad(read_err)) {
+                            if (const auto c_err = confirm(before)) return c_err;
+                        } else
+                            reader->mark_sent();
+                    }
                     reader.reset();
                     const auto un_err = this->unreadable(key, read_err);
                     if (un_err.matches(SPILL_SHARED)) run.keys.pop_front();
