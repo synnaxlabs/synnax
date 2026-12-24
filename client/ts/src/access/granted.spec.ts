@@ -89,7 +89,6 @@ describe("Granted", () => {
     const stop = userClient.access.granted
       .watch(other, RETRIEVE_RANGES)
       .onChange(handler);
-    await waitForStreamLive(userClient.connection);
     const { role } = await userClient.users.current.retrieve();
     const grant = await client.access.policies.create({
       role,
