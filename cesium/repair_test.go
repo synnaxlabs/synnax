@@ -3818,20 +3818,30 @@ var _ = Describe("Repair", func() {
 		It("Should not place it when it is of older stamps and in a new segment", func(
 			ctx SpecContext,
 		) {
-			// The sample at 100 seconds fills the first segment of data.
+			// The sample at 100 seconds fills the first segment of data. One writer of
+			// data then writes 12 and 102 seconds, so its commit after the gap names
+			// the segment that it made in the gap.
 			capped = append(capped, cesium.WithFileSizeCap(24))
+			source := GenerateChannelKey()
 			session(ctx, func(db *cesium.DB) {
-				commitEach(ctx, db, keys[:1], stretch(10, 4))
+				both := []cesium.ChannelKey{idx, source}
+				commitEach(ctx, db, both, stretch(10, 4))
 				commitEach(ctx, db, keys[1:], stretch(10, 2))
 				w := live(ctx, db, later, idx)
 				step(ctx, w, keys[:1], later)
 				commitEach(ctx, db, keys[1:], []telem.TimeStamp{later})
 				step(ctx, w, keys[:1], later+1)
-				commitEach(ctx, db, keys[1:], []telem.TimeStamp{12})
-				step(ctx, w, keys[:1], later+2)
 				Expect(w.Close(ctx)).To(Succeed())
-				commitEach(ctx, db, keys[1:], []telem.TimeStamp{later + 2})
-			})
+				timeOf := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  dataTypes,
+					Groups: []cesium.Group{{TimeOf: source, Keys: keys[1:]}},
+					Start:  12 * telem.SecondTS,
+				}))
+				step(ctx, timeOf, keys, 12)
+				commitEach(ctx, db, both, []telem.TimeStamp{later + 2})
+				step(ctx, timeOf, keys, later+2)
+				Expect(timeOf.Close(ctx)).To(Succeed())
+			}, source)
 			breakBetween(4, 5)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))

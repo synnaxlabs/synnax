@@ -21,11 +21,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
@@ -75,18 +73,10 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = channeltestutil.OpenGroups(ctx, node.DB)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
+		groups = env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
@@ -722,9 +712,23 @@ var _ = Describe("Cutover", func() {
 			Expect(ok).To(BeTrue())
 			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
 			Expect(ok).To(BeTrue())
-			// The 0.62.1 Core took these keys from its key counter, so creating enough
-			// channels here gives each of them a channel.
-			other := createChannels(ctx, 16)[0]
+			inTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+				for _, key := range []channel.Key{
+					in.Channel, out.CmdChannel, out.StateChannel,
+				} {
+					if err := w.Set(ctx, &channel.Channel{
+						RawKey:   key,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
+						Virtual:  true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			other := createChannels(ctx, 1)[0]
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
 				Count(ctx, node.DB)).To(Equal(3))

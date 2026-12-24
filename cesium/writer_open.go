@@ -30,11 +30,12 @@ import (
 // clock, and each frame that holds a series of the group holds its stamps under that
 // key.
 //
-// A group with TimeOf writes sample k of each key at the stamp of sample k of the
-// source from Start, on the clock of the source at that sample. When the source moves
-// to another clock, or its alignment does not go on, the commit splits there, and each
-// key starts a new segment on the new clock. Writer.Clocks returns the clock of the
-// source at Start, and each series that a write returns names the clock of its samples.
+// A group with TimeOf writes each sample at the stored sample of the source with the
+// same time. Each frame holds those times under the key that Writer.Clocks returns: the
+// clock of the source at Start, also after the source moved to another clock. The times
+// of a frame go forward and may leave out samples of the source. When the samples move
+// to another clock, the commit splits there, and each key starts a new segment on the
+// new clock. Each series that a write returns names the clock of its samples.
 type Group struct {
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
@@ -67,27 +68,18 @@ type Group struct {
 	Adaptive bool
 }
 
-// ErrNoSampleAtStart is the error of an open, a Commit, a Sync, or a Close of a writer
-// whose group has TimeOf, when its start is not a sample of the source and no open
-// writer of the source can still write one there, or when the source writes its sample
-// at start on another clock than the one that the writer waits on.
+// ErrNoSampleAtStart is the error of an open of a writer whose group has TimeOf, when
+// the source holds no stored sample at its start.
 var ErrNoSampleAtStart = errors.Wrap(
 	validate.ErrValidation,
 	"start is not a sample of the source",
 )
 
-// errSourceDeleted is the error of each Commit and Close of a writer whose group has
-// TimeOf, after a delete of the source. Earlier commits keep their samples.
-var errSourceDeleted = errors.Wrap(
-	channel.ErrNotFound,
-	"the source of the group was deleted",
-)
-
-// errTimeOfHandoff is the error of a Takeover that would move a key into or out of a
+// errTimeOfTakeover is the error of a Takeover that would move a key into or out of a
 // group that has TimeOf. The Takeover moves nothing.
-var errTimeOfHandoff = errors.Wrap(
+var errTimeOfTakeover = errors.Wrap(
 	errors.ErrUnsupported,
-	"a handoff moves no key into or out of a group with a source",
+	"a takeover moves no key into or out of a group with a source",
 )
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
@@ -111,7 +103,8 @@ type WriterConfig struct {
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
 	// Clock is the key of the clock that times every channel of the writer. Only specs
-	// use it, to store samples as an older release did: other callers use Groups.
+	// use it, to store samples as an older release did, and CopyUnusedStamps, whose
+	// channel is its own clock: other callers use Groups.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key
@@ -147,19 +140,14 @@ type WriterConfig struct {
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. It takes
-	// no claim, so it opens beside a writer of the same channels and at any start. A
-	// writer of channels without their clock commits even when the clock holds no stamp
-	// for its last sample: Commit then returns the end of the last commit.
+	// no claim, so it opens beside a writer of the same channels and at any start.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
 	// Streamed is for a caller that streams the frames that Write returns. A writer of
-	// channels without their clock then also returns, after the series of each run of
-	// samples that it places on the stored stamps of the clock, the stamps of that run
-	// as a series of the clock at the same alignment. The series holds the stamps of
-	// the samples of the run before the first one that the clock has not committed, and
-	// Write returns none when that is the first sample. Each data series of the run
-	// then names the clock.
+	// channels without their clock then also returns, after the series of the samples
+	// that lie on stamps of a clock that follow each other, those stamps as a series of
+	// the clock at the same alignment.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Streamed bool

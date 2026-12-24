@@ -317,7 +317,7 @@ jobs:
       # copy in the temporary directory, which the runner empties after the job.
       - name: Install Claude Code
         run: |
-          cp -R .github/agents/cli "$RUNNER_TEMP/claude"
+          cp -R infra/agent-cli "$RUNNER_TEMP/claude"
           pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/claude"
           echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
 

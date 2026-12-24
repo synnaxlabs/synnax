@@ -110,6 +110,16 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// ImportRetired returns the index channels of v0.62 that the texts of an Arc of a
+	// v0.62 file can still name, for its import.
+	//
+	// [OPTIONAL] - Defaults to nil, which moves no Arc off an index channel.
+	ImportRetired func(
+		ctx context.Context,
+		tx gorp.Tx,
+		a Arc,
+		opts imex.ImportOptions,
+	) (RetiredIndexes, error)
 	// TextSweepQuiescence is how long an Arc's text must go unedited before its
 	// tombstoned characters become eligible to be reclaimed.
 	//
@@ -166,6 +176,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.ImportRetired = override.Nil(c.ImportRetired, other.ImportRetired)
 	c.TextSweepQuiescence = override.Numeric(
 		c.TextSweepQuiescence,
 		other.TextSweepQuiescence,
@@ -253,7 +264,11 @@ func (s *Service) checkedRoot(
 	lookups *resolver.Lookups,
 	keys []channel.Key,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
-	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	channels := readOnlyTimes{
+		Resolver:     resolver.NewChecked(s.cfg.Channel, snap, lookups),
+		calculations: s.cfg.Calculation,
+		snap:         snap,
+	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
 		s.cfg.Channel,
@@ -561,9 +576,11 @@ func (s *Service) newReadAccess(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *readAccess {
 	a := &readAccess{read: allowed}
-	a.channels = resolver.NewConsistent(
-		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
-	)
+	a.channels = resolver.NewConsistent(readOnlyTimes{
+		Resolver:     resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
+		calculations: s.cfg.Calculation,
+		snap:         s.cfg.DB,
+	})
 	return a
 }
 

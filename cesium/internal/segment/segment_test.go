@@ -227,7 +227,8 @@ var _ = Describe("Segment", func() {
 						length, tail := w.Commit()
 						Expect(w.Write(pattern(segment.BlockSize))).To(Succeed())
 						w.PutBack()
-						Expect(w.Len()).To(Equal(int64(length)))
+						pending, _ := w.Pending()
+						Expect(pending).To(Equal(length))
 						Expect(w.Write(data[20:])).To(Succeed())
 						again, againTail := w.Commit()
 						Expect(again).To(Equal(uint32(len(data))))
@@ -344,7 +345,8 @@ var _ = Describe("Segment", func() {
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring("ends inside a sample")),
 						))
-						Expect(w.Len()).To(Equal(starts[1]))
+						pending, _ := w.Pending()
+						Expect(int64(pending)).To(Equal(starts[1]))
 						Expect(w.Write(stream[starts[1]:])).To(Succeed())
 						Expect(h.Close()).To(Succeed())
 						expectVariableTrailers(fileBytes(), stream, starts)
@@ -418,7 +420,8 @@ var _ = Describe("Segment", func() {
 			Expect(w.Write(chunk)).To(Succeed())
 		}
 		Expect(w.Write(chunk[:1<<20-1])).To(Succeed())
-		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		pending, _ := w.Pending()
+		Expect(pending).To(BeEquivalentTo(limit - 1))
 		Expect(w.Write(chunk[:2])).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
@@ -426,7 +429,8 @@ var _ = Describe("Segment", func() {
 					"3145728",
 			)),
 		))
-		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		pending, _ = w.Pending()
+		Expect(pending).To(BeEquivalentTo(limit - 1))
 		Expect(w.Write(chunk[:1])).To(Succeed())
 		length, _ := w.Commit()
 		Expect(length).To(Equal(uint32(limit)))

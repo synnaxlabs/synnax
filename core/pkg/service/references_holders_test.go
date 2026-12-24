@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -104,7 +103,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
-		never := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+		never := ch.Key() + 1000
 		t := valueTable(ch.Key(), never)
 		env := imex.Envelope{
 			Version: tableversions.Latest,

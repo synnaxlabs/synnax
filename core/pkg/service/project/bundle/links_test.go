@@ -366,7 +366,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 				}
 				return true
 			}
-			b := MustSucceed(svc.Decode(ctx, files, "Remade.zip", readable))
+			b := MustSucceed(svc.Decode(ctx, files, "Remade.zip", readable, nil))
 			Eventually(renamed).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 			Expect(importDecoded(ctx, b)).To(Equal([]channel.Key{oldFirst, oldSecond}))
 		},
@@ -385,7 +385,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 			decoded := make(chan result, 1)
 			go func() {
 				defer GinkgoRecover()
-				b, err := svc.Decode(ctx, files, "Remade.zip", readAll)
+				b, err := svc.Decode(ctx, files, "Remade.zip", readAll, nil)
 				decoded <- result{b, err}
 			}()
 			Consistently(decoded).WithTimeout(100 * time.Millisecond).

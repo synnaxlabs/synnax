@@ -334,7 +334,7 @@ describe("Read", () => {
     );
   });
 
-  it("should create data channels with no index, update the device, and save the task", async () => {
+  it("should create data channels, update the device, and save the task", async () => {
     const dev = await createLabJackDevice(client);
     const namedChannel = uniqueName("lj_named");
     const draft = await createDraft(
@@ -368,7 +368,6 @@ describe("Read", () => {
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
-    expect([aiChannel.index, diChannel.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

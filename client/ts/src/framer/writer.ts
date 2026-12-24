@@ -69,7 +69,7 @@ const baseWriterConfigZ = z.object({
    * start sets where the time range that the writer claims begins. The claim keeps late
    * data and deletes of other callers out. With no start, the writer claims no time
    * until its first write, in every mode. A writer opened with timeOf needs a start,
-   * and it must be a stamp of that channel.
+   * and it must be a stored stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
@@ -132,8 +132,9 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
-   * timeOf names a stored channel whose stamps the samples take, in order, from start.
-   * Use it to add data to times that are already stored.
+   * timeOf names a stored channel whose stamps the samples take. Use it to add data to
+   * times that are already stored. Each write holds `time`, and the Core refuses a
+   * write with a time at which that channel has no stored sample.
    */
   timeOf: channel.lookupZ.optional(),
 });
@@ -318,7 +319,7 @@ export class Writer {
    * these rules:
    *
    *    1. A write of stored channels holds `time`, unless the writer opened with
-   *       arrivalTimed or timeOf. Then no write holds it.
+   *       arrivalTimed. Then no write holds it.
    *    2. `time` and each channel have the same number of samples.
    *    3. The values of `time` increase from sample to sample and from write to write.
    *

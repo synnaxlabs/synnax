@@ -407,7 +407,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS

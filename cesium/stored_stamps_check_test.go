@@ -30,7 +30,6 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // clockSyncFS fails each Sync of a segment file under dir with EIO while failing holds.
@@ -219,30 +218,25 @@ var _ = Describe("Check: data written against stored stamps", func() {
 				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			),
 		}))
-		fr, _ := MustSucceed2(w.Write(ctx, frame(1), nil))
-		Expect(fr.Get(data).Series[0].Alignment.DomainIndex()).
-			To(BeNumerically(">=", telem.LeadingDomain))
-		Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("does not exist in the index")),
-		))
-		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		Expect(w.Write(ctx, frame(1), nil)).Error().
+			To(MatchError(index.ErrDiscontinuous))
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(read(ctx, data, telem.TimeRangeMax).Series).To(BeEmpty())
 	})
 
-	It("Should store a commit of more samples than the stored stamps after its start "+
-		"as far as the stamps go, and count the rest in the error of the close",
+	It("Should refuse a write of more samples than the stored stamps after its start, "+
+		"and store the next one that fits from the same stamp",
 		func(ctx SpecContext) {
 			w := writer(ctx, 22)
-			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2, 3), nil))
+			Expect(w.Write(ctx, frame(1, 2, 3), nil)).Error().
+				To(MatchError(index.ErrDiscontinuous))
+			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2), nil))
 			series := fr.Get(data).Series
-			Expect(series).ToNot(BeEmpty())
+			Expect(series).To(HaveLen(1))
 			Expect(series[0].Alignment).
 				To(Equal(telem.NewAlignment(second.DomainIndex(), 2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(23*telem.SecondTS + 1))
-			err := w.Close(ctx)
-			Expect(err).To(MatchError(index.ErrDiscontinuous))
-			Expect(droppedCounts(err)).To(Equal(map[cesium.ChannelKey]int{data: 1}))
+			Expect(w.Close(ctx)).To(Succeed())
 			values := make([]int64, 0, 2)
 			for _, s := range read(ctx, data, telem.TimeRangeMax).Series {
 				values = append(values, s.Unmarshal[int64]()...)
