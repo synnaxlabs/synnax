@@ -128,17 +128,20 @@ func indexFactKey(key Key) []byte { return []byte(v3.IndexFactKVPrefix + key.Str
 func stagedIndexFact(
 	snap gorp.Snapshot,
 	key Key,
-) (fact v3.StagedIndexFact, err error) {
+) (v3.StagedIndexFact, error) {
 	b, closer, err := snap.Get(indexFactKey(key))
 	if errors.Is(err, query.ErrNotFound) {
-		return fact, nil
+		return v3.StagedIndexFact{}, nil
 	}
 	if err != nil {
-		return fact, err
+		return v3.StagedIndexFact{}, err
 	}
-	defer func() { err = errors.Combine(err, closer.Close()) }()
+	var fact v3.StagedIndexFact
 	err = json.Unmarshal(b, &fact)
-	return fact, err
+	if err = errors.Combine(err, closer.Close()); err != nil {
+		return v3.StagedIndexFact{}, err
+	}
+	return fact, nil
 }
 
 // stagedIndexFacts returns the facts that the migration chain staged and no migration

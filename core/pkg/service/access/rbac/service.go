@@ -328,7 +328,10 @@ func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
 // Rights returns the rights of subject. It reads the policies once.
 func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, error) {
 	policies, err := e.Policies(ctx, subject)
-	return Rights{subject: subject, policies: policies}, err
+	if err != nil {
+		return Rights{}, err
+	}
+	return Rights{subject: subject, policies: policies}, nil
 }
 
 // Enforcer decides access from the policies of a subject's role. A subject can always

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -35,6 +36,7 @@ import (
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -45,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -145,7 +148,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		return MustOpenContext(layer.Open(ctx, n, cfgs...))
 	}
 	// putInFolder moves ai_0 and ai_1 to the folder stand.
-	putInFolder := func(ctx context.Context, l *service.Layer) {
+	putInFolder := func(
+		ctx context.Context, l *service.Layer, keys ...channel.Key,
+	) {
 		GinkgoHelper()
 		folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -153,7 +158,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				return err
 			}
 			return l.Channel.NewWriter(tx).
-				SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
+				SetGroup(ctx, &folder.Key, keys...)
 		})).To(Succeed())
 	}
 
@@ -381,6 +386,16 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			}),
 		)
 
+		graphFile := func(g graph.Graph) string {
+			GinkgoHelper()
+			return string(MustSucceed(json.Marshal(map[string]any{
+				"version": before,
+				"type":    "arc-automation",
+				"name":    "pump",
+				"source":  arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
+			})))
+		}
+
 		DescribeTable("Should plan the move of its link and write nothing", func(
 			ctx SpecContext,
 			build func() graph.Graph,
@@ -389,19 +404,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		) {
 			l := upgrade(ctx)
 			channels := names(ctx, l)
-			file := MustSucceed(json.Marshal(map[string]any{
-				"version": before,
-				"type":    "arc-automation",
-				"name":    "pump",
-				"source":  arcv4.Source{Variant: arcv4.GraphSource{Graph: build()}},
-			}))
+			file := graphFile(build())
 			plan := MustSucceed(session.PlanImport(
 				ctx,
 				l.ImEx,
 				l.Channel,
 				n.DB,
 				session.File{
-					Text: string(file),
+					Text: file,
 					Options: imex.ImportOptions{
 						Filename: "pump.json",
 						Allows:   allows,
@@ -428,7 +438,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		},
 			Entry("for a read", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", ai0))
-			}, impact.EffectRetarget, "ai_1"),
+			}, impact.EffectRetarget, ""),
+			Entry("for a read with one data channel that the importer may see",
+				func() graph.Graph {
+					allows = func(_ access.Action, id resource.ID) bool {
+						return id != channel.ResourceID(ai1.Key())
+					}
+					return connect(node("on", daqTime), node("write", ai0))
+				}, impact.EffectRetarget, "ai_0"),
 			Entry("for marks", func() graph.Graph {
 				return connect(node("on", ai0), node("write", daqTime))
 			}, impact.EffectRetarget, "daq_time_extra"),
@@ -439,6 +456,104 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 					}
 					return connect(node("on", ai0), node("write", daqTime))
 				}, impact.EffectDrop, ""),
+		)
+
+		// The source of the times is the data channel with the newest sample.
+		DescribeTable(
+			"Should apply its plan after a new sample on the other channel",
+			func(
+				ctx SpecContext,
+				file func(SpecContext, *service.Layer) (string, resource.ID),
+			) {
+				l := upgrade(ctx)
+				sample := func(key channel.Key, at telem.TimeStamp) {
+					GinkgoHelper()
+					w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{key},
+						Start:          at * telem.SecondTS,
+						ControlSubject: control.Subject{Name: "person"},
+					}))
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks()[key], key},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(at),
+							telem.NewSeriesV[float32](1),
+						},
+					))).To(BeTrue())
+					MustSucceed2(w.Commit())
+					Expect(w.Close()).To(Succeed())
+				}
+				text, parent := file(ctx, l)
+				f := session.File{
+					Text: text,
+					Options: imex.ImportOptions{
+						Filename:    "pump.json",
+						Parent:      parent,
+						Allows:      allows,
+						Retrievable: func(resource.ID) bool { return true },
+					},
+				}
+				sample(ai1.Key(), 10)
+				plan := MustSucceed(session.PlanImport(
+					ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
+				))
+				Expect(plan.Entries).To(ContainElement(SatisfyAll(
+					HaveField("Record", channel.ResourceID(daqTime.Key())),
+					HaveField("Effect", impact.EffectRetarget),
+				)))
+				sample(ai0.Key(), 20)
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := session.ApplyImport(
+						ctx,
+						l.ImEx,
+						l.Channel,
+						tx,
+						f,
+						impact.ApplyOptions{Token: plan.Token},
+					)
+					return err
+				})).To(Succeed())
+			},
+			Entry(
+				"for a read",
+				func(SpecContext, *service.Layer) (string, resource.ID) {
+					return graphFile(connect(node("on", daqTime), node("write", ai0))),
+						resource.ID{}
+				},
+			),
+			Entry("for marks, with the data in two folders", func(
+				ctx SpecContext, l *service.Layer,
+			) (string, resource.ID) {
+				putInFolder(ctx, l, ai1.Key())
+				return graphFile(connect(node("on", ai0), node("write", daqTime))),
+					resource.ID{}
+			}),
+			Entry("for a log, with the folder of the time channel gone", func(
+				ctx SpecContext, l *service.Layer,
+			) (string, resource.ID) {
+				putInFolder(ctx, l, ai1.Key())
+				Expect(gorp.NewUpdate[channel.Key, *channel.RetiredClock]().
+					Where(gorp.MatchKeys[channel.Key, *channel.RetiredClock](
+						daqTime.Key(),
+					)).
+					Change(func(
+						_ gorp.Context, c *channel.RetiredClock,
+					) *channel.RetiredClock {
+						c.Path = "gone." + c.Path
+						return c
+					}).
+					Exec(ctx, n.DB)).To(Succeed())
+				proj := project.Project{Name: "Stand"}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return l.Project.NewWriter(tx).Create(ctx, &proj)
+				})).To(Succeed())
+				return string(MustSucceed(json.Marshal(map[string]any{
+					"version":  5,
+					"type":     "log",
+					"name":     "times",
+					"channels": []any{map[string]any{"channel": daqTime.Key()}},
+				}))), project.ResourceID(proj.Key)
+			}),
 		)
 
 		It("Should clear a key that no channel had", func(ctx SpecContext) {
@@ -465,7 +580,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		ctx SpecContext,
 	) {
 		l := upgrade(ctx)
-		putInFolder(ctx, l)
+		putInFolder(ctx, l, ai0.Key(), ai1.Key())
 		Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
 			To(Equal("stamp_in -> stand.daq_time_extra"))
 		// A second file finds that channel.
@@ -706,7 +821,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			ctx SpecContext,
 		) {
 			l := upgrade(ctx)
-			putInFolder(ctx, l)
+			putInFolder(ctx, l, ai0.Key(), ai1.Key())
 			Expect(importAs(ctx, l, "stamp_in -> daq_time",
 				map[access.Action][]resource.ID{
 					access.ActionCreate: {anyChannel, anyStatus},
@@ -723,7 +838,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				rights map[access.Action][]resource.ID,
 			) {
 				l := upgrade(ctx)
-				putInFolder(ctx, l)
+				putInFolder(ctx, l, ai0.Key(), ai1.Key())
 				channels := names(ctx, l)
 				Expect(importAs(ctx, l, "stamp_in -> daq_time", rights)).
 					To(Equal("stamp_in -> daq_time"))

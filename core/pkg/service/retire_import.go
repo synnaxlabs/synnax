@@ -375,9 +375,10 @@ func (i indexImport) plan(
 		}, nil
 	}
 	p := importPlan{source: source}
-	// A folder that is gone leaves the channel beside its source.
+	// A folder that is gone leaves the channel beside the first user. The source can
+	// change with a new sample, and the plan of the import holds this path.
 	for _, at := range []string{
-		clock.Path, sibling(source.Path, indexChannel(clock).Name),
+		clock.Path, sibling(ch.Users[0].Path, indexChannel(clock).Name),
 	} {
 		if p.place, ok, err = i.channels.VacantPlace(ctx, snap, at); err != nil {
 			return importPlan{}, err
