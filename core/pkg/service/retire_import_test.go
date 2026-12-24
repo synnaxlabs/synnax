@@ -534,6 +534,27 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(warnings(ctx)).To(BeEmpty())
 	})
 
+	DescribeTable("Should move the command channel of a task that writes to a device",
+		func(ctx SpecContext, name, command string) {
+			text := string(MustSucceed(os.ReadFile(filepath.Join(
+				"task", "testdata", "released", "v0.59.2", name+".json",
+			))))
+			Expect(strings.Count(text, command)).To(Equal(1))
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(strings.Replace(
+				text, command, channels["feed_time"].Key().String(), 1,
+			)), &env)).To(Succeed())
+			id := importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+		Entry("over LabJack", "labjack_write", "7110"),
+		Entry("over Modbus", "modbus_write", "8110"),
+		Entry("over an NI analog output", "ni_analog_write", "2010"),
+		Entry("over an NI digital output", "ni_digital_write", "4010"),
+		Entry("over OPC UA", "opc_write", "6110"),
+	)
+
 	It("Should name no channel and no folder that the person may not retrieve", func(
 		ctx SpecContext,
 	) {
