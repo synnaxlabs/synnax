@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <latch>
 #include <map>
 #include <mutex>
 #include <set>
@@ -3028,6 +3029,9 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileALongOutageReplays) {
 class SlowLinkCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::vector<size_t> commits;
+    std::vector<size_t> live_commits;
+    std::vector<float> values;
+    std::latch opens{1};
 
     class Writer final : public ::driver::pipeline::Writer {
         SlowLinkCore &core;
@@ -3037,18 +3041,22 @@ class SlowLinkCore final : public ::driver::pipeline::WriterFactory {
     public:
         Writer(SlowLinkCore &core, const bool backlog): core(core), backlog(backlog) {}
 
-        x::errors::Error write(const x::telem::Frame &) override {
-            if (!this->backlog) return x::errors::NIL;
-            this->core.clock->advance(SLICE.chrono() / FRAMES_PER_SLICE);
+        x::errors::Error write(const x::telem::Frame &fr) override {
             this->frames++;
+            if (this->backlog)
+                this->core.clock->advance(SLICE.chrono() / FRAMES_PER_SLICE);
+            std::lock_guard lock(this->core.mu);
+            this->core.values.push_back(fr.at<float>(1, 0));
             return x::errors::NIL;
         }
 
         [[nodiscard]] x::errors::Error commit() override {
             this->core.clock->advance(ROUND_TRIP.chrono());
-            if (!this->backlog) return x::errors::NIL;
+            if (!this->backlog && this->core.on_live_commit)
+                this->core.on_live_commit();
             std::lock_guard lock(this->core.mu);
-            this->core.commits.push_back(std::exchange(this->frames, 0));
+            auto &sizes = this->backlog ? this->core.commits : this->core.live_commits;
+            sizes.push_back(std::exchange(this->frames, 0));
             return x::errors::NIL;
         }
 
@@ -3062,10 +3070,28 @@ public:
 
     const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
 
+    /// @brief called while the live writer waits for a commit. Set it before start().
+    std::function<void()> on_live_commit;
+
+    /// @brief lets the writers open.
+    void start() { this->opens.count_down(); }
+
     /// @returns the frames in each commit of the backlog writer, in order.
     std::vector<size_t> committed() {
         std::lock_guard lock(this->mu);
         return this->commits;
+    }
+
+    /// @returns the frames in each commit of the live writer, in order.
+    std::vector<size_t> live_committed() {
+        std::lock_guard lock(this->mu);
+        return this->live_commits;
+    }
+
+    /// @returns the values that both writers wrote, in order.
+    std::vector<float> written() {
+        std::lock_guard lock(this->mu);
+        return this->values;
     }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
@@ -3073,6 +3099,7 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        this->opens.wait();
         this->clock->advance(ROUND_TRIP.chrono());
         return {
             std::make_unique<Writer>(*this, config.mode == synnax::framer::PersistOnly),
@@ -3104,6 +3131,7 @@ TEST_F(ForwarderSpoolTest, FillsEachSliceOfAReplayOnASlowLink) {
         {.channels = {1}},
         core->config(this->spool, fixed_header(header))
     );
+    core->start();
     ASSERT_TRUE(this->awaited(
         [&] { return this->spool->segments().empty(); },
         "this->spool->segments().empty()"
@@ -3129,6 +3157,7 @@ TEST_F(ForwarderSpoolTest, EndsASliceAtTheEndOfASegmentOnASlowLink) {
         {.channels = {1}},
         core->config(this->spool, fixed_header(header))
     );
+    core->start();
     ASSERT_TRUE(this->awaited(
         [&] { return this->spool->segments().empty(); },
         "this->spool->segments().empty()"
@@ -3136,6 +3165,51 @@ TEST_F(ForwarderSpoolTest, EndsASliceAtTheEndOfASegmentOnASlowLink) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(core->committed(), (std::vector<size_t>{3, 3}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send the live frames that queue during a commit of the live writer
+/// before the next slice of a replay, so they wait for one round trip, and send one
+/// slice after them though they commit too.
+TEST_F(ForwarderSpoolTest, SendsTheFramesOfALiveCommitBeforeTheNextSlice) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 4);
+    const auto core = std::make_shared<SlowLinkCore>();
+    auto cfg = core->config(this->spool, fixed_header(header));
+    cfg.commit_frames = 1;
+    Forwarder forwarder(core, {.channels = {1}}, cfg);
+    float live = 10;
+    core->on_live_commit = [&] {
+        if (live < 16) EXPECT_NIL(forwarder.write(stamped(live++)));
+    };
+    ASSERT_NIL(forwarder.write(stamped(live++)));
+    core->start();
+    ASSERT_AWAITED_SAME(core->written().size(), 10);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(
+        core->written(),
+        (std::vector<float>{0, 10, 11, 1, 12, 13, 2, 14, 15, 3})
+    );
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should commit once the commit interval passes only after it sends the
+/// frames that it took from the queue, so none of them waits for the commit.
+TEST_F(ForwarderSpoolTest, CommitsAfterTheFramesItTookFromTheQueue) {
+    const auto core = std::make_shared<SlowLinkCore>();
+    auto cfg = core->config(this->spool, segment_header());
+    cfg.commit_interval = x::telem::TimeSpan(0);
+    Forwarder forwarder(core, {.channels = {1}}, cfg);
+    float live = 0;
+    core->on_live_commit = [&] {
+        while (live < 4)
+            EXPECT_NIL(forwarder.write(stamped(live++)));
+    };
+    ASSERT_NIL(forwarder.write(stamped(live++)));
+    core->start();
+    ASSERT_AWAITED_SAME(core->written().size(), 4);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->live_committed(), (std::vector<size_t>{1, 3}));
+    ASSERT_EQ(core->written(), (std::vector<float>{0, 1, 2, 3}));
 }
 
 /// @brief it should send a live frame that the task read before the live writer
