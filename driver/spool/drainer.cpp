@@ -304,7 +304,6 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .authorities = {DRAIN_AUTHORITY},
             .subject =
                 {
-                    .key = x::uuid::create().to_string(),
                     .name = header.subject.name + " (spool)",
                     .group = header.subject.group,
                 },

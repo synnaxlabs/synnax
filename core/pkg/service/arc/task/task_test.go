@@ -2972,7 +2972,7 @@ var _ = Describe("Task", func() {
 		}
 
 		named := func(name string) control.Subject {
-			return control.Subject{Key: uuid.New().String(), Name: name}
+			return control.Subject{Name: name}
 		}
 
 		// startProgram starts a task that runs raw, and stops it at cleanup.
@@ -3085,7 +3085,8 @@ var _ = Describe("Task", func() {
 					states, err := controlSvc.Retrieve(ctx, ch.Key())
 					g.Expect(err).ToNot(HaveOccurred())
 					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Key).To(Equal(first.String()))
+					g.Expect(states[0].Subject.Source).
+						To(HaveValue(Equal(control.Reference{Type: "task", Key: first.String()})))
 				}).Should(Succeed())
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
@@ -3343,7 +3344,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					100,
 				)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
@@ -3366,7 +3367,7 @@ var _ = Describe("Task", func() {
 				first := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					120,
 				)
 				defer func() { Expect(first.Close()).To(Succeed()) }()
@@ -3429,7 +3430,7 @@ var _ = Describe("Task", func() {
 				second := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 2"},
+					control.Subject{Name: "Schematic 2"},
 					150,
 				)
 				defer func() { Expect(second.Close()).To(Succeed()) }()
@@ -4860,7 +4861,6 @@ var _ = Describe("Task", func() {
 						Start:       click,
 						Authorities: []control.Authority{200},
 						ControlSubject: control.Subject{
-							Key:  "click",
 							Name: "Schematic",
 						},
 					})

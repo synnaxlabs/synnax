@@ -22,7 +22,16 @@ import {
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { array, color, type destructor, errors, id } from "@synnaxlabs/x";
+import {
+  array,
+  color,
+  control as xcontrol,
+  deep,
+  type destructor,
+  errors,
+  id,
+  observe,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -40,7 +49,12 @@ export type Status = z.infer<typeof statusZ>;
 export const controllerStateZ = z.object({
   name: z.string(),
   authority: z.number().default(0),
+  // What the controller commands for, such as a schematic.
+  source: xcontrol.referenceZ.optional(),
   status: statusZ.optional(),
+  // The key of the control subject of the newest writer. It outlives the writer, whose
+  // release can reach the control state later.
+  subjectKey: z.string().optional(),
   needsControlOf: channel.keyZ.array().default([]),
   // Bars the controller from writing or taking control on its own. It gives up any
   // control it holds. An explicit acquire is still honored, so a caller that sets this
@@ -108,6 +122,8 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /** Notifies when {@link holds} can give another answer. */
+  private readonly holdsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
 
@@ -137,6 +153,22 @@ export class Controller
 
   override afterDelete(): void {
     this.release();
+  }
+
+  /**
+   * @returns true when the subject is the writer of this controller. The control state
+   * can name a new writer before the reply to its open brings its key, so while one
+   * opens, any subject with the source of this controller counts.
+   */
+  holds({ key, source }: control.Subject): boolean {
+    if (key === this.state.subjectKey) return true;
+    if (this.acquirePromise == null || source == null) return false;
+    return deep.equal(source, this.state.source);
+  }
+
+  /** Calls the handler when {@link holds} can give another answer. */
+  onHoldsChange(handler: () => void): destructor.Destructor {
+    return this.holdsObs.onChange(handler);
   }
 
   /**
@@ -202,6 +234,7 @@ export class Controller
     } finally {
       this.acquirePromise = undefined;
       this.acquireExplicit = false;
+      this.holdsObs.notify();
     }
   }
 
@@ -244,11 +277,12 @@ export class Controller
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
-        controlSubject: { key: this.key, name: this.state.name, person: true },
+        controlSubject: { name: this.state.name, source: this.state.source },
         authorities: this.state.authority,
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       this.writer = writer;
+      this.setState((p) => ({ ...p, subjectKey: writer.subjectKey }));
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)
@@ -534,7 +568,7 @@ export class AuthoritySource
   private readonly colors: Colors;
   private readonly controller: Controller;
   private readonly retrieve: flux.Retrieve<ListQuery, control.KeyedState[]>;
-  private readonly stopListening: destructor.Destructor;
+  private readonly stopListening: destructor.Destructor[];
   schema = authoritySourceProps;
 
   constructor(
@@ -551,7 +585,8 @@ export class AuthoritySource
       onChange: () => this.observer.notify(),
       onError: (error) => runAsync(error, "Failed to retrieve control state"),
     });
-    this.stopListening = colors.onChange(() => this.observer.notify());
+    const notify = () => this.observer.notify();
+    this.stopListening = [colors.onChange(notify), controller.onHoldsChange(notify)];
   }
 
   async needsControlOf(): Promise<channel.Key[]> {
@@ -576,7 +611,8 @@ export class AuthoritySource
     this.retrieve.update(this.controller.client, { keys: channels });
     const held = new Map(this.retrieve.value?.map((s) => [s.key, s]));
     const holders = channels.map((key) => held.get(key));
-    const mine = (s?: control.KeyedState) => s?.subject.key === this.controller.key;
+    const mine = (s?: control.KeyedState) =>
+      s != null && this.controller.holds(s.subject);
     // The controller shows as the holder only when it holds every channel.
     const state = holders.every(mine)
       ? holders[0]
@@ -598,12 +634,12 @@ export class AuthoritySource
       cstatus.create<typeof authoritySourceDetailsZ>({
         name: this.controller.key,
         key: state.subject.key,
-        variant: state.subject.key === this.controller.key ? "success" : "error",
+        variant: mine(state) ? "success" : "error",
         message: `Controlled by ${state.subject.name}`,
         time,
         details: {
           valid: true,
-          color: this.colors.get(state.subject.key),
+          color: this.colors.get(state.subject),
           authority: state.authority,
         },
       }),
@@ -612,7 +648,7 @@ export class AuthoritySource
 
   override cleanup(): void {
     this.controller.deleteTelem(this);
-    this.stopListening();
+    this.stopListening.forEach((stop) => stop());
     this.retrieve.close();
   }
 }

@@ -18,7 +18,7 @@ import { control } from "@/telem/control/aether";
 
 export interface ControllerProps
   extends
-    Omit<z.input<typeof control.controllerStateZ>, "needsControlOf">,
+    Omit<z.input<typeof control.controllerStateZ>, "needsControlOf" | "subjectKey">,
     PropsWithChildren {
   onStatusChange?: (status: control.Status) => void;
   name: string;
@@ -30,6 +30,8 @@ export interface ContextValue {
   acquire: () => void;
   release: () => void;
   status: control.Status;
+  /** The key of the control subject of the newest writer of the controller. */
+  subjectKey?: string;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -51,12 +53,13 @@ export const Controller = ({
   ...props
 }: ControllerProps): ReactElement => {
   const memoProps = useMemoDeepEqual({ ...props, disabled });
-  const [{ path }, { status, needsControlOf }, setState, methods] = Aether.use({
-    type: control.Controller.TYPE,
-    schema: control.controllerStateZ,
-    initialState: memoProps,
-    methods: control.controllerMethodsZ,
-  });
+  const [{ path }, { status, needsControlOf, subjectKey }, setState, methods] =
+    Aether.use({
+      type: control.Controller.TYPE,
+      schema: control.controllerStateZ,
+      initialState: memoProps,
+      methods: control.controllerMethodsZ,
+    });
   useEffect(() => {
     if (status != null) onStatusChange?.(status);
   }, [status, onStatusChange]);
@@ -71,6 +74,7 @@ export const Controller = ({
     acquire: methods.acquire,
     release: methods.release,
     status: status ?? "released",
+    subjectKey,
   };
   return (
     <Context value={value}>

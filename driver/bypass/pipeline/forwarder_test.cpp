@@ -37,10 +37,14 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/forwarder.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::bypass::pipeline {
 namespace {
+/// @brief what the writer of a task tells about its subject.
+const auto TASK = control::testutil::writer_subject({.key = "task", .name = "task"});
+
 /// @brief the most that a spec waits for an event. It is far above any slow disk or
 /// runner, so only a stall reaches it, and it ends well before the Bazel test timeout.
 constexpr std::chrono::seconds AWAIT_LIMIT{120};
@@ -7337,7 +7341,8 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
     const auto low_warnings = std::make_shared<Warnings>();
     Forwarder high(
         core,
-        {.channels = {1, 2}, .subject = {.key = "high", .name = "high"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
@@ -7345,7 +7350,8 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
     const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         core,
-        {.channels = {1}, .subject = {.key = "low", .name = "low"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.budget = low_budget,
          .warn = record(low_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
@@ -7399,7 +7405,8 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
     const auto low_warnings = std::make_shared<Warnings>();
     Forwarder high(
         server,
-        {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -7407,7 +7414,8 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
     const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         server,
-        {.channels = {1}, .subject = {.key = "low", .name = "low"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.budget = low_budget,
          .warn = record(low_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
@@ -7480,7 +7488,8 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
     const auto high_holds = std::make_shared<std::atomic<bool>>(true);
     Forwarder high(
         core,
-        {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -7488,7 +7497,8 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
     const auto low_budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder low(
         core,
-        {.channels = {1, 2}, .subject = {.key = "low", .name = "low"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.budget = low_budget,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -7561,7 +7571,10 @@ StoppedBeforeOutage stop_before_outage(
     {
         Forwarder high(
             core,
-            {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+            {.channels = {1},
+             .subject = control::testutil::writer_subject(
+                 {.key = "high", .name = "high"}
+             )},
             {.drain_timeout = x::telem::TimeSpan(0),
              .breaker = {.base_interval = x::telem::HOUR},
              .spool = spool,
@@ -7581,7 +7594,7 @@ StoppedBeforeOutage stop_before_outage(
         core,
         synnax::framer::WriterConfig{
             .channels = {1},
-            .subject = {.key = "low", .name = "low"}
+            .subject = control::testutil::writer_subject({.key = "low", .name = "low"})
         },
         low_cfg
     );
@@ -7691,7 +7704,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         core,
-        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1}, .subject = TASK},
         {.warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -7744,7 +7757,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
     auto reads = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         core,
-        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
@@ -7791,7 +7804,7 @@ TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
     auto reads = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         core,
-        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1, 2}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2}),
@@ -7839,7 +7852,7 @@ TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
     const auto held = base + x::telem::MILLISECOND * 15;
     Forwarder forwarder(
         core,
-        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1, 2}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2}),
@@ -7893,7 +7906,7 @@ TEST_F(ForwarderSpoolTest, ReadsTheStoredRangeOfAChannelThatTheFrameHolds) {
     const auto reads = std::make_shared<std::vector<std::vector<std::uint32_t>>>();
     Forwarder forwarder(
         core,
-        {.channels = {2, 1}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {2, 1}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = fixed_header({
@@ -7940,7 +7953,7 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     Forwarder forwarder(
         core,
-        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
@@ -7979,7 +7992,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidTimeGroupsOfARefusedFrame) {
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     Forwarder forwarder(
         core,
-        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1, 2}, .subject = TASK},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
@@ -8014,7 +8027,7 @@ TEST_F(ForwarderSpoolTest, WaitsForAHeldTimeGroupOfARefusedFrame) {
     const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
     Forwarder forwarder(
         core,
-        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1, 2}, .subject = TASK},
         {.budget = budget,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
@@ -8098,14 +8111,16 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
     const auto core = std::make_shared<OrderedCore>();
     Forwarder a(
         core,
-        {.channels = {1, 3}, .subject = {.key = "a", .name = "a"}},
+        {.channels = {1, 3},
+         .subject = control::testutil::writer_subject({.key = "a", .name = "a"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 3})}
     );
     Forwarder b(
         core,
-        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "b", .name = "b"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
@@ -8145,7 +8160,8 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     const auto core = std::make_shared<OrderedCore>();
     Forwarder b(
         core,
-        {.channels = {1}, .subject = {.key = "b", .name = "b"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "b", .name = "b"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8160,7 +8176,8 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     auto written = std::make_shared<std::atomic<bool>>(false);
     Forwarder a(
         core,
-        {.channels = {1, 2}, .subject = {.key = "a", .name = "a"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "a", .name = "a"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = [written, header = header_of({1, 2})] {
@@ -8193,7 +8210,8 @@ TEST_F(ForwarderSpoolTest, EndsTheFirstOpenWhileItWaitsForTheMarksOfAnother) {
     const auto core = std::make_shared<OrderedCore>();
     Forwarder a(
         core,
-        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "a", .name = "a"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8208,7 +8226,8 @@ TEST_F(ForwarderSpoolTest, EndsTheFirstOpenWhileItWaitsForTheMarksOfAnother) {
     core->down = false;
     Forwarder b(
         core,
-        {.channels = {1}, .subject = {.key = "b", .name = "b"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "b", .name = "b"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8232,14 +8251,16 @@ TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
     const auto core = std::make_shared<OrderedCore>();
     Forwarder a(
         core,
-        {.channels = {1, 2}, .subject = {.key = "a", .name = "a"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "a", .name = "a"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
     );
     Forwarder b(
         core,
-        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "b", .name = "b"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
@@ -8289,7 +8310,8 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
     core->down = false;
     Forwarder open(
         core,
-        {.channels = {1}, .subject = {.key = "open", .name = "open"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "open", .name = "open"})},
         {.spool = this->spool, .segment_header = header_of({1})}
     );
     ASSERT_NIL(open.opened());
@@ -8302,7 +8324,10 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
         const auto unreachable = std::make_shared<OrderedCore>();
         Forwarder stopped(
             unreachable,
-            {.channels = {1}, .subject = {.key = "stopped", .name = "stopped"}},
+            {.channels = {1},
+             .subject = control::testutil::writer_subject(
+                 {.key = "stopped", .name = "stopped"}
+             )},
             {.drain_timeout = x::telem::TimeSpan(0),
              .breaker = {.base_interval = x::telem::HOUR},
              .spool = this->spool,
@@ -8576,7 +8601,8 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLack
     );
     Forwarder b(
         server,
-        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.channels = {1, 2},
+         .subject = control::testutil::writer_subject({.key = "b", .name = "b"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
@@ -8585,7 +8611,8 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLack
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     Forwarder a(
         factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
-        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "a", .name = "a"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8622,7 +8649,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
         core,
         {.channels = {1},
          .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
@@ -8634,7 +8661,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
         core,
         {.channels = {1},
          .authorities = {0},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8680,7 +8707,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
         core,
         {.channels = {1},
          .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
@@ -8692,7 +8719,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
         core,
         {.channels = {1},
          .authorities = {0},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.warn = record(high_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -8966,7 +8993,7 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
         core,
         {.channels = {1},
          .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8975,7 +9002,7 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
         core,
         {.channels = {1},
          .authorities = {0},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.warn = record(high_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -9014,7 +9041,7 @@ TEST_F(ForwarderSpoolTest, ShowsALiveFrameThatTheCoreRefused) {
         core,
         {.channels = {1},
          .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -9023,7 +9050,7 @@ TEST_F(ForwarderSpoolTest, ShowsALiveFrameThatTheCoreRefused) {
         core,
         {.channels = {1},
          .authorities = {0},
-         .subject = {.key = "high", .name = "high"}},
+         .subject = control::testutil::writer_subject({.key = "high", .name = "high"})},
         {.warn = record(high_warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -9060,7 +9087,8 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     const auto taken = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         core,
-        {.channels = {1}, .subject = {.key = "low", .name = "low"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject({.key = "low", .name = "low"})},
         {.budget = this->budget,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -9111,7 +9139,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayWhoseCommitTheCoreRefuses) {
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         core,
-        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.channels = {1}, .subject = TASK},
         {.budget = this->budget,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
@@ -9564,7 +9592,9 @@ protected:
             this->core,
             synnax::framer::WriterConfig{
                 .channels = {1},
-                .subject = {.key = name, .name = name}
+                .subject = control::testutil::writer_subject(
+                    {.key = name, .name = name}
+                )
             },
             ForwarderConfig{
                 .breaker = {.base_interval = retry},
@@ -9768,7 +9798,9 @@ TEST_F(ForwarderHandOffTest, LeavesTheFramesOfTheDrainerFree) {
     const auto drainer = ASSERT_NIL_P(this->core->open_writer(
         {.channels = {1},
          .start = this->time(4),
-         .subject = {.key = "drainer", .name = "drainer"},
+         .subject = control::testutil::writer_subject(
+             {.key = "drainer", .name = "drainer"}
+         ),
          .mode = synnax::framer::PersistOnly},
         nullptr
     ));
@@ -9896,7 +9928,10 @@ TEST_F(ForwarderSpoolTest, LeavesTheGapOfAStoppedHandOffToTheDrainer) {
     const auto sample = [&](const int i) { return at(static_cast<float>(i), time(i)); };
     Forwarder giver(
         core,
-        {.channels = {1}, .subject = {.key = "giver", .name = "giver"}},
+        {.channels = {1},
+         .subject = control::testutil::writer_subject(
+             {.key = "giver", .name = "giver"}
+         )},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -9906,7 +9941,10 @@ TEST_F(ForwarderSpoolTest, LeavesTheGapOfAStoppedHandOffToTheDrainer) {
     {
         Forwarder taker(
             core,
-            {.channels = {1}, .subject = {.key = "taker", .name = "taker"}},
+            {.channels = {1},
+             .subject = control::testutil::writer_subject(
+                 {.key = "taker", .name = "taker"}
+             )},
             {.breaker = {.base_interval = x::telem::HOUR},
              .spool = this->spool,
              .segment_header = header_of({1})}
@@ -9941,7 +9979,9 @@ TEST_F(ForwarderSpoolTest, LeavesTheGapOfAStoppedHandOffToTheDrainer) {
         const auto drainer = ASSERT_NIL_P(core->open_writer(
             {.channels = {1},
              .start = time(4),
-             .subject = {.key = "drainer", .name = "drainer"},
+             .subject = control::testutil::writer_subject(
+                 {.key = "drainer", .name = "drainer"}
+             ),
              .mode = synnax::framer::PersistOnly},
             nullptr
         ));
@@ -10453,9 +10493,7 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     auto reads = std::make_shared<x::sync::List<std::vector<std::uint32_t>>>();
     Forwarder forwarder(
         core,
-        {.channels = {1, 2, 3},
-         .subject = {.key = "task", .name = "task"},
-         .time_groups = {{1, 2}, {3}}},
+        {.channels = {1, 2, 3}, .subject = TASK, .time_groups = {{1, 2}, {3}}},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = fixed_header(grouped_header({{1, 2}, {3}})),

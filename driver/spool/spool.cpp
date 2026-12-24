@@ -151,7 +151,6 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
         pb.add_data_types(header.data_types[i].name());
     }
     auto *subject = pb.mutable_subject();
-    subject->set_key(header.subject.key);
     subject->set_name(header.subject.name);
     subject->set_group(header.subject.group);
     pb.set_task(bytes_of(header.task));
@@ -169,10 +168,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
         return {{}, x::errors::Error(CORRUPT, "header is not valid")};
     Header header{
         .channels = {pb.channels().begin(), pb.channels().end()},
-        .subject =
-            {.key = pb.subject().key(),
-             .name = pb.subject().name(),
-             .group = pb.subject().group()},
+        .subject = {.name = pb.subject().name(), .group = pb.subject().group()},
         .rack = pb.rack(),
         .created = x::telem::Timestamp(pb.created()),
         .version = pb.version(),

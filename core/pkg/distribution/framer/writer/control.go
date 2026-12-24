@@ -344,9 +344,12 @@ func (g *gates) open(
 		return transfers, err
 	}
 	key := ch.Key()
+	// The group only filters streams, so control states leave it out.
+	subject := cfg.ControlSubject
+	subject.Group = 0
 	gt, t, err := ctl.c.OpenGate(controller.GateConfig{
 		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
-		Subject:               cfg.ControlSubject,
+		Subject:               subject,
 		Authority:             auth,
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
 		Flight:                g.flight,

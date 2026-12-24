@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -164,6 +165,22 @@ var _ = Describe("Read task", func() {
 		rec := &kgo.Record{Topic: topic, Value: value}
 		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
 	}
+
+	It("Should control its channels as the task", func(ctx SpecContext) {
+		data := createChannel(ctx, telem.Float64T)
+		dev := createCluster(ctx, clusterProperties())
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key),
+			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
+		})
+		start(ctx, dt, t)
+		Eventually(func() ([]distcontrol.State, error) {
+			return controlSvc.Retrieve(ctx, data.Key())
+		}).Should(ConsistOf(HaveField("Subject", And(
+			HaveField("Name", t.Name),
+			HaveField("Source", framer.SubjectReference(t.ResourceID())),
+		))))
+	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
 		level := icd.TextField{Variant: icd.DelimitedTextField{

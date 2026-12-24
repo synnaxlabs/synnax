@@ -3853,7 +3853,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
                 bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::default_config("arc_test")
             )
         )
@@ -4391,7 +4391,7 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
             .channels = {this->out.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"exit_test_writer"},
+            .subject = {.name = "exit_test_writer"},
             .err_on_unauthorized = true,
         }
     ));
@@ -4618,10 +4618,7 @@ struct Run {
                 synnax::framer::WriterConfig{
                     .channels = this->keys(),
                     .authorities = {authority},
-                    .subject = x::control::Subject{
-                        .key = "holder",
-                        .name = "Schematic 1",
-                    },
+                    .subject = {.name = "Schematic 1"},
                 }
             ))
         );
@@ -5170,7 +5167,7 @@ protected:
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 std::move(unreachable),
                 this->bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::Config{
                     .name = "arc_test",
                     .base_interval = x::telem::MILLISECOND,

@@ -397,7 +397,7 @@ describe("Streamer", () => {
         const writer = await client.openWriter({
           start: TimeStamp.now(),
           channels: ch.key,
-          controlSubject: { name: "grouped", key: id.create(), group: 42 },
+          controlSubject: { name: "grouped", group: 42 },
         });
         try {
           await writer.write(ch.key, new Float64Array([1, 2, 3]));
@@ -421,7 +421,7 @@ describe("Streamer", () => {
         const writer = await client.openWriter({
           start: TimeStamp.now(),
           channels: ch.key,
-          controlSubject: { name: "grouped", key: id.create(), group: 42 },
+          controlSubject: { name: "grouped", group: 42 },
         });
         try {
           await writer.write(ch.key, new Float64Array([1, 2, 3]));

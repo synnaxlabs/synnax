@@ -448,8 +448,8 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	}
 	w, err := t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Name: t.task.Name,
-			Key:  t.task.Key.String(),
+			Name:   t.task.Name,
+			Source: framer.SubjectReference(t.task.ResourceID()),
 		},
 		Keys:              keys,
 		TimeGroups:        timeGroups,

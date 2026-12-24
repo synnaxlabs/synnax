@@ -63,7 +63,7 @@ export class Legend extends aether.Leaf<typeof legendStateZ, InternalState> {
     const { colors, retrieve } = this.internal;
     const states: ColoredState[] = (retrieve.value ?? []).map((s) => ({
       ...s,
-      subjectColor: colors.get(s.subject.key),
+      subjectColor: colors.get(s.subject),
     }));
     this.setState((p) => ({ ...p, states }));
   }

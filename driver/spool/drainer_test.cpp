@@ -59,7 +59,7 @@ protected:
             .cluster = cluster,
             .channels = {this->data.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "drainer_test", .name = "drainer_test"},
+            .subject = {.name = "drainer_test"},
             .time_groups = {{this->data.key}},
         };
     }
@@ -626,7 +626,7 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const std::vector times{start, start + x::telem::SECOND};
     this->write_segment(times);
@@ -651,7 +651,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {x::control::AUTHORITY_ABSOLUTE},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     this->write_segment({start});
     const auto other = create_stored_channel(*this->client);
@@ -660,7 +660,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
             .cluster = this->cluster,
             .channels = {other.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "other", .name = "other"},
+            .subject = {.name = "other"},
             .time_groups = {{other.key}},
         }));
         ASSERT_NIL(writer->write(frame_at(other, start, 1.5f)));
@@ -707,7 +707,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
             .cluster = this->cluster,
             .channels = {this->data.key, own.key},
             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-            .subject = {.key = own.name, .name = own.name},
+            .subject = {.name = own.name},
             .time_groups = {{this->data.key, own.key}},
         }));
         for (const auto &t: times) {
@@ -723,7 +723,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
         .channels = {second_only.key},
         .start = at(2),
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const auto drainer = this->drainer();
     const auto other = this->spool->order().owner();
@@ -766,7 +766,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->data.key},
         .start = at(0),
-        .subject = {.key = "forwarder", .name = "forwarder"},
+        .subject = {.name = "forwarder"},
         .enable_auto_commit = false,
         .time_groups = {{this->data.key}},
     }));

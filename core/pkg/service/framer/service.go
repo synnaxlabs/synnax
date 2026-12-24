@@ -50,6 +50,7 @@ type (
 	WriterLate              = writer.Late
 	StreamWriter            = writer.StreamWriter
 	PickedClocks            = writer.PickedClocks
+	OpenedWriter            = writer.Opened
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
@@ -228,10 +229,10 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
-// the clock that storage picked for each stored channel in cfg.Keys.
+// what the open settled.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context, cfg WriterConfig,
-) (StreamWriter, PickedClocks, error) {
+) (StreamWriter, OpenedWriter, error) {
 	return s.writer.NewTimedStream(ctx, cfg)
 }
 

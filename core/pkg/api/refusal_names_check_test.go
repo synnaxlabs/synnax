@@ -42,8 +42,8 @@ type writerClient = freightertestutil.ClientStream[
 
 var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	var (
-		holder  = control.Subject{Key: "holder", Name: "Holder"}
-		refused = control.Subject{Key: "refused", Name: "Refused"}
+		holder  = control.Subject{Name: "Holder"}
+		refused = control.WriterSubject{Name: "Refused"}
 		// data and other are the channels of keys, other the first one.
 		data  channel.Channel
 		other channel.Channel
