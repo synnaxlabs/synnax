@@ -209,18 +209,13 @@ func (w *Writer) eachGroup(f func(*logWriter) error) error {
 	return nil
 }
 
-// Close releases the writer and makes its commits durable, as Sync does. A writer of
-// data channels without their clock first commits each channel through the samples that
-// its last commit asked to store, as far as the clock stamps them. A commit asks for
-// each channel that it does not skip. Close returns an error that wraps
-// ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
-// that a takeover or a take of the clock dropped. A broken writer stores none of them.
-// A sample that Close drops streamed with an alignment that a later stamp of the clock
-// can take, and Close does not wait for the stamps of its commits against the stored
-// stamps of the clock. When they are still not durable after SyncClock, it takes back
-// the commits that no sync made durable, and returns an error. Close returns the error
-// that broke the writer, if any, joined with any error from the release. A second Close
-// returns the same error. Close calls SyncClock and reports its history changes on ctx.
+// Close releases the writer and makes its commits durable, as Sync does. It drops the
+// samples that no commit stored. It does not wait for the stamps of its commits against
+// the stored stamps of a clock. When they are still not durable after SyncClock, it
+// takes back the commits that no sync made durable, and returns an error. Close returns
+// the error that broke the writer, if any, joined with any error from the release. A
+// second Close returns the same error. Close calls SyncClock and reports its history
+// changes on ctx.
 func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -229,11 +224,10 @@ func (w *Writer) Close(ctx context.Context) error {
 		return w.err
 	}
 	w.closed = true
-	broken := w.err != nil
 	w.closing = true
 	for _, g := range w.groups {
 		// A SyncClock can set err while a group waits with the lock released.
-		err := g.close(ctx, broken)
+		err := g.close(ctx)
 		g.closed, w.err = true, errors.Join(w.err, err)
 	}
 	w.closing = false
@@ -258,13 +252,18 @@ func (w *Writer) Close(ctx context.Context) error {
 // where an open of the clock at the write's first stamp fails. The writer took its
 // clock when Write returns no error and a frame that holds a series of the clock,
 // except for a Streamed writer that has not taken it: its frame holds the stored stamps
-// of its samples as series of the clock. Write fails with ErrSamplesDropped, and keeps
-// no sample of the frame, when the writer keeps samples with no stamps and the frame
-// would pass the limit of such samples. Skip refused the take when Write returns true
+// of its samples as series of the clock. Skip refused the take when Write returns true
 // and a frame that holds no series of the channels of the writer. A call to skip with
 // no lock held that returns true skips at once. Otherwise, Write calls skip again under
 // the lock of the channel's claim. A nil skip skips nothing. A frame that one group
 // refuses stores no sample in any group.
+//
+// A group with TimeOf finds the stored sample of its source at each time of the frame.
+// When the source holds none at one of them, or when the times do not go forward, Write
+// fails with an error that wraps validate.ErrValidation and names the time. A writer of
+// channels without their clock places its samples on the next visible stamps of the
+// clock, one each from the stamp of its start on, and fails when the clock holds fewer.
+// Both refusals store nothing in any group and leave the writer open.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -362,10 +361,8 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
-		if err := g.refuseEarly(ctx, fr); errors.Is(err, ErrSamplesDropped) {
+		if err := g.place(); err != nil {
 			return err
-		} else if err != nil {
-			return w.fail(err)
 		}
 	}
 	for _, g := range w.groups {
@@ -389,7 +386,6 @@ func (w *Writer) commitGroups(
 	var partial bool
 	err := w.eachGroup(func(g *logWriter) error {
 		skip := g.skipFor(skip, false)
-		g.ask(skip)
 		if g.writeSkipped {
 			g.writeSkipped = false
 			end = max(end, g.lastCommit)
@@ -415,20 +411,8 @@ func (w *Writer) commitGroups(
 // in one of its channels. When the commit of a group fails, the groups before it stay
 // committed, and the groups after it do not commit.
 //
-// A writer of data channels without their clock places its samples on the stamps of the
-// clock, one each, and past the stamps that the clock holds on the alignments that its
-// writer stamps next. A commit stores the samples of each channel that it does not skip
-// from the first on, as far as the clock stamps them, and keeps the rest for a later
-// commit. With none of them stamped, it returns as with nothing to commit. When the
-// clock does not stamp the start of the writer yet, the first sample takes the
-// alignment of the stamp that equals the start among the stamps that the writer of the
-// clock whose claim holds the start wrote and did not commit, or else the next
-// alignment of that writer, and a commit stores no sample until the clock stamps the
-// start there. With no such writer, the samples of each write until one finds the stamp
-// of the start or such a writer stream with an alignment that is never stored. The
-// writer keeps them and stores them once the clock stores their stamps. Close drops the
-// samples that are still not stamped, and returns ErrSamplesDropped for them. The
-// commit fails when the start lies inside the stamps of the clock and is not a stamp.
+// A commit of samples on the stored stamps of a clock fails when the clock no longer
+// stores those stamps, since a failed sync takes them back.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -481,7 +465,6 @@ func (w *Writer) EndDomain(
 		// A key with no samples to commit can lose control during the call, so skip
 		// decides again for each key before the end.
 		skip := g.skipFor(skip, false)
-		g.ask(skip)
 		kept, err := g.endStretch(ctx, skip, skip)
 		partial = partial || kept
 		return err

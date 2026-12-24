@@ -147,33 +147,6 @@ var _ = Describe("Source", func() {
 		})
 	})
 
-	Describe("HolderClock", func() {
-		DescribeTable("Should return the clock of the open writer whose claim on key "+
-			"reaches a time from first to last, or zero", func(
-			key uint32,
-			first, last telem.TimeStamp,
-			clock uint32,
-		) {
-			Expect(s.HolderClock(key, first, last)).To(Equal(clock))
-		},
-			Entry("a time inside the claim", uint32(6),
-				telem.TimeStamp(150), telem.TimeStamp(150), uint32(5)),
-			Entry("a range that ends at the start of the claim", uint32(6),
-				telem.TimeStamp(50), telem.TimeStamp(100), uint32(5)),
-			Entry("a range that ends before the claim", uint32(6),
-				telem.TimeStamp(50), telem.TimeStamp(99), uint32(0)),
-			Entry("a key that no writer claims", uint32(8),
-				telem.TimeStamp(0), telem.TimeStampMax, uint32(0)),
-			Entry("a clock that only the pin of a writer of data claims", uint32(5),
-				telem.TimeStamp(0), telem.TimeStampMax, uint32(0)),
-		)
-
-		It("Should return zero once the writer that claims key closes", func() {
-			Expect(data.Close()).To(Succeed())
-			Expect(s.HolderClock(6, 0, telem.TimeStampMax)).To(BeZero())
-		})
-	})
-
 	Describe("MoveClock", func() {
 		// pinned matches the refusal of a delete of key from 300 to 320 that a pin
 		// from start reaches.
@@ -238,8 +211,7 @@ var _ = Describe("Source", func() {
 			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
 			Expect(data.Close()).To(Succeed())
 			Expect(next.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
-			Expect(s.HolderClock(6, 0, 120)).To(BeZero())
-			Expect(s.HolderClock(6, 121, 121)).To(Equal(uint32(5)))
+			expectClaimFrom(s, 6, 121)
 		})
 
 		DescribeTable("Should refuse a move, and keep the pin of the old clock", func(

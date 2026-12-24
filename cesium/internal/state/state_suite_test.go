@@ -79,3 +79,12 @@ func held(
 		)),
 	)
 }
+
+// expectClaimFrom checks that the claim of an open writer of s on key starts at first.
+func expectClaimFrom(s *state.State, key uint32, first telem.TimeStamp) {
+	GinkgoHelper()
+	d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 0, first-1))
+	Expect(d.Release()).To(Succeed())
+	Expect(s.BeginDelete([]uint32{key}, s.Drops(), first, first)).Error().
+		To(MatchError(claim.ErrHeld))
+}

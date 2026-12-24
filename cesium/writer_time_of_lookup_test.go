@@ -264,9 +264,14 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 		expectStored(ctx, stamps(10, 11)...)
 	})
 
-	It("Should take equal times in one write as often as the source holds them", func(
-		ctx SpecContext,
+	// oldData opens a converted 0.62 image whose clock holds 10 20 30 30 30 40 50, with
+	// src on the pointers.
+	oldData := func(
+		ctx context.Context,
+		pointers []oldlayout.Pointer,
+		files map[uint16][]byte,
 	) {
+		GinkgoHelper()
 		disk := xfs.NewMem()
 		times := telem.NewSeriesV[telem.TimeStamp](10, 20, 30, 30, 30, 40, 50)
 		old := func(key, index uint32, dt telem.DataType) oldlayout.Channel {
@@ -286,29 +291,69 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 			Files:    map[uint16][]byte{1: times.Data},
 		}, oldlayout.Key{
 			Channel:  old(2, 1, telem.Uint8T),
-			Counter:  1,
-			Pointers: []oldlayout.Pointer{{Start: 10, End: 51, File: 1, Size: 7}},
-			Files:    map[uint16][]byte{1: {1, 2, 3, 4, 5, 6, 7}},
+			Counter:  uint16(len(files)),
+			Pointers: pointers,
+			Files:    files,
 		})).To(Succeed())
 		db, _ = openConverted(ctx, disk)
 		src = 2
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:  testutil.Types(chs...),
-			Groups: []cesium.Group{{TimeOf: src, Keys: []cesium.ChannelKey{a}}},
-			Start:  20,
-		}))
-		Expect(write(ctx, w, a, 20, 30, 30, 30, 30)).To(noSample(30))
-		Expect(write(ctx, w, a, 20, 30, 30)).To(Succeed())
-		Expect(write(ctx, w, a, 30)).To(MatchError(validate.ErrValidation))
-		Expect(write(ctx, w, a, 40)).To(Succeed())
-		finish(ctx, w)
+	}
+	// expectValues checks the values of a in time order.
+	expectValues := func(ctx context.Context, want ...int64) {
+		GinkgoHelper()
 		var values []int64
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
 			Get(a).Series {
 			values = append(values, unsafe.CastSlice[byte, int64](s.Data)...)
 		}
-		Expect(values).To(Equal([]int64{20, 30, 30, 40}))
+		Expect(values).To(Equal(want))
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRange{Start: 40, End: 41}, a)).
 			Get(a).Series).To(ConsistOf(MatchSeriesDataV[int64](40)))
+	}
+	openAt20 := func(ctx context.Context) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(chs...),
+			Groups: []cesium.Group{{TimeOf: src, Keys: []cesium.ChannelKey{a}}},
+			Start:  20,
+		}))
+	}
+
+	It("Should take equal times in one write as often as the source holds them", func(
+		ctx SpecContext,
+	) {
+		oldData(
+			ctx,
+			[]oldlayout.Pointer{{Start: 10, End: 51, File: 1, Size: 7}},
+			map[uint16][]byte{1: {1, 2, 3, 4, 5, 6, 7}},
+		)
+		w := openAt20(ctx)
+		Expect(write(ctx, w, a, 20, 30, 30, 30, 30)).To(noSample(30))
+		Expect(write(ctx, w, a, 20, 30, 30)).To(Succeed())
+		Expect(write(ctx, w, a, 30)).To(MatchError(validate.ErrValidation))
+		Expect(write(ctx, w, a, 40)).To(Succeed())
+		finish(ctx, w)
+		expectValues(ctx, 20, 30, 30, 40)
 	})
+
+	It(
+		"Should take an equal time once when the source ends a pointer inside the equal "+
+			"stamps of its clock",
+		func(ctx SpecContext) {
+			// File 2 goes on with the other two 30s, which the conversion cuts.
+			oldData(
+				ctx,
+				[]oldlayout.Pointer{
+					{Start: 10, End: 31, File: 1, Size: 3},
+					{Start: 31, End: 51, File: 2, Size: 4},
+				},
+				map[uint16][]byte{1: {1, 2, 3}, 2: {4, 5, 6, 7}},
+			)
+			w := openAt20(ctx)
+			Expect(write(ctx, w, a, 20, 30, 30, 40)).To(noSample(30))
+			Expect(write(ctx, w, a, 20, 30, 40)).To(Succeed())
+			finish(ctx, w)
+			expectValues(ctx, 20, 30, 40)
+		},
+	)
 })
