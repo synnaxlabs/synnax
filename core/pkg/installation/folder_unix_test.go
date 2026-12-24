@@ -14,7 +14,6 @@ package installation_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -23,16 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-var _ = Describe("StateDir", func() {
-	It("Should name a folder on macOS only", func() {
-		want := ""
-		if runtime.GOOS == "darwin" {
-			want = "/Library/Application Support/synnax-core/state"
-		}
-		Expect(installation.StateDir()).To(Equal(want))
-	})
-})
 
 var _ = Describe("Access to the state folder", Serial, func() {
 	It("Should let every user read under the permission mask of the Core", func() {

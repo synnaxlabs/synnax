@@ -60,9 +60,6 @@ type content interface {
 }
 
 func read[T content](dir, name string) (*T, error) {
-	if dir == "" {
-		return nil, nil
-	}
 	if ok, err := trusted(dir, true); err != nil || !ok {
 		return nil, err
 	}

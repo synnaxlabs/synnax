@@ -44,10 +44,6 @@ var _ = Describe("Files", func() {
 			Expect(installation.ReadState(dir)).To(BeNil())
 		})
 
-		It("Should return nil on a system that has no state folder", func() {
-			Expect(installation.ReadState("")).To(BeNil())
-		})
-
 		It("Should ignore a field that it does not know", func() {
 			put("core.json", `{
 				"version": "0.70.0", "phase": "running", "step": "driver",
