@@ -176,36 +176,43 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-func (s *Service) NewStream(
+func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamIterator, error) {
+	stream, _, err := s.newStream(ctx, cfg)
+	return stream, err
+}
+
+// newStream returns the stream of cfg and the pacer in it, which is nil when cfg
+// requests no calculated channels.
+func (s *Service) newStream(
 	ctx context.Context,
 	cfg Config,
-) (_ StreamIterator, err error) {
+) (StreamIterator, *pacer, error) {
 	if err := cfg.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p := plumber.New()
 	channels, err := s.retrieveChannels(ctx, cfg.Keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = refuseVirtual(channels); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	calcs, sizer, sizes, err := s.openCalculated(ctx, cfg, channels)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if calcs == nil {
 		dist, err := s.cfg.Framer.NewStreamIterator(ctx, cfg.distribution())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		p.SetSegment("distribution", dist)
 		return &plumber.Segment[Request, Response]{
 			Pipeline:         p,
 			RouteInletsTo:    []address.Address{"distribution"},
 			RouteOutletsFrom: []address.Address{"distribution"},
-		}, nil
+		}, nil, nil
 	}
 	routeInletsTo, routeOutletFrom := addCalculationSegments(
 		p,
@@ -218,7 +225,7 @@ func (s *Service) NewStream(
 		Pipeline:         p,
 		RouteInletsTo:    []address.Address{routeInletsTo},
 		RouteOutletsFrom: []address.Address{routeOutletFrom},
-	}, nil
+	}, calcs, nil
 }
 
 // addCalculationSegments adds calcs to p, followed by a reducer when sizer is not nil,
@@ -256,7 +263,7 @@ func addCalculationSegments(
 // Open opens an Iterator over the channels in cfg. The caller must close it. The
 // Iterator stops when ctx ends, so ctx must outlive every use of it.
 func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
-	stream, err := s.NewStream(ctx, cfg)
+	stream, calcs, err := s.newStream(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +281,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 		confluence.CloseOutputInletsOnExit(),
 		confluence.CancelOnFail(),
 	)
-	return &Iterator{pipeline: framer.IteratorPipeline{
+	return &Iterator{calcs: calcs, pipeline: framer.IteratorPipeline{
 		Requests:  req,
 		Responses: res,
 		Shutdown:  cancel,

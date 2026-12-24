@@ -70,9 +70,6 @@ type Request struct {
 	// not those of a live stream or of another read, so the reader never joins by them.
 	// As with UntimedKeys, only the API reads it.
 	Contiguous bool `json:"contiguous"`
-	// StoredOnly makes a Next or Prev of an iterator of the service layer leave its
-	// calculated channels where they are. This layer has none, so it ignores it.
-	StoredOnly bool `json:"-"`
 	// Command is the command to execute on the Iterator.
 	Command Command `json:"command"`
 }
