@@ -204,11 +204,11 @@ The **Source** of a message sets the timestamps of its samples:
   seconds, milliseconds, microseconds, or nanoseconds.
 
 All the samples of a record have this one time. When you set **Payload value** and the
-record has no value in the field, the task skips the record.
+record has no value in the field, the task skips the stored fields of the record.
 
 These timestamps must increase. A topic with more than one partition can deliver records
 out of time order. When the timestamp of a record is not after the last one that the
-task wrote for the message, the task skips the record and shows a
+task wrote for the message, the task skips the stored fields of the record and shows a
 [skip warning](#skipped-of-records). Kafka timestamps only count milliseconds, so a
 record with a Kafka timestamp in the same millisecond as the last written timestamp goes
 1 ns after it.

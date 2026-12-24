@@ -39,10 +39,11 @@ channel.
 
 - **Bare values** -> a field with an empty pointer reads the whole payload, such as
   `42.7`. A payload that is not JSON, such as `ON`, reads as a string.
-- **All or nothing** -> the task writes all fields of a payload or none. It skips a
-  payload that has no value for a field with no
+- **All or nothing** -> the task writes all stored fields of a message or none. It skips
+  them when the payload has no value for a field with no
   [default](/reference/hardware/icds/reference#defaults), or a value that the channel
-  cannot hold.
+  cannot hold. A field on a virtual channel skips alone, and fields that different
+  multiplexor values select skip separately.
 - **Multiplexed fields** -> a message can hold binary fields that different multiplexor
   values select. For a payload whose multiplexor does not select a field, the task
   writes the default of the field, or nothing when it has none.
