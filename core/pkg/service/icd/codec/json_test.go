@@ -301,30 +301,41 @@ func (f decodeFixture) checkCases(decode decodeFunc) {
 		default:
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ok).To(BeTrue())
-			Expect(f.Messages[m].Name).To(Equal(c.Message))
-			bindings := f.Messages[m].Bindings
-			Expect(c.Samples).To(HaveLen(len(bindings)))
-			if len(c.Failures) == 0 {
-				Expect(failures).To(BeNil())
-			}
-			Expect(failures).To(HaveLen(len(c.Failures)))
-			for j, want := range c.Failures {
-				Expect(failures[j].Binding).To(Equal(want.Binding))
-				Expect(failures[j].Missing).To(Equal(want.Missing))
-				Expect(failures[j].Err).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(want.Error),
-				))
-				Expect(string(c.Samples[want.Binding])).To(Equal("null"))
-			}
-			for k, b := range bindings {
-				expectSample(b.DataType, samples[m][k], c.Samples[k], k)
-			}
-			for other := range samples {
-				if other != m {
-					Expect(samples[other]).ToNot(ContainElement(Not(BeEmpty())))
-				}
-			}
+			f.checkDecoded(c, m, samples, failures)
+		}
+	}
+}
+
+// checkDecoded checks that c decodes to message m with samples and failures.
+func (f decodeFixture) checkDecoded(
+	c decodeCase,
+	m int,
+	samples [][][]byte,
+	failures []codec.Failure,
+) {
+	GinkgoHelper()
+	Expect(f.Messages[m].Name).To(Equal(c.Message))
+	bindings := f.Messages[m].Bindings
+	Expect(c.Samples).To(HaveLen(len(bindings)))
+	if len(c.Failures) == 0 {
+		Expect(failures).To(BeNil())
+	}
+	Expect(failures).To(HaveLen(len(c.Failures)))
+	for j, want := range c.Failures {
+		Expect(failures[j].Binding).To(Equal(want.Binding))
+		Expect(failures[j].Missing).To(Equal(want.Missing))
+		Expect(failures[j].Err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(want.Error),
+		))
+		Expect(string(c.Samples[want.Binding])).To(Equal("null"))
+	}
+	for k, b := range bindings {
+		expectSample(b.DataType, samples[m][k], c.Samples[k], k)
+	}
+	for other := range samples {
+		if other != m {
+			Expect(samples[other]).ToNot(ContainElement(Not(BeEmpty())))
 		}
 	}
 }

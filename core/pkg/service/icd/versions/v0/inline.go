@@ -128,17 +128,8 @@ func LiftMessage(
 		for _, c := range changes {
 			note(at, c)
 		}
-		for _, prior := range lifted[:i] {
-			if reads := overlap(prior.Base().Pointer, old.Pointer); reads != "" {
-				note(at, fmt.Sprintf(
-					"field %q reads %s field %q, so keep one of them before you edit "+
-						"the ICD",
-					field.Base().Name,
-					reads,
-					prior.Base().Name,
-				))
-				break
-			}
+		if change := overlapNote(field, lifted[:i]); change != "" {
+			note(at, change)
 		}
 		lifted[i] = field
 		if old.Disabled {
@@ -168,6 +159,24 @@ func LiftMessage(
 		Key:     read.Message,
 		Payload: Payload{Variant: JSONPayload{Fields: lifted}},
 	}, read
+}
+
+// overlapNote returns the note of field on the first of prior whose value its pointer
+// reads, or "" when it reads none.
+func overlapNote(field JSONField, prior []JSONField) string {
+	for _, p := range prior {
+		reads := overlap(p.Base().Pointer, field.Base().Pointer)
+		if reads == "" {
+			continue
+		}
+		return fmt.Sprintf(
+			"field %q reads %s field %q, so keep one of them before you edit the ICD",
+			field.Base().Name,
+			reads,
+			p.Base().Name,
+		)
+	}
+	return ""
 }
 
 // overlap returns how the value at pointer b relates to the value at pointer a: "the

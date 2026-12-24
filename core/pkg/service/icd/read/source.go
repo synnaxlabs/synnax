@@ -143,11 +143,7 @@ func newSource(
 		samples: make([][][]byte, len(rd.Messages)),
 		last:    -1,
 	}
-	var (
-		jsonMessages   []codec.JSONMessage
-		textMessages   []codec.TextMessage
-		binaryMessages []codec.BinaryMessage
-	)
+	var messages codecMessages
 	for r, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(r)})
 		msg, ok := ic.Message(rm.Message)
@@ -162,25 +158,7 @@ func newSource(
 		if err != nil {
 			return nil, validate.PathedError(err, path...)
 		}
-		switch p := msg.Payload.Variant.(type) {
-		case icd.JSONPayload:
-			jsonMessages = append(jsonMessages, codec.JSONMessage{
-				Name:         msg.Name,
-				Payload:      p,
-				Bindings:     bindings,
-				Enumerations: enumerations,
-			})
-		case icd.TextPayload:
-			textMessages = append(textMessages, codec.TextMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
-			})
-		case icd.BinaryPayload:
-			binaryMessages = append(binaryMessages, codec.BinaryMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
-			})
-		default:
-			panic(errors.Newf("read: unknown payload %T", p))
-		}
+		messages.add(msg, bindings, enumerations)
 		s.samples[r] = make([][]byte, len(bindings))
 	}
 	most := 0
@@ -189,29 +167,70 @@ func newSource(
 	}
 	s.dropped = make([]bool, most)
 	var err error
-	switch s.format {
-	case payload.FormatJSON:
-		var j *codec.JSON
-		if j, err = codec.NewJSON(jsonMessages); err == nil {
-			s.decoder = j
-		}
-	case payload.FormatText:
-		var t *codec.Text
-		if t, err = codec.NewText(textMessages); err == nil {
-			s.decoder = text{codec: t}
-		}
-	case payload.FormatBinary:
-		var b *codec.Binary
-		if b, err = codec.NewBinary(binaryMessages); err == nil {
-			s.decoder = b
-		}
-	default:
-		panic(errors.Newf("read: unknown payload format %s", s.format))
-	}
-	if err != nil {
+	if s.decoder, err = messages.decoder(s.format); err != nil {
 		return nil, validate.PathedError(err, rd.Path...)
 	}
 	return s, nil
+}
+
+// codecMessages holds the messages of a read for the codec of their format.
+type codecMessages struct {
+	json   []codec.JSONMessage
+	text   []codec.TextMessage
+	binary []codec.BinaryMessage
+}
+
+// add adds msg with its bindings to the messages of its format.
+func (m *codecMessages) add(
+	msg icd.Message,
+	bindings []codec.Binding,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) {
+	switch p := msg.Payload.Variant.(type) {
+	case icd.JSONPayload:
+		m.json = append(m.json, codec.JSONMessage{
+			Name:         msg.Name,
+			Payload:      p,
+			Bindings:     bindings,
+			Enumerations: enumerations,
+		})
+	case icd.TextPayload:
+		m.text = append(m.text, codec.TextMessage{
+			Name: msg.Name, Payload: p, Bindings: bindings,
+		})
+	case icd.BinaryPayload:
+		m.binary = append(m.binary, codec.BinaryMessage{
+			Name: msg.Name, Payload: p, Bindings: bindings,
+		})
+	default:
+		panic(errors.Newf("read: unknown payload %T", p))
+	}
+}
+
+// decoder returns the decoder of the messages of format.
+func (m *codecMessages) decoder(format payload.Format) (decoder, error) {
+	switch format {
+	case payload.FormatJSON:
+		j, err := codec.NewJSON(m.json)
+		if err != nil {
+			return nil, err
+		}
+		return j, nil
+	case payload.FormatText:
+		t, err := codec.NewText(m.text)
+		if err != nil {
+			return nil, err
+		}
+		return text{codec: t}, nil
+	case payload.FormatBinary:
+		b, err := codec.NewBinary(m.binary)
+		if err != nil {
+			return nil, err
+		}
+		return b, nil
+	default:
+		panic(errors.Newf("read: unknown payload format %s", format))
+	}
 }
 
 // add groups the bindings of rm, read r of msg, and returns the codec binding of each,
@@ -249,25 +268,13 @@ func (s *Source) add(
 		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
 			timeAt = i
 		}
-		sel := selectionIn(msg.Payload, b.Field)
-		g := -1
-		if !ch.Virtual {
-			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return !g.Virtual && g.selection.equal(sel)
-			}); k >= 0 {
-				g = rd.first + k
-			}
-		}
-		if g < 0 {
-			g = len(s.groups)
-			s.groups = append(s.groups, group{
-				Read:      r,
-				Message:   msg.Name,
-				Virtual:   ch.Virtual,
-				selection: sel,
-				stamp:     -1,
-			})
-		}
+		g := s.groupOf(rd.first, group{
+			Read:      r,
+			Message:   msg.Name,
+			Virtual:   ch.Virtual,
+			selection: selectionIn(msg.Payload, b.Field),
+			stamp:     -1,
+		})
 		rd.groups[i] = g
 		grp := &s.groups[g]
 		grp.Channels = append(grp.Channels, b.Channel)
@@ -297,6 +304,21 @@ func (s *Source) add(
 	}
 	s.reads[r] = rd
 	return bindings, nil
+}
+
+// groupOf returns the index of the group from first on that holds the stored channels
+// of
+// the selection of g. It adds g when there is none, or when g is virtual.
+func (s *Source) groupOf(first int, g group) int {
+	if !g.Virtual {
+		if k := slices.IndexFunc(s.groups[first:], func(o group) bool {
+			return !o.Virtual && o.selection.equal(g.selection)
+		}); k >= 0 {
+			return first + k
+		}
+	}
+	s.groups = append(s.groups, g)
+	return len(s.groups) - 1
 }
 
 // Groups returns the groups of every read, in read order and then binding order.
