@@ -285,6 +285,25 @@ oidc-providers:
 			))
 		})
 
+		DescribeTable("Should remove a root password that the Core generated",
+			func(config string) {
+				cfg.ConfigPath = filepath.Join(dir, "config.yaml")
+				Expect(
+					os.WriteFile(cfg.ConfigPath, []byte(config), 0o600),
+				).To(Succeed())
+				cfg.ReadLog = func(int) ([]byte, error) {
+					return []byte("10:00 generated root password for a: b: MFRGGZDF\n" +
+						"10:01 started\n"), nil
+				}
+				Expect(build()).To(HaveKeyWithValue(
+					"logs/synnax.log",
+					[]byte("10:00 generated root password<removed>\n10:01 started\n"),
+				))
+			},
+			Entry("with a config file", "mem: true\n"),
+			Entry("with a config file that is not valid YAML", "mem: [\n"),
+		)
+
 		It("Should not show a short value by the gaps in the log", func() {
 			configure("password: core")
 			cfg.ReadLog = func(int) ([]byte, error) { return []byte("the core runs"), nil }

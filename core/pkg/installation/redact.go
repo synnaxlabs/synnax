@@ -12,6 +12,7 @@ package installation
 import (
 	"encoding/json/v2"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,6 +22,13 @@ import (
 
 // removed stands in a support file for a value that can be a secret.
 const removed = "<removed>"
+
+// GeneratedPassword starts the line in which a Core prints a root password that it
+// generated. A support file leaves out the rest of the line, because the log of the
+// service manager can hold it.
+const GeneratedPassword = "generated root password"
+
+var generatedPassword = regexp.MustCompile("(" + GeneratedPassword + ").*")
 
 // keys names keys of a config file. A key whose value is a list of objects names the
 // keys of those objects.
@@ -132,8 +140,10 @@ func redactConfig(data []byte) ([]byte, redactor, error) {
 	return r.redact(clean), r, nil
 }
 
-// redact returns data without the removed values of the config.
+// redact returns data without the removed values of the config, and without a password
+// that the Core generated.
 func (r redactor) redact(data []byte) []byte {
+	data = generatedPassword.ReplaceAll(data, []byte("${1}"+removed))
 	if r.secrets == nil {
 		return data
 	}

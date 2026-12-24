@@ -720,7 +720,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 func (b *boot) reportRootPassword(password string) error {
 	_, err := fmt.Fprintf(
 		b.cfg.Stderr,
-		"generated root password for %s: %s\n"+
+		installation.GeneratedPassword+" for %s: %s\n"+
 			"The Core keeps its data in memory, so this password is lost when it "+
 			"stops. Use --password to set a fixed password.\n",
 		b.cfg.rootCredentials.Username,
