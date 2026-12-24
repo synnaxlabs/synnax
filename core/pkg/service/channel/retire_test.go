@@ -733,10 +733,13 @@ var _ = Describe("RetireIndexes", func() {
 				Expect(inTx(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, data.Key(), false)
 				})).To(Succeed())
-				Eventually(node.Storage.TS.Keys).
-					ShouldNot(ContainElement(liveKey(index.Key())))
-				Expect(svc.Close()).To(Succeed())
-				svc = open(ctx)
+				// The first start deletes the storage, and the next one the entry.
+				for range 2 {
+					Expect(svc.Close()).To(Succeed())
+					svc = open(ctx)
+				}
+				Expect(node.Storage.TS.Keys()).
+					ToNot(ContainElement(liveKey(index.Key())))
 				Expect(retired(ctx)).ToNot(HaveKey(index.Key()))
 			},
 		)
