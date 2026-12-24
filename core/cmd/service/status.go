@@ -69,7 +69,7 @@ type StatusInfo struct {
 func (i *StatusInfo) readFiles(dir string) (err error) {
 	v := viper.New()
 	v.SetConfigFile(i.ConfigPath)
-	if i.ConfigError = v.ReadInConfig(); i.ConfigError == nil {
+	if i.ConfigError = cmdstart.ReadConfigFile(v); i.ConfigError == nil {
 		i.DataDir = v.GetString(cmdstart.FlagData)
 		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 		i.CertsDir = v.GetString(cert.FlagCertsDir)

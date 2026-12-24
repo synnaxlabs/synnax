@@ -385,7 +385,7 @@ func dataDir(args []string, workDir string) (string, error) {
 	if !data.Changed && *config != "" {
 		v := viper.New()
 		v.SetConfigFile(*config)
-		if err := v.ReadInConfig(); err != nil {
+		if err := cmdstart.ReadConfigFile(v); err != nil {
 			return "", errors.Wrap(err, "failed to read service configuration")
 		}
 		if v.IsSet(cmdstart.FlagData) {
@@ -432,7 +432,7 @@ func status() (StatusInfo, error) {
 	if _, err := os.Stat(info.ConfigPath); err == nil {
 		v := viper.New()
 		v.SetConfigFile(info.ConfigPath)
-		if err = v.ReadInConfig(); err != nil {
+		if err = cmdstart.ReadConfigFile(v); err != nil {
 			info.ConfigError = err
 		} else {
 			info.DataDir = v.GetString(cmdstart.FlagData)

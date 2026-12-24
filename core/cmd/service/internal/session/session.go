@@ -90,7 +90,7 @@ func readConfig(path string) (
 ) {
 	closeLog = func() error { return nil }
 	viper.SetConfigFile(path)
-	if err = viper.ReadInConfig(); err != nil {
+	if err = start.ReadConfigFile(viper.GetViper()); err != nil {
 		return ins, closeLog, "", errors.Mark(
 			errors.Wrap(err, "failed to read service configuration"),
 			validate.ErrValidation,

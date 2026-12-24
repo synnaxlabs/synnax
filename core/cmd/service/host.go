@@ -138,7 +138,7 @@ func Lookup() (Installation, bool, error) {
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
-	if err = v.ReadInConfig(); err != nil {
+	if err = cmdstart.ReadConfigFile(v); err != nil {
 		return Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",
