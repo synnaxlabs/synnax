@@ -91,11 +91,41 @@ Function ServiceOptionsPageLeave
     ${NSD_GetText} $DataDirText $DataDir
 FunctionEnd
 
+; The version of WebView2 for all users, which Windows 11 has and Windows 10 can lack.
+; This installer is a 32-bit program, so Windows reads the key from WOW6432Node.
+!define WEBVIEW2 "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+; Installs WebView2, which the management tool draws with. A Core computer can have no
+; internet, so the installer holds all of it. The Core works without it.
+Function InstallWebView2
+    ReadRegStr $0 HKLM "${WEBVIEW2}" "pv"
+    ${If} $0 != ""
+    ${AndIf} $0 != "0.0.0.0"
+        DetailPrint "WebView2 $0 is installed."
+        Return
+    ${EndIf}
+    DetailPrint "Installing WebView2..."
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "webview2.exe"
+    nsExec::ExecToLog '"$PLUGINSDIR\webview2.exe" /silent /install'
+    Pop $0
+    ${If} $0 != 0
+        DetailPrint "Warning: The WebView2 install returned: $0"
+    ${EndIf}
+    SetOutPath "$INSTDIR"
+FunctionEnd
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
     CreateDirectory "$INSTDIR"
     DetailPrint "Installing to: $INSTDIR"
+
+    ; The tool comes with the service.
+    ${If} $InstallService == ${BST_CHECKED}
+        Call InstallWebView2
+    ${EndIf}
 
     ; An installed service updates through the update of the new Core, which waits
     ; until the new Core commits the update and starts the old Core if it fails.
@@ -222,6 +252,9 @@ Section "Uninstall"
 
     Delete "$INSTDIR\synnax-server.exe"
     Delete "$INSTDIR\synnax-server.exe.old"
+    ; The service uninstall removes the management tool. This removes what it left.
+    RMDir /r "$INSTDIR\Manager"
+    RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$DESKTOP\Synnax.lnk"

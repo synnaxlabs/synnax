@@ -601,11 +601,14 @@ runners:
 windows_installer:
   - .github/scripts/EnVar.dll
   - .github/scripts/*windows_installer*
+  - .github/workflows/build.manager.yaml
   - .github/workflows/test.windows-installer.yaml
   - core/cmd/service/**
   - core/cmd/start/**
   - core/cmd/update/**
   - core/pkg/installation/**
+  - core/pkg/manager/**
+  - manager/src-tauri/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
