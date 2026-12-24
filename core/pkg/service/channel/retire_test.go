@@ -562,6 +562,18 @@ var _ = Describe("RetireIndexes", func() {
 			))
 		})
 
+		It("Should write to a mirror table only", func(ctx SpecContext) {
+			Expect(retire(ctx, index.Key())).To(Succeed())
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.NewWriter(tx).RecordExtra(ctx, index.Key(), bare.Key())).
+					To(Succeed())
+				Expect(gorp.ChangesOf(tx)).To(HaveExactElements(HaveField(
+					"Record.Table", BeElementOf(channel.MirrorTables()),
+				)))
+				return nil
+			})).To(Succeed())
+		})
+
 		It("Should fail for a channel that is no retired clock", func(
 			ctx SpecContext,
 		) {

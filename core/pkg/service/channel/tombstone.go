@@ -32,10 +32,12 @@ const (
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
-// the channel: its tombstones, and the pending drops of a delete. Pass them as
-// bind.ServiceConfig.Mirrors.
+// the channel: its tombstones, the pending drops of a delete, and the retired clock
+// that a new channel takes times of. Pass them as bind.ServiceConfig.Mirrors.
 func MirrorTables() []string {
-	return []string{tombstoneTableName, types.Name[PendingDrop]()}
+	return []string{
+		tombstoneTableName, types.Name[PendingDrop](), types.Name[RetiredClock](),
+	}
 }
 
 // path is the folder and the name of a channel.

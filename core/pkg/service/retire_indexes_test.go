@@ -390,20 +390,32 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 						DataType: telem.Float32T, Group: &stand.Key,
 					},
 				)).To(Succeed())
-				key := uint32(clocks[i])
-				w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{key},
-					Clock:    key,
-					Types: map[cesium.ChannelKey]telem.DataType{
-						key: telem.TimestampT,
+				clock, stamp := uint32(clocks[i]), telem.TimeStamp(i+1)
+				// An index whose data channels have no samples stays, so the second
+				// sample has data.
+				both := telem.MultiFrame(
+					[]cesium.ChannelKey{clock, uint32(value)},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamp + 10),
+						telem.NewSeriesV[float32](1),
 					},
-					Start: telem.TimeStamp(i+1) * telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-					key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i+1)),
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
+				)
+				for _, fr := range []cesium.Frame{
+					telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(stamp)), both,
+				} {
+					w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: fr.KeysSlice(),
+						Clock:    clock,
+						Types: map[cesium.ChannelKey]telem.DataType{
+							clock:         telem.TimestampT,
+							uint32(value): telem.Float32T,
+						},
+						Start: fr.Get(clock).Series[0].ValueAt[telem.TimeStamp](0),
+					}))
+					MustSucceed2(w.Write(ctx, fr, nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Close(ctx)).To(Succeed())
+				}
 			}
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(stampsAt(ctx, n, l, "Stand A.clock_extra")).
