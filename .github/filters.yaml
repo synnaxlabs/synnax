@@ -611,6 +611,7 @@ macos_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/service/setup/**
   - manager/src-tauri/**
 
 # Like macos_installer.
