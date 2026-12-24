@@ -393,24 +393,25 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			now := timetestutil.NewClock(time.Now())
 			clock, partSize = now, telem.Byte
 			start(ctx)
-			// The first switch of the log seals the segments, and the second one moves
-			// their records to a part.
-			for range 2 {
-				Eventually(now.Deadlines).Should(ContainElement(
-					BeTemporally("==", now.Now().Add(24*time.Hour)),
-				))
-				now.Advance(25 * time.Hour)
-			}
+			// A switch of the log seals the segments, and the next one moves their
+			// records to a part. The log switches when it holds an entry and is a day
+			// old.
+			at := telem.TimeStamp(10)
 			Eventually(func() ([]string, error) {
+				write(ctx, telem.NewSeriesSecondsTSV(at), ai0)
+				at++
+				now.Advance(25 * time.Hour)
 				files, err := disk.List("data/cesium")
 				return lo.FilterMap(files, func(f xfs.FileInfo, _ int) (string, bool) {
 					return f.Name(), strings.HasSuffix(f.Name(), ".part")
 				}), err
-			}).ShouldNot(BeEmpty())
+			}).WithTimeout(10 * time.Second).ShouldNot(BeEmpty())
+			stop()
+			start(ctx)
 			disk.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
 				return strings.HasSuffix(name, ".seg")
 			}))
-			l := restart(ctx)
+			l := MustSucceed(layer.Open(ctx, n))
 			to := owed(ctx)
 			Expect(to).ToNot(BeNil())
 			Expect(l.Close(ctx)).To(Succeed())
