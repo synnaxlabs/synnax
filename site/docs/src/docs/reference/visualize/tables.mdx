@@ -154,9 +154,11 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Tab       | Group     | Field            | Description                                                                            |
 | --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
 | Telemetry | Source    | Channel          | The channel to show.                                                                   |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
 | Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
+| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
 | Style     |           | Text, Fill, Size | The colors and the size of the value.                                                  |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
