@@ -10,21 +10,23 @@
 //go:build windows || darwin
 
 // Package answer carries the result of a command from a process with the rights of an
-// administrator to the program that asked for it. An answer is one line of text: "ok",
-// or why the command failed.
+// administrator to the program that asked for it, and the content of a file the other
+// way. An answer is one line of text: "ok", or why the command failed.
 package answer
 
 import (
 	"bufio"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/synnaxlabs/x/errors"
 )
 
 const (
-	ok      = "ok"
-	maxSize = 4096
+	ok           = "ok"
+	maxSize      = 4096
+	writeTimeout = 30 * time.Second
 )
 
 // Write writes the answer for result, the error of the command, to w.
