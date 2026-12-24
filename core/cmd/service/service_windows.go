@@ -164,6 +164,9 @@ func Run() error {
 	return svc.Run(name, scm.Handler{Session: session.Config{
 		Path:     ConfigPath(),
 		StateDir: installation.StateDir(),
+		// After an update, the new Core can fail before it is ready, such as when
+		// another program holds the port.
+		Starting: core().RestartAfterError,
 		Ready: func(ctx context.Context) error {
 			err := core().Configure()
 			tool, toolErr := tool()

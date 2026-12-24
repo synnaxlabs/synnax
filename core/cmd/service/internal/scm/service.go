@@ -98,15 +98,19 @@ func (s Service) Install(
 // Configure makes the settings of the service match this version of the Core, and lets
 // each user who is logged in to the computer start the service.
 func (s Service) Configure() error {
-	err := s.open(windows.SERVICE_CHANGE_CONFIG, func(service *mgr.Service) error {
-		// Without this, Windows restarts a Core that crashes, but not one that exits
-		// with an error.
+	return errors.Combine(s.RestartAfterError(), s.grantStart())
+}
+
+// RestartAfterError makes Windows start the Core again after it exits with an error,
+// and
+// not only after a crash. Before Core 0.63, the service did not have this setting.
+func (s Service) RestartAfterError() error {
+	return s.open(windows.SERVICE_CHANGE_CONFIG, func(service *mgr.Service) error {
 		return errors.Wrap(
 			service.SetRecoveryActionsOnNonCrashFailures(true),
 			"failed to turn on the restart after an error",
 		)
 	})
-	return errors.Combine(err, s.grantStart())
 }
 
 // Uninstall deletes the service. Windows keeps a service that runs until it stops.

@@ -72,6 +72,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
+				Starting:    func() error { return nil },
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},

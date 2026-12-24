@@ -73,6 +73,7 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Minute,
+			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },
 			GoBack: func(
 				_ context.Context,
@@ -85,7 +86,12 @@ var _ = Describe("Run", func() {
 		for _, other := range cfgs {
 			cfg.StateDir = cmp.Or(other.StateDir, cfg.StateDir)
 			cfg.StopTimeout = cmp.Or(other.StopTimeout, cfg.StopTimeout)
-			cfg.Ready = other.Ready
+			if other.Starting != nil {
+				cfg.Starting = other.Starting
+			}
+			if other.Ready != nil {
+				cfg.Ready = other.Ready
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -234,14 +240,34 @@ var _ = Describe("Run", func() {
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 	}, SpecTimeout(2*time.Minute))
 
-	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+	// holdPort binds a free port until the end of the spec, and returns it.
+	holdPort := func() string {
+		GinkgoHelper()
 		held := DeferClose(MustSucceed(net.ListenTCP("tcp", nil)))
 		_, port := MustSucceed2(net.SplitHostPort(held.Addr().String()))
+		return port
+	}
+
+	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+		port := holdPort()
 		write(strings.Replace(valid, ":0", ":"+port, 1))
 		Eventually(run(ctx)).WithContext(ctx).
 			Should(Receive(MatchError(ContainSubstring("port " + port + " is in use"))))
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should prepare the service also for a Core that never serves", func(
+		ctx SpecContext,
+	) {
+		write(strings.Replace(valid, ":0", ":"+holdPort(), 1))
+		starts := make(chan struct{}, 1)
+		Eventually(run(ctx, session.Config{Starting: func() error {
+			starts <- struct{}{}
+			return errors.New("no rights")
+		}})).WithContext(ctx).
+			Should(Receive(MatchError(ContainSubstring("is in use"))))
+		Expect(starts).To(Receive())
 	}, SpecTimeout(time.Minute))
 })

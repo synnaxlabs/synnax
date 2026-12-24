@@ -36,6 +36,8 @@ type Config struct {
 	StateDir string
 	// StopTimeout is how long the Core can take to stop.
 	StopTimeout time.Duration
+	// Starting is called before the Core starts. Its error is a warning in the log.
+	Starting func() error
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
 	// error is a warning in the log.
 	Ready func(context.Context) error
@@ -69,6 +71,9 @@ func Run(ctx context.Context, cfg Config) error {
 	})
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
+	}
+	if err = cfg.Starting(); err != nil {
+		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
 	reportGoBack := func() {
 		if data == "" {
