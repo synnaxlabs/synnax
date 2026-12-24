@@ -67,6 +67,15 @@ var _ = Describe("Reporter", func() {
 		Expect(state).ToNot(BeNil())
 		return *state
 	}
+	// now returns the state that a Service gets from the Reporter.
+	now := func(r *installation.Reporter) installation.State {
+		GinkgoHelper()
+		s := MustSucceed(installation.NewService(installation.ServiceConfig{
+			Reporter: r,
+			Restart:  func() error { return nil },
+		}))
+		return MustSucceed(s.Info()).State
+	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
 	current := func() (installation.State, error) {
@@ -213,16 +222,14 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(Equal(1))
 	})
 
-	Describe("State", func() {
-		It("Should return the state before the Reporter writes it", func() {
-			r := open()
-			clock.Advance(time.Millisecond)
-			r.Step(installation.StepData)
-			state := r.State()
-			Expect(state.Step).To(Equal(installation.StepData))
-			Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
-			Expect(read().Step).To(Equal(installation.StepConfig))
-		})
+	It("Should give a Service its state before it writes the file", func() {
+		r := open()
+		clock.Advance(time.Millisecond)
+		r.Step(installation.StepData)
+		state := now(r)
+		Expect(state.Step).To(Equal(installation.StepData))
+		Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
+		Expect(read().Step).To(Equal(installation.StepConfig))
 	})
 
 	Describe("With no folder", func() {
@@ -231,11 +238,11 @@ var _ = Describe("Reporter", func() {
 			cfg.Dir = ""
 			r := open()
 			r.Running([]installation.Address{{Host: "localhost", Port: 9090}})
-			Expect(r.State().Phase).To(Equal(installation.PhaseRunning))
+			Expect(now(r).Phase).To(Equal(installation.PhaseRunning))
 			Expect(clock.Pending()).To(BeZero())
 			r.Close(cause)
-			Expect(r.State().Phase).To(Equal(installation.PhaseFailed))
-			Expect(r.State().Cause).To(Equal(cause))
+			Expect(now(r).Phase).To(Equal(installation.PhaseFailed))
+			Expect(now(r).Cause).To(Equal(cause))
 			Expect(os.ReadDir(".")).To(BeEmpty())
 			Expect(logs.Len()).To(BeZero())
 		})

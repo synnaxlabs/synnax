@@ -191,7 +191,7 @@ func wholeLines(data []byte, limit int) ([]byte, bool) {
 	return data[start+i:], true
 }
 
-// logBufferSize is the most that a LogBuffer returns.
+// logBufferSize is the most that read returns.
 const logBufferSize = 1 << 20
 
 // LogBuffer keeps the end of the log of a Core that writes no log file. Each write is
@@ -217,8 +217,8 @@ func (b *LogBuffer) Write(line []byte) (int, error) {
 	return len(line), nil
 }
 
-// Read returns the last whole lines, up to limit bytes and at most 1 MB.
-func (b *LogBuffer) Read(limit int) []byte {
+// read returns the last whole lines, up to limit bytes and at most 1 MB.
+func (b *LogBuffer) read(limit int) []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	end, _ := wholeLines(b.mu.data, min(limit, logBufferSize))

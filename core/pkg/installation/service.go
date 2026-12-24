@@ -85,7 +85,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 // Info returns the state of the Core, its newest backup, and its free disk space.
 func (s *Service) Info() (Info, error) {
-	info := Info{State: s.cfg.Reporter.State()}
+	info := Info{State: s.cfg.Reporter.state()}
 	if info.State.Data == "" {
 		return info, nil
 	}
@@ -112,7 +112,7 @@ func (s *Service) Log(limit int) ([]LogEntry, error) {
 
 // SupportFile returns the support file of the Core, as the function SupportFile does.
 func (s *Service) SupportFile() (zip.Files, error) {
-	state := s.cfg.Reporter.State()
+	state := s.cfg.Reporter.state()
 	cfg := SupportFileConfig{
 		ConfigPath: s.cfg.ConfigPath,
 		ReadLog:    s.readLog,
@@ -131,7 +131,7 @@ func (s *Service) Restart() error { return s.cfg.Restart() }
 
 func (s *Service) readLog(limit int) ([]byte, error) {
 	if s.cfg.LogPath == "" {
-		return s.cfg.LogBuffer.Read(limit), nil
+		return s.cfg.LogBuffer.read(limit), nil
 	}
 	return ReadLog(s.cfg.LogPath, limit)
 }

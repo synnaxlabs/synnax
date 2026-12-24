@@ -147,9 +147,9 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	return r, nil
 }
 
-// State returns the state of the Core now, which can be newer than the one in
+// state returns the state of the Core now, which can be newer than the one in
 // core.json.
-func (r *Reporter) State() State {
+func (r *Reporter) state() State {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state := r.mu.state

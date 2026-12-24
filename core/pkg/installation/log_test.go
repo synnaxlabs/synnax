@@ -143,34 +143,6 @@ var _ = Describe("Log", func() {
 		})
 	})
 
-	Describe("LogBuffer", func() {
-		It("Should return the last lines", func() {
-			var b installation.LogBuffer
-			MustSucceed(b.Write([]byte("one\n")))
-			MustSucceed(b.Write([]byte("two\n")))
-			Expect(string(b.Read(100))).To(Equal("one\ntwo\n"))
-			Expect(string(b.Read(5))).To(Equal("two\n"))
-		})
-
-		It("Should return nothing before the first line", func() {
-			var b installation.LogBuffer
-			Expect(b.Read(100)).To(BeEmpty())
-		})
-
-		It("Should keep whole lines, and at most 1 MB", func() {
-			var b installation.LogBuffer
-			line := []byte(strings.Repeat("a", 999) + "\n")
-			for range 5000 {
-				Expect(b.Write(line)).To(Equal(len(line)))
-			}
-			kept := b.Read(10 << 20)
-			Expect(
-				len(kept),
-			).To(And(BeNumerically("<=", 1<<20), BeNumerically(">", 1e6)))
-			Expect(len(kept) % len(line)).To(BeZero())
-		})
-	})
-
 	Describe("ParseLog", func() {
 		It("Should return each part of an entry", func() {
 			entries := installation.ParseLog(

@@ -12,6 +12,7 @@ package installation_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -118,9 +119,12 @@ var _ = Describe("Service", func() {
 		It("Should return the entries of the buffer when there is no file", func() {
 			cfg.LogBuffer = &installation.LogBuffer{}
 			MustSucceed(cfg.LogBuffer.Write([]byte(line)))
-			Expect(open().Log(1000)).To(HaveExactElements(
-				HaveField("Message", "one"),
-			))
+			second := strings.Replace(line, "one", "two", 1)
+			MustSucceed(cfg.LogBuffer.Write([]byte(second)))
+			one, two := HaveField("Message", "one"), HaveField("Message", "two")
+			s := open()
+			Expect(s.Log(1000)).To(HaveExactElements(one, two))
+			Expect(s.Log(len(line) + 1)).To(HaveExactElements(two))
 		})
 
 		It("Should return no entry when there is no log", func() {
@@ -150,6 +154,20 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("logs/crash.log", []byte("panic\n")),
 				HaveKeyWithValue("service.txt", []byte("running")),
 			))
+		})
+
+		It("Should hold whole lines of the buffer, and at most 1 MB", func() {
+			cfg.LogBuffer = &installation.LogBuffer{}
+			line := []byte(strings.Repeat("a", 999) + "\n")
+			for range 5000 {
+				Expect(cfg.LogBuffer.Write(line)).To(Equal(len(line)))
+			}
+			kept := MustSucceed(open().SupportFile())["logs/synnax.log"]
+			Expect(len(kept)).To(And(
+				BeNumerically("<=", 1<<20),
+				BeNumerically(">", 1e6),
+			))
+			Expect(len(kept) % len(line)).To(BeZero())
 		})
 	})
 
