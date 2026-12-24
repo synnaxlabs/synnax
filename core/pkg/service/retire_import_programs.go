@@ -63,7 +63,10 @@ func (i programImport) retired(
 	}
 	p.tx = tx
 	names, err := p.bind(ctx, arcProgram(i.arcs, a))
-	return arc.RetiredIndexes{Names: names, Convert: p.convert}, err
+	if err != nil {
+		return arc.RetiredIndexes{}, err
+	}
+	return arc.RetiredIndexes{Names: names, Convert: p.convert}, nil
 }
 
 // open returns the pass of an import with opts, which reads snap.
@@ -73,6 +76,9 @@ func (i programImport) open(
 	opts imex.ImportOptions,
 ) (importPass, error) {
 	clocks, err := i.clocks(ctx, snap)
+	if err != nil {
+		return importPass{}, err
+	}
 	allows := allowsOf(opts)
 	return importPass{
 		programImport: i,
@@ -89,7 +95,7 @@ func (i programImport) open(
 		readable: func(id resource.ID) bool {
 			return allows(access.ActionRetrieve, id)
 		},
-	}, err
+	}, nil
 }
 
 // clocks returns the entries of channel.RetiredClocks, except those of the time
@@ -264,15 +270,18 @@ func (p importPass) bind(
 		}
 		path, name := norm.NFC.String(p.clocks[index.Key()].Path),
 			norm.NFC.String(index.Name)
+		// At the top level the path is the name, which can be shared.
+		if path != name {
+			p.names.gone[path] = index.Key()
+		}
 		if others > 0 || holders[index.Name] > 1 {
 			p.names.shared.Add(name)
-		} else {
-			p.names.gone[name] = index.Key()
-			if stand != 0 {
-				p.names.stands[stand] = index.Key()
-			}
+			continue
 		}
-		p.names.gone[path] = index.Key()
+		p.names.gone[name] = index.Key()
+		if stand != 0 {
+			p.names.stands[stand] = index.Key()
+		}
 	}
 	return gone, nil
 }
@@ -350,8 +359,9 @@ type programMove struct {
 }
 
 // target returns the path of the one channel that each use of the index channel with
-// key moves to, or "" when there are several or the importer may not retrieve a folder
-// on it. It returns false when nothing that reads or writes the index channel moves.
+// key moves to. It returns "" when there are several, when the importer may not
+// retrieve a folder on it, or when a new sample can change it before the import. It
+// returns false when nothing that reads or writes the index channel moves.
 func (m programMove) target(
 	ctx context.Context,
 	p importPass,
@@ -368,7 +378,7 @@ func (m programMove) target(
 	switch {
 	case writes && len(to) == 0:
 		path, err = visiblePath(ctx, p.snap, extra, p.readable)
-	case !writes && len(to) == 1:
+	case !writes && len(to) == 1 && len(m.facts.Channels[key].Users) == 1:
 		var c channel.Channel
 		if err = p.channels.NewRetrieve().
 			Where(channel.MatchKeys(to...)).
@@ -395,8 +405,11 @@ func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
 	}
 	m := programMove{Program: prog.Program, Parsed: true}
 	used, err := prog.uses(ctx, indexes, timing, p.names)
-	if err != nil || len(used) == 0 {
-		return m, err
+	if err != nil {
+		return programMove{}, err
+	}
+	if len(used) == 0 {
+		return m, nil
 	}
 	m.facts = retired.Facts{
 		Channels: make(map[channel.Key]retired.Channel, len(used)),
@@ -406,17 +419,19 @@ func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
 	for key := range used {
 		ch, err := p.index(ctx, p.clocks[key])
 		if err != nil {
-			return m, err
+			return programMove{}, err
 		}
 		if len(ch.Users) > 0 {
 			m.facts.Channels[key] = ch
 		}
 	}
 	if m.Result, err = retired.Convert(ctx, prog.Program, m.facts); err != nil {
-		return m, err
+		return programMove{}, err
 	}
-	m.extra, err = p.extra(ctx, m.Extra)
-	return m, err
+	if m.extra, err = p.extra(ctx, m.Extra); err != nil {
+		return programMove{}, err
+	}
+	return m, nil
 }
 
 // index returns what the conversion needs to know about the index channel of clock.
@@ -446,8 +461,10 @@ func (p importPass) index(
 	if err != nil {
 		return retired.Channel{}, err
 	}
-	ch.Extra, err = p.pathOf(ctx, c)
-	return ch, err
+	if ch.Extra, err = p.pathOf(ctx, c); err != nil {
+		return retired.Channel{}, err
+	}
+	return ch, nil
 }
 
 // recordedExtra returns the channel that the upgrade or an import made for the times
@@ -473,8 +490,9 @@ func (p importPass) recordedExtra(
 }
 
 // extraChannel returns the channel that takes the times that a program writes to index
-// with no data: the recorded one, or a new one beside a data channel of index, which
-// has no key yet. It never takes a channel by its name, which can hold other data.
+// with no data: the recorded one, or a new one beside the first data channel of index,
+// which has no key yet. It never takes a channel by its name, which can hold other
+// data.
 func (p importPass) extraChannel(
 	ctx context.Context,
 	index retired.Channel,
@@ -485,22 +503,25 @@ func (p importPass) extraChannel(
 		return c, err
 	}
 	name := indexChannel(clock).Name
-	source, _ := index.Source(nil)
+	beside := index.Users[0]
 	users, _, err := retrieveReadable(
-		ctx, p.snap, channel.Keys{source.Key}, p.readable,
+		ctx, p.snap, channel.Keys{beside.Key}, p.readable,
 	)
 	if err != nil {
 		return channel.Channel{}, err
 	}
 	place, _, err := p.channels.VacantPlace(
-		ctx, p.snap, sibling(source.Path, name+"_extra"),
+		ctx, p.snap, sibling(beside.Path, name+"_extra"),
 	)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	return channel.Channel{
 		Name:     place.Name,
 		Group:    place.Group,
 		DataType: telem.TimestampT,
 		Virtual:  users[0].Virtual,
-	}, err
+	}, nil
 }
 
 // pathOf returns the path of c, which can have no record yet.

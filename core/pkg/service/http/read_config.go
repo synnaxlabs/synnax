@@ -138,7 +138,10 @@ func (r readResolver) lift(
 	resolved, ok, err := v5.ResolveReadConfig(
 		ctx, snap, r.imported, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
 	)
-	return liftedRead{ResolvedRead: resolved, enumerations: in.Pending()}, ok, err
+	if err != nil {
+		return liftedRead{}, false, err
+	}
+	return liftedRead{ResolvedRead: resolved, enumerations: in.Pending()}, ok, nil
 }
 
 // create stores the enumerations and the ICD of l.

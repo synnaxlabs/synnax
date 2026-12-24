@@ -167,7 +167,10 @@ func (s *Service) VacantPlace(
 	if err == nil && held {
 		p.Name, err = s.freeName(ctx, snap, p.Name, p.Group, nil)
 	}
-	return p, err == nil, err
+	if err != nil {
+		return Place{}, false, err
+	}
+	return p, true, nil
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its

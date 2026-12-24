@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -118,7 +117,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				}
 			}
 			if reads, writes, err = s.writePaths(
-				ctx, tx, &a, retired.Names,
+				ctx, tx, &a, retired.Names, opts,
 			); err != nil {
 				return resource.ID{}, err
 			}
@@ -157,13 +156,14 @@ func (s *Service) writePaths(
 	tx gorp.Tx,
 	a *Arc,
 	retired []channel.Channel,
+	opts imex.ImportOptions,
 ) (reads, writes []channel.Key, err error) {
 	var live []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().Entries(&live).Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels); err != nil {
+	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -195,7 +195,9 @@ func (s *Service) writePaths(
 		return nil, nil, err
 	}
 	a.SetBase(b)
-	if err = s.reportRepeats(ctx, tx, b.Name, used, channels, retired); err != nil {
+	if err = s.reportRepeats(
+		ctx, tx, b.Name, used, channels, retired, opts,
+	); err != nil {
 		return nil, nil, err
 	}
 	slices.Sort(reads)
@@ -211,6 +213,7 @@ func (s *Service) quoteDashes(
 	tx gorp.Tx,
 	a *Arc,
 	channels []channel.Channel,
+	opts imex.ImportOptions,
 ) error {
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
@@ -226,7 +229,6 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	statuses := s.cfg.Status.NewWriter(tx)
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
 			message, description := site.Report(b.Name)
@@ -235,9 +237,8 @@ func (s *Service) quoteDashes(
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
-				Time:        telem.Now(),
 			}
-			if err := statuses.Set(ctx, &st); err != nil {
+			if err := s.report(ctx, tx, opts, st); err != nil {
 				return err
 			}
 		}
@@ -260,6 +261,7 @@ func (s *Service) reportRepeats(
 	name string,
 	used set.Set[channel.Key],
 	channels, retired []channel.Channel,
+	opts imex.ImportOptions,
 ) error {
 	gone := set.New(lo.Map(retired, func(c channel.Channel, _ int) channel.Key {
 		return c.Key()
@@ -268,7 +270,6 @@ func (s *Service) reportRepeats(
 	for _, c := range channels {
 		holders[c.Name] = append(holders[c.Name], c)
 	}
-	w := s.cfg.Status.NewWriter(tx)
 	for _, c := range channels {
 		repeated := holders[c.Name]
 		if !used.Contains(c.Key()) || len(repeated) < 2 {
@@ -304,11 +305,20 @@ func (s *Service) reportRepeats(
 				len(repeated),
 				reads,
 			),
-			Time: telem.Now(),
 		}
-		if err := w.Set(ctx, &st); err != nil {
+		if err := s.report(ctx, tx, opts, st); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// report stores or logs st as opts.Report does.
+func (s *Service) report(
+	ctx context.Context,
+	tx gorp.Tx,
+	opts imex.ImportOptions,
+	st status.Status[any],
+) error {
+	return opts.Report(ctx, tx, s.cfg.Status, s.cfg.Instrumentation, st)
 }
