@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/table/Table.css";
+
 import { table } from "@synnaxlabs/client";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, color, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
-
-import "@/table/Table.css";
 
 import { aether } from "@/aether/aether";
 import { Cell } from "@/table/cells";

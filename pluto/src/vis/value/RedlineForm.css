@@ -65,6 +65,5 @@
 
 .pluto-redline-form__actions {
     flex-shrink: 0;
-    min-width: 11rem;
     padding-right: 2rem;
 }
