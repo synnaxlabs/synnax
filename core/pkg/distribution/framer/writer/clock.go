@@ -200,8 +200,9 @@ func sharesAny(a, b []cesium.ChannelKey) bool {
 type clockWriter struct {
 	// clock is the clock of the group, or zero until the open ends.
 	clock cesium.ChannelKey
-	// own is the stream only writer for a full disk when the session has a shared
-	// writer, and nil until its first write on a full disk.
+	// own is the writer of the group in a session with no shared writer. In a session
+	// with a shared writer, it is the stream only writer for a full disk, and nil until
+	// the first write on a full disk.
 	own    *cesium.Writer
 	entry  *groupEntry
 	member *groupMember

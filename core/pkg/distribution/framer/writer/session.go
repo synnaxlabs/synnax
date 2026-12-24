@@ -357,19 +357,28 @@ func (s *session) writeClocks(
 }
 
 // checkDisk sets live for the running write. It returns storage.ErrDiskFull when the
-// disk is full and the session cannot go on without storage.
+// disk is full and the session cannot go on without storage. The first write that finds
+// the disk full ends the domains of the session, so a later writer can fill the time
+// that was not saved.
 func (s *session) checkDisk(ctx context.Context) error {
 	if s.mode == ModeStreamOnly {
 		return nil
 	}
-	s.live = s.diskFull()
-	if !s.live {
-		return nil
-	}
-	if !s.mode.stream() || s.timeOf != 0 {
+	full := s.diskFull()
+	if full && (!s.mode.stream() || s.timeOf != 0) {
 		return storage.ErrDiskFull
 	}
-	return s.openLive(ctx)
+	if !full || s.live {
+		s.live = full
+		return nil
+	}
+	if err := s.openLive(ctx); err != nil {
+		return err
+	}
+	// The session controlled each uncommitted sample when it wrote it, so none is held.
+	_, err := s.w.EndDomain(ctx, nil)
+	s.live = err == nil
+	return err
 }
 
 // writeFitting writes in, the series of one group, with write. When a sample of in is

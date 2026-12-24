@@ -340,6 +340,28 @@ var _ = Describe("Writes on a full disk", func() {
 		Expect(stored(ctx)).To(Equal([]int64{10}))
 	})
 
+	It("Should leave the time that was not saved free for a later write", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, "task", 200, true)
+		for second := telem.TimeStamp(10); second < 16; second++ {
+			db.full.Store(second == 12 || second == 13)
+			Expect(write(w, second)).To(BeTrue())
+		}
+		cfg := controlConfig("fill", 100, keys...)
+		cfg.Mode, cfg.EnableAutoCommit = writer.ModePersistOnly, new(true)
+		cfg.Start = 12 * telem.SecondTS
+		fill := MustOpen(db.svc.Open(ctx, cfg))
+		Expect(fill.Write(timedFrame(
+			fill,
+			[]telem.TimeStamp{12, 13},
+			keys,
+			telem.NewSeriesV[int64](12, 13),
+			telem.NewSeriesV[int64](12, 13),
+		))).To(BeTrue())
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13, 14, 15}))
+	})
+
 	It("Should hand control to another writer while the disk is full, which stores "+
 		"once the disk has room", func(ctx SpecContext) {
 		first := open(ctx, "first", 200, true)
