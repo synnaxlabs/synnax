@@ -23,9 +23,11 @@ import (
 
 // timeOfClock returns the clock of the sample of source at start, for the group at
 // index i of an open: the clock of the visible pointer that holds it, or else the clock
-// of the open writer that claims source at start. It refuses a source that is missing,
-// that is a clock, or that times itself, and a start that is not a sample of source.
-// It returns the restart error while recovery is pending, for an unstored writer too.
+// of the open writer that claims source at start. It refuses a source that is missing
+// or that times itself, and a start that is not a sample of source. A source whose
+// newest stored samples time themselves does not time itself at start when an open
+// writer writes it there on another clock. It returns the restart error while recovery
+// is pending, for an unstored writer too.
 func (db *DB) timeOfClock(
 	source ChannelKey,
 	start telem.TimeStamp,
@@ -39,7 +41,6 @@ func (db *DB) timeOfClock(
 	}
 	db.mu.RLock()
 	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
-	recorded := db.mu.recorded.Contains(source)
 	var err error
 	if gone {
 		err = db.noChannelError(source)
@@ -48,17 +49,18 @@ func (db *DB) timeOfClock(
 	if err != nil {
 		return 0, refuse(err)
 	}
-	if recorded {
-		return 0, refuse(channel.Wrap(source, errors.Wrap(
-			validate.ErrValidation,
-			"the source of a group is a clock",
-		)))
-	}
 	timesItself, err := db.engine.storesOwnStamps(source)
 	if err != nil {
 		return 0, err
 	}
 	if timesItself {
+		clock, err := db.engine.state.HolderClock(source, start, start)
+		if err != nil {
+			return 0, err
+		}
+		if clock != 0 && clock != source {
+			return clock, nil
+		}
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
