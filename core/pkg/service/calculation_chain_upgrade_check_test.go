@@ -19,11 +19,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -57,7 +55,7 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		inner: innerTime, middle: middleTime, outer: outerTime,
 	}
 
-	It("Should give live values of each level on the clock of the first inputs", func(
+	It("Should pick no primary, and give live values of each level on no clock", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -77,38 +75,24 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		l := MustOpenContext(layer.Open(ctx, n))
 		StartRun(l.Run)
 		key := func(i int) channel.Key { return chs[i].Key() }
-		for output, primaries := range map[int][]channel.Key{
-			inner:  {key(a), key(b)},
-			middle: {key(inner)},
-			outer:  {key(middle)},
-		} {
+		for output := range calculations {
 			Expect(calculationOf(ctx, n, l.Calculation, key(output)).Primary).
-				To(HaveValue(BeElementOf(primaries)), names[output])
+				To(BeNil(), names[output])
 		}
+		// Storage holds no sample of the inputs, so nothing holds their stamps.
 		Expect(MustSucceed(l.Calculation.Clocks(
 			ctx, n.DB, channel.Keys{key(inner), key(middle), key(outer)},
-		))).To(Equal(map[channel.Key]channel.Key{
-			key(inner):  key(inputTime),
-			key(middle): key(inputTime),
-			key(outer):  key(inputTime),
-		}))
+		))).To(HaveEach(channel.Key(0)))
 
-		streamer := MustSucceed(l.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys: channel.Keys{
-				key(inner), key(middle), key(outer), key(inputTime), key(otherTime),
-			},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		})
-		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+		responses := svctestutil.OpenStreamer(
+			ctx,
+			l.Framer,
+			key(inner),
+			key(middle),
+			key(outer),
+			key(inputTime),
+			key(otherTime),
+		)
 
 		keys := channel.Keys{key(inputTime), key(a), key(b), key(otherTime), key(c)}
 		w := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -116,29 +100,16 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			Start:          telem.Now().Add(-telem.Minute),
 			ControlSubject: control.Subject{Name: "input"},
 		})))
-		// c has a clock that is 10 seconds behind, so an output on it shows.
+		// c is 10 seconds behind, and the inputs still pair, since they pair by
+		// arrival.
+		const behind = 10 * telem.Second
 		got := make(map[int][]float32)
-		var sent []telem.TimeStamp
-		// collect adds the values of fr to got, and checks that each has a stamp of the
-		// first inputs.
 		collect := func(fr framer.Frame) {
 			GinkgoHelper()
 			for output := range calculations {
 				for _, s := range fr.Get(key(output)).Series {
 					got[output] = append(got[output], s.Unmarshal[float32]()...)
-					Expect(
-						channel.Key(s.Clock),
-					).To(Equal(key(inputTime)), names[output])
-					bounds := s.AlignmentBounds()
-					var stamps []telem.TimeStamp
-					for _, t := range fr.Get(key(inputTime)).Series {
-						held := t.AlignmentBounds()
-						if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
-							stamps = t.Unmarshal[telem.TimeStamp]()
-						}
-					}
-					Expect(stamps).ToNot(BeEmpty(), "the stamps of %s", names[output])
-					Expect(sent).To(ContainElements(stamps), names[output])
+					Expect(s.Clock).To(BeZero(), names[output])
 				}
 			}
 		}
@@ -146,12 +117,11 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		// reads its inputs is lost.
 		Eventually(func(g Gomega) {
 			now := telem.Now()
-			sent = append(sent, now)
 			g.Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(now),
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesV[float32](2),
-				telem.NewSeriesV(now.Add(-10 * telem.Second)),
+				telem.NewSeriesV(now.Add(-behind)),
 				telem.NewSeriesV[float32](4),
 			}))).To(BeTrue())
 			for more := true; more; more = len(responses.Outlet()) > 0 {

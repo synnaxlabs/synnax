@@ -27,10 +27,14 @@ import (
 )
 
 const (
+	// maxStandardCANID is the largest 11-bit CAN identifier.
 	maxStandardCANID = 0x7FF
+	// maxExtendedCANID is the largest 29-bit CAN identifier.
 	maxExtendedCANID = 0x1FFFFFFF
-	maxCANLength     = 8
-	maxCANFDLength   = 64
+	// maxCANLength is the most bytes that a classic CAN frame holds.
+	maxCANLength = 8
+	// maxCANFDLength is the most bytes that a CAN FD frame holds.
+	maxCANFDLength = 64
 	// maxJ1939Length is the most bytes the J1939-21 transport protocol joins: 255
 	// frames of 7 bytes.
 	maxJ1939Length = 1785
@@ -55,10 +59,16 @@ func Check(
 	c := checker{problems: []validate.PathError{}, enumerations: enumerations}
 	c.addSchema(ic.Validate())
 	messages := newUniques("message", len(ic.Messages))
+	names := make(map[MessageKey]string, len(ic.Messages))
+	for _, m := range ic.Messages {
+		names[m.Key] = m.Name
+	}
 	for i, m := range ic.Messages {
 		path := []string{"messages", strconv.Itoa(i)}
 		c.checkUnique(path, messages, m.Key, m.Name)
 		c.checkMessage(path, m, ic.Framing)
+		c.checkReplies(path, m.Replies, names)
+		c.checkHTTP(path, m)
 	}
 	c.checkClaims(ic.Messages)
 	if ic.Framing != nil {
@@ -152,6 +162,9 @@ func (c *checker) checkMessage(path []string, m Message, framing *Framing) {
 	if m.CycleTime != nil && *m.CycleTime <= 0 {
 		c.addf(pathOf(path, "cycle_time"), "cycle time must be positive")
 	}
+	if m.ReplyTime != nil && *m.ReplyTime <= 0 {
+		c.addf(pathOf(path, "reply_time"), "reply time must be positive")
+	}
 	path = pathOf(path, "payload")
 	switch p := m.Payload.Variant.(type) {
 	case BinaryPayload:
@@ -166,6 +179,28 @@ func (c *checker) checkMessage(path []string, m Message, framing *Framing) {
 			c.checkMatch(pathOf(path, "match"), *p.Match)
 		}
 		c.checkJSONFields(pathOf(path, "fields"), p)
+	}
+}
+
+// checkReplies adds a problem for each of replies, the replies of the message at path,
+// that names no message of its ICD, or that the message names twice. names holds the
+// name of each message of the ICD by key.
+func (c *checker) checkReplies(
+	path []string,
+	replies []MessageKey,
+	names map[MessageKey]string,
+) {
+	seen := make(set.Set[MessageKey], len(replies))
+	for j, r := range replies {
+		at := pathOf(path, "replies", strconv.Itoa(j))
+		name, ok := names[r]
+		switch {
+		case !ok:
+			c.addf(at, "the reply is not a message of this ICD")
+		case seen.Contains(r):
+			c.addf(at, "duplicate reply %q", name)
+		}
+		seen.Add(r)
 	}
 }
 
@@ -247,7 +282,9 @@ func (c *checker) checkClaims(messages []Message) {
 	}
 	for i, m := range messages {
 		found, ok := cl.add(m.Payload, i)
-		if !ok {
+		// A task only sends a request, so two requests may share a match rule. A
+		// request still clashes with a message that a task reads.
+		if !ok || (len(m.Replies) > 0 && len(messages[found.taken].Replies) > 0) {
 			continue
 		}
 		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
@@ -820,11 +857,7 @@ func (c *checker) checkIdentifier(
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		limit := uint32(maxStandardCANID)
-		if id.Extended {
-			limit = maxExtendedCANID
-		}
-		if id.ID > limit {
+		if limit := MaxCANID(id); id.ID > limit {
 			c.addf(
 				pathOf(idPath, "id"),
 				"id 0x%X exceeds the maximum 0x%X",
@@ -838,8 +871,8 @@ func (c *checker) checkIdentifier(
 				"only a CAN FD frame can switch bitrates",
 			)
 		}
-		maxLength, carrier := canLength(id)
-		if multiFrame(id) {
+		maxLength, carrier := CANLength(id)
+		if MultiFrame(id) {
 			if !id.Extended {
 				c.addf(
 					pathOf(idPath, "extended"),
@@ -906,7 +939,7 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	if !ok {
 		return
 	}
-	if maxLength, carrier := canLength(id); lastByte(base) >= int(maxLength) {
+	if maxLength, carrier := CANLength(id); lastByte(base) >= int(maxLength) {
 		c.addf(
 			pathOf(path, "start_bit"),
 			"field extends past the %d bytes %s carries",
@@ -1054,9 +1087,18 @@ func coveredBits(f BinaryBaseField) []int {
 
 func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 
-// canLength returns the most bytes a message with the given identifier carries, and
+// MaxCANID returns the largest CAN ID that the width of id holds: 11 bits for a
+// standard ID, and 29 for an extended one.
+func MaxCANID(id CANIdentifier) uint32 {
+	if id.Extended {
+		return maxExtendedCANID
+	}
+	return maxStandardCANID
+}
+
+// CANLength returns the most bytes a message with the given identifier carries, and
 // what carries them.
-func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
+func CANLength(id CANIdentifier) (maxLength uint16, carrier string) {
 	switch id.Transport.Variant.(type) {
 	case J1939Transport:
 		return maxJ1939Length, "a J1939 message"
@@ -1069,9 +1111,9 @@ func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
 	return maxCANLength, "a CAN frame"
 }
 
-// multiFrame reports whether a message with the given identifier can cross the bus in
+// MultiFrame reports whether a message with the given identifier can cross the bus in
 // more than one frame.
-func multiFrame(id CANIdentifier) bool {
+func MultiFrame(id CANIdentifier) bool {
 	switch id.Transport.Variant.(type) {
 	case J1939Transport, FastPacketTransport:
 		return true

@@ -440,8 +440,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 	})
 
 	It(
-		"refuses a writer of a group with no index before it checks the group or "+
-			"takes a clock key",
+		"refuses a writer of a group before it checks the group or takes a clock key",
 		func(ctx SpecContext) {
 			lease := &clockLease{}
 			db := MustSucceed(cesium.Open(

@@ -317,7 +317,7 @@ export interface UseReturn {
   addMessage: (source: string) => void;
   /**
    * Makes a source that reads one message read a message of any ICD, and each field of
-   * it that can share one index. When the message has one timestamp field, and that
+   * it that the Core can read. When the message has one timestamp field, and that
    * field has no constant default, the source takes its time from it. The message that
    * the source read leaves its ICD when the task made it, it has no fields, and no
    * other source reads it. `made` holds only the messages made while the form is open,
@@ -422,6 +422,7 @@ export const use = <
         siblings.length > 0
           ? createSiblingPayload(siblings, "json")
           : fallbackPayload(),
+      replies: [],
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
@@ -482,6 +483,7 @@ export const use = <
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload: createPayload(format),
+      replies: [],
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);

@@ -3917,18 +3917,23 @@ func arrayElementType(
 }
 
 // structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields by unqualified name. It returns an empty map when typeRef does not
-// resolve to a struct.
+// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
+// empty map when typeRef does not resolve to a struct.
 func structFieldsByName(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
-	resolved, _, ok := resolution.Dealias(typeRef, table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, table)
 	if !ok {
 		return out
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	for _, f := range resolution.UnifiedFields(resolved, table) {
+		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}
 	return out

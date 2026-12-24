@@ -98,13 +98,6 @@ const ZOD_SUBPATH = {
 
 const RESTRICTED_SYNTAX = [
   NAMESPACE_IMPORT,
-  // Babel prints `(x as T) < y` without its parentheses, and Vite then reads `T < y` as
-  // type arguments, so the build fails.
-  {
-    selector:
-      "BinaryExpression[operator=/^<=?$/] > :matches(TSAsExpression, TSSatisfiesExpression).left",
-    message: "Assign the cast value to a variable, then compare the variable.",
-  },
   {
     selector:
       "UnaryExpression[operator='void'] > CallExpression > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].callee",

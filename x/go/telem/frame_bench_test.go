@@ -213,3 +213,23 @@ func BenchmarkKeepTimed(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkTimes finds the times of frames with a series of a channel and one of its
+// clock for each part. The cost must grow in proportion to the parts.
+func BenchmarkTimes(b *testing.B) {
+	for _, parts := range []int{1, 2, 4, 8, 16, 64, 1_000, 10_000} {
+		var fr telem.Frame[uint32]
+		for i := range parts {
+			number := uint32(2 * i)
+			fr = fr.
+				Append(1, placed(telem.NewSeriesSecondsTSV(1), 1, number)).
+				Append(2, placed(telem.NewSeriesV[float32](1), 1, number))
+		}
+		b.Run(fmt.Sprintf("series=%d", 2*parts), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = fr.Times()
+			}
+		})
+	}
+}

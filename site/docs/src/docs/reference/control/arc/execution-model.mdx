@@ -175,9 +175,11 @@ A command can also reach the Core long after its timestamp, such as after a netw
 delay. When a person, a script, or another automation commanded the channel in the
 meantime, and the timestamp is more than 1 s older than that command, the Core stores
 the old command but does not send it on. So it cannot undo the newer command. The
-automation keeps running with the warning "Old commands stored, not sent on". If the
-command was not old, a clock is behind: check the clocks of the Driver and its devices.
-If the Core also left out samples, the same warning names those too.
+automation keeps running with the warning "Old commands stored, not sent on". When an
+automation on a Driver does not save data, the Core does not store the command, and the
+warning is "Old commands not sent on". If the command was not old, a clock is behind:
+check the clocks of the Driver and its devices. If the Core also left out samples, the
+same warning names those too.
 
 Values that a function body writes to a channel get the current time, 1 ns apart. A
 function that reads a channel gets its latest value, or 0 before the first value.

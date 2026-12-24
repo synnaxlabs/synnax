@@ -44,10 +44,9 @@ type controls struct {
 	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
-	// unindexed holds, for each data channel with no index, its group in each session
-	// that writes it.
-	unindexed map[cesium.ChannelKey][]*unindexedGroup
-	commands  commands
+	// groups holds, for each stored channel, its group in each session that writes it.
+	groups   map[cesium.ChannelKey][]*group
+	commands commands
 	// left counts the closes and the failed opens of shared writers. Each count comes
 	// after the claims of the writer are free, and before the session gives up the
 	// entries.
@@ -57,62 +56,53 @@ type controls struct {
 
 // controlled is the controller of one channel, with the number of gates on it.
 type controlled struct {
-	c *controller.Controller
-	// index is the index of the channel, or zero.
-	index channel.Key
+	c     *controller.Controller
 	gates int
-	// clock is the entry of an index, or nil.
-	clock *clockEntry
+	// entry is the entry of the group whose first channel this is, or nil.
+	entry *groupEntry
 }
 
-// clockEntry returns the entry of the clock ch, or of the group with no index whose
-// first channel is ch, creating it with the controller of ch. It holds the controller
-// as a gate does, until releaseClocks.
-func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
+// groupEntry returns the entry of the group whose first channel is ch, creating it with
+// the controller of ch. It holds the controller as a gate does, until releaseGroups.
+func (cs *controls) groupEntry(ch channel.Channel) (*groupEntry, error) {
 	ctl, err := cs.acquire(ch)
 	if err != nil {
 		return nil, err
 	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if ctl.clock == nil {
-		ctl.clock = &clockEntry{
-			clock:     cesium.ChannelKey(ch.Key()),
-			unindexed: !ch.IsIndex,
-			ctl:       ctl,
-			members:   make(map[string]*clockMember),
-			own:       make(map[*clockMember]*cesium.Writer),
-			syncing:   make(set.Set[*cesium.Writer]),
-			ins:       cs.ins,
+	if ctl.entry == nil {
+		ctl.entry = &groupEntry{
+			first:   cesium.ChannelKey(ch.Key()),
+			members: make(map[string]*groupMember),
+			ins:     cs.ins,
 		}
 	}
-	return ctl.clock, nil
+	return ctl.entry, nil
 }
 
-// releaseClocks drops the hold of each handle of ws on the controller of its clock,
-// which clockEntry takes.
-func (cs *controls) releaseClocks(ws []*clockWriter) {
+// releaseGroups drops the group of each handle of ws, and its hold on the controller
+// that groupEntry takes.
+func (cs *controls) releaseGroups(ws []*clockWriter) {
 	for _, c := range ws {
-		if c.unindexed != nil {
-			cs.leaveUnindexed(c.unindexed, c.member.keys)
-		}
-		cs.release(channel.Key(c.entry.clock))
+		cs.leaveGroup(c.group, c.member.keys)
+		cs.release(channel.Key(c.entry.first))
 	}
 }
 
 func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
-		ins:       ins,
-		updates:   observe.New[ControlUpdate](),
-		byKey:     make(map[channel.Key]*controlled),
-		unindexed: make(map[cesium.ChannelKey][]*unindexedGroup),
-		commands:  commands{byKey: make(map[channel.Key]*commandTimes)},
+		ins:      ins,
+		updates:  observe.New[ControlUpdate](),
+		byKey:    make(map[channel.Key]*controlled),
+		groups:   make(map[cesium.ChannelKey][]*group),
+		commands: commands{byKey: make(map[channel.Key]*commandTimes)},
 	}
 }
 
-// unindexedGroup is the write of one session on a group of data channels with no index.
-type unindexedGroup struct {
-	entry *clockEntry
+// group is the write of one session on a group of stored channels.
+type group struct {
+	entry *groupEntry
 	// source is the channel whose stamps time the group, or nil for a group that writes
 	// the stamps of the clock that storage picked for it.
 	source *channel.Channel
@@ -123,42 +113,40 @@ type unindexedGroup struct {
 	clock cesium.ChannelKey
 }
 
-// joinUnindexed records that a session writes the channels of keys, the group g, until
-// leaveUnindexed.
-func (cs *controls) joinUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
+// joinGroup records that a session writes the channels of keys, the group g, until
+// leaveGroup.
+func (cs *controls) joinGroup(g *group, keys []cesium.ChannelKey) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, key := range keys {
-		cs.unindexed[key] = append(cs.unindexed[key], g)
+		cs.groups[key] = append(cs.groups[key], g)
 	}
 }
 
-// storeUnindexed records the writer that stores each group with no index of ws: the
-// shared writer of the session, or else the own writer of the handle.
-func (cs *controls) storeUnindexed(ws []*clockWriter, shared *cesium.Writer) {
+// storeGroups records the writer that stores each group of ws: the shared writer of the
+// session, or else the own writer of the handle.
+func (cs *controls) storeGroups(ws []*clockWriter, shared *cesium.Writer) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, c := range ws {
-		if c.unindexed != nil {
-			c.unindexed.w, c.unindexed.clock = cmp.Or(shared, c.own), c.clock
-		}
+		c.group.w, c.group.clock = cmp.Or(shared, c.own), c.clock
 	}
 }
 
-// leaveUnindexed drops the record of joinUnindexed.
-func (cs *controls) leaveUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
+// leaveGroup drops the record of joinGroup.
+func (cs *controls) leaveGroup(g *group, keys []cesium.ChannelKey) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, key := range keys {
-		groups := cs.unindexed[key]
+		groups := cs.groups[key]
 		if i := slices.Index(groups, g); i >= 0 {
 			groups = slices.Delete(groups, i, i+1)
 		}
 		if len(groups) == 0 {
-			delete(cs.unindexed, key)
+			delete(cs.groups, key)
 			continue
 		}
-		cs.unindexed[key] = groups
+		cs.groups[key] = groups
 	}
 }
 
@@ -167,12 +155,8 @@ func (cs *controls) leaveUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) 
 // syncs. It finds the writers at the call, since source can change its clock after the
 // open. A writer that closed with no error is synced.
 func (cs *controls) syncStamps(ctx context.Context, source channel.Channel) error {
-	entries, groups := cs.stampsOf(source)
 	var err error
-	for _, e := range entries {
-		err = errors.Join(err, e.syncClock(ctx))
-	}
-	for _, g := range groups {
+	for _, g := range cs.stampsOf(source) {
 		err = errors.Join(
 			err,
 			errors.Skip(g.w.SyncClock(ctx, g.clock), cesium.ErrWriterClosed),
@@ -181,26 +165,17 @@ func (cs *controls) syncStamps(ctx context.Context, source channel.Channel) erro
 	return err
 }
 
-// stampsOf returns the entry of each index, and each group with no index, whose open
-// writers can hold the stamps of source. A source that itself takes the stamps of
-// another channel leads to that channel.
-func (cs *controls) stampsOf(
-	source channel.Channel,
-) (entries []*clockEntry, groups []unindexedGroup) {
+// stampsOf returns each group whose open writer can hold the stamps of source. A source
+// that itself takes the stamps of another channel leads to that channel.
+func (cs *controls) stampsOf(source channel.Channel) []group {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	var groups []group
 	sources, seen := []channel.Channel{source}, set.New(source.Key())
 	for len(sources) > 0 {
 		ch := sources[0]
 		sources = sources[1:]
-		if index := ch.Index(); index != 0 {
-			if ctl, ok := cs.byKey[index]; ok && ctl.clock != nil &&
-				!slices.Contains(entries, ctl.clock) {
-				entries = append(entries, ctl.clock)
-			}
-			continue
-		}
-		for _, g := range cs.unindexed[cesium.ChannelKey(ch.Key())] {
+		for _, g := range cs.groups[cesium.ChannelKey(ch.Key())] {
 			switch {
 			case g.source == nil && g.w != nil:
 				groups = append(groups, *g)
@@ -210,24 +185,24 @@ func (cs *controls) stampsOf(
 			}
 		}
 	}
-	return entries, groups
+	return groups
 }
 
-// unindexedEntries returns each distinct entry of a group with no index that holds one
-// of keys, in rising order of their keys.
-func (cs *controls) unindexedEntries(keys []cesium.ChannelKey) []*clockEntry {
+// entriesOf returns each distinct entry of a group that holds one of keys, in rising
+// order of their first channels.
+func (cs *controls) entriesOf(keys []cesium.ChannelKey) []*groupEntry {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	var entries []*clockEntry
+	var entries []*groupEntry
 	for _, key := range keys {
-		for _, g := range cs.unindexed[key] {
+		for _, g := range cs.groups[key] {
 			if !slices.Contains(entries, g.entry) {
 				entries = append(entries, g.entry)
 			}
 		}
 	}
-	slices.SortFunc(entries, func(a, b *clockEntry) int {
-		return cmp.Compare(a.clock, b.clock)
+	slices.SortFunc(entries, func(a, b *groupEntry) int {
+		return cmp.Compare(a.first, b.first)
 	})
 	return entries
 }
@@ -249,7 +224,7 @@ func (cs *controls) acquire(ch channel.Channel) (*controlled, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctl := &controlled{c: c, index: ch.Index(), gates: 1}
+	ctl := &controlled{c: c, gates: 1}
 	cs.byKey[key] = ctl
 	return ctl, nil
 }
@@ -279,22 +254,6 @@ func (cs *controls) states() []ControlState {
 	return states
 }
 
-// heldIndexed reports whether a gate controls a channel indexed by index that written
-// does not hold.
-func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key]) bool {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	for key, c := range cs.byKey {
-		if c.index != index || key == index || written.Contains(key) {
-			continue
-		}
-		if c.c.LeadingState() != nil {
-			return true
-		}
-	}
-	return false
-}
-
 func (cs *controls) notify(transfers []transfer) {
 	transfers = slices.DeleteFunc(
 		transfers,
@@ -309,33 +268,19 @@ func (cs *controls) notify(transfers []transfer) {
 // session holds no gates: it commands nothing.
 type gates struct {
 	controls *controls
-	// cfg is the config of the session, which a later open of a gate reads.
-	cfg    Config
-	byKey  map[channel.Key]*gate
-	groups map[channel.Key]*group
-	// written holds the channels that the session writes.
-	written set.Set[channel.Key]
+	byKey    map[channel.Key]*gate
 	// flight is the running write, which marks each gate whose control it reads.
 	flight *controller.Flight
 	// dropped holds the leased channels of the running write that lost control while it
 	// waited, and that it no longer sends.
 	dropped channel.Keys
-	// sent holds the keys of each clock whose call the running write has begun.
+	// sent holds the keys of each group whose call the running write has begun.
 	sent [][]cesium.ChannelKey
 }
 
-// group is the index of the session and the data channels it indexes.
-type group struct {
-	// dataAuth is the last authority of each data channel. The index takes the highest
-	// unless a SetAuthority names it.
-	dataAuth map[channel.Key]control.Authority
-	// written is true when the session writes the index.
-	written bool
-}
-
-// openGates opens a gate on each channel of cfg that the session writes, indexes and
-// virtual channels first, and returns the transfers of the opens. On an error it
-// releases the gates it opened.
+// openGates opens a gate on each channel of cfg that the session writes, the virtual
+// channels first, and returns the transfers of the opens. On an error it releases the
+// gates it opened.
 func (cs *controls) openGates(
 	cfg Config,
 	channels []channel.Channel,
@@ -345,10 +290,7 @@ func (cs *controls) openGates(
 	}
 	g = &gates{
 		controls: cs,
-		cfg:      cfg,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
-		groups:   make(map[channel.Key]*group),
-		written:  set.New[channel.Key](),
 		flight:   controller.NewFlight(),
 	}
 	defer func() {
@@ -367,55 +309,33 @@ func (cs *controls) openGates(
 		if !ok {
 			return g, transfers, errors.Newf("no channel for key %v of the writer", key)
 		}
-		if (!ch.Virtual && !ch.IsIndex) || (ch.Virtual && persistOnly) {
+		if !ch.Virtual || persistOnly {
 			continue
 		}
-		if transfers, err = g.open(
-			cfg.Authorities[i],
-			cfg.ErrOnUnauthorized,
-			ch,
-			transfers,
-		); err != nil {
+		if transfers, err = g.open(cfg, cfg.Authorities[i], ch, transfers); err != nil {
 			return g, transfers, err
-		}
-		if ch.IsIndex {
-			g.group(key).written = true
 		}
 	}
-	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
-		if ch.Virtual || ch.IsIndex {
+		if ch.Virtual {
 			continue
 		}
-		if transfers, err = g.open(
-			cfg.Authorities[i],
-			cfg.ErrOnUnauthorized,
-			ch,
-			transfers,
-		); err != nil {
+		if transfers, err = g.open(cfg, cfg.Authorities[i], ch, transfers); err != nil {
 			return g, transfers, err
-		}
-		// A channel with no index channel keeps its gate by its own key, since storage
-		// can move it to another clock.
-		if ch.Index() != 0 {
-			g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
 		}
 	}
 	return g, transfers, nil
 }
 
-// open opens the gate of the session on ch at auth, and appends its transfer to
-// transfers. A persist only session opens no gate. An open below the authority of the
-// holder fails when errOnUnauthorized is true.
+// open opens the gate of the session of cfg on ch at auth, and appends its transfer to
+// transfers. A persist only session opens no gate.
 func (g *gates) open(
+	cfg Config,
 	auth control.Authority,
-	errOnUnauthorized *bool,
 	ch channel.Channel,
 	transfers []transfer,
 ) ([]transfer, error) {
-	cfg := g.cfg
-	g.written.Add(ch.Key())
 	if cfg.Mode == ModePersistOnly {
 		return transfers, nil
 	}
@@ -428,7 +348,7 @@ func (g *gates) open(
 		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
 		Subject:               cfg.ControlSubject,
 		Authority:             auth,
-		ErrOnUnauthorizedOpen: errOnUnauthorized,
+		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
 		Flight:                g.flight,
 	})
 	if err != nil {
@@ -437,54 +357,6 @@ func (g *gates) open(
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
-}
-
-// shareSets gives the indexes of each set of groups one map of data authorities, so
-// that each index of a set takes the highest authority of the data channels of the
-// set, and a change of authority of one of them moves every index of the set.
-func (g *gates) shareSets(
-	groups []channel.Keys,
-	byKey map[channel.Key]channel.Channel,
-) {
-	if len(groups) == 0 {
-		return
-	}
-	indexOf := func(k channel.Key) channel.Key { return byKey[k].Index() }
-	for _, ts := range newTimeSets(groups, indexOf) {
-		if len(ts.indexes) < 2 {
-			continue
-		}
-		auths := make(map[channel.Key]control.Authority)
-		for _, index := range ts.indexes {
-			g.group(index).dataAuth = auths
-		}
-	}
-}
-
-func (g *gates) group(index channel.Key) *group {
-	grp, ok := g.groups[index]
-	if !ok {
-		grp = &group{dataAuth: make(map[channel.Key]control.Authority)}
-		g.groups[index] = grp
-	}
-	return grp
-}
-
-// join opens the gate of the session on index at the highest authority of the data
-// channels of index that the session writes, and makes the session a writer of index.
-// It appends the transfer of the open to transfers. The open does not fail below the
-// holder of index: the session then lacks control of it.
-func (g *gates) join(index channel.Channel, transfers []transfer) ([]transfer, error) {
-	grp := g.group(index.Key())
-	var auth control.Authority
-	for _, a := range grp.dataAuth {
-		auth = max(auth, a)
-	}
-	transfers, err := g.open(auth, new(false), index, transfers)
-	if err == nil {
-		grp.written = true
-	}
-	return transfers, err
 }
 
 // leads reports whether the session leads the control of key, or holds no gate of key.
@@ -524,7 +396,7 @@ func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 // drain waits until the writes that lost control to the running write end. The caller
 // holds no lock. Before each wait, drain drops the channels that the running write lost
 // and has not sent, as drop does. When drop returns true, drain returns true at once,
-// and the caller reads control of unwritten, the keys of the clock that the write calls
+// and the caller reads control of unwritten, the keys of the group that the write calls
 // Cesium for next, again. When drain returns false, the write begins the call of
 // unwritten.
 func (g *gates) drain(
@@ -575,9 +447,9 @@ func (g *gates) wait(
 
 // drop drops the channels that the running write lost and has not sent to Cesium, so
 // that no write waits for them, and keeps the others until the write ends. The keys of
-// unwritten, the clock that the write calls Cesium for next, count as not sent. drop
+// unwritten, the group that the write calls Cesium for next, count as not sent. drop
 // returns true when it dropped one of them, and the caller then reads control of that
-// clock again. It adds each other dropped channel, which is leased, to dropped. A write
+// group again. It adds each other dropped channel, which is leased, to dropped. A write
 // calls drop before each wait, so a write that waits for it does not wait in turn.
 func (g *gates) drop(unwritten []cesium.ChannelKey) bool {
 	start := len(g.dropped)
@@ -600,7 +472,7 @@ func (g *gates) discard(fr frame.Frame) frame.Frame {
 	return fr.ExcludeKeys(g.dropped)
 }
 
-// isSent reports whether the running write has begun the call of the clock of key.
+// isSent reports whether the running write has begun the call of the group of key.
 func (g *gates) isSent(key channel.Key) bool {
 	for _, keys := range g.sent {
 		if slices.Contains(keys, uint32(key)) {
@@ -617,10 +489,9 @@ func (g *gates) end() {
 	g.sent = g.sent[:0]
 }
 
-// setAuthority sets the authority of the session over its channels. Naming a data
-// channel also moves its written index to the highest authority across the index's data
-// channels, unless cfg names the index too. It returns an error when the authority
-// count is neither 1 nor the channel count.
+// setAuthority sets the authority of the session over the channels of cfg, or over all
+// of its channels when cfg names none. It returns an error when the authority count is
+// neither 1 nor the channel count.
 func (g *gates) setAuthority(cfg Config) ([]transfer, error) {
 	if len(cfg.Authorities) == 0 {
 		return nil, nil
@@ -631,76 +502,23 @@ func (g *gates) setAuthority(cfg Config) ([]transfer, error) {
 			"authority count must be 1 or equal to channel count",
 		)
 	}
-	auths := g.authorities(cfg)
-	transfers := make([]transfer, 0, len(auths))
-	for key, gt := range g.byKey {
-		if auth, ok := auths[key]; ok {
+	transfers := make([]transfer, 0, len(g.byKey))
+	if len(cfg.Keys) == 0 {
+		for _, gt := range g.byKey {
+			transfers = append(transfers, gt.SetAuthority(cfg.Authorities[0]))
+		}
+		return transfers, nil
+	}
+	auths := make(map[channel.Key]control.Authority, len(cfg.Keys))
+	for i, key := range cfg.Keys {
+		auths[key] = cfg.Authorities[min(i, len(cfg.Authorities)-1)]
+	}
+	for key, auth := range auths {
+		if gt, ok := g.byKey[key]; ok {
 			transfers = append(transfers, gt.SetAuthority(auth))
 		}
 	}
 	return transfers, nil
-}
-
-// authorities returns the authority that cfg sets on each channel, and the authority it
-// moves each written index to.
-func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
-	auths := make(map[channel.Key]control.Authority, len(g.byKey))
-	if len(cfg.Keys) == 0 {
-		for key := range g.byKey {
-			auths[key] = cfg.Authorities[0]
-		}
-		for _, grp := range g.groups {
-			for k := range grp.dataAuth {
-				grp.dataAuth[k] = cfg.Authorities[0]
-			}
-		}
-		return auths
-	}
-	var (
-		explicit = set.New[channel.Key]()
-		moved    = set.New[channel.Key]()
-	)
-	for i, key := range cfg.Keys {
-		auth := cfg.Authorities[0]
-		if len(cfg.Authorities) > 1 {
-			auth = cfg.Authorities[i]
-		}
-		auths[key] = auth
-		if _, isIndex := g.groups[key]; isIndex {
-			explicit.Add(key)
-			continue
-		}
-		for index, grp := range g.groups {
-			if _, ok := grp.dataAuth[key]; ok {
-				grp.dataAuth[key] = auth
-				moved.Add(index)
-			}
-		}
-	}
-	for index, grp := range g.groups {
-		if !grp.written || explicit.Contains(index) || !moved.Contains(index) {
-			continue
-		}
-		var highest control.Authority
-		for _, a := range grp.dataAuth {
-			highest = max(highest, a)
-		}
-		auths[index] = highest
-	}
-	return auths
-}
-
-// endsDomain reports whether the session writes the index clock, and whether it refuses
-// to end the domain of clock because another session controls a channel that clock
-// indexes. A caller with an entry on clock holds its read lock, so that no transfer on
-// the clock lands before the end.
-func (g *gates) endsDomain(clock cesium.ChannelKey) (writes, refused bool) {
-	index := channel.Key(clock)
-	grp, ok := g.groups[index]
-	if !ok || !grp.written {
-		return false, false
-	}
-	return true, g.controls.heldIndexed(index, g.written)
 }
 
 // release releases every gate of the session and returns the transfers.

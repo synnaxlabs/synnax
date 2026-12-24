@@ -159,7 +159,7 @@ func (fp *FieldProcessor) importDefaultTypes(
 			fields = resolution.UnifiedVariantFields(union, variant, fp.table)
 		} else if resolved, ok := ref.Resolve(fp.table); ok {
 			fp.importDeclared(resolved, getPyName(resolved))
-			fields = resolution.UnifiedFields(resolved, fp.table)
+			fields = structFields(ref, fp.table)
 		}
 		byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
 		for _, fv := range val.Fields {

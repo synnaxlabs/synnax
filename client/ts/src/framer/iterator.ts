@@ -23,7 +23,7 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
+import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
@@ -40,6 +40,7 @@ export const iteratorReqZ = z.object({
   stamp: TimeStamp.z.optional(),
   keys: channel.keyZ.array().optional(),
   chunkSize: z.number().optional(),
+  contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
 });
 
@@ -85,6 +86,10 @@ export class Iterator {
 
   private readonly stream: StreamProxy<typeof iteratorReqZ, typeof iteratorResZ>;
   private readonly adapter: ReadAdapter;
+  /**
+   * The frame that the last call read. The alignments of a calculated channel compare
+   * only inside one frame.
+   */
   value: Frame;
 
   private constructor(
@@ -122,6 +127,7 @@ export class Iterator {
       keys: Array.from(adapter.keys),
       bounds: new TimeRange(tr),
       chunkSize: cfg.chunkSize,
+      contiguous: true,
       reduction: cfg.reduction,
     });
     return iter;
@@ -242,10 +248,10 @@ export class Iterator {
       const res = await this.stream.receive();
       if (res.variant === IteratorResponseVariant.Ack) return res.ack;
       if (res.frame == null) continue;
-      const { keys, series } = res.frame;
-      this.value.push(
-        await this.adapter.adaptStored(new Frame(keys, series.map(seriesFromPayload))),
-      );
+      const { keys } = res.frame;
+      const series = res.frame.series.map(seriesFromPayload);
+      scopeAlignments(series);
+      this.value.push(await this.adapter.adaptStored(new Frame(keys, series)));
     }
   }
 }

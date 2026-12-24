@@ -16,13 +16,7 @@ import {
   type Server as HTTPServer,
 } from "node:http";
 import { createServer, type Server } from "node:https";
-import {
-  type AddressInfo,
-  connect,
-  createServer as createTCPServer,
-  type Server as TCPServer,
-  type Socket,
-} from "node:net";
+import { type AddressInfo, connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex } from "node:stream";
@@ -238,12 +232,9 @@ describe("trustCA", () => {
   });
 
   it("should throw Unreachable when a stream cannot connect", async () => {
-    const tcp = createTCPServer();
-    await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
-    const { port } = tcp.address() as AddressInfo;
-    await new Promise((resolve) => tcp.close(resolve));
     const client = new WebSocketClient({
-      endpoint: new url.URL({ host: "127.0.0.1", port }),
+      // No server gets port 2 when it listens on port 0, so nothing takes it.
+      endpoint: new url.URL({ host: "127.0.0.1", port: 2 }),
       codec: binary.JSON_CODEC,
       connector: trustCA(ca),
     });
@@ -785,7 +776,7 @@ const serveStreams = (server: HTTPServer | Server): WebSocketServer => {
   return wss;
 };
 
-const listen = async (server: HTTPServer | Server | TCPServer): Promise<number> => {
+const listen = async (server: HTTPServer | Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address == null || typeof address === "string")
@@ -915,20 +906,23 @@ describe("proxies", () => {
     expect(tunnels).toEqual([port, port]);
   });
 
-  it("should throw Unreachable when the proxy cannot reach the target", async () => {
-    const closed = createTCPServer();
-    const port = await listen(closed);
-    await new Promise((resolve) => closed.close(resolve));
-    const client = new HTTPClient({
-      endpoint: new url.URL({ host: "127.0.0.1", port }),
-      codec: binary.JSON_CODEC,
-    });
-    const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
-      () => null,
-      (e: unknown) => e,
-    );
-    expect(Unreachable.matches(err)).toBe(true);
-  });
+  it.each(["502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout"])(
+    "should throw Unreachable when the proxy cannot reach the target: %s",
+    async (status) => {
+      refusal = status;
+      const client = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(Unreachable);
+      expect(err).toHaveProperty("delivered", false);
+      expect(tunnels).toEqual([plainEndpoint.port.toString()]);
+    },
+  );
 
   it("should not throw Unreachable when the proxy needs authentication", async () => {
     refusal = "407 Proxy Authentication Required";
@@ -942,6 +936,62 @@ describe("proxies", () => {
     );
     expect(err).toBeInstanceOf(TypeError);
     expect(Unreachable.matches(err)).toBe(false);
+  });
+
+  describe("with a proxy that closes the connection without an answer", () => {
+    let attempts: number;
+
+    beforeEach(async () => {
+      attempts = 0;
+      const dropping = createHTTPServer();
+      dropping.on("connect", (_, socket: Duplex) => {
+        attempts++;
+        socket.destroy();
+      });
+      vi.stubEnv("HTTP_PROXY", `http://127.0.0.1:${await listen(dropping)}`);
+      onTestFinished(() => {
+        dropping.close();
+      });
+    });
+
+    it("should throw Unreachable for a request that was not delivered", async () => {
+      const client = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(Unreachable);
+      expect(err).toHaveProperty("delivered", false);
+      expect(attempts).toBe(1);
+    });
+
+    it("should let the breaker retry the request", async () => {
+      const http = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const client = unaryWithBreaker(
+        http,
+        { maxRetries: 2, baseInterval: TimeSpan.milliseconds(1) },
+        () => {},
+      );
+      await expect(
+        client.send("/", { message: "hi" }, messageZ, messageZ),
+      ).rejects.toThrow(Unreachable);
+      expect(attempts).toBe(3);
+    });
+
+    it("should throw Unreachable for a stream", async () => {
+      const client = new WebSocketClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      await expect(client.stream("/", messageZ, messageZ)).rejects.toThrow(Unreachable);
+      expect(attempts).toBe(1);
+    });
   });
 
   it("should name a proxy variable that is not a valid URL", () => {

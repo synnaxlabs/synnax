@@ -10,11 +10,13 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -253,6 +255,9 @@ public:
     /// @brief returns the buffered reads of a channel: its data series, the time series
     /// of each clock they carry, and the ingest number of the first data series.
     [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
+    /// @brief reports whether a source gives all of its series in this cycle. See
+    /// stl::channels::State::join_series.
+    [[nodiscard]] bool joins_series() const;
 
     /// @brief returns the time of the series of key at position i of its buffered
     /// reads, as stl::channels::State::time_of gives it.
@@ -456,6 +461,29 @@ public:
     /// stl::channels::State::flush_into.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief flushes the writes of a cycle and keeps the reads. See
+    /// stl::channels::State::flush_writes.
+    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief drops the reads that no later cycle needs. See
+    /// stl::channels::State::clear_reads.
+    void clear_reads(x::telem::Timestamp now);
+    /// @brief makes each source give all of its series at once until the reads are
+    /// cleared. See stl::channels::State::join_series.
+    void join_series();
+    /// @brief returns the most series that ingest added to one channel since the reads
+    /// were cleared.
+    [[nodiscard]] std::uint64_t most_added() const;
+    /// @brief keeps the times of frame for samples that come later. See
+    /// stl::channels::State::hold.
+    void hold(const x::telem::Frame &frame);
+    /// @brief finds the times that the newest series of the channels can use. See
+    /// stl::channels::State::use_times.
+    [[nodiscard]] bool use_times(
+        const std::vector<x::telem::GroupTime> &times,
+        std::span<const std::size_t> by_clock,
+        std::vector<std::size_t> &used
+    ) const;
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

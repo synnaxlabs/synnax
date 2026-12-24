@@ -383,9 +383,15 @@ var _ = Describe("Check: the join node", func() {
 					_ context.Context,
 					input int,
 					_, _ telem.TimeStamp,
-				) (telem.Series, telem.Series, error) {
+					_ int64,
+				) ([]join.Part, error) {
 					loaded = append(loaded, input)
-					return telem.NewSeriesV(1.0, 2.0, 3.0), stampsAt(0, 0, 10, 20), nil
+					return []join.Part{
+						{
+							Data: telem.NewSeriesV(1.0, 2.0, 3.0),
+							Time: stampsAt(0, 0, 10, 20),
+						},
+					}, nil
 				},
 			}),
 			[]types.Type{types.F64(), types.F64(), types.F64(), types.F64()},
@@ -425,9 +431,12 @@ var _ = Describe("Check: the join node", func() {
 						_ context.Context,
 						_ int,
 						first, before telem.TimeStamp,
-					) (telem.Series, telem.Series, error) {
+						_ int64,
+					) ([]join.Part, error) {
 						at, ends = append(at, first), append(ends, before)
-						return valuesOf(stored), stampsAt(0, stored...), nil
+						return []join.Part{
+							{Data: valuesOf(stored), Time: stampsAt(0, stored...)},
+						}, nil
 					},
 				}),
 				twoFloats(),
@@ -477,9 +486,9 @@ var _ = Describe("Check: the join node", func() {
 		g := MustSucceed(newCheckGraph(
 			liveHost(join.Config{
 				Load: func(
-					context.Context, int, telem.TimeStamp, telem.TimeStamp,
-				) (telem.Series, telem.Series, error) {
-					return telem.Series{}, telem.Series{}, query.ErrNotFound
+					context.Context, int, telem.TimeStamp, telem.TimeStamp, int64,
+				) ([]join.Part, error) {
+					return nil, query.ErrNotFound
 				},
 			}),
 			twoFloats(),
@@ -507,9 +516,12 @@ var _ = Describe("Check: the join node", func() {
 					_ context.Context,
 					input int,
 					_, _ telem.TimeStamp,
-				) (telem.Series, telem.Series, error) {
+					_ int64,
+				) ([]join.Part, error) {
 					loads = append(loads, input)
-					return valuesOf([]int{15, 16}), stampsAt(0, 15, 16), nil
+					return []join.Part{
+						{Data: valuesOf([]int{15, 16}), Time: stampsAt(0, 15, 16)},
+					}, nil
 				},
 			})),
 			twoFloats(),
@@ -562,9 +574,9 @@ var _ = Describe("Check: the join node", func() {
 					From:  ms(1),
 					Until: func() telem.TimeStamp { return until },
 					Load: func(
-						context.Context, int, telem.TimeStamp, telem.TimeStamp,
-					) (telem.Series, telem.Series, error) {
-						return telem.Series{}, telem.Series{}, query.ErrNotFound
+						context.Context, int, telem.TimeStamp, telem.TimeStamp, int64,
+					) ([]join.Part, error) {
+						return nil, query.ErrNotFound
 					},
 				})),
 				twoFloats(),

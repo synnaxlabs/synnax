@@ -26,30 +26,16 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xfstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Delete hook", func() {
-	index := func() channel.Channel {
+	stored := func() channel.Channel {
 		return channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Int64T,
 		}
-	}
-	// A stored channel is in Cesium only through its data, so a spec that deletes the
-	// storage of an index writes these stamps to it first.
-	indexStamps := telem.NewSeriesSecondsTSV(1, 2)
-	writeStamps := func(ctx SpecContext, ts *cesium.DB, ch channel.Channel) {
-		GinkgoHelper()
-		key := cesium.ChannelKey(ch.Key())
-		Expect(commitFrame(
-			ctx,
-			ts,
-			key,
-			telem.SecondTS,
-			telem.UnaryFrame(key, indexStamps),
-		)).To(Succeed())
 	}
 
 	It("Should finish a later commit after a storage delete that fails", func(
@@ -71,11 +57,13 @@ var _ = Describe("Delete hook", func() {
 		StartRun(svc.Run)
 		// A Core always has readers of Observe, which order the delivery of commits.
 		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
-		ch := index()
+		ch := stored()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		writeStamps(ctx, ts, ch)
+		// A stored channel is in Cesium only through its data.
+		samples := telem.NewSeriesV[int64](1, 2)
+		Expect(commitSamples(ctx, ts, ch.Key(), samples)).To(Succeed())
 		// A storage delete fails only when its intent fails to append to the log.
 		fsys.SetOptions(xfstestutil.WithFailWriteAt())
 		deleted := make(chan error, 1)
@@ -99,7 +87,7 @@ var _ = Describe("Delete hook", func() {
 			)))
 		}).Should(Succeed())
 		fsys.SetOptions()
-		later := index()
+		later := stored()
 		created := make(chan error, 1)
 		go func() {
 			created <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -109,11 +97,15 @@ var _ = Describe("Delete hook", func() {
 		Eventually(created).Should(Receive(BeNil()))
 	})
 
-	It("Should keep the storage of an index whose delete is refused in a "+
+	It("Should keep the storage of an index of v0.62 whose delete is refused in a "+
 		"transaction that commits", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		svc := openService(ctx, node)
-		idx := index()
+		idx := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
@@ -125,7 +117,14 @@ var _ = Describe("Delete hook", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
-		writeStamps(ctx, node.Storage.TS, idx)
+		key, stamps := cesium.ChannelKey(idx.Key()), telem.NewSeriesSecondsTSV(1, 2)
+		Expect(commitFrame(
+			ctx,
+			node.Storage.TS,
+			key,
+			telem.SecondTS,
+			telem.UnaryFrame(key, stamps),
+		)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).To(MatchError(
 				gorp.RestrictError{
@@ -136,8 +135,7 @@ var _ = Describe("Delete hook", func() {
 			))
 			return nil
 		})).To(Succeed())
-		key := cesium.ChannelKey(idx.Key())
 		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
-		Expect(fr.Get(key).Data()).To(Equal(indexStamps.Data))
+		Expect(DataOf(fr.Get(key))).To(Equal(stamps.Data))
 	})
 })

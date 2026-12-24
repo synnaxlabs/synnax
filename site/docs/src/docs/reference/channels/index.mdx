@@ -150,8 +150,8 @@ Synnax can compute from stored inputs.
 A calculated channel is a virtual channel whose values a calculation computes from other
 channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
 values. It computes them when you stream or read the channel, for live data and for past
-time ranges. It has no index: its samples have the timestamps of its
-[primary input](/reference/channels/calculated#primary-input). See
+time ranges. It has no index: the samples of its inputs set its
+[output times](/reference/channels/calculated#output-times). See
 [calculated channels](/reference/channels/calculated).
 
 <Divider.Divider x />
@@ -252,7 +252,8 @@ click its icon or press **C**.
   label="Search, open, and drag channels in the channels toolbar"
 />
 
-The toolbar has buttons to [create a channel](/reference/channels/create) and to
+The toolbar has buttons to open the channel explorer, to
+[create a channel](/reference/channels/create), and to
 [create a calculated channel](/reference/channels/calculated).
 
 <Divider.Divider x />

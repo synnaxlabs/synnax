@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -443,29 +444,56 @@ var _ = Describe("MigrateJSONField", func() {
 })
 
 var _ = Describe("MigrateReadMessage", func() {
-	It(
-		"Should keep each part and drop an empty binding data type",
-		func(ctx SpecContext) {
-			index := uuid.New()
-			old := v0.ReadMessage{
-				Message: uuid.New(),
-				Index:   &index,
-				Bindings: []v0.ReadBinding{
-					{Field: index, Channel: 3},
-					{
-						Field:    uuid.New(),
-						Channel:  4,
-						DataType: telem.Int32T,
-					},
-				},
-			}
-			m := MustSucceed(v1.MigrateReadMessage(ctx, old))
-			Expect(m.Message).To(Equal(old.Message))
-			Expect(m.Time).To(Equal(old.Index))
-			Expect(m.Bindings).To(Equal([]v1.ReadBinding{
-				{Field: index, Channel: 3},
-				{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},
-			}))
-		},
+	It("Should keep each part and drop an empty binding data type", func(
+		ctx SpecContext,
+	) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Bindings: []v0.ReadBinding{
+				{Field: uuid.New(), Channel: 3},
+				{Field: uuid.New(), Channel: 4, DataType: telem.Int32T},
+			},
+		}
+		m := MustSucceed(v1.MigrateReadMessage(ctx, old))
+		Expect(m.Message).To(Equal(old.Message))
+		Expect(m.Time).To(BeNil())
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field, Channel: 3},
+			{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},
+		}))
+	})
+
+	DescribeTable("Should make the index field the time field with no binding, beside "+
+		"another binding", func(ctx SpecContext, index, value channel.Key) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Index:   new(uuid.New()),
+		}
+		old.Bindings = []v0.ReadBinding{
+			{Field: uuid.New(), Channel: value},
+			{Field: *old.Index, Channel: index},
+		}
+		m := MustSucceed(v1.MigrateReadMessage(ctx, old))
+		Expect(m.Time).To(Equal(old.Index))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field, Channel: value},
+		}))
+	},
+		Entry("on an index channel", channel.Key(3), channel.Key(4)),
+		Entry("with no channel", channel.Key(0), channel.Key(4)),
+		Entry("with no channel for either", channel.Key(0), channel.Key(0)),
 	)
+
+	It("Should keep the binding of an index field that is the only one", func(
+		ctx SpecContext,
+	) {
+		index := uuid.New()
+		m := MustSucceed(v1.MigrateReadMessage(ctx, v0.ReadMessage{
+			Message:  uuid.New(),
+			Index:    &index,
+			Bindings: []v0.ReadBinding{{Field: index}},
+		}))
+		Expect(m.Time).To(HaveValue(Equal(index)))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: index}}))
+	})
 })

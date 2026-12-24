@@ -54,8 +54,7 @@ const createGroupedChannel = async (
   const grp = await client.groups.create({ scope: "channel", name: groupName });
   const ch = await client.channels.create({
     name,
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
+    dataType: DataType.FLOAT32,
     group: grp.key,
   });
   return { ch, groupName };

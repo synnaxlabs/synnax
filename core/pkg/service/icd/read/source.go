@@ -26,24 +26,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Group is the channels of a read that a document writes or drops together: the
-// channels on one index channel, stored channels with no index channel that the same
-// multiplexor values select, or one virtual channel.
+// Group is the channels of a read that a document writes or drops together: the stored
+// channels that the same multiplexor values select, or one virtual channel.
 type Group struct {
 	// Read is the position of the read message of the group in the messages of its
 	// Read.
 	Read int
 	// Message is the name of the ICD message of the read.
 	Message string
-	// Index is the index channel of the group, or zero for a group with none.
-	Index channel.Key
-	// Virtual is true when the group is one virtual channel with no index channel,
-	// which has no time.
+	// Virtual is true when the group is one virtual channel, which has no time.
 	Virtual bool
-	// Stamped is true when a field of the read gives the timestamps of the group: the
-	// field that writes Index, or else the time field of the read, unless that field
-	// writes another index channel and the group has one too. Else they are the arrival
-	// time of each document.
+	// Stamped is true when the time field of the read gives the timestamps of the
+	// group. Else they are the arrival time of each document.
 	Stamped bool
 	// Channels are the data channels of the group, in binding order.
 	Channels channel.Keys
@@ -51,28 +45,14 @@ type Group struct {
 	DataTypes []telem.DataType
 }
 
-// Keys returns the channels that the group writes: Index first, when it is not zero,
-// and then Channels.
-func (g Group) Keys() channel.Keys {
-	keys := make(channel.Keys, 0, len(g.Channels)+1)
-	if g.Index != 0 {
-		keys = append(keys, g.Index)
-	}
-	return append(keys, g.Channels...)
-}
-
-// TimeKey returns the channel that stands for the time of the group: Index, or else the
-// first of Channels. It returns zero for a virtual group. With no Index, each of
-// Channels can hold stored samples that the others lack.
+// TimeKey returns the channel that stands for the time of the group: the first of
+// Channels, or zero for a virtual group. Each of Channels can hold stored samples that
+// the others lack.
 func (g Group) TimeKey() channel.Key {
-	switch {
-	case g.Virtual:
+	if g.Virtual {
 		return 0
-	case g.Index != 0:
-		return g.Index
-	default:
-		return g.Channels[0]
 	}
+	return g.Channels[0]
 }
 
 // Sample is the samples that one payload gives a group.
@@ -128,7 +108,7 @@ func (t text) Decode(
 
 type group struct {
 	Group
-	// selection selects each field of a group with no index channel.
+	// selection selects each field of the group.
 	selection selection
 	// stamp is the position in the codec bindings of the field that times the group, or
 	// -1.
@@ -148,13 +128,10 @@ type sourceRead struct {
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
 // holds the channels of the bindings, and enumerations the enumerations that the fields
-// of ic link. A field on an index channel and the fields on its data channels make one
-// group, which the field on the index channel times. The fields of a message on stored
-// channels with no index channel make one more group for each selection of multiplexor
-// values, since a payload holds only the fields that its values select. The time field
-// of a read times each other group, but one that writes an index channel times no group
-// on another index channel. Each field on a virtual channel with no index channel is a
-// group of its own, with no time.
+// of ic link. The fields of a message on stored channels make one group for each
+// selection of multiplexor values, since a payload holds only the fields that its
+// values select. The time field of a read times each of these groups. Each field on a
+// virtual channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -249,13 +226,8 @@ func (s *Source) add(
 ) ([]codec.Binding, error) {
 	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
-	var (
-		// timeAt is the position of the first binding of the time field, or -1.
-		timeAt = -1
-		// timeIndexed is true when a binding of the time field writes an index
-		// channel, so the time field times no group on another index channel.
-		timeIndexed bool
-	)
+	// timeAt is the position of the first binding of the time field, or -1.
+	timeAt := -1
 	for i, b := range rm.Bindings {
 		at := []string{"bindings", strconv.Itoa(i), "channel"}
 		if b.Channel == 0 {
@@ -274,25 +246,14 @@ func (s *Source) add(
 			bindings,
 			codec.Binding{Field: b.Field, DataType: ch.DataType},
 		)
-		if rm.Time != nil && *rm.Time == b.Field {
-			timeIndexed = timeIndexed || ch.Index
-			if timeAt < 0 {
-				timeAt = i
-			}
+		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
+			timeAt = i
 		}
-		index := ch.IndexKey
-		if ch.Index {
-			index = b.Channel
-		}
-		virtual := ch.Virtual && index == 0
-		var sel selection
-		if index == 0 {
-			sel = selectionIn(msg.Payload, b.Field)
-		}
+		sel := selectionIn(msg.Payload, b.Field)
 		g := -1
-		if !virtual {
+		if !ch.Virtual {
 			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return g.Index == index && !g.Virtual && g.selection.equal(sel)
+				return !g.Virtual && g.selection.equal(sel)
 			}); k >= 0 {
 				g = rd.first + k
 			}
@@ -302,18 +263,13 @@ func (s *Source) add(
 			s.groups = append(s.groups, group{
 				Read:      r,
 				Message:   msg.Name,
-				Index:     index,
-				Virtual:   virtual,
+				Virtual:   ch.Virtual,
 				selection: sel,
 				stamp:     -1,
 			})
 		}
 		rd.groups[i] = g
 		grp := &s.groups[g]
-		if ch.Index {
-			grp.Stamped, grp.stamp = true, i
-			continue
-		}
 		grp.Channels = append(grp.Channels, b.Channel)
 		grp.DataTypes = append(grp.DataTypes, ch.DataType)
 		grp.bindings = append(grp.bindings, i)
@@ -322,7 +278,7 @@ func (s *Source) add(
 	if rm.Time != nil {
 		for g := rd.first; g < rd.end; g++ {
 			grp := &s.groups[g]
-			if grp.Virtual || grp.Stamped || (timeIndexed && grp.Index != 0) {
+			if grp.Virtual {
 				continue
 			}
 			if timeAt < 0 {
