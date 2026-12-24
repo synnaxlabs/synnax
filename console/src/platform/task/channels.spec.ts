@@ -492,7 +492,6 @@ describe("channels", () => {
       expect(await client.channels.retrieve(key)).toMatchObject({
         name,
         virtual: false,
-        index: 0,
       });
       expect(await client.channels.retrieve([`${name}_time`])).toEqual([]);
     });

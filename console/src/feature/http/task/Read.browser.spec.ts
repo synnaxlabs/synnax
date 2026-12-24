@@ -1079,7 +1079,7 @@ describe("Read", () => {
       path: "/data",
       fields: [createField("temperature"), sent, logged],
     });
-    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const { container, draft } = await renderWithServer([ep]);
     const retrieveMessage = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0];
     const retrieveChannel = async (field: string) => {

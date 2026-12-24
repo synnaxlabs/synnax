@@ -385,6 +385,7 @@ describe("Write", () => {
       state: aoCh.stateChannel,
     });
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
+    expect(aoState.name).toBe(`${identifier}_DAC0_state`);
   });
 
   it("should honor custom command and state channel names", async () => {
