@@ -544,25 +544,9 @@ func checkEndpoints(cfg *ReadConfig, icds map[icd.Key]icd.ICD) error {
 				append(path, "messages")...,
 			)
 		}
-		for k, h := range ep.ResponseHeaders {
-			if h.Name == "" {
-				return validate.PathedError(
-					validate.Errorf(
-						"response header %d of %s has no name",
-						k+1, readName(ep, icds),
-					),
-					append(path, "response_headers", strconv.Itoa(k), "name")...,
-				)
-			}
-			if h.Channel != nil {
-				continue
-			}
-			return validate.PathedError(
-				validate.Errorf(
-					"header %q of %s has no channel", h.Name, readName(ep, icds),
-				),
-				append(path, "response_headers", strconv.Itoa(k), "channel")...,
-			)
+		err := checkResponseHeaders(ep.ResponseHeaders, readName(ep, icds))
+		if err != nil {
+			return validate.PathedError(err, append(path, "response_headers")...)
 		}
 		for k, rm := range ep.Messages {
 			if slices.Contains(request.Replies, rm.Message) {
@@ -579,6 +563,26 @@ func checkEndpoints(cfg *ReadConfig, icds map[icd.Key]icd.ICD) error {
 					request.Name,
 				),
 				append(path, "messages", strconv.Itoa(k), "message")...,
+			)
+		}
+	}
+	return nil
+}
+
+// checkResponseHeaders returns a validation error for a header of headers, those of the
+// endpoint named name, that has no name or no channel.
+func checkResponseHeaders(headers []ResponseHeader, name string) error {
+	for i, h := range headers {
+		if h.Name == "" {
+			return validate.PathedError(
+				validate.Errorf("response header %d of %s has no name", i+1, name),
+				strconv.Itoa(i), "name",
+			)
+		}
+		if h.Channel == nil {
+			return validate.PathedError(
+				validate.Errorf("header %q of %s has no channel", h.Name, name),
+				strconv.Itoa(i), "channel",
 			)
 		}
 	}
