@@ -77,11 +77,8 @@ func ResolveReadConfig(
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
-		cfg.Entries = slices.Insert(
-			cfg.Entries,
-			min(int(e.At), len(cfg.Entries)),
-			resolvedEntry(e, old.Key, lifted),
-		)
+		at := min(int(e.At), len(cfg.Entries))
+		cfg.Entries = slices.Insert(cfg.Entries, at, resolvedEntry(e, old.Key, lifted))
 	}
 	ic, err := icd.MigrateICD(ctx, old)
 	if err != nil {

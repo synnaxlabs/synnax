@@ -163,52 +163,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		writes:       writes,
 		ins:          cfg.Instrumentation,
 	}
-	hashedTables := slices.Concat(icd.HashedTables(), server.HashedTables())
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:               cfg.DB,
-			References:       readConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             "http_read",
-			Migrations:       versions.ReadMigrations,
-			LegacyVersion:    legacy.LastVersion,
-			Ladder:           versions.ReadConfigLadder,
-			Legacy:           &legacy.Read,
-			SetEntryKey:      (*ReadConfig).SetKey,
-			PatchEntry:       (*ReadConfig).Patch,
-			HashEntry:        (*ReadConfig).HashContent,
-			HashReferences:   s.resolver.hash,
-			CheckReferences:  s.resolver.checkReferences,
-			DetachReferences: s.resolver.detachReferences,
-			HashedTables:     hashedTables,
-			ResolveEntry:     s.resolver.resolve,
-			ValidateEntry:    (*ReadConfig).Validate,
-			ReconcileEntry:   reconcileRead,
-		},
+		ctx, readServiceConfig(cfg, s.resolver),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             "http_write",
-			Migrations:       versions.WriteMigrations,
-			LegacyVersion:    legacy.LastVersion,
-			Ladder:           versions.WriteConfigLadder,
-			Legacy:           &legacy.Write,
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     hashedTables,
-			ResolveEntry:     s.writes.resolve,
-			ReconcileEntry:   reconcileWrite,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, writeServiceConfig(cfg, s.writes),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -230,6 +191,67 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// readServiceConfig returns the config of the store of read tasks, whose references
+// reads resolves.
+func readServiceConfig(
+	cfg ServiceConfig,
+	reads readResolver,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:               cfg.DB,
+		References:       readConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             "http_read",
+		Migrations:       versions.ReadMigrations,
+		LegacyVersion:    legacy.LastVersion,
+		Ladder:           versions.ReadConfigLadder,
+		Legacy:           &legacy.Read,
+		SetEntryKey:      (*ReadConfig).SetKey,
+		PatchEntry:       (*ReadConfig).Patch,
+		HashEntry:        (*ReadConfig).HashContent,
+		HashReferences:   reads.hash,
+		CheckReferences:  reads.checkReferences,
+		DetachReferences: reads.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     reads.resolve,
+		ValidateEntry:    (*ReadConfig).Validate,
+		ReconcileEntry:   reconcileRead,
+	}
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// writes resolves.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	writes writeResolver,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             "http_write",
+		Migrations:       versions.WriteMigrations,
+		LegacyVersion:    legacy.LastVersion,
+		Ladder:           versions.WriteConfigLadder,
+		Legacy:           &legacy.Write,
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   writes.hash,
+		CheckReferences:  writes.checkReferences,
+		DetachReferences: writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     writes.resolve,
+		ReconcileEntry:   reconcileWrite,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
+}
+
+// hashedTables returns the tables whose records the hash of a config covers.
+func hashedTables() []string {
+	return slices.Concat(icd.HashedTables(), server.HashedTables())
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe
