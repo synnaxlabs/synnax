@@ -365,7 +365,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	) {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).
-				SetGroup(ctx, nil, channel.Key(channels["left.pressure"].Key())); err != nil {
+				SetGroup(ctx, nil, channels["left.pressure"].Key()); err != nil {
 				return err
 			}
 			return l.Group.NewWriter(tx).Delete(ctx, folders[0].Key)
@@ -382,7 +382,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
 			for _, path := range []string{"feed_a", "feed_b"} {
-				key := channel.Key(channels[path].Key())
+				key := channels[path].Key()
 				if err := w.Delete(ctx, key, false); err != nil {
 					return err
 				}
@@ -595,8 +595,8 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	) {
 		hidden := func(a access.Action, id resource.ID) bool {
 			return a == access.ActionRetrieve && (id.Type == resource.TypeGroup ||
-				id == channel.ResourceID(channel.Key(channels["left.clock"].Key())) ||
-				id == channel.ResourceID(channel.Key(channels["left.pressure"].Key())))
+				id == channel.ResourceID(channels["left.clock"].Key()) ||
+				id == channel.ResourceID(channels["left.pressure"].Key()))
 		}
 		importFile(ctx, file("log_index_log"), func(
 			a access.Action, id resource.ID,
