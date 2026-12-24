@@ -129,6 +129,70 @@ describe("Keepout.createStore", () => {
     ]);
   });
 
+  describe("readouts", () => {
+    const createReadout = (el: HTMLElement): HTMLElement => {
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const readout = document.createElement("div");
+      readout.className = "pluto-symbol__readout";
+      readout.style.cssText =
+        "position: absolute; left: 10px; top: 60px; width: 30px; height: 14px";
+      slot.append(readout);
+      el.append(slot);
+      return readout;
+    };
+    const setup = () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      const { el } = createNode();
+      const readout = createReadout(el);
+      const read = (): void => {
+        store.report("a", el);
+        frames.run();
+      };
+      read();
+      const onChange = vi.fn();
+      const onReadout = vi.fn();
+      store.subscribe(onChange);
+      store.subscribeReadouts(onReadout);
+      return { store, readout, read, onChange, onReadout };
+    };
+
+    it("should hold a readout apart from the parts that lines avoid", () => {
+      const { store } = setup();
+      expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
+      expect(store.readouts().get("a")).toEqual(
+        box.construct({ x: 10, y: 60 }, { width: 30, height: 14 }),
+      );
+    });
+
+    it("should notify only the listeners of readouts when one moves", () => {
+      const { store, readout, read, onChange, onReadout } = setup();
+      read();
+      expect(onReadout).not.toHaveBeenCalled();
+      readout.style.left = "20px";
+      read();
+      expect(onReadout).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+      const b = store.readouts().get("a");
+      expect(b != null && box.left(b)).toBe(20);
+    });
+
+    it("should forget a readout that hides or whose node is deleted", () => {
+      const { store, readout, read, onReadout } = setup();
+      const slot = readout.parentElement;
+      readout.remove();
+      read();
+      expect(store.readouts().has("a")).toBe(false);
+      slot?.append(readout);
+      read();
+      expect(store.readouts().has("a")).toBe(true);
+      store.delete("a");
+      expect(store.readouts().has("a")).toBe(false);
+      expect(onReadout).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it("should forget a node when it is deleted", () => {
     const frames = createFrames();
     const store = Keepout.createStore(frames.frame);

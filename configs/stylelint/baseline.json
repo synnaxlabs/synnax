@@ -151,7 +151,6 @@
     "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
     "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],
-    "pluto/src/telem/control/Legend.css": ["lyra-icon"],
     "pluto/src/vis/legend/Container.css": ["lyra-text"],
     "pluto/src/vis/properties/Tabs.css": [
       "lyra-icon",
@@ -258,7 +257,6 @@
     "site/docs/src/components/channel/Type.astro",
     "site/docs/src/components/channel/Types.astro",
     "site/docs/src/components/code/Block.astro",
-    "site/docs/src/components/console/ControlChip.astro",
     "site/docs/src/components/details/Details.astro",
     "site/docs/src/components/edition/Compare.astro",
     "site/docs/src/components/edition/Enterprise.astro",

@@ -24,6 +24,10 @@ export interface Part {
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
   get: () => ReadonlyMap<string, Part[]>;
+  /** subscribeReadouts notifies when a readout moves or changes size. */
+  subscribeReadouts: (onChange: () => void) => () => void;
+  /** readouts holds the box of the readout of each node, which lines may cross. */
+  readouts: () => ReadonlyMap<string, box.Box>;
   /**
    * report queues a read of the parts of the node element el. The store reads every
    * queued node in one pass on the next frame, then notifies once if any box changed.
@@ -36,16 +40,15 @@ export interface Store {
  * unchanged. */
 const SAME = 0.5;
 
+const sameBox = (a: box.Box, b: box.Box): boolean =>
+  Math.abs(box.left(a) - box.left(b)) < SAME &&
+  Math.abs(box.top(a) - box.top(b)) < SAME &&
+  Math.abs(box.width(a) - box.width(b)) < SAME &&
+  Math.abs(box.height(a) - box.height(b)) < SAME;
+
 const sameParts = (a: Part[], b: Part[]): boolean =>
   a.length === b.length &&
-  a.every(
-    ({ box: x, drawing }, i) =>
-      drawing === b[i].drawing &&
-      Math.abs(box.left(x) - box.left(b[i].box)) < SAME &&
-      Math.abs(box.top(x) - box.top(b[i].box)) < SAME &&
-      Math.abs(box.width(x) - box.width(b[i].box)) < SAME &&
-      Math.abs(box.height(x) - box.height(b[i].box)) < SAME,
-  );
+  a.every(({ box, drawing }, i) => drawing === b[i].drawing && sameBox(box, b[i].box));
 
 const DRAWING = ".pluto-custom-drawing__frame > svg";
 
@@ -57,26 +60,32 @@ const DRAWING = ".pluto-custom-drawing__frame > svg";
  */
 const PART = `.pluto-grid__item > .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
 
+const READOUT = ".pluto-symbol__readout";
+
 const nodeOf = (inner: RefObject<Element | null>): HTMLElement | null =>
   inner.current?.closest<HTMLElement>(".react-flow__node") ?? null;
 
-/** measure reads the box of each part of a node element, relative to the node's top
- * left, in diagram units. */
-const measure = (nodeEl: HTMLElement): Part[] => {
+interface Measured {
+  parts: Part[];
+  readout?: box.Box;
+}
+
+/** measure reads the box of each part of a node element and of its readout, relative to
+ * the node's top left, in diagram units. */
+const measure = (nodeEl: HTMLElement): Measured => {
   const nodeRect = nodeEl.getBoundingClientRect();
-  if (nodeEl.offsetWidth === 0) return [];
+  if (nodeEl.offsetWidth === 0) return { parts: [] };
   const scale = nodeRect.width / nodeEl.offsetWidth;
-  const out: Part[] = [];
-  nodeEl.querySelectorAll(PART).forEach((el) => {
+  const out: Measured = { parts: [] };
+  nodeEl.querySelectorAll(`${PART}, ${READOUT}`).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return;
-    out.push({
-      drawing: el.matches(DRAWING),
-      box: box.construct(
-        { x: (r.left - nodeRect.left) / scale, y: (r.top - nodeRect.top) / scale },
-        { width: r.width / scale, height: r.height / scale },
-      ),
-    });
+    const b = box.construct(
+      { x: (r.left - nodeRect.left) / scale, y: (r.top - nodeRect.top) / scale },
+      { width: r.width / scale, height: r.height / scale },
+    );
+    if (el.matches(READOUT)) out.readout = b;
+    else out.parts.push({ drawing: el.matches(DRAWING), box: b });
   });
   return out;
 };
@@ -89,18 +98,30 @@ export const createStore = (
   frame: (read: () => void) => void = requestAnimationFrame,
 ): Store => {
   let current = new Map<string, Part[]>();
+  const readouts = new Map<string, box.Box>();
   const listeners = new observe.Observer<void>();
+  const readoutListeners = new observe.Observer<void>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
   const publish = (next: Map<string, Part[]>): void => {
     current = next;
     listeners.notify();
   };
+  /** setReadout returns whether the readout of the node changed. */
+  const setReadout = (node: string, next: box.Box | undefined): boolean => {
+    if (next == null) return readouts.delete(node);
+    const prev = readouts.get(node);
+    if (prev != null && sameBox(prev, next)) return false;
+    readouts.set(node, next);
+    return true;
+  };
   const read = (): void => {
     scheduled = false;
     let next: Map<string, Part[]> | null = null;
+    let readoutChanged = false;
     for (const [node, el] of queued) {
-      const parts = measure(el);
+      const { parts, readout } = measure(el);
+      if (setReadout(node, readout)) readoutChanged = true;
       const prev = current.get(node);
       if (prev != null && sameParts(prev, parts)) continue;
       next ??= new Map(current);
@@ -108,10 +129,13 @@ export const createStore = (
     }
     queued.clear();
     if (next != null) publish(next);
+    if (readoutChanged) readoutListeners.notify();
   };
   return {
     subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
+    subscribeReadouts: (onChange) => readoutListeners.onChange(onChange),
+    readouts: () => readouts,
     report: (node, el) => {
       queued.set(node, el);
       if (scheduled) return;
@@ -120,6 +144,7 @@ export const createStore = (
     },
     delete: (node) => {
       queued.delete(node);
+      if (readouts.delete(node)) readoutListeners.notify();
       if (!current.has(node)) return;
       const next = new Map(current);
       next.delete(node);
@@ -150,7 +175,7 @@ export const useReport = (
     store.report(node, el);
     const observer = new ResizeObserver(() => store.report(node, el));
     observer.observe(el);
-    el.querySelectorAll(PART).forEach((part) => observer.observe(part));
+    el.querySelectorAll(`${PART}, ${READOUT}`).forEach((p) => observer.observe(p));
     return () => observer.disconnect();
   }, [store, node, inner, layout]);
   useLayoutEffect(() => {

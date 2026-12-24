@@ -18,7 +18,7 @@ import { control } from "@/telem/control/aether";
 
 export interface ControllerProps
   extends
-    Omit<z.input<typeof control.controllerStateZ>, "needsControlOf" | "subjectKey">,
+    Omit<z.input<typeof control.controllerStateZ>, "needsControlOf">,
     PropsWithChildren {
   onStatusChange?: (status: control.Status) => void;
   name: string;
@@ -26,20 +26,27 @@ export interface ControllerProps
 
 export interface ContextValue {
   key: string;
+  /** disabled is true while the controller does not take control. */
+  disabled: boolean;
   needsControlOf: channel.Key[];
   acquire: () => void;
   release: () => void;
+  /** takeChannels takes control of some channels, one step above their holder. */
+  takeChannels: (take: control.Take) => void;
+  /** returnChannels returns control of some channels. */
+  returnChannels: (channels: channel.Key[]) => void;
   status: control.Status;
-  /** The key of the control subject of the newest writer of the controller. */
-  subjectKey?: string;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
     key: "",
+    disabled: true,
     needsControlOf: [],
     acquire: () => {},
     release: () => {},
+    takeChannels: () => {},
+    returnChannels: () => {},
     status: "released",
   },
   displayName: "Control.Context",
@@ -53,13 +60,12 @@ export const Controller = ({
   ...props
 }: ControllerProps): ReactElement => {
   const memoProps = useMemoDeepEqual({ ...props, disabled });
-  const [{ path }, { status, needsControlOf, subjectKey }, setState, methods] =
-    Aether.use({
-      type: control.Controller.TYPE,
-      schema: control.controllerStateZ,
-      initialState: memoProps,
-      methods: control.controllerMethodsZ,
-    });
+  const [{ path }, { status, needsControlOf }, setState, methods] = Aether.use({
+    type: control.Controller.TYPE,
+    schema: control.controllerStateZ,
+    initialState: memoProps,
+    methods: control.controllerMethodsZ,
+  });
   useEffect(() => {
     if (status != null) onStatusChange?.(status);
   }, [status, onStatusChange]);
@@ -70,11 +76,13 @@ export const Controller = ({
   const key = path[path.length - 1];
   const value = {
     key,
+    disabled,
     needsControlOf,
     acquire: methods.acquire,
     release: methods.release,
+    takeChannels: methods.takeChannels,
+    returnChannels: methods.returnChannels,
     status: status ?? "released",
-    subjectKey,
   };
   return (
     <Context value={value}>
