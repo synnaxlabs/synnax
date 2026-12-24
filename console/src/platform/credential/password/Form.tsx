@@ -18,8 +18,8 @@ import { Access, Credential, User } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
-import { CSS } from "@/platform/css";
 import { findProblem, RULE } from "@/platform/credential/password/rule";
+import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 

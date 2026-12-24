@@ -193,8 +193,8 @@ type RedeemInviteWithPasswordRequest struct {
 // auth.ErrInvalidCredentials for an unknown, used, or expired token,
 // auth.ErrRepeatedUsername for a taken username or the root username in any letter
 // case, auth.ErrPasswordExists when the user has a password, and a validation error
-// when the Core does not accept passwords, a credential is empty, or the username
-// breaks the username rule. A refused request keeps the invite.
+// when the Core does not accept passwords, a credential is empty, or the username or
+// password breaks its rule. A refused request keeps the invite.
 func (s *Service) RedeemInviteWithPassword(
 	ctx context.Context,
 	req RedeemInviteWithPasswordRequest,
