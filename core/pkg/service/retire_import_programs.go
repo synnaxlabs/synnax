@@ -316,10 +316,10 @@ func (p importPass) standing(
 }
 
 // convert moves a off the index channels (retired.Convert), writes its graph as text
-// (arc.Service.ConvertGraph), and reports what changed and what a person must change,
-// as the upgrade did. When it cannot plan the move, or the Core refuses a new channel,
-// a stays as it was, with a warning. It fails when a write fails for another reason, or
-// when a read fails while it writes the text.
+// (convertGraph), and reports what changed and what a person must change, as the
+// upgrade did. When it cannot plan the move, or the Core refuses a new channel, a stays
+// as it was, with a warning. It fails when a write fails for another reason, or when a
+// read fails while it writes the text.
 func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	name := a.Base().Name
 	m, err := p.plan(ctx, *a)
@@ -351,8 +351,30 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	if err = p.reportUnknown(ctx, arcProgram(p.arcs, *a)); err != nil {
 		return err
 	}
-	if err = p.arcs.ConvertGraph(ctx, p.tx, a); errors.Is(err, graph.ErrNoText) {
-		return p.tell(ctx, keptGraphStatus(name, err))
+	return p.convertGraph(ctx, a)
+}
+
+// convertGraph writes the graph of a as text, as newGraphMigration does. When the
+// importer may not retrieve a channel of the graph or a folder above it, a stays as it
+// is, with a warning that names no channel. It returns a failed read as it is.
+func (p importPass) convertGraph(ctx context.Context, a *arc.Arc) error {
+	var used []channel.Key
+	for _, in := range p.arcs.NodeInputs(a.Base().Source) {
+		used = append(used, in.Channel)
+	}
+	paths, err := p.channels.LinkPaths(ctx, p.tx, p.readable, used...)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(slices.Collect(maps.Values(paths)), "") {
+		err = errors.Wrap(
+			graph.ErrNoText, "the importer may not read each channel that it uses",
+		)
+	} else {
+		err = p.arcs.ConvertGraph(ctx, p.tx, a)
+	}
+	if errors.Is(err, graph.ErrNoText) {
+		return p.tell(ctx, keptGraphStatus(a.Base().Name, err))
 	}
 	return err
 }

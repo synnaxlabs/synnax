@@ -458,9 +458,47 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", "Kept as a graph"),
-				HaveField("Description", ContainSubstring("does not compile")),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("node to: "),
+					ContainSubstring("does what it did before the upgrade"),
+				)),
 			)))
 		})
+
+		DescribeTable("Should keep the graph, and name nothing, when the importer may "+
+			"not retrieve", func(
+			ctx SpecContext,
+			hidden func(SpecContext, *service.Layer) resource.ID,
+		) {
+			l := upgrade(ctx)
+			id := hidden(ctx, l)
+			allows = func(_ access.Action, r resource.ID) bool { return r != id }
+			g := connect(node("on", ai0), node("write", ai1))
+			Expect(graphOf(ctx, importGraph(ctx, l, g)).Edges).To(Equal(g.Edges))
+			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+				HaveField("Message", "Kept as a graph"),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("the importer may not read each channel"),
+					Not(ContainSubstring("ai_")),
+					Not(ContainSubstring("stand")),
+				)),
+			)))
+		},
+			Entry("a channel", func(SpecContext, *service.Layer) resource.ID {
+				return channel.ResourceID(ai1.Key())
+			}),
+			Entry("the folder of a channel", func(
+				ctx SpecContext, l *service.Layer,
+			) resource.ID {
+				putInFolder(ctx, l, ai1.Key())
+				var c channel.Channel
+				Expect(l.Channel.NewRetrieve().
+					Where(channel.MatchKeys(ai1.Key())).
+					Entry(&c).
+					Exec(ctx, n.DB)).To(Succeed())
+				return group.ResourceID(*c.Group)
+			}),
+		)
 
 		It("Should keep the graph of a file of this version, with no status", func(
 			ctx SpecContext,
