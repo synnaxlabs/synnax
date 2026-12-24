@@ -311,31 +311,48 @@ func identifierUpstreamType(
 	if err != nil {
 		return types.Type{}, false
 	}
-	if isFloatConstant(idSym) {
-		return constantType(ctx, prevIDNode, idSym), true
+	if t, ok := identifierOutputType(ctx, prevIDNode, idSym); ok {
+		return t, true
 	}
-	// A register-backed value variable feeds its current value.
-	if idSym.IsLiteral() {
-		return idSym.Type, true
-	}
-	if idSym.IsSequenceInput() && idSym.Type.Kind != types.KindChan {
-		return idSym.Type, true
-	}
-	isChanVar := (idSym.Kind == symbol.KindVariable || idSym.IsSequenceInput()) &&
-		idSym.Type.Kind == types.KindChan
-	if idSym.Kind != symbol.KindChannel && !isChanVar {
+	if idSym.Kind != symbol.KindChannel && !isChanVariable(idSym) {
 		ctx.Diagnostics.Add(
 			codes.ChannelExpected.Atf(prevIDNode, "%s is not a channel", idName),
 		)
 		return types.Type{}, false
 	}
-	if idSym.Type.Kind != types.KindChan {
-		ctx.Diagnostics.Add(
-			codes.ChannelExpected.Atf(ctx.AST, "%s is not a valid channel", idName),
-		)
+	ctx.Diagnostics.Add(
+		codes.ChannelExpected.Atf(ctx.AST, "%s is not a valid channel", idName),
+	)
+	return types.Type{}, false
+}
+
+// identifierOutputType returns the value type that sym, the name at the flow node id,
+// sends to the next node. It returns false when sym sends no value.
+func identifierOutputType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	id parser.IIdentifierContext,
+	sym *symbol.Symbol,
+) (types.Type, bool) {
+	switch {
+	case isFloatConstant(sym):
+		return constantType(ctx, id, sym), true
+	// A register-backed value variable feeds its current value.
+	case sym.IsLiteral():
+		return sym.Type, true
+	case sym.IsSequenceInput() && sym.Type.Kind != types.KindChan:
+		return sym.Type, true
+	case (sym.Kind == symbol.KindChannel || isChanVariable(sym)) &&
+		sym.Type.Kind == types.KindChan:
+		return sym.Type.Unwrap(), true
+	default:
 		return types.Type{}, false
 	}
-	return idSym.Type.Unwrap(), true
+}
+
+// isChanVariable reports whether sym is a variable or a parameter that holds a channel.
+func isChanVariable(sym *symbol.Symbol) bool {
+	return (sym.Kind == symbol.KindVariable || sym.IsSequenceInput()) &&
+		sym.Type.Kind == types.KindChan
 }
 
 func funcUpstreamType(
@@ -1317,13 +1334,8 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 		if err != nil {
 			return types.Type{}
 		}
-		if isFloatConstant(sym) {
-			return constantType(ctx, idNode, sym)
-		}
-		if sym.Kind != symbol.KindChannel {
-			return types.Type{}
-		}
-		return sym.Type.Unwrap()
+		t, _ := identifierOutputType(ctx, idNode, sym)
+		return t
 	}
 	return types.Type{}
 }
