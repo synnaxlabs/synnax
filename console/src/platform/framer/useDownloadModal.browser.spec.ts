@@ -37,7 +37,6 @@ import {
   fakeSaveFileHandle,
   hideSaveFilePicker,
   installSaveFilePicker,
-  readBlob,
   removeSaveFilePicker,
 } from "@/testutil";
 
@@ -257,7 +256,7 @@ describe("useDownloadModal", () => {
       await waitFor(() => expect(downloads.anchors).toHaveLength(1));
       expect(downloads.anchors[0].download).toEqual("export.csv");
 
-      const text = await readBlob(downloads.blobs[0]);
+      const text = await downloads.blobs[0].text();
       const rows = text.trim().split("\n");
       expect(rows).toHaveLength(6);
       expect(rows[0]).toContain(dataCh.name);
@@ -292,7 +291,7 @@ describe("useDownloadModal", () => {
       });
       await waitFor(() => expect(downloads.anchors).toHaveLength(1));
       expect(downloads.anchors[0].download).toEqual("export.tdms");
-      const text = await readBlob(downloads.blobs[0]);
+      const text = await downloads.blobs[0].text();
       // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
       expect(text.startsWith("TDSm")).toBe(true);
       expect(text).toContain(dataCh.name);
@@ -321,7 +320,7 @@ describe("useDownloadModal", () => {
         fireEvent.click(downloadButton);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const rows = (await downloads.blobs[0].text()).trim().split("\n");
       expect(rows[0]).toEqual(`time,${dataCh.name}`);
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
         1, 2, 6, 7,
@@ -348,7 +347,7 @@ describe("useDownloadModal", () => {
         fireEvent.click(downloadButton);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const rows = (await downloads.blobs[0].text()).trim().split("\n");
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 

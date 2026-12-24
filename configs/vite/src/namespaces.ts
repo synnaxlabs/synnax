@@ -11,7 +11,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { RolldownMagicString } from "rolldown";
 import type { Plugin } from "vite";
 
 import { files } from "./declarations.js";
@@ -247,13 +246,15 @@ export const namespaceImports = (): Plugin => {
       root = config.root;
       lookup = null;
     },
-    renderChunk: (code) => {
+    renderChunk: (code, _chunk, _options, { magicString }) => {
       lookup ??= createLookup(root, false);
       const edits = editsOf(code, root, lookup);
       if (edits.length === 0) return null;
-      const s = new RolldownMagicString(code);
-      for (const { start, end, content } of edits) s.overwrite(start, end, content);
-      return s;
+      if (magicString == null)
+        throw new Error("Rolldown gave the chunk no magicString");
+      for (const { start, end, content } of edits)
+        magicString.overwrite(start, end, content);
+      return magicString;
     },
   };
 };
