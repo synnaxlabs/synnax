@@ -616,3 +616,73 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Entry("in a task", "task_kafka_sends_an_index", []string{"feed_time"}, nil),
 	)
 })
+
+var _ = Describe(
+	"Import of a v0.62 file that reads the time channel of a calculation",
+	func() {
+		It("Should move the link to a channel of the times of the calculation", func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			names := []string{"trig", "doubled_time", "doubled"}
+			var gone channel.Key
+			storeV062(ctx, n, names, func(cs []channelv1.Channel) {
+				cs[1].DataType, cs[1].IsIndex = telem.TimestampT, true
+				cs[1].LocalIndex, cs[2].LocalIndex = cs[1].LocalKey, cs[1].LocalKey
+				cs[2].Expression = "return trig * 2"
+				gone = cs[1].Key()
+			})
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(gone)).
+				Exists(ctx, n.DB)).To(BeFalse())
+			proj := project.Project{Name: "Stand"}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Project.NewWriter(tx).Create(ctx, &proj)
+			})).To(Succeed())
+
+			// The file is a log that a v0.62 Core exported, with the key of this store.
+			var body map[string]any
+			Expect(json.Unmarshal(MustSucceed(os.ReadFile(filepath.Join(
+				"testdata", "released", "v0.62.1", "log_index_log.json",
+			))), &body)).To(Succeed())
+			value := body["channels"].([]any)[0].(map[string]any)
+			value["channel"] = gone
+			body["channels"] = []any{value}
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &env)).To(Succeed())
+			var id resource.ID
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+				write, err := imp.Decode(env, "log.json")
+				if err = errors.Combine(err, imp.Err()); err != nil {
+					return err
+				}
+				id, err = write(ctx, tx, imex.ImportOptions{
+					Parent: project.ResourceID(proj.Key),
+					Allows: func(access.Action, resource.ID) bool { return true },
+				})
+				return err
+			})).To(Succeed())
+
+			var made channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchPaths("doubled_time")).
+				Entry(&made).
+				Exec(ctx, n.DB)).To(Succeed())
+			var c calculation.Calculation
+			Expect(l.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(made.Key())).
+				Entry(&c).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(c.Expression).To(Equal("return time.of(doubled)"))
+			uses := MustSucceed(l.Channel.Uses(ctx, n.DB, channel.Keys{made.Key()}))
+			Expect(uses[0]).To(ContainElement(SatisfyAll(
+				HaveField("Holder.Key", id.Key),
+				HaveField("Direction", channel.DirectionRead),
+			)))
+			Expect(retrieveWarnings(ctx, n, l, "Imported without a time channel")).
+				To(BeEmpty())
+		})
+	},
+)
