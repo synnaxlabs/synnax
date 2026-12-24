@@ -3821,25 +3821,31 @@ var _ = Describe("Repair", func() {
 				// The sample at 100 seconds fills the first segment of data, so the one
 				// at 12 seconds makes a new one.
 				capped = append(capped, cesium.WithFileSizeCap(24))
+				source := GenerateChannelKey()
 				session(ctx, func(db *cesium.DB) {
-					commitEach(ctx, db, keys[:1], stretch(10, 4))
+					both := []cesium.ChannelKey{idx, source}
+					commitEach(ctx, db, both, stretch(10, 4))
 					commitEach(ctx, db, keys[1:], stretch(10, 2))
 					w := live(ctx, db, later, idx)
 					step(ctx, w, keys[:1], later)
 					commitEach(ctx, db, keys[1:], []telem.TimeStamp{later})
 					step(ctx, w, keys[:1], later+1)
-					commitEach(ctx, db, keys[1:], []telem.TimeStamp{12})
-					last := []telem.TimeStamp{later + 2}
-					if !together {
-						step(ctx, w, keys[:1], last...)
-					}
 					Expect(w.Close(ctx)).To(Succeed())
 					if together {
-						commitEach(ctx, db, keys, last)
-					} else {
-						commitEach(ctx, db, keys[1:], last)
+						commitEach(ctx, db, keys[1:], []telem.TimeStamp{12})
+						commitEach(ctx, db, keys, []telem.TimeStamp{later + 2})
+						return
 					}
-				})
+					timeOf := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:  dataTypes,
+						Groups: []cesium.Group{{TimeOf: source, Keys: keys[1:]}},
+						Start:  12 * telem.SecondTS,
+					}))
+					step(ctx, timeOf, keys, 12)
+					commitEach(ctx, db, both, []telem.TimeStamp{later + 2})
+					step(ctx, timeOf, keys, later+2)
+					Expect(timeOf.Close(ctx)).To(Succeed())
+				}, source)
 				breakBetween(4, 5)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))

@@ -323,7 +323,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     @deprecate_positional("data_type", "time_range", "alignment", "alignment_multiple")
     def __init__(
         self: Series[SampleValue],
-        data: CrudeSeries | MultiSeries,
+        data: CrudeSeries,
         *,
         data_type: CrudeDataType | None = None,
         time_range: CrudeTimeRange | None = None,
@@ -732,7 +732,13 @@ _CrudeSampleList: TypeAlias = (
 )
 
 type CrudeSeries = (
-    Series | bytes | pd.Series | np.ndarray | _CrudeSampleList | CrudeSample
+    Series
+    | MultiSeries
+    | bytes
+    | pd.Series
+    | np.ndarray
+    | _CrudeSampleList
+    | CrudeSample
 )
 
 # Built from the aliases above, so it cannot drift from them. It does not read

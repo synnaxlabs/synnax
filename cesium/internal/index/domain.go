@@ -211,7 +211,7 @@ func appendSegments(
 			if err := iter.Error(); err != nil {
 				return nil, err
 			}
-			return nil, NewDiscontinuousOffsetError(end, base)
+			return nil, newDiscontinuousOffsetError(end, base)
 		}
 	}
 }
