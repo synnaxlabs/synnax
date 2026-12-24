@@ -938,8 +938,13 @@ describe("value/aether/Value", () => {
       return at.y;
     };
 
-    it("should keep a number level with one that has no footer", () => {
-      expect(bottomOf(50, { footer: 8 })).toBe(bottomOf(50, {}));
+    it.each([
+      ["center", 50],
+      ["top", 50],
+      ["top", 36],
+    ])("should keep a number at the %s of %d px level with no footer", (y, height) => {
+      const state = { location: { x: "left", y } };
+      expect(bottomOf(height, { ...state, footer: 8 })).toBe(bottomOf(height, state));
     });
 
     it("should raise a number that would touch the footer", () => {

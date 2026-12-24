@@ -70,8 +70,8 @@ const valueState = staleness.stateZ.extend({
   // overflow gets truncated at the cell edge instead of bleeding past.
   clip: z.boolean().default(false),
   // footer is the height at the bottom of the box that the host draws in, in px. A
-  // number in the middle stays in the middle of the whole box while it clears the
-  // footer, so it is level with the number of a box with no footer.
+  // number in the middle or at the top is level with the number of a box with no footer
+  // while it clears the footer.
   footer: z.number().default(0),
   // borderRadius rounds the clip region, in px. Set it when the host has rounded
   // corners, so a sparkline does not square them off.
@@ -426,12 +426,14 @@ export class Value
     const height = box.height(b) - footer;
     // The room of the text above and below its digits. A box with less centers it.
     const room = fontHeight + theme.sizes.base * 2;
-    const middle = Math.min(MAX_TEXT_INSET, (height - room) / 2) + room / 2;
-    if (location.y === "top") offset.y = middle;
-    else if (location.y === "bottom") offset.y = height - middle;
+    const inset = (within: number): number =>
+      Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
+    if (location.y === "bottom") offset.y = height - inset(height);
     else {
+      const full = box.height(b);
+      const level = location.y === "top" ? inset(full) : full / 2;
       const lowest = height - (footer > 0 ? FOOTER_GAP : 0) - dims.height / 2;
-      offset.y = Math.min(box.height(b) / 2, Math.max(lowest, dims.height / 2));
+      offset.y = Math.min(level, Math.max(lowest, dims.height / 2));
     }
     offset.y += dims.height / 2;
     const position = xy.translate(topLeft, offset);
