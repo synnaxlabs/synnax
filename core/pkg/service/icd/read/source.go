@@ -248,17 +248,10 @@ func (s *Source) add(
 	// timeAt is the position of the first binding of the time field, or -1.
 	timeAt := -1
 	for i, b := range rm.Bindings {
-		at := []string{"bindings", strconv.Itoa(i), "channel"}
-		if b.Channel == 0 {
-			return nil, validate.PathedError(validate.Errorf(
-				"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
-			), at...)
-		}
-		ch, ok := channels[b.Channel]
-		if !ok {
+		ch, err := boundChannel(b, msg, channels)
+		if err != nil {
 			return nil, validate.PathedError(
-				validate.Errorf("channel %d does not exist", b.Channel),
-				at...,
+				err, "bindings", strconv.Itoa(i), "channel",
 			)
 		}
 		bindings = append(
@@ -304,6 +297,25 @@ func (s *Source) add(
 	}
 	s.reads[r] = rd
 	return bindings, nil
+}
+
+// boundChannel returns the channel of b, a binding of msg, or a validation error when b
+// has no channel or its channel does not exist.
+func boundChannel(
+	b icd.ReadBinding,
+	msg icd.Message,
+	channels map[channel.Key]icdv0.Channel,
+) (icdv0.Channel, error) {
+	if b.Channel == 0 {
+		return icdv0.Channel{}, validate.Errorf(
+			"field %s has no channel", fieldsOf(msg.Payload)[b.Field].name,
+		)
+	}
+	ch, ok := channels[b.Channel]
+	if !ok {
+		return icdv0.Channel{}, validate.Errorf("channel %d does not exist", b.Channel)
+	}
+	return ch, nil
 }
 
 // groupOf returns the index of the group from first on that holds the stored channels
