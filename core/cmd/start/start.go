@@ -77,7 +77,11 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, which reports nothing.
 	Reporter *installation.Reporter
-	insecure *bool
+	// Installation is the service that runs this Core, for its administrators.
+	//
+	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
+	Installation *installation.Service
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -236,6 +240,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		Version:         override.String(c.Version, other.Version),
 		Stderr:          override.Nil(c.Stderr, other.Stderr),
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
+		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -817,6 +822,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		Distribution:    b.distribution,
 		Errors:          errs,
 		RootUsername:    b.cfg.rootCredentials.Username,
+		Installation:    b.cfg.Installation,
 	})
 	if err != nil {
 		return nil, err

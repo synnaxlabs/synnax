@@ -171,7 +171,23 @@ func Run() error {
 		},
 		ConfigPath: ConfigPath(),
 		StateDir:   installation.StateDir(),
+		Describe:   Describe,
+		Restart:    restartFromCore,
 	})
+}
+
+// restartFromCore restarts the service from the process of the Core, which ends before
+// the restart does. So a process of its own does it.
+func restartFromCore() error {
+	// The service can log on as another account.
+	if err := requireAdministrator(); err != nil {
+		return errors.Wrap(err, "the account of the Core service cannot restart it")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return scm.Detach(exe, "service", "restart")
 }
 
 // tool returns the management tool beside the binary of the service.

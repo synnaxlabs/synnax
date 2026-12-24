@@ -12,6 +12,7 @@ package start
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/signal"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
@@ -46,6 +48,10 @@ type Options struct {
 	// algorithm allows, so specs that start many Cores run fast. A weak hash is easy to
 	// crack, so a Core never sets it.
 	WeakPasswordHashes bool
+	// Service returns the service of the operating system that this process is, or nil
+	// when it is none. It is nil on a system where the start command is never a
+	// service.
+	Service func() (*Service, error)
 }
 
 func (o Options) coreConfig() CoreConfig {
@@ -111,16 +117,45 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) (err error) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins, closeLog, err := instrumentation.Configure()
+	var (
+		service    *Service
+		serviceErr error
+		log        installation.LogBuffer
+		copies     []io.Writer
+	)
+	if opts.Service != nil {
+		service, serviceErr = opts.Service()
+	}
+	if service != nil && viper.GetString(instrumentation.FlagLogFilePath) == "" {
+		copies = append(copies, &log)
+	}
+	ins, closeLog, err := instrumentation.Configure(copies...)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, closeLog()) }()
-	return serve(cmd.Context(), ins, opts)
+	if serviceErr != nil {
+		ins.L.Warn("failed to look for the service of the Core", zap.Error(serviceErr))
+	}
+	cfg, restarts := opts.coreConfig(), NewRestarts()
+	if service != nil {
+		hosted, err := service.hosted(ins, &log, restarts)
+		if err != nil {
+			ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+		}
+		cfg = cfg.Override(hosted)
+	}
+	return serve(cmd.Context(), ins, cfg, restarts)
 }
 
-// serve runs a Core that logs to ins until it fails or a person stops it.
-func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error {
+// serve runs a Core with overrides that logs to ins until it fails, a person stops it,
+// or restarts gets a request.
+func serve(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	overrides CoreConfig,
+	restarts Restarts,
+) error {
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
@@ -146,7 +181,7 @@ func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error 
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
 	}
-	core, err := New(cfg, opts.coreConfig())
+	core, err := New(cfg, overrides)
 	if err != nil {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
@@ -157,7 +192,11 @@ func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
 	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
 
+	restart := false
 	select {
+	case <-restarts:
+		restart = true
+		stopCore(ins, core, forceCtx, sigC, 1)
 	case <-sigC:
 		stopCore(ins, core, forceCtx, sigC, 1)
 	case <-stdinC:
@@ -179,6 +218,9 @@ func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error 
 		return err
 	}
 	ins.L.Info("\033[34mSynnax has shut down\033[0m")
+	if restart {
+		return ErrRestart
+	}
 	return nil
 }
 

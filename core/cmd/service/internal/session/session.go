@@ -27,7 +27,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// Config describes the Core that Run runs. Each field is required.
+// Config describes the Core that Run runs. Each field but Describe and
+// Restart is required.
 type Config struct {
 	// Path is the path of the config file.
 	Path string
@@ -38,6 +39,12 @@ type Config struct {
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
 	// error is a warning in the log.
 	Ready func(context.Context) error
+	// Describe returns the state of the service in the operating system, as text.
+	Describe func() (string, error)
+	// Restart makes the operating system restart the service. It returns before the
+	// Core stops. When it is nil, Run ends with an error for a restart, because the
+	// service manager then starts the Core again.
+	Restart func() error
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -67,11 +74,19 @@ func Run(ctx context.Context, cfg Config) error {
 	if err = configErr; err == nil {
 		err = run(ctx, cfg, ins, reporter)
 	}
-	if err = errors.Skip(err, context.Canceled); err != nil {
+	err = errors.Skip(err, context.Canceled)
+	restart := errors.Is(err, start.ErrRestart)
+	if restart {
+		ins.L.Info(err.Error())
+	} else if err != nil {
 		ins.L.Error("service failed", zap.Error(err))
 	}
 	if ctx.Err() != nil {
 		err = nil
+	}
+	if restart {
+		reporter.Close(nil)
+		return err
 	}
 	reporter.Close(exit.Cause(err))
 	if code := exit.Code(err); code == exit.DataRefused || code == exit.Config {
@@ -96,7 +111,7 @@ func readConfig(path string) (
 			validate.ErrValidation,
 		)
 	}
-	if data, err = dataDir(); err != nil {
+	if data, err = start.DataDir(); err != nil {
 		return ins, closeLog, "", err
 	}
 	configured, closeFile, err := instrumentation.Configure()
@@ -104,16 +119,6 @@ func readConfig(path string) (
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
-}
-
-// dataDir returns the absolute path of the data folder in the config, or an empty path
-// when the config names none or keeps the data in memory.
-func dataDir() (string, error) {
-	data := viper.GetString(start.FlagData)
-	if data == "" || viper.GetBool(start.FlagMem) {
-		return "", nil
-	}
-	return filepath.Abs(data)
 }
 
 func run(
@@ -132,7 +137,27 @@ func run(
 	if err != nil {
 		return err
 	}
-	core, err := start.New(coreCfg, start.CoreConfig{Reporter: reporter})
+	restarts := start.NewRestarts()
+	service, err := installation.NewService(installation.ServiceConfig{
+		Reporter:   reporter,
+		ConfigPath: cfg.Path,
+		LogPath:    viper.GetString(instrumentation.FlagLogFilePath),
+		Describe:   cfg.Describe,
+		Restart: func() error {
+			if cfg.Restart != nil {
+				return cfg.Restart()
+			}
+			restarts.Request()
+			return nil
+		},
+	})
+	if err != nil {
+		ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+	}
+	core, err := start.New(coreCfg, start.CoreConfig{
+		Reporter:     reporter,
+		Installation: service,
+	})
 	if err != nil {
 		return err
 	}
@@ -148,15 +173,21 @@ func run(
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
 	}
+	var stopped error
 	select {
 	case err = <-result:
 		return err
 	case <-ctx.Done():
+	case <-restarts:
+		stopped = start.ErrRestart
 	}
 	core.Stop()
 	select {
 	case err = <-result:
-		return err
+		if err = errors.Skip(err, context.Canceled); err != nil {
+			return err
+		}
+		return stopped
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}

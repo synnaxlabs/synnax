@@ -37,6 +37,10 @@ type Handler struct {
 	ConfigPath string
 	// StateDir is the state folder.
 	StateDir string
+	// Describe returns the state of the service in Windows, as text.
+	Describe func() (string, error)
+	// Restart starts a program that restarts the service, and does not wait for it.
+	Restart func() error
 }
 
 var _ svc.Handler = Handler{}
@@ -69,6 +73,8 @@ func (h Handler) Execute(
 				close(ready)
 				return h.Ready(ctx)
 			},
+			Describe: h.Describe,
+			Restart:  h.Restart,
 		})
 	}()
 	checkpoints := time.NewTicker(startCheckpointInterval)
