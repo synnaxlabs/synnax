@@ -548,7 +548,7 @@ var _ = Describe("DeviceMigration", func() {
 			HaveField("Name", dev.Name),
 			HaveField("Description", And(
 				ContainSubstring(
-					"`timeout_ms` 7.2e+06 was out of range and is now 3600000",
+					"`timeout_ms` 7200000 was out of range and is now 3600000",
 				),
 				ContainSubstring(
 					"`max_concurrent_requests` 500 was out of range and is now 64",

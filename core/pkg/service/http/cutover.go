@@ -194,9 +194,14 @@ func (m *move) run(ctx context.Context) error {
 	)
 	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
 	for _, q := range lo.UniqBy(loc.query, parameterOf) {
-		if !slices.Contains(own, q.Parameter) {
-			next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+		if slices.Contains(own, q.Parameter) {
+			notes = append(
+				notes,
+				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
+			)
+			continue
 		}
+		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
 	}
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
@@ -250,8 +255,9 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 		next.Timeout = min(max(ms, minTimeout), maxTimeout)
 		if next.Timeout != ms {
 			notes = append(notes, fmt.Sprintf(
-				"`timeout_ms` %v was out of range and is now %d.",
-				*p.TimeoutMs, next.Timeout/telem.Millisecond,
+				"`timeout_ms` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),
+				next.Timeout/telem.Millisecond,
 			))
 		}
 	}
@@ -261,8 +267,9 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 		next.MaxConcurrentRequests = uint32(n)
 		if n != *p.MaxConcurrentRequests {
 			notes = append(notes, fmt.Sprintf(
-				"`max_concurrent_requests` %v was out of range and is now %v.",
-				*p.MaxConcurrentRequests, n,
+				"`max_concurrent_requests` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.MaxConcurrentRequests, 'f', -1, 64),
+				next.MaxConcurrentRequests,
 			))
 		}
 	}
@@ -363,8 +370,8 @@ func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 		err error
 	)
 	// A secret cannot be empty, and an empty value sends no credentials.
-	if (a.Type == "bearer" && a.Token == "") || (a.Type == "api_key" && a.Key == "") {
-		m.warn("moved an HTTP device with an empty token or API key with no auth")
+	if a.Type == "bearer" && a.Token == "" {
+		m.warn("moved an HTTP device with an empty token with no auth")
 		a.Type = "none"
 	}
 	switch a.Type {

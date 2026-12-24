@@ -442,6 +442,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			))
 			Expect(report(ctx)).To(HaveExactElements(And(
 				ContainSubstring("`GET /status` keeps its own `unit`."),
+				ContainSubstring("The health check keeps its own `unit`."),
 				ContainSubstring("The host repeated `area`"),
 				Not(ContainSubstring("hunter2")),
 			)))

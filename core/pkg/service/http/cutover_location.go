@@ -36,7 +36,7 @@ type location struct {
 
 // mergeAuth makes the user info of l the basic auth of a server with no auth. A bearer
 // or basic auth takes its place, as in v0.62.1. It takes out of l what an API key
-// replaces, and returns a note for each part.
+// replaces, and returns a note for each change.
 func (l *location) mergeAuth(a *legacyAuth) []string {
 	var notes []string
 	// A key with no value sent no credentials, so the user info stands.

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -79,6 +80,18 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		return s
+	}
+
+	// limitReports returns the description of each report of a changed limit.
+	limitReports := func(ctx SpecContext) []string {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			return s.Description, s.Message == "Changed limits in the upgrade"
+		})
 	}
 
 	secured := func(s server.Server) server.SecuredChannel {
@@ -285,6 +298,21 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.SessionTimeout).To(Equal(30 * telem.Second))
 		Expect(s.Connection.ClientTimeout).
 			To(Equal(30*telem.Second - telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 60000 is now 29999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report no limit of a device whose timeouts a server accepts", func(
+		ctx SpecContext,
+	) {
+		move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"client_timeout_ms":  5000,
+			"session_timeout_ms": 30000,
+		})
+		Expect(limitReports(ctx)).To(BeEmpty())
 	})
 
 	It("Should match the make without regard to case and skip other makes", func(
