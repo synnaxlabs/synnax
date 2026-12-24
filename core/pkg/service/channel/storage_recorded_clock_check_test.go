@@ -48,20 +48,12 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 			)
 			cfg, _ := serviceConfig(ctx, node, node.DB)
 			svc := MustSucceed(channel.OpenService(ctx, cfg))
-			ix := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-			}
 			data := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := svc.NewWriter(tx)
-				if err := w.Create(ctx, &ix); err != nil {
-					return err
-				}
-				return w.Create(ctx, &data)
+				return svc.NewWriter(tx).Create(ctx, &data)
 			})).To(Succeed())
 			d := uint32(data.Key())
 			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{

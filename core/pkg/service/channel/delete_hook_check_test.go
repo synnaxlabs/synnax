@@ -97,19 +97,19 @@ var _ = Describe("Delete hook", func() {
 		Eventually(created).Should(Receive(BeNil()))
 	})
 
-	It("Should keep the storage of an index of v0.62 whose delete is refused in a "+
-		"transaction that commits", func(ctx SpecContext) {
+	It("Should keep the storage of a channel whose delete is refused in a transaction "+
+		"that commits", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		svc := openService(ctx, node)
-		idx := channel.Channel{
+		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &idx)
+			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		restricted := restrict(ctx, node.DB, idx.Key())
-		key, stamps := cesium.ChannelKey(idx.Key()), telem.NewSeriesSecondsTSV(1, 2)
+		restricted := restrict(ctx, node.DB, ch.Key())
+		key, stamps := cesium.ChannelKey(ch.Key()), telem.NewSeriesSecondsTSV(1, 2)
 		Expect(commitFrame(
 			ctx,
 			node.Storage.TS,
@@ -118,7 +118,7 @@ var _ = Describe("Delete hook", func() {
 			telem.UnaryFrame(key, stamps),
 		)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).
+			Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).
 				To(MatchError(restricted))
 			return nil
 		})).To(Succeed())
