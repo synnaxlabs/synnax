@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/testutil"
@@ -184,5 +185,18 @@ var _ = Describe("WriteConfig", func() {
 
 		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(configPath)))
 		Expect(string(data)).To(Equal(string(originalContent)))
+	})
+})
+
+var _ = Describe("FinishUndo", func() {
+	It("Should keep the state folder for a Core that has the tool", func(
+		ctx SpecContext,
+	) {
+		GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+		Expect(os.MkdirAll(installation.StateDir(), 0o755)).To(Succeed())
+		var out strings.Builder
+		Expect(service.FinishUndo(ctx, &out, "0.63.0")).To(Succeed())
+		Expect(out.String()).To(BeEmpty())
+		Expect(installation.StateDir()).To(BeADirectory())
 	})
 })

@@ -32,7 +32,7 @@ const (
 // to svc.Run.
 type Handler struct {
 	// Ready is called once the Core serves. The Handler logs its error.
-	Ready func() error
+	Ready func(context.Context) error
 	// ConfigPath is the path of the config file of the Core.
 	ConfigPath string
 	// StateDir is the state folder.
@@ -65,9 +65,9 @@ func (h Handler) Execute(
 			Path:        h.ConfigPath,
 			StateDir:    h.StateDir,
 			StopTimeout: shutdownTimeout,
-			Ready: func() error {
+			Ready: func(ctx context.Context) error {
 				close(ready)
-				return h.Ready()
+				return h.Ready(ctx)
 			},
 		})
 	}()

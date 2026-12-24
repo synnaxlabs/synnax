@@ -184,10 +184,10 @@ config value that is not valid. After an update from version 0.62 or earlier, re
 the computer once: until then, Windows starts the Core again after a crash, but not
 after an error.
 
-To change a setting, edit `config.yaml`, then run `synnax service stop` and
-`synnax service start`. Running `synnax service install` again does not change
-`config.yaml` when it exists. For each `service` command, see the
-[CLI reference](/reference/enterprise/cli-reference#service).
+To change the port, run `synnax service set port <port>` as an administrator. To change
+another setting, edit `config.yaml`, then run `synnax service restart`. Running
+`synnax service install` again does not change `config.yaml` when it exists. For each
+`service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
 </Fragment>
 
@@ -226,10 +226,10 @@ copies the Core into `/Library/Application Support/synnax-core` and makes
 macOS starts it again, except after an error that only you can fix, such as a config
 value that is not valid.
 
-To change a setting, edit `config.yaml`, then run `sudo synnax service stop` and
-`synnax service start`. Running `synnax service install` again does not change
-`config.yaml` when it exists. For each `service` command, see the
-[CLI reference](/reference/enterprise/cli-reference#service).
+To change the port, run `sudo synnax service set port <port>`. To change another
+setting, edit `config.yaml`, then run `sudo synnax service restart`. Running
+`synnax service install` again does not change `config.yaml` when it exists. For each
+`service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
 A Mac stays off after a power failure. To make it start when the power comes back:
 
@@ -281,6 +281,8 @@ These apply to Windows and macOS:
   the Core cannot start, it prints the cause, such as the program that uses the port.
 - **Stop** -> only an administrator can run `synnax service stop`. The Core starts again
   when the computer starts.
+- **Restart** -> only an administrator can run `synnax service restart`. It stops the
+  Core, starts it, and waits until the Core is ready.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
   runs `synnax service start`. `synnax update` refuses until then.

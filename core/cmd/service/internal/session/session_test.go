@@ -71,7 +71,7 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Minute,
-			Ready:       func() error { return nil },
+			Ready:       func(context.Context) error { return nil },
 		}
 		if len(cfgs) == 1 {
 			cfg = cfgs[0]
@@ -123,7 +123,7 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    filepath.Join(state, "below"),
 			StopTimeout: time.Minute,
-			Ready: func() error {
+			Ready: func(context.Context) error {
 				close(ready)
 				return errors.New("no rights")
 			},
@@ -144,7 +144,7 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Nanosecond,
-			Ready:       func() error { stop(); return nil },
+			Ready:       func(context.Context) error { stop(); return nil },
 		})
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))

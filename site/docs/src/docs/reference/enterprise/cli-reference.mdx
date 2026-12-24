@@ -973,6 +973,31 @@ synnax service stop
   computer, until an administrator runs `synnax service start`. `synnax update` refuses
   until then.
 
+### service restart
+
+Stops the service, starts it again, and waits until the Core is ready. It changes
+nothing while a stop with `--hold` is on. When the Core does not start again, the
+command prints the cause, and the service stays stopped until the next
+`synnax service start`.
+
+```bash
+synnax service restart
+```
+
+### service set
+
+On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it.
+The one setting is `port`, the port of the Core:
+
+```bash
+synnax service set port 9091
+```
+
+The command refuses a port that the Core cannot use, such as the port of another
+program. When the Core does not start with the new port, the command puts the old one
+back and starts the Core with it. For a Core with more than one listener, edit
+`config.yaml` instead.
+
 ### service status
 
 Shows whether the service is installed and running, its version, its data folder, log

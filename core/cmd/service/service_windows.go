@@ -12,6 +12,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/windows"
@@ -114,10 +116,25 @@ func Is() (bool, error) { return svc.IsWindowsService() }
 // Run runs the Core as a Windows service.
 func Run() error {
 	return svc.Run(name, scm.Handler{
-		Ready:      core().Configure,
+		Ready: func(ctx context.Context) error {
+			tool, err := tool()
+			if err == nil {
+				err = tool.Update(ctx)
+			}
+			return errors.Combine(core().Configure(), err)
+		},
 		ConfigPath: ConfigPath(),
 		StateDir:   installation.StateDir(),
 	})
+}
+
+// tool returns the management tool beside the binary of the service.
+func tool() (manager.Tool, error) {
+	binary, err := core().Binary()
+	if err != nil {
+		return manager.Tool{}, err
+	}
+	return manager.System(filepath.Dir(binary)), nil
 }
 
 // customize adds the flags that only Windows has.
@@ -134,7 +151,7 @@ func customize(_, installCmd *cobra.Command) {
 	)
 }
 
-func install(out io.Writer) error {
+func install(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -157,7 +174,10 @@ func install(out io.Writer) error {
 	} else if viper.GetBool(flagAutoStart) {
 		startType = installation.StartTypeAutomatic
 	}
-	return core().Install(exePath, startType)
+	if err = core().Install(exePath, startType); err != nil {
+		return err
+	}
+	return installTool(ctx, out, manager.System(filepath.Dir(exePath)))
 }
 
 // requireAdministrator returns an error for a process without the rights of an
@@ -169,11 +189,44 @@ func requireAdministrator() error {
 	return nil
 }
 
-func uninstall() error {
-	if err := core().Uninstall(); err != nil {
+func uninstall(ctx context.Context) error {
+	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	return installation.RemoveHold(installation.StateDir())
+	// Windows forgets the path of the binary with the service.
+	tool, err := tool()
+	if err != nil {
+		return err
+	}
+	if err = core().Uninstall(); err != nil {
+		return err
+	}
+	return errors.Combine(
+		installation.RemoveHold(installation.StateDir()),
+		tool.Remove(ctx),
+	)
+}
+
+// FinishUndo makes this computer fit Core version v, which an undo of an update put
+// back. A Core from before the management tool does not keep the tool and the state
+// folder up to date, so for such a version FinishUndo removes them, and says so on w
+// first. It does nothing without a Core service.
+func FinishUndo(ctx context.Context, w io.Writer, v string) error {
+	if manager.InVersion(v) {
+		return nil
+	}
+	tool, err := tool()
+	if err != nil {
+		return errors.Skip(err, scm.ErrNotInstalled)
+	}
+	if _, err = fmt.Fprintf(
+		w,
+		"Core %s has no management tool, so this undo removes the tool.\n",
+		v,
+	); err != nil {
+		return err
+	}
+	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
 }
 
 // Start starts the Core service. It returns at the launch, before the Core serves.

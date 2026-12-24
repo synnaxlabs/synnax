@@ -316,13 +316,23 @@ func finishUndo(
 		)
 	}
 	if back != "" {
-		return printLines(w, fmt.Sprintf(
-			"Put back Core %s at %s. Start the Core.",
-			back,
-			binary,
-		))
+		return finishPutBack(ctx, w, binary, back)
 	}
 	return printLines(w, run)
+}
+
+// finishPutBack ends an undo that put Core v back at binary.
+func finishPutBack(ctx context.Context, w io.Writer, binary, v string) error {
+	if err := printLines(
+		w,
+		fmt.Sprintf("Put back Core %s at %s. Start the Core.", v, binary),
+	); err != nil {
+		return err
+	}
+	return errors.Wrap(
+		service.FinishUndo(ctx, w, v),
+		"failed to remove the management tool",
+	)
 }
 
 // confirmUndo asks to go on when the restore of the backup that args names, or of the
@@ -419,11 +429,10 @@ func putBackUndone(
 	if err != nil || back == "" {
 		return errors.Combine(undone, err)
 	}
-	return printLines(
-		w,
-		"The Core already undid the update.",
-		fmt.Sprintf("Put back Core %s at %s. Start the Core.", back, binary),
-	)
+	if err = printLines(w, "The Core already undid the update."); err != nil {
+		return err
+	}
+	return finishPutBack(ctx, w, binary, back)
 }
 
 // putBackFor swaps binary with the binary that an update replaced, when that binary is

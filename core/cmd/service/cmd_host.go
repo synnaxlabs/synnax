@@ -29,8 +29,8 @@ func NewCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "service",
 		Short: "Manage the Core as a " + system + " service",
-		Long: "Installs, uninstalls, starts, stops, and shows the Core as a " + system +
-			" service. The service runs with no user logged in, starts when the " +
+		Long: "Installs, uninstalls, starts, stops, restarts, and shows the Core as a " +
+			system + " service. The service runs with no user logged in, starts when the " +
 			"computer starts, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
@@ -45,7 +45,7 @@ func NewCmd() *cobra.Command {
 		PreRunE: syncFlagsToViper,
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
-			if err := install(c.OutOrStderr()); err != nil {
+			if err := install(c.Context(), c.OutOrStderr()); err != nil {
 				return err
 			}
 			c.Printf("Installed service %s.\n", name)
@@ -63,7 +63,7 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
-			if err := uninstall(); err != nil {
+			if err := uninstall(c.Context()); err != nil {
 				return err
 			}
 			c.Printf("Uninstalled service %s.\n", name)
@@ -113,6 +113,35 @@ func NewCmd() *cobra.Command {
 		false,
 		"Block each start of the Core until an administrator starts it",
 	)
+	restartCmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the Core service",
+		Long: "Stops the Core service, starts it again, and waits until the Core is " +
+			"ready. The command does nothing while a stop with --hold is on. When the " +
+			"Core does not start again, the command returns the cause as an error, " +
+			"and any user can try `synnax service start`.",
+		Args: cobra.NoArgs,
+		RunE: runRestart,
+	}
+	setCmd := &cobra.Command{
+		Use:   "set <setting> <value>",
+		Short: "Change a setting of the Core service",
+		Long: "Changes a setting in " + ConfigPath() + " and restarts the Core with " +
+			"it. The one setting is port, the port of the Core. The command refuses a " +
+			"port that the Core cannot use. When the Core does not start with the new " +
+			"port, the command puts the old one back. It does nothing while a stop " +
+			"with --hold is on.",
+		Example: "synnax service set port 9091",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(c *cobra.Command, args []string) error {
+			c.SilenceUsage = true
+			if err := set(c.Context(), c.OutOrStdout(), args[0], args[1]); err != nil {
+				return err
+			}
+			c.Printf("Changed %s to %s and restarted %s.\n", args[0], args[1], name)
+			return nil
+		},
+	}
 	statusCmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show the status of the Core service",
@@ -123,7 +152,15 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runStatus,
 	}
-	group.AddCommand(installCmd, uninstallCmd, startCmd, stopCmd, statusCmd)
+	group.AddCommand(
+		installCmd,
+		uninstallCmd,
+		startCmd,
+		stopCmd,
+		restartCmd,
+		setCmd,
+		statusCmd,
+	)
 	customize(group, installCmd)
 	return group
 }
