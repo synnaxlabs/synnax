@@ -83,6 +83,9 @@ func read[T content](dir, name string) (*T, error) {
 	return &v, nil
 }
 
+// filePerm lets all users read a file.
+const filePerm = 0o644
+
 // write replaces the file name in dir with v.
 func write[T content](dir, name string, v T) error {
 	data, err := json.Marshal(v)
@@ -90,10 +93,27 @@ func write[T content](dir, name string, v T) error {
 		return err
 	}
 	path := filepath.Join(dir, name)
-	// All users can read the file.
-	if err = xfs.ReplaceFile(path, bytes.NewReader(data), 0o644); err != nil {
+	if err = xfs.ReplaceFile(path, bytes.NewReader(data), filePerm); err != nil {
 		return err
 	}
 	// secureDir deletes a file that another account owns.
+	return xfs.OwnByAdmins(path)
+}
+
+// overwrite writes v into the file name in dir, which needs no space for a second file.
+// A reader can get a part of v, and so can the file when the write stops partway.
+func overwrite[T content](dir, name string, v T) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, name)
+	if err = os.WriteFile(path, data, filePerm); err != nil {
+		return err
+	}
+	// The permission mask of the Core removes the access of other users to a new file.
+	if err = os.Chmod(path, filePerm); err != nil {
+		return err
+	}
 	return xfs.OwnByAdmins(path)
 }

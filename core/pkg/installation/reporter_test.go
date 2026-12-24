@@ -195,6 +195,26 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(BeZero())
 	})
 
+	It("Should write a list of activities only when it changed", func() {
+		r := open()
+		activities := func(name string) []installation.Activity {
+			return []installation.Activity{{Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: name},
+			}}}
+		}
+		r.Activities(nil)
+		Expect(clock.Pending()).To(BeZero())
+		r.Activities(activities("Notebook"))
+		Expect(clock.Pending()).To(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(func() []installation.Activity { return read().Activities }).
+			Should(Equal(activities("Notebook")))
+		r.Activities(activities("Notebook"))
+		Expect(clock.Pending()).To(BeZero())
+		r.Activities(activities("Script"))
+		Expect(clock.Pending()).To(Equal(1))
+	})
+
 	Describe("Close", func() {
 		It("Should write the cause of a failure without the wait", func() {
 			r := open()
