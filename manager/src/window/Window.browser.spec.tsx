@@ -32,6 +32,15 @@ const isInView = (el: Element): boolean => {
   return top >= 0 && bottom <= window.innerHeight;
 };
 
+// The longest error that the Core gives: what to do about a folder that is not safe.
+const FOLDER_ERROR =
+  "the account WORKSTATION-12\\operator owns C:\\ProgramData\\Synnax\\config.yaml, so " +
+  "the files in C:\\ProgramData\\Synnax are not safe to use. In File Explorer, rename " +
+  "that folder, then install again. The old folder keeps its files. Or, if you trust " +
+  "all files in it, make administrators the owner: open its Properties, select " +
+  "Security, then Advanced, change the owner to Administrators, select " +
+  '"Replace owner on subcontainers and objects", and install again';
+
 const ACTIVITIES = Array.from({ length: 24 }, (_, i): installation.Activity => ({
   type: "task",
   name: `Task ${i}`,
@@ -96,6 +105,22 @@ describe("Window", () => {
     show.scrollIntoView();
     expect(isInView(show)).toBe(true);
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
+  });
+
+  it("should show all of a long error, with the buttons in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("failed", {
+        snapshot: {
+          request: { change: { type: "set_port", port: 9091 }, error: FOLDER_ERROR },
+        },
+      }),
+    );
+    const text = getByText(/^The account WORKSTATION-12/).element();
+    expect(text.textContent).toMatch(/and install again\.$/);
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+    expect(isInView(text)).toBe(true);
+    expect(isInView(getByRole("button", { name: "Try again" }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {
