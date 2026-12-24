@@ -31,6 +31,7 @@ import {
   copyLines,
   dragTo,
   follow,
+  holdsNothing,
   LINE_END,
   locate,
   pastEdge,
@@ -144,6 +145,8 @@ export const logStateZ = log.logZ
     // negative character selects the whole lines.
     selectionStartChar: z.number().default(-1),
     selectionEndChar: z.number().default(-1),
+    // Whether the ends of a selection hold no character between them.
+    selectionEmpty: z.boolean().default(false),
   });
 
 const VOID = z.void();
@@ -680,15 +683,25 @@ export class Log
     const empty = this.entries.length === 0 && !loading && !searching;
     const blank = this.entries.length === 0 && loading;
     const searchedTo = this.searchedTo();
+    const points = pointsOf(this.state);
+    const selectionEmpty = points != null && holdsNothing(this.lines, points);
     const s = this.state;
     if (
       empty === s.empty &&
       loading === s.loading &&
       blank === s.blank &&
-      searchedTo === s.searchedTo
+      searchedTo === s.searchedTo &&
+      selectionEmpty === s.selectionEmpty
     )
       return;
-    this.setState((p) => ({ ...p, empty, loading, blank, searchedTo }));
+    this.setState((p) => ({
+      ...p,
+      empty,
+      loading,
+      blank,
+      searchedTo,
+      selectionEmpty,
+    }));
   }
 
   private searchedTo(): string {

@@ -83,7 +83,7 @@ export interface Paint extends Palette {
 /**
  * Draws the selection behind the rows. Rows the selection holds whole get one band
  * across the region, and a row it holds part of gets a box behind those characters. A
- * day row is whole when the selection runs on past both of its sides.
+ * day row is whole when the selection starts above it and holds a character below it.
  */
 export const drawSelection = (
   canvas: draw2d.Canvas,
@@ -112,7 +112,7 @@ export const drawSelection = (
     const inside = row.entry >= start.entry && row.entry <= end.entry;
     const whole =
       row.day === true
-        ? row.entry > start.entry && row.entry <= end.entry
+        ? inside && row.entry > start.entry && to > 0
         : inside && from === 0 && to === LINE_END;
     if (whole) {
       if (band < 0) band = i;

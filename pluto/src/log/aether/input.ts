@@ -319,3 +319,11 @@ export const copyLines = (
     const lineColor = valueColors[dated.channelKey];
     return [{ text, color: lineColor == null ? "" : color.hex(lineColor) }];
   });
+
+/**
+ * @returns whether a copy of the lines from start to end holds no line. Reads at most
+ * two lines, since a selection of more holds a whole line between its ends.
+ */
+export const holdsNothing = (lines: Lines, points: Points): boolean =>
+  points.end.entry - points.start.entry < 2 &&
+  copyLines(lines, points, {}).length === 0;

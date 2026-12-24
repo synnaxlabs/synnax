@@ -144,6 +144,7 @@ export const Base = ({
     blank,
     selectionStart,
     selectionEnd,
+    selectionEmpty,
     unseen,
     searchedTo,
     jumpStatus,
@@ -247,7 +248,7 @@ export const Base = ({
 
   const { className: menuClassName, ...menuProps } = Menu.useContextMenu();
   const selected = selectionStart >= 0 && selectionEnd >= 0;
-  const hasSelection = selected && !empty && !blank;
+  const hasSelection = selected && !selectionEmpty && !empty && !blank;
 
   const handleMenuSelect = (key: string) => {
     if (key === "copy") copyToClipboard();
