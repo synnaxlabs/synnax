@@ -204,6 +204,12 @@ var _ = Describe("ToText", func() {
 			),
 			"sensor -> gt(b=10.5) -> select() -> armed\n",
 		),
+		// The Driver has no node for a comparison, so it starts neither the graph nor a
+		// call. It starts an expression such as sensor >= 3.
+		Entry("a comparison as a call and not as an expression",
+			sensorTo("ge", "a", map[string]any{"b": 3}),
+			"sensor -> ge(b=3) -> valve\n",
+		),
 		Entry("a float param too large for an integer literal",
 			flow(
 				[]graph.Edge{
@@ -361,7 +367,12 @@ var _ = Describe("ToText", func() {
 					"value": 200.0, "channel": 2,
 				}},
 			),
-			"node b (control.set_authority) does not start on the Core in a graph",
+			"node b (control.set_authority) does not start on the Core in a graph, "+
+				"but would as text",
+		),
+		Entry("a negation with no comparison",
+			readTo(6, "not", "input", nil),
+			"node b (not) does not start on the Driver in a graph, but would as text",
 		),
 		Entry("a negation whose helper has the name of a function of the graph",
 			withFunctions(

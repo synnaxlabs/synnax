@@ -144,6 +144,10 @@ func missing(err error) bool {
 }
 
 func (w *textWriter) resolveNodes() {
+	var (
+		negations []string
+		compares  bool
+	)
 	for _, n := range w.g.Nodes {
 		inputs := w.g.Inputs[n.Key]
 		typ, _ := inputs["type"].(string)
@@ -166,15 +170,31 @@ func (w *textWriter) resolveNodes() {
 		}
 		if h, ok := logicHelpers[typ]; ok && !w.isFunction(typ) {
 			tn.name = w.helper(typ, h)
+			negations = append(negations, n.Key)
+		}
+		if _, ok := turned[typ]; ok && !w.isFunction(typ) {
+			compares = true
 		}
 		// A graph holds the value as a float64. The Core refuses it and the Driver
 		// takes it, so text would start on the Core where the graph does not.
 		if tn.name == "control.set_authority" {
 			w.failf(
-				"node %s (%s) does not start on the Core in a graph", n.Key, tn.name,
+				"node %s (%s) does not start on the Core in a graph, but would as text",
+				n.Key, tn.name,
 			)
 		}
 		w.nodes[n.Key] = tn
+	}
+	// The Driver has no node for not or for a comparison, so it refuses a graph with
+	// one. It takes the function that replaces not, so text would start there, unless a
+	// comparison stops the text too.
+	if !compares {
+		for _, key := range negations {
+			w.failf(
+				"node %s (not) does not start on the Driver in a graph, but would as text",
+				key,
+			)
+		}
 	}
 	for _, e := range w.g.Edges {
 		src, tgt := w.nodes[e.Source.Node], w.nodes[e.Target.Node]

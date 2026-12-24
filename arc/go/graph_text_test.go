@@ -282,9 +282,9 @@ var _ = Describe("Graph to text", func() {
 		),
 		Entry(
 			"a negation",
-			textGraph(
+			comparison(
+				"gt",
 				[]textGraphNode{
-					{key: "o", typ: "on", params: map[string]any{"channel": okKey}},
 					{key: "n", typ: "not"},
 					{
 						key:    "w",
@@ -292,14 +292,12 @@ var _ = Describe("Graph to text", func() {
 						params: map[string]any{"channel": faultKey},
 					},
 				},
-				[4]string{"o", "output", "n", "input"},
+				[4]string{"cmp", "output", "n", "input"},
 				[4]string{"n", "output", "w", "input"},
 			),
-			"func negate() {input bool} bool {\n\treturn not input\n}\n\nok -> negate() -> fault\n",
-			[]textGraphStep{
-				{okKey, telem.NewSeriesV[bool](false)},
-				{okKey, telem.NewSeriesV[bool](true, false, true)},
-			},
+			"func negate() {input bool} bool {\n\treturn not input\n}\n\n"+
+				"pressure -> gt(b=500) -> negate() -> fault\n",
+			pressureSteps,
 		),
 	)
 })
