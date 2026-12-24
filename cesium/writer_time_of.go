@@ -309,12 +309,12 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 	return nil
 }
 
-// timeOfHandoff returns errTimeOfHandoff for key when old or next has a source.
-func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
+// timeOfTakeover returns errTimeOfTakeover for key when old or next has a source.
+func timeOfTakeover(old, next *logWriter, key ChannelKey) error {
 	for _, g := range []*logWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
-				errTimeOfHandoff,
+				errTimeOfTakeover,
 				"source <%d>",
 				g.stamps.source,
 			))
