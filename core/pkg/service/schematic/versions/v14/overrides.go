@@ -152,7 +152,7 @@ func (o *overrides) node(
 
 // enumerationState returns the first state of data when an enumeration gives it, or the
 // zero state.
-func enumerationState(data symbol.Data) symbol.EnumerationState {
+func enumerationState(data symbol.Spec) symbol.EnumerationState {
 	if len(data.States) == 0 {
 		return symbol.EnumerationState{}
 	}
