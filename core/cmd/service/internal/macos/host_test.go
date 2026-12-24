@@ -378,6 +378,23 @@ var _ = Describe("Host", func() {
 			Expect(host.Start()).To(Succeed())
 		})
 
+		It("Should still answer a person when the Core does not stop", func() {
+			host.StopTimeout = 5 * time.Millisecond
+			Expect(host.Install(io.Discard, core)).To(Succeed())
+			reporter := MustSucceed(installation.OpenReporter(
+				installation.ReporterConfig{Dir: host.StateDir(), Version: "0.64.0"},
+			))
+			defer reporter.Close(nil)
+			launchctl.calls()
+			Expect(host.Uninstall()).To(MatchError("the Core did not stop within 5ms"))
+			Expect(host.Installed()).To(BeTrue())
+			Expect(control).To(BeAnExistingFile())
+			Expect(launchctl.calls()).To(HaveExactElements(
+				"bootout system/"+coreLabel+".control",
+				"bootstrap system "+control,
+			))
+		})
+
 		It("Should keep a synnax command that is not of the service", func() {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.Remove(link)).To(Succeed())

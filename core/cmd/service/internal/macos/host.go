@@ -179,7 +179,8 @@ func (h Host) Uninstall() error {
 		return err
 	}
 	if err := h.Stop(); err != nil {
-		return err
+		// The management tool stays, and needs the control job to try again.
+		return errors.Combine(err, h.updateControl())
 	}
 	// launchd keeps the label off after its job file is gone.
 	if err := h.TurnOn(installation.StartTypeAutomatic); err != nil {
