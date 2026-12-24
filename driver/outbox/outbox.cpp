@@ -478,11 +478,11 @@ Outbox::~Outbox() {
 namespace {
 /// @returns VALIDATION when text is not valid UTF-8, since a saved call with such text
 /// does not decode.
-x::errors::Error check_text(const std::string &field, const std::string &text) {
+x::errors::Error check_text(const char *field, const std::string &text) {
     if (x::strings::valid_utf8(text)) return x::errors::NIL;
     return x::errors::Error(
         x::errors::VALIDATION,
-        "The " + field + " is not valid UTF-8 text."
+        std::string("The ") + field + " is not valid UTF-8 text."
     );
 }
 }
