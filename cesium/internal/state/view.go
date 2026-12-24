@@ -365,7 +365,18 @@ func (c *keyEntry) checkViews() {
 	)
 	visSpan, durSpan := noSpan(), noSpan()
 	for _, s := range c.segs {
-		c.checkSegment(s)
+		if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
+			panic(errors.Newf("state: durable view of segment %d runs past its "+
+				"visible view", s.vis.ID))
+		}
+		if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
+			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
+		}
+		if s.vis.Part != 0 && s.visSpan.last > c.partedLast {
+			panic(errors.Newf("state: part %d holds segment %d of key %d, which ends "+
+				"at %d, after the last stamp in parts, %d", s.vis.Part, s.vis.ID, c.key,
+				s.visSpan.last, c.partedLast))
+		}
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
@@ -374,6 +385,12 @@ func (c *keyEntry) checkViews() {
 		}
 		vis = append(vis, s.vis)
 		dur = append(dur, Segment{ID: s.vis.ID, Pointers: s.dur.pointers})
+		if (!s.vis.Sealed || !s.dur.sealed) &&
+			shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
+			panic(errors.Newf("state: views of segment %d can add to one array",
+				s.vis.ID))
+		}
+		s.checkStreamOrder()
 	}
 	if c.visSpan != visSpan || c.durSpan != durSpan {
 		panic(errors.Newf("state: span of key %d is stale", c.key))
@@ -399,32 +416,15 @@ func (c *keyEntry) checkViews() {
 	}
 }
 
-// checkSegment panics when the views, spans, or pointers of the segment s of c break
-// an invariant.
-func (c *keyEntry) checkSegment(s *segEntry) {
-	if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
-		panic(errors.Newf("state: durable view of segment %d runs past its "+
-			"visible view", s.vis.ID))
-	}
-	if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
-		panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
-	}
-	if s.vis.Part != 0 && s.visSpan.last > c.partedLast {
-		panic(errors.Newf("state: part %d holds segment %d of key %d, which ends "+
-			"at %d, after the last stamp in parts, %d", s.vis.Part, s.vis.ID, c.key,
-			s.visSpan.last, c.partedLast))
-	}
-	if (!s.vis.Sealed || !s.dur.sealed) &&
-		shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
-		panic(errors.Newf("state: views of segment %d can add to one array",
-			s.vis.ID))
-	}
+// checkStreamOrder panics when the visible or durable pointers of s are out of stream
+// order.
+func (s *segEntry) checkStreamOrder() {
 	for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
 		for i := 1; i < ptrs.Len(); i++ {
 			prev := ptrs.At(i - 1)
 			if ptrs.At(i).Offset < prev.Offset+prev.Length {
-				panic(errors.Newf("state: pointers of segment %d are out of "+
-					"stream order", s.vis.ID))
+				panic(errors.Newf("state: pointers of segment %d are out of stream "+
+					"order", s.vis.ID))
 			}
 		}
 	}

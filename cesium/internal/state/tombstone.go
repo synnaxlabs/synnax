@@ -763,7 +763,25 @@ func (r *beginDeleteRequest) run(s *State) {
 		if ch == nil {
 			continue
 		}
-		if r.refuse(s, key, ch, last) {
+		if r.refuse(key, ch) {
+			return
+		}
+		if w, sp, ok := s.pending(ch, r.start, last); ok {
+			r.d.done <- errors.Wrapf(
+				heldBy(
+					w,
+					key,
+					claimed(sp.first, sp.last),
+					telem.TimeRange{Start: r.start, End: r.end},
+					false,
+				),
+				"delete of key %d from %d to %d reaches samples of another writer that "+
+					"are not durable, from %d",
+				key,
+				r.start,
+				r.end,
+				sp.first,
+			)
 			return
 		}
 		pl, _ := r.d.pre.of(ch, r.start, last)
@@ -786,6 +804,21 @@ func (r *beginDeleteRequest) run(s *State) {
 		r.d.done <- errMissing
 		return
 	}
+	r.claim(s, entries, clocks, pres, users, ends, free)
+	r.d.done <- nil
+}
+
+// claim claims the keys of the delete in entries and the stamps of clocks that it
+// frees, puts back the preloads pres and the records of users, and sets the ends and
+// claims of the delete.
+func (r *beginDeleteRequest) claim(
+	s *State,
+	entries, clocks []*keyEntry,
+	pres []*Preload,
+	users map[uint32][]Segment,
+	ends []Ends,
+	free []Free,
+) {
 	for i, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if pres[i] != nil {
@@ -813,18 +846,12 @@ func (r *beginDeleteRequest) run(s *State) {
 		})
 	}
 	r.d.Ends, r.d.Free, r.d.claimed = ends, free, entries
-	r.d.done <- nil
 }
 
-// refuse answers the begin and returns true when the claim of another writer or delete,
-// or samples of another writer that are not durable, block the delete of key, whose
-// entry is ch, up to last. A claim that cuts makes the begin wait for its release.
-func (r *beginDeleteRequest) refuse(
-	s *State,
-	key uint32,
-	ch *keyEntry,
-	last telem.TimeStamp,
-) bool {
+// refuse answers the begin and returns true when the claim of another writer or delete
+// blocks the delete of key, whose entry is ch. A claim that cuts makes the begin wait
+// for its release.
+func (r *beginDeleteRequest) refuse(key uint32, ch *keyEntry) bool {
 	for _, cl := range ch.claims {
 		if cl.w != nil && cl.w == r.own {
 			continue
@@ -848,26 +875,7 @@ func (r *beginDeleteRequest) refuse(
 		)
 		return true
 	}
-	w, sp, ok := s.pending(ch, r.start, last)
-	if !ok {
-		return false
-	}
-	r.d.done <- errors.Wrapf(
-		heldBy(
-			w,
-			key,
-			claimed(sp.first, sp.last),
-			telem.TimeRange{Start: r.start, End: r.end},
-			false,
-		),
-		"delete of key %d from %d to %d reaches samples of another writer that "+
-			"are not durable, from %d",
-		key,
-		r.start,
-		r.end,
-		sp.first,
-	)
-	return true
+	return false
 }
 
 // clockEntries returns the entries of the clocks of the delete that it must check up
