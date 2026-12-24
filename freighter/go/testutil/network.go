@@ -16,7 +16,12 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/x/errors"
 )
+
+func newTargetNotFoundError(target string) error {
+	return errors.Newf("target %s not found: [address] - not found", target)
+}
 
 // Network is a mock network implementation that is ideal for in-memory testing
 // scenarios. It serves as a factory for unary and stream servers and clients.

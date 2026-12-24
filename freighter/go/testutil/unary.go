@@ -14,7 +14,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/confluence"
 )
 
 var (
@@ -113,7 +112,7 @@ func (uc *UnaryClient[RQ, RS]) Send(
 			var oMD freighter.Context
 			route, ok := uc.network.resolveUnaryTarget(target)
 			if !ok || route.boundHandler() == nil {
-				return oMD, confluence.NewTargetNotFoundError(target)
+				return oMD, newTargetNotFoundError(target)
 			}
 			res, oMD, err = route.exec(ctx, req)
 			uc.network.appendEntry(target, req, res, err)

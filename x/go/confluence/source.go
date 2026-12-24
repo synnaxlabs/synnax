@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -76,7 +77,7 @@ func (aas *AbstractAddressableSource[O]) Send(
 ) error {
 	inlet, ok := aas.Out[target]
 	if !ok {
-		return NewTargetNotFoundError(target)
+		return errors.Newf("target %s not found: [address] - not found", target)
 	}
 	return signal.SendUnderContext(ctx, inlet.Inlet(), v)
 }

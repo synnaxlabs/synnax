@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -181,7 +180,7 @@ func (sc *StreamClient[RQ, RS]) Stream(
 				} else if sc.network != nil {
 					srv, ok := sc.network.resolveStreamTarget(target)
 					if !ok || srv.boundHandler() == nil {
-						return oCtx, confluence.NewTargetNotFoundError(target)
+						return oCtx, newTargetNotFoundError(target)
 					}
 					server = srv
 					targetBufferSize = srv.bufferSize
