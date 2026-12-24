@@ -17,7 +17,7 @@ mod windows;
 #[cfg(target_os = "macos")]
 pub use macos::{change, host, is_file_vault_on, observe, open_url, state_dir};
 #[cfg(windows)]
-pub use windows::{change, host, is_file_vault_on, observe, open_url, state_dir};
+pub use windows::{change, host, is_file_vault_on, is_taskbar_light, observe, open_url, state_dir};
 
 /// Why the system did not make a change.
 #[derive(Debug)]

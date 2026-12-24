@@ -99,7 +99,9 @@ pub struct Report {
     step: String,
     /// The ID of the process of the Core.
     pub process: u32,
-    /// When that process started, in nanoseconds since 1970.
+    /// When that process started, in nanoseconds since 1970. Windows itself says which
+    /// process is the one of the service.
+    #[cfg(target_os = "macos")]
     pub started: i64,
     #[serde(default)]
     pub addresses: Vec<Address>,
@@ -170,9 +172,10 @@ fn read(path: &Path) -> Result<Option<Value>, String> {
     }
 }
 
-/// What the system says about the service of the Core.
+/// What the system says about the service of the Core. Each system says only some of
+/// these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[allow(dead_code)]
 pub enum Service {
     Stopped,
     Starting,
