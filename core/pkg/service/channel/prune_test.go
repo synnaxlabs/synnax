@@ -86,7 +86,7 @@ var _ = Describe("Untyped channel deletion", func() {
 					Entry(&taggedHolder{Key: "calculation", Channel: calculated.Key()}).
 					Exec(ctx, tx)
 			})).To(Succeed())
-			restrict(ctx, db, restricted.Key())
+			refusal := restrict(ctx, db, restricted.Key())
 			ins := alamos.New("test", alamos.WithLogger(logger))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.UntypedDeleteMigration().Run(ctx, tx, ins)
@@ -110,7 +110,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			Expect(kept).To(HaveLen(1))
 			Expect(kept[0].ContextMap()).To(HaveKeyWithValue("name", "restricted"))
 			Expect(kept[0].ContextMap()).To(HaveKeyWithValue(
-				"holder", "restricting_holder h",
+				"holder", refusal.Holder.Table+" "+refusal.Holder.Key,
 			))
 		},
 	)
