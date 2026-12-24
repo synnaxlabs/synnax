@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -61,7 +62,7 @@ var _ = Describe("Listener", func() {
 
 	DescribeTable(
 		"Should refuse a port that a program holds",
-		func(ctx SpecContext, loopback bool, network, address string) {
+		func(ctx SpecContext, host string, loopback bool, network, address string) {
 			if network == "tcp6" {
 				skipWithoutIPv6()
 			}
@@ -69,10 +70,7 @@ var _ = Describe("Listener", func() {
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			listener := server.Listener{
-				Address: xnet.Address{
-					Host: "localhost",
-					Port: new(uint16(addr.Port)),
-				},
+				Address:  xnet.Address{Host: host, Port: new(uint16(addr.Port))},
 				Loopback: loopback,
 			}
 			inUse := MustBeOK(
@@ -87,16 +85,94 @@ var _ = Describe("Listener", func() {
 				HavePrefix("port %d is in use by %s", inUse.Port, inUse.Program),
 			))
 		},
-		Entry("on the IPv4 loopback interface", false, "tcp4", "127.0.0.1:0"),
-		Entry("on the IPv6 loopback interface", false, "tcp6", "[::1]:0"),
-		Entry("on every IPv4 interface", false, "tcp4", "0.0.0.0:0"),
+		Entry(
+			"on the IPv4 loopback interface",
+			"localhost", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on the IPv6 loopback interface",
+			"localhost", false, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on every IPv4 interface",
+			"localhost", false, "tcp4", "0.0.0.0:0",
+		),
 		Entry(
 			"on the IPv6 loopback interface, for a listener with Loopback set",
-			true,
-			"tcp6",
-			"[::1]:0",
+			"localhost", true, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on the IPv4 loopback interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on the IPv6 loopback interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on every IPv4 interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp4", "0.0.0.0:0",
+		),
+		Entry(
+			"on the IPv4 loopback interface, for a listener on every IPv6 interface",
+			"::", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on every IPv4 interface, for a listener on every IPv6 interface",
+			"::", false, "tcp4", "0.0.0.0:0",
 		),
 	)
+
+	DescribeTable(
+		"Should serve on every interface again right after a stop",
+		func(host string) {
+			serve := func(port uint16) *server.Server {
+				GinkgoHelper()
+				return MustSucceed(server.Serve(server.Config{
+					Security: server.SecurityConfig{Insecure: new(true)},
+					Listeners: []server.Listener{
+						{Address: xnet.Address{Host: host, Port: &port}},
+					},
+				}))
+			}
+			first := serve(0)
+			address := first.Addresses()[0]
+			// The system keeps a connection that the server closes for some time.
+			DeferClose(MustSucceed(net.Dial("tcp", onLoopback(address))))
+			Expect(first.Close()).To(Succeed())
+			Expect(serve(*address.Port).Close()).To(Succeed())
+		},
+		Entry("on every IPv4 interface", "0.0.0.0"),
+		Entry("on every IPv6 interface", "::"),
+	)
+
+	It("Should serve on every interface beside its own loopback listener", func() {
+		held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		addr, ok := held.Addr().(*net.TCPAddr)
+		Expect(ok).To(BeTrue())
+		Expect(held.Close()).To(Succeed())
+		port := uint16(addr.Port)
+		MustOpen(server.Serve(server.Config{
+			Security: server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{
+				{
+					Address:  xnet.Address{Host: "127.0.0.1", Port: &port},
+					Loopback: true,
+				},
+				{Address: xnet.Address{Host: "0.0.0.0", Port: &port}},
+			},
+			// Linux refuses the second bind of the port.
+			Listen: func(
+				ctx context.Context,
+				network, address string,
+			) (net.Listener, error) {
+				if !strings.HasPrefix(address, "127.0.0.1:") {
+					address = "127.0.0.1:0"
+				}
+				return (&net.ListenConfig{}).Listen(ctx, network, address)
+			},
+		}))
+	})
 
 	It("Should serve IPv4 on a fixed port of a computer with no IPv6", func() {
 		MustOpen(server.Serve(server.Config{
