@@ -39,6 +39,7 @@ const TelemForm = (): ReactElement => {
   );
 };
 
+// The width is automatic until a person types one or drags the side of the readout.
 const WidthField = (): ReactElement => (
   <Base.Field path={path.inlineSize} label="Width" padHelpText={false}>
     {({ value, onChange }) => {

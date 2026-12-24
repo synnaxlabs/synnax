@@ -19,12 +19,13 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
-	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
+	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 var _ = Describe("MigrateCellConfig", func() {
@@ -48,25 +49,29 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("value with colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{
 				Channel:          1,
+				RollingAverage:   4,
+				Precision:        new(int32(3)),
+				Notation:         notation.NotationScientific,
+				Level:            text.LevelH2,
+				Units:            "psi",
 				FillColor:        &c,
 				TextColor:        &c,
 				StalenessColor:   &c,
 				StalenessTimeout: 5,
 			}},
 			v7.CellConfig{Variant: v7.ReadoutCellConfig{
-				ReadoutConfig: vis.ReadoutConfig{
-					NumericTelemConfig: vis.NumericTelemConfig{
-						Channel: 1, RollingAverage: 1,
-					},
-					StalenessConfig: vis.StalenessConfig{
-						StalenessTimeout: 5 * telem.Second,
-					},
-					FillColor: fixed,
-					TextColor: fixed,
-					Redline:   noBands,
-				},
-				StalenessColor: fixed,
-				Sparkline:      sparkline,
+				Channel:          1,
+				RollingAverage:   4,
+				Precision:        new(uint8(3)),
+				Notation:         notation.NotationScientific,
+				StalenessTimeout: 5 * telem.Second,
+				Units:            "psi",
+				Redline:          noBands,
+				FillColor:        fixed,
+				TextColor:        fixed,
+				Level:            text.LevelH2,
+				StalenessColor:   fixed,
+				Sparkline:        sparkline,
 			}},
 		),
 		Entry("value with a fill below its bands",
@@ -79,16 +84,12 @@ var _ = Describe("MigrateCellConfig", func() {
 				}},
 			}},
 			v7.CellConfig{Variant: v7.ReadoutCellConfig{
-				ReadoutConfig: vis.ReadoutConfig{
-					NumericTelemConfig: vis.NumericTelemConfig{RollingAverage: 1},
-					StalenessConfig: vis.StalenessConfig{
-						StalenessTimeout: 5 * telem.Second,
-					},
-					TextColor: fixed,
-					Redline: colorv3.Scale{Bands: []colorv3.Band{
-						{Key: "b", Threshold: 7, Color: c},
-					}},
-				},
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				TextColor:        fixed,
+				Redline: colorv3.Scale{Bands: []colorv3.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
 				Sparkline: sparkline,
 			}},
 		),
@@ -99,16 +100,11 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
 			v7.CellConfig{Variant: v7.ReadoutCellConfig{
-				ReadoutConfig: vis.ReadoutConfig{
-					NumericTelemConfig: vis.NumericTelemConfig{
-						Channel: 1, RollingAverage: 1,
-					},
-					StalenessConfig: vis.StalenessConfig{
-						StalenessTimeout: 5 * telem.Second,
-					},
-					Redline: noBands,
-				},
-				Sparkline: sparkline,
+				Channel:          1,
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 	)

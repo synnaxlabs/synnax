@@ -44,8 +44,8 @@ const MIN_LEGIBLE_CONTRAST = 1.5;
 // The most space between the room of a text at the top or bottom and the edge there.
 const MAX_TEXT_INSET = 5;
 
-// The least space between a number and the footer under it.
-const FOOTER_GAP = 2;
+/** The least space between a number and the footer under it, in pixels. */
+export const FOOTER_GAP = 2;
 
 const missingZ = z.enum(["samples", "numbers"]);
 

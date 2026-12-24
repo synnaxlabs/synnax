@@ -44,7 +44,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -1258,11 +1257,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 				Key: "cell",
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
-						NumericTelemConfig: vis.NumericTelemConfig{
-							Channel: sumTime.Key(),
-						},
-					}},
+					Variant: table.ReadoutCellConfig{Channel: sumTime.Key()},
 				}),
 			}}}},
 		}

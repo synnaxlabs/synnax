@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -61,9 +60,7 @@ var _ = Describe("DanglingMigration", func() {
 			row.Cells = append(row.Cells, table.Cell{
 				Key: []string{"cell_0", "cell_1"}[i],
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
-						NumericTelemConfig: vis.NumericTelemConfig{Channel: k},
-					}},
+					Variant: table.ReadoutCellConfig{Channel: k},
 				}),
 			})
 		}

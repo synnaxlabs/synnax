@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
-	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -73,8 +72,7 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 // seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
 // through 17. The readout gets a hidden sparkline with the default settings. A cell
 // with redline bands loses its fill: v6 painted it only below the lowest band, and v7
-// paints a
-// fill behind every value.
+// paints a fill behind every value.
 func migrateValue(
 	ctx context.Context,
 	old v6.ValueCellConfig,
@@ -84,22 +82,16 @@ func migrateValue(
 		return ReadoutCellConfig{}, err
 	}
 	r := ReadoutCellConfig{
-		ReadoutConfig: vis.ReadoutConfig{
-			NumericTelemConfig: vis.NumericTelemConfig{
-				Channel:        old.Channel,
-				RollingAverage: uint16(min(max(old.RollingAverage, 1), math.MaxUint16)),
-				Precision:      migratePrecision(old.Precision),
-				Notation:       old.Notation,
-			},
-			StalenessConfig: vis.StalenessConfig{
-				StalenessTimeout: migrateStalenessTimeout(old.StalenessTimeout),
-			},
-			Units:     old.Units,
-			Redline:   redline,
-			TextColor: fixed(old.TextColor),
-		},
-		Level:          old.Level,
-		StalenessColor: fixed(old.StalenessColor),
+		Channel:          old.Channel,
+		RollingAverage:   uint16(min(max(old.RollingAverage, 1), math.MaxUint16)),
+		Precision:        migratePrecision(old.Precision),
+		Notation:         old.Notation,
+		StalenessTimeout: migrateStalenessTimeout(old.StalenessTimeout),
+		Units:            old.Units,
+		Redline:          redline,
+		TextColor:        fixed(old.TextColor),
+		Level:            old.Level,
+		StalenessColor:   fixed(old.StalenessColor),
 	}
 	if len(old.Redline.Bands) == 0 {
 		r.FillColor = fixed(old.FillColor)

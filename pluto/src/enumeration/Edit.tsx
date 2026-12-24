@@ -25,14 +25,14 @@ import { useRename, useResult } from "@/enumeration/queries";
 import { Synnax } from "@/synnax";
 
 // The types whose uses of an enumeration the note counts.
-const USERS = [
+const USE_TYPES = [
   { type: schematic.TYPE_RESOURCE_ID.type, name: "schematic" },
   { type: table.TYPE_RESOURCE_ID.type, name: "table" },
   { type: icd.TYPE_RESOURCE_ID.type, name: "ICD" },
 ];
 
 const note = (uses: resource.ID[]): string => {
-  const counts = USERS.map(({ type, name }) => ({
+  const counts = USE_TYPES.map(({ type, name }) => ({
     name,
     count: uses.filter((use) => use.type === type).length,
   })).filter(({ count }) => count > 0);

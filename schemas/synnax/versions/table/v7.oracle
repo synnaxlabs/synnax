@@ -77,6 +77,7 @@ Sparkline struct {
 }
 
 CellConfig union on variant extends v6.CellConfig {
+    -value
     text {
         fill_color color.Ref? {
             @doc value """
@@ -92,7 +93,6 @@ CellConfig union on variant extends v6.CellConfig {
             """
         }
     }
-    -value
     readout extends vis.ReadoutConfig {
         level           text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."

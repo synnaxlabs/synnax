@@ -51,13 +51,13 @@ func readoutNode(
 	switch v := old.Variant.(type) {
 	case v13.ValueNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
-		telem, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+		numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
 			ctx, v.NumericTelemConfig,
 		)
 		if err != nil {
 			return ReadoutNodeConfig{}, false, err
 		}
-		n.NumericTelemConfig = telem
+		n.NumericTelemConfig = numeric
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
 		// v13 painted the fill of a value with bands only below the lowest one, and a
