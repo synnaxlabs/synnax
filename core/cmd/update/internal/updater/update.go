@@ -70,11 +70,9 @@ type File struct {
 // With a service, it stops the Core, replaces its binary, starts it, and waits until
 // the new Core commits the update. When the new Core fails, File puts the old Core
 // back, starts it, and returns an error. When only another program on its port keeps
-// the
-// new Core from serving, the update stays, and File prints the cause. With no service,
-// it only replaces the binary.
-// It does nothing when the version is already installed. With whenIdle, it only keeps
-// the checked binary for Resume.
+// the new Core from serving, the update stays, and File prints the cause. With no
+// service, it only replaces the binary. It does nothing when the version is already
+// installed. With whenIdle, it only keeps the checked binary for Resume.
 func (u Updater) File(ctx context.Context, f File, whenIdle bool) error {
 	return u.update(ctx, request{whenIdle: whenIdle, stage: func(
 		ctx context.Context,
@@ -276,8 +274,7 @@ func (c *change) install(ctx context.Context, staged, to string) error {
 }
 
 // startAgain starts the service after a change that failed with cause. It returns
-// cause,
-// with the error of the start.
+// cause, with the error of the start.
 func (c *change) startAgain(ctx context.Context, cause error) error {
 	if err := c.Start(ctx, c.out); err != nil {
 		return after(cause, errors.Wrap(err, "the Core did not start again"))

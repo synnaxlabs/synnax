@@ -102,8 +102,7 @@ func (s Service) Configure() error {
 }
 
 // RestartAfterError makes Windows start the Core again after it exits with an error,
-// and
-// not only after a crash. Before Core 0.63, the service did not have this setting.
+// and not only after a crash. Before Core 0.63, the service did not have this setting.
 func (s Service) RestartAfterError() error {
 	return s.open(windows.SERVICE_CHANGE_CONFIG, func(service *mgr.Service) error {
 		return errors.Wrap(

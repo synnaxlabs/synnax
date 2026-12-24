@@ -112,8 +112,7 @@ func (c *change) undoService(ctx context.Context, undo Undo) error {
 }
 
 // checkUndo returns an error when undo has nothing to do, so that the Core does not
-// stop
-// for nothing. It then asks whether to go on when undo loses telemetry.
+// stop for nothing. It then asks whether to go on when undo loses telemetry.
 func (c *change) checkUndo(ctx context.Context, undo Undo) error {
 	var (
 		all    []storage.Backup

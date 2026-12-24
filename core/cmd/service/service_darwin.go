@@ -114,8 +114,8 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.
-// macOS
-// had no Core service before the management tool, so an undo never removes the tool.
+// macOS had no Core service before the management tool, so an undo never removes the
+// tool.
 func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
 	return goback.Find(
 		ctx,

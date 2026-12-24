@@ -104,8 +104,8 @@ func withHint(text string, stateErr error) error {
 
 // Launch ends a hold, starts the service, and waits until the Core serves. It writes
 // each step of the start to w. When the Core stops first, Launch returns the cause,
-// marked with ErrPortInUse for a port that another program holds.
-// When a hold is on and the user may not end it, it returns the error of CheckHold.
+// marked with ErrPortInUse for a port that another program holds. When a hold is on and
+// the user may not end it, it returns the error of CheckHold.
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {
 		held, heldErr := Held(cfg.Dir, cfg.Gate)
