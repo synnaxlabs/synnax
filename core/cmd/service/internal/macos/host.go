@@ -91,6 +91,9 @@ type Host struct {
 	Root string
 	// Launchctl is the path of the launchctl program.
 	Launchctl string
+	// Security is the path of the security program, which reads and changes the
+	// authorization rights of macOS.
+	Security string
 	// StopTimeout is how long Stop waits for the Core to exit.
 	StopTimeout time.Duration
 }
@@ -102,6 +105,7 @@ func System() Host {
 	return Host{
 		Root:      "/",
 		Launchctl: "/bin/launchctl",
+		Security:  "/usr/bin/security",
 		// launchd kills the Core first.
 		StopTimeout: ExitTimeout + 15*time.Second,
 	}

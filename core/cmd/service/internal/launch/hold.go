@@ -34,9 +34,18 @@ type Gate interface {
 }
 
 // Hold blocks each start of the service until Launch ends the hold, and records in the
-// state folder dir who did it. It keeps the record of a hold that exists. The caller
-// stops the service after it.
+// state folder dir that the person who runs the command did it. It keeps the record of
+// a hold that exists. The caller stops the service after it.
 func Hold(dir string, g Gate) error {
+	name, err := administrator()
+	if err != nil {
+		return err
+	}
+	return HoldAs(dir, name, g)
+}
+
+// HoldAs is Hold for the administrator with the given name.
+func HoldAs(dir, name string, g Gate) error {
 	held, err := installation.ReadHold(dir)
 	if err != nil {
 		return err
@@ -45,10 +54,6 @@ func Hold(dir string, g Gate) error {
 		return g.TurnOff()
 	}
 	startType, err := g.StartType()
-	if err != nil {
-		return err
-	}
-	name, err := administrator()
 	if err != nil {
 		return err
 	}

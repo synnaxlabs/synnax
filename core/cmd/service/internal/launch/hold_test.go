@@ -72,6 +72,12 @@ var _ = Describe("Hold", func() {
 		Expect(held.Created).To(BeNumerically(">=", before))
 	})
 
+	It("Should record the administrator that asks for the hold", func() {
+		Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+		Expect(g.off).To(BeTrue())
+		Expect(MustSucceed(installation.ReadHold(dir)).User).To(Equal("ana"))
+	})
+
 	It("Should keep the record of a hold that exists", func() {
 		held := installation.Hold{
 			User:      "Operator",

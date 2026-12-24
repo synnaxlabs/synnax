@@ -1,0 +1,198 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//go:build darwin
+
+package macos_test
+
+import (
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+const (
+	approved = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	refused  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+var _ = Describe("Authorization", func() {
+	var (
+		root     string
+		binary   string
+		security security
+		host     macos.Host
+		calls    []string
+		actions  macos.Actions
+	)
+	BeforeEach(func() {
+		// macOS limits the length of the path of a socket.
+		root = MustSucceed(os.MkdirTemp("/tmp", "synnax"))
+		DeferCleanup(func() { Expect(os.RemoveAll(root)).To(Succeed()) })
+		Expect(os.MkdirAll(filepath.Join(root, "Library", "LaunchDaemons"), 0o755)).
+			To(Succeed())
+		binary = filepath.Join(root, "synnax-core")
+		Expect(os.WriteFile(binary, []byte("core"), 0o700)).To(Succeed())
+		security = newSecurity()
+		host = macos.Host{
+			Root:        root,
+			Launchctl:   newLaunchctl().path(),
+			Security:    security.path(),
+			StopTimeout: 5 * time.Second,
+		}
+		calls = nil
+		call := func(text string) error {
+			calls = append(calls, text)
+			return nil
+		}
+		actions = macos.Actions{
+			StartHeld: func() error { return call("start-held") },
+			Stop:      func(name string) error { return call("stop for " + name) },
+			Restart:   func() error { return call("restart") },
+			Set: func(setting, value string) error {
+				return call("set " + setting + " to " + value)
+			},
+		}
+	})
+	// ask sends request over a socket, and returns the answer and the error of Answer.
+	ask := func(request string) (string, error) {
+		GinkgoHelper()
+		listener := MustSucceed(net.Listen("unix", filepath.Join(root, "control")))
+		errs := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			conn := MustSucceed(listener.Accept())
+			err := host.Answer(conn, actions)
+			Expect(conn.Close()).To(Succeed())
+			errs <- err
+		}()
+		conn, ok := MustSucceed(net.Dial("unix", listener.Addr().String())).(*net.UnixConn)
+		Expect(ok).To(BeTrue())
+		MustSucceed(io.WriteString(conn, request))
+		Expect(conn.CloseWrite()).To(Succeed())
+		answer := MustSucceed(io.ReadAll(conn))
+		Expect(conn.Close()).To(Succeed())
+		var err error
+		Eventually(errs).Should(Receive(&err))
+		Expect(listener.Close()).To(Succeed())
+		return string(answer), err
+	}
+
+	DescribeTable("Should do what an administrator asks for",
+		func(line, call string) {
+			Expect(ask(line + "\n" + approved)).To(Equal("ok\n"))
+			Expect(calls).To(Equal([]string{call}))
+		},
+		Entry("start under a hold", "start-held", "start-held"),
+		Entry("restart", "restart", "restart"),
+		Entry("change the port", "set port 9091", "set port to 9091"),
+	)
+
+	It("Should stop the Core for the user of the connection", func() {
+		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))
+		Expect(calls).To(Equal([]string{
+			"stop for " + MustSucceed(user.Current()).Username,
+		}))
+	})
+
+	DescribeTable("Should do nothing with an authorization that macOS refuses",
+		func(line string) {
+			Expect(ask(line + "\n" + refused)).
+				To(Equal("only an administrator can do this\n"))
+			Expect(calls).To(BeEmpty())
+		},
+		Entry("start under a hold", "start-held"),
+		Entry("stop", "stop"),
+		Entry("restart", "restart"),
+		Entry("change the port", "set port 9091"),
+	)
+
+	It("Should do nothing with an authorization that is too short", func() {
+		answer, err := ask("stop\n" + approved[1:])
+		Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+		Expect(answer).To(BeEmpty())
+		Expect(calls).To(BeEmpty())
+	})
+
+	It("Should do nothing when it cannot ask macOS", func() {
+		host.Security = filepath.Join(root, "gone")
+		Expect(ask("stop\n" + approved)).To(ContainSubstring("no such file"))
+		Expect(calls).To(BeEmpty())
+	})
+
+	It("Should tell why an action failed, in one line", func() {
+		actions.Restart = func() error { return errors.New("the Core\ndid not stop") }
+		Expect(ask("restart\n" + approved)).To(Equal("the Core did not stop\n"))
+	})
+
+	Describe("Rule", func() {
+		value := func(key string) string {
+			GinkgoHelper()
+			out := MustSucceed(exec.Command(
+				"/usr/bin/plutil", "-extract", key, "raw", "-o", "-", security.rule(),
+			).CombinedOutput())
+			return strings.TrimSpace(string(out))
+		}
+
+		It("Should ask an administrator each time", func() {
+			Expect(host.Install(binary)).To(Succeed())
+			Expect(value("class")).To(Equal("user"))
+			Expect(value("group")).To(Equal("admin"))
+			Expect(value("allow-root")).To(Equal("false"))
+			Expect(value("shared")).To(Equal("false"))
+			Expect(value("timeout")).To(Equal("30"))
+			Expect(value("default-prompt.en")).
+				To(Equal("Synnax Core wants to make a change."))
+		})
+
+		It("Should replace a rule that another user added", func() {
+			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
+			Expect(host.Install(binary)).To(Succeed())
+			Expect(value("class")).To(Equal("user"))
+			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
+			Expect(host.Update()).To(Succeed())
+			Expect(value("class")).To(Equal("user"))
+		})
+
+		It("Should not open the socket when macOS refuses the rule", func() {
+			Expect(os.WriteFile(filepath.Join(security.dir, "refuse"), nil, 0o600)).
+				To(Succeed())
+			Expect(host.Install(binary)).To(MatchError(And(
+				ContainSubstring("failed to write the right "+macos.ControlRight),
+				ContainSubstring("NO (-60005)"),
+			)))
+			Expect(filepath.Glob(filepath.Join(
+				root, "Library", "LaunchDaemons", "*.control.plist",
+			))).To(BeEmpty())
+		})
+
+		It("Should go with the service", func() {
+			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Uninstall()).To(Succeed())
+			Expect(security.rule()).ToNot(BeAnExistingFile())
+		})
+
+		It("Should let the service go when it is gone already", func() {
+			Expect(host.Install(binary)).To(Succeed())
+			Expect(os.Remove(security.rule())).To(Succeed())
+			Expect(host.Uninstall()).To(Succeed())
+		})
+	})
+})

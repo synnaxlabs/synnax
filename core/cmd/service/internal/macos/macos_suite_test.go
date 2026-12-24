@@ -87,3 +87,46 @@ func (l launchctl) calls() []string {
 	Expect(os.Remove(path)).To(Succeed())
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
+
+// securityScript acts like the security program for one right. It gives the right to an
+// authorization of 32 times the letter "a", and waits for the rest of a shorter one.
+const securityScript = `#!/bin/sh
+state='%s'
+case "$*" in
+"-q authorize -i com.synnaxlabs.core.manage")
+    while [ "$(wc -c < "$state/authorization" 2>/dev/null || echo 0)" -lt 32 ]; do
+        head -c 32 >> "$state/authorization"
+    done
+    grep -q '^a\{32\}$' "$state/authorization"
+    result=$?
+    rm "$state/authorization"
+    exit $result ;;
+"authorizationdb write com.synnaxlabs.core.manage")
+    if [ -f "$state/refuse" ]; then echo "NO (-60005)"; exit 255; fi
+    cat > "$state/rule" ;;
+"authorizationdb read com.synnaxlabs.core.manage")
+    [ -f "$state/rule" ] || exit 255 ;;
+"authorizationdb remove com.synnaxlabs.core.manage")
+    rm "$state/rule" ;;
+*) exit 2 ;;
+esac
+`
+
+// security is a fake security program in dir.
+type security struct{ dir string }
+
+func newSecurity() security {
+	GinkgoHelper()
+	s := security{dir: GinkgoT().TempDir()}
+	Expect(os.WriteFile(
+		s.path(),
+		fmt.Appendf(nil, securityScript, s.dir),
+		0o755,
+	)).To(Succeed())
+	return s
+}
+
+func (s security) path() string { return filepath.Join(s.dir, "security") }
+
+// rule returns the path of the rule that the fake received.
+func (s security) rule() string { return filepath.Join(s.dir, "rule") }

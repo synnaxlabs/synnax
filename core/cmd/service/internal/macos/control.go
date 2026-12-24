@@ -17,12 +17,16 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/x/errors"
+	"golang.org/x/sys/unix"
 )
 
 // controlLabel names the control job. launchd lets only root start the Core, so each
@@ -87,6 +91,10 @@ func (h Host) socket() string {
 
 // updateControl makes the control job match this version of the Core, and loads it.
 func (h Host) updateControl() error {
+	// The job must not answer before macOS has the rule of the right.
+	if err := h.writeRight(); err != nil {
+		return err
+	}
 	changed, err := h.writeJob(controlLabel, h.controlJob())
 	if err != nil {
 		return err
@@ -118,42 +126,140 @@ func (h Host) removeControl() error {
 			return err
 		}
 	}
-	return nil
+	return h.removeRight()
 }
 
 const (
-	verbStart      = "start"
-	answerOK       = "ok"
+	verbStart     = "start"
+	verbStartHeld = "start-held"
+	verbStop      = "stop"
+	verbRestart   = "restart"
+	verbSet       = "set"
+
 	maxRequest     = 64
-	maxAnswer      = 4096
 	requestTimeout = 5 * time.Second
 	answerTimeout  = 30 * time.Second
 )
 
+// Actions are what Answer does for an administrator.
+type Actions struct {
+	// StartHeld ends a hold and starts the Core.
+	StartHeld func() error
+	// Stop stops the Core and holds it for the administrator with the given name.
+	Stop func(administrator string) error
+	// Restart restarts the Core.
+	Restart func() error
+	// Set changes a setting of the Core. It checks both values, which come from the
+	// request.
+	Set func(setting, value string) error
+}
+
+var errUnknown = errors.New("the request is not known")
+
 // Answer reads one request from conn, does it, and answers. It runs as root for any
-// user of the computer, so it does only what a request names from a fixed list, takes
-// no argument, and repeats nothing of the request. The one request is a start, which it
-// refuses under a hold.
-func (h Host) Answer(conn net.Conn) error {
+// user of the computer, so it does only what a request names from a fixed list, and
+// repeats nothing of the request.
+//
+// A request is one line. The line "start" starts the Core for any user, and fails under
+// a hold. Each other line needs an administrator: "start-held", "stop", "restart", and
+// "set" with a setting and a value. After such a line comes the external form of a
+// macOS authorization, which must give the right ControlRight.
+func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
 	}
 	// The line can be shorter than what the user sent, which then fails as well.
-	line, err := bufio.NewReader(io.LimitReader(conn, maxRequest)).ReadString('\n')
+	request := bufio.NewReader(io.LimitReader(conn, maxRequest+authorizationSize))
+	line, err := request.ReadString('\n')
 	if err != nil {
 		return err
 	}
-	answer := answerOK
-	if line != verbStart+"\n" {
-		answer = "the request is not known"
-	} else if err = h.startForUser(); err != nil {
-		answer = strings.ReplaceAll(err.Error(), "\n", " ")
+	action, administrator := h.parse(conn, line, actions)
+	switch {
+	case action == nil:
+		err = errUnknown
+	case administrator:
+		authorization := make([]byte, authorizationSize)
+		if _, err = io.ReadFull(request, authorization); err != nil {
+			return err
+		}
+		if err = h.authorize(authorization); err == nil {
+			err = action()
+		}
+	default:
+		err = action()
 	}
-	if err = conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
-		return err
+	return errors.Combine(
+		conn.SetDeadline(time.Now().Add(requestTimeout)),
+		answer.Write(conn, err),
+	)
+}
+
+// parse returns what the line of a request asks for, or nil for an unknown line. It
+// also reports whether only an administrator may ask for it.
+func (h Host) parse(
+	conn net.Conn,
+	line string,
+	actions Actions,
+) (action func() error, administrator bool) {
+	words := strings.Split(strings.TrimSuffix(line, "\n"), " ")
+	if len(words) == 3 && words[0] == verbSet {
+		return func() error { return actions.Set(words[1], words[2]) }, true
 	}
-	_, err = io.WriteString(conn, answer+"\n")
-	return err
+	if len(words) != 1 {
+		return nil, false
+	}
+	switch words[0] {
+	case verbStart:
+		return h.startForUser, false
+	case verbStartHeld:
+		return actions.StartHeld, true
+	case verbStop:
+		return func() error {
+			name, err := peerName(conn)
+			if err != nil {
+				return err
+			}
+			return actions.Stop(name)
+		}, true
+	case verbRestart:
+		return actions.Restart, true
+	default:
+		return nil, false
+	}
+}
+
+// peerName returns the name of the user at the other end of conn.
+func peerName(conn net.Conn) (string, error) {
+	local, ok := conn.(*net.UnixConn)
+	if !ok {
+		return "", errors.Newf("a %T has no user", conn)
+	}
+	raw, err := local.SyscallConn()
+	if err != nil {
+		return "", err
+	}
+	var (
+		peer    *unix.Xucred
+		peerErr error
+	)
+	if err = raw.Control(func(fd uintptr) {
+		peer, peerErr = unix.GetsockoptXucred(
+			int(fd),
+			unix.SOL_LOCAL,
+			unix.LOCAL_PEERCRED,
+		)
+	}); err != nil {
+		return "", err
+	}
+	if peerErr != nil {
+		return "", errors.Wrap(peerErr, "failed to read the user of the request")
+	}
+	u, err := user.LookupId(strconv.FormatUint(uint64(peer.Uid), 10))
+	if err != nil {
+		return "", err
+	}
+	return u.Username, nil
 }
 
 func (h Host) startForUser() error {
@@ -181,12 +287,5 @@ func (h Host) RequestStart() (err error) {
 	if _, err = io.WriteString(conn, verbStart+"\n"); err != nil {
 		return err
 	}
-	answer, err := bufio.NewReader(io.LimitReader(conn, maxAnswer)).ReadString('\n')
-	if err != nil {
-		return errors.Wrap(err, "the control job of the Core gave no answer")
-	}
-	if answer = strings.TrimSuffix(answer, "\n"); answer != answerOK {
-		return errors.New(answer)
-	}
-	return nil
+	return answer.Read(conn)
 }

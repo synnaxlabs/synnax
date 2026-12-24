@@ -52,6 +52,7 @@ var _ = Describe("Host", func() {
 		host = macos.Host{
 			Root:        root,
 			Launchctl:   launchctl.path(),
+			Security:    newSecurity().path(),
 			StopTimeout: 5 * time.Second,
 		}
 	})
@@ -203,6 +204,7 @@ var _ = Describe("Host", func() {
 			host = macos.Host{
 				Root:        root,
 				Launchctl:   launchctl.path(),
+				Security:    newSecurity().path(),
 				StopTimeout: time.Millisecond,
 			}
 			Expect(host.Install(core)).To(Succeed())
@@ -215,6 +217,7 @@ var _ = Describe("Host", func() {
 			host = macos.Host{
 				Root:        root,
 				Launchctl:   launchctl.path(),
+				Security:    newSecurity().path(),
 				StopTimeout: 5 * time.Millisecond,
 			}
 			reporter := MustSucceed(installation.OpenReporter(
