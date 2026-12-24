@@ -29,23 +29,37 @@ import (
 	"go.uber.org/zap"
 )
 
-// Config describes the Core that Run runs. Each field is required.
+// Config describes the Core that Run runs.
 type Config struct {
 	// Path is the path of the config file.
+	//
+	// [REQUIRED]
 	Path string
 	// StateDir is the state folder, where Run reports the state of the Core.
+	//
+	// [REQUIRED]
 	StateDir string
 	// StopTimeout is how long the Core can take to stop.
+	//
+	// [REQUIRED]
 	StopTimeout time.Duration
 	// Starting is called before the Core starts. Its error is a warning in the log.
+	//
+	// [REQUIRED]
 	Starting func() error
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
 	// error is a warning in the log.
+	//
+	// [REQUIRED]
 	Ready func(context.Context) error
 	// GoBack returns how this computer can undo the last update of the data in a
 	// folder, or nil when it cannot. Its error is a warning in the log.
+	//
+	// [REQUIRED]
 	GoBack func(ctx context.Context, data string) (*installation.GoBack, error)
 	// Resume starts the update that waits, as idle.Config.Resume does.
+	//
+	// [REQUIRED]
 	Resume func(context.Context) error
 }
 

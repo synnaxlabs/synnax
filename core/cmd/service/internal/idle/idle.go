@@ -30,17 +30,28 @@ const (
 	retryInterval = time.Minute
 )
 
-// Config is the configuration of Watch. Each field is required.
+// Config is the configuration of Watch.
 type Config struct {
+	// Instrumentation logs each start of an update, and each error.
+	//
+	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
 	// StateDir is the state folder, which shows an update that waits.
+	//
+	// [REQUIRED]
 	StateDir string
 	// Idle returns how long a stop of the Core has interrupted nothing.
+	//
+	// [REQUIRED]
 	Idle func() time.Duration
 	// Resume starts the update that waits, and does not wait for it. The updater stops
 	// the Core, so it must not end with this process.
+	//
+	// [REQUIRED]
 	Resume func(context.Context) error
 	// Clock paces the looks.
+	//
+	// [REQUIRED]
 	Clock xtime.Clock
 }
 
