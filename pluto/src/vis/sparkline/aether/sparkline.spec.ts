@@ -133,7 +133,7 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
   ): canvasTest.RecordingCanvas => {
     const { upper2d } = canvasTest.record();
     const next = layout(props);
-    if (next != null) line.draw(upper2d, next, props.box ?? BOX, opacity, stale);
+    if (next != null) line.draw(upper2d, next, opacity, stale);
     return upper2d;
   };
   return { h, line, layout, draw, onChange };

@@ -333,6 +333,18 @@ describe("value/aether/Value", () => {
       expect(ops.indexOf("fillText")).toBeGreaterThan(ops.lastIndexOf("stroke"));
     });
 
+    it("should keep the area under the line clear of a footer", () => {
+      const footer = 8;
+      const { recorder, draw } = setup({
+        value: "5",
+        state: { footer, sparkline: { ...sparkline(), overlaid: true, filled: true } },
+      });
+      recorder.clear();
+      draw();
+      const ys = drawCalls(recorder, "lineTo").map(({ args }) => args[1] as number);
+      expect(Math.max(...ys)).toBe(box.bottom(BOX) - footer);
+    });
+
     it("should read no points before it draws", () => {
       const average = createPoints();
       const read = vi.spyOn(average, "value");

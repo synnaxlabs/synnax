@@ -509,7 +509,6 @@ export class Value
       this.internal.sparkline?.draw(
         canvas,
         layout.sparkline,
-        this.state.box,
         this.internal.fade.opacity,
         this.state.stale,
       );
