@@ -16,17 +16,21 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -46,7 +50,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
@@ -55,6 +63,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"github.com/twmb/franz-go/pkg/kversion"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // openKafka starts a Kafka cluster that lives until the spec ends.
@@ -130,6 +140,41 @@ func receiveKafka(
 		To(Succeed())
 }
 
+// unreadFS is a file system whose reads at an offset fail while fails is true, in each
+// of its directories.
+type unreadFS struct {
+	xfs.FS
+	fails *atomic.Bool
+}
+
+func (f unreadFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return unreadFS{FS: sub, fails: f.fails}, nil
+}
+
+func (f unreadFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return unreadFile{File: file, fails: f.fails}, nil
+}
+
+type unreadFile struct {
+	xfs.File
+	fails *atomic.Bool
+}
+
+func (f unreadFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fails.Load() {
+		return 0, errors.New("unreadable block")
+	}
+	return f.File.ReadAt(p, off)
+}
+
 var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	var (
 		n testutil.Node
@@ -164,8 +209,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 	}
-	BeforeEach(func(ctx SpecContext) {
-		n = testutil.NewNode(ctx)
+	// fill stores the channels and their samples in n.
+	fill := func(ctx SpecContext) {
+		GinkgoHelper()
 		// The virtual channels that the texts use beside the stored ones.
 		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
@@ -187,6 +233,10 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		daqTime, ai0, ai1 = stored[0], stored[1], stored[2]
 		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0, ai1)
 		write(ctx, telem.NewSeriesSecondsTSV(4), ai1)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		n = testutil.NewNode(ctx)
+		fill(ctx)
 	})
 
 	exists := func(ctx SpecContext, l *service.Layer, name string) bool {
@@ -279,6 +329,49 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		)))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
 	})
+
+	It(
+		"Should start and log the channel when storage cannot read its last sample",
+		func(
+			ctx SpecContext,
+		) {
+			disk := unreadFS{FS: xfs.NewMem(), fails: new(atomic.Bool)}
+			kv := vfs.NewMem()
+			openStorage := func() storagetestutil.Layer {
+				return storagetestutil.OpenLayer(
+					GinkgoT().Context(),
+					storage.LayerConfig{
+						KVFS: kv,
+						TSFS: disk,
+					},
+				)
+			}
+			// The second open finds no block of the samples in memory.
+			first := openStorage()
+			n = testutil.OpenNode(ctx, distribution.LayerConfig{Storage: first.Layer})
+			fill(ctx)
+			key := storeArcV062(ctx, n, "daq_time -> stamp_in")
+			Expect(n.Close()).To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			n = testutil.NewNode(ctx, distribution.LayerConfig{
+				Storage: DeferClose(openStorage()).Layer,
+			})
+			disk.fails.Store(true)
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			MustOpenContext(
+				layer.Open(ctx, n, service.LayerConfig{Instrumentation: ins}),
+			)
+			Expect(sourceOf(ctx, n, key)).
+				To(Equal("import time\n\ntime.of(ai_0) -> stamp_in"))
+			unread := lo.Uniq(lo.Map(
+				logs.FilterMessage(
+					"failed to read the last sample of a channel, so it counts as empty",
+				).All(),
+				func(e observer.LoggedEntry, _ int) any { return e.ContextMap()["channel"] },
+			))
+			Expect(unread).To(ConsistOf(ai0.Key().String(), ai1.Key().String()))
+		},
+	)
 
 	It("Should copy the times that no channel uses, and send the marks of a text there",
 		func(ctx SpecContext) {
