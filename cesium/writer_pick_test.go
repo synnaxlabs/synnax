@@ -723,6 +723,50 @@ var _ = Describe("Picked clocks", func() {
 			},
 		)
 
+		DescribeTable("Should share a picked clock with a key that it timed, once its "+
+			"own newer samples are data", func(ctx SpecContext, parts bool) {
+			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+			wroteOn(ctx, idx, seconds(10, 11), d1)
+			clock := writeData(ctx, seconds(20, 21), seconds(120, 121))
+			if parts {
+				// The records then lie in parts, and none in memory.
+				switchTwice(now, taken)
+				restart(ctx)
+			}
+			w := open(ctx, 30, idx, d1)
+			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, idx, d1},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(30, 31),
+					telem.NewSeriesSecondsTSV(130, 131),
+					telem.NewSeriesV[int64](30, 31),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			check := func() {
+				GinkgoHelper()
+				samples, times := stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{10, 11, 120, 121, 130, 131}))
+				Expect(times).To(Equal([]int64{20, 21, 30, 31}))
+				Expect(values(ctx, telem.TimeRangeMax, d1)).
+					To(Equal([]int64{10, 11, 30, 31}))
+				Expect(values(ctx, telem.NewRangeSeconds(11, 31), d1)).
+					To(Equal([]int64{11, 30}))
+			}
+			check()
+			restart(ctx)
+			check()
+		},
+			Entry("in memory", false),
+			Entry("in parts", true),
+		)
+
 		It("Should delete a range across the change", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11, 12))
 			writeData(ctx, seconds(20, 21, 22), seconds(120, 121, 122))
