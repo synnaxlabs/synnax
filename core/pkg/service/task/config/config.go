@@ -759,23 +759,9 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	normalize := func(ctx context.Context, tx gorp.Tx) error {
-		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
-			return err
-		}
-		if older && s.cfg.MigrateEntry != nil {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-				return err
-			}
-		}
-		if s.cfg.ReconcileEntry != nil {
-			return s.cfg.ReconcileEntry(ctx, tx, e)
-		}
-		return nil
-	}
 	return Decoded{
 		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
+			if err := s.normalize(ctx, tx, e, data, older); err != nil {
 				return nil, err
 			}
 			return encode(e)
@@ -785,7 +771,7 @@ func (s *Service[T, E]) Decode(
 			tx gorp.Tx,
 			name string,
 		) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
+			if err := s.normalize(ctx, tx, e, data, older); err != nil {
 				return nil, err
 			}
 			if older && s.cfg.ImportEntry != nil {
@@ -796,6 +782,29 @@ func (s *Service[T, E]) Decode(
 			return encode(e)
 		},
 	}, nil
+}
+
+// normalize drops the dangling references of e, decoded from data, and runs the hooks
+// that need a transaction. older reports whether data came from an older version.
+func (s *Service[T, E]) normalize(
+	ctx context.Context,
+	tx gorp.Tx,
+	e E,
+	data msgpack.EncodedJSON,
+	older bool,
+) error {
+	if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
+		return err
+	}
+	if older && s.cfg.MigrateEntry != nil {
+		if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
+			return err
+		}
+	}
+	if s.cfg.ReconcileEntry != nil {
+		return s.cfg.ReconcileEntry(ctx, tx, e)
+	}
+	return nil
 }
 
 // Version implements Store.
