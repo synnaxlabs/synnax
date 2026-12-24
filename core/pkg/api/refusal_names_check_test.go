@@ -11,6 +11,7 @@ package api_test
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -74,6 +75,12 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		}))
 	})
 
+	// printed is the pattern of a subject in an error: its name, then the key that the
+	// Core made.
+	printed := func(name string) string {
+		return regexp.QuoteMeta("["+name+"]") + "<[0-9a-f-]{36}>"
+	}
+
 	// hold opens a writer of the holder on held from 10s, open until the spec ends.
 	hold := func(ctx SpecContext, held channel.Keys) {
 		GinkgoHelper()
@@ -127,13 +134,13 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			Expect(got).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
 				MatchError(control.ErrHeld),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: %s has no control authority - it is currently held "+
+				MatchError(MatchRegexp(
+					"^channel %q: %s has no control authority - it is currently held "+
 						"by %s",
 					named().Name,
-					refused,
-					holder,
-				))),
+					printed(refused.Name),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
@@ -181,10 +188,10 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				"channel %q: cannot write to time range ",
 				data.Name,
 			))),
-			MatchError(ContainSubstring(fmt.Sprintf(
+			MatchError(MatchRegexp(
 				"because writer %s holds it",
-				holder,
-			))),
+				printed(holder.Name),
+			)),
 		))
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
@@ -201,12 +208,12 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			AddReportEntry("delete refusal", err.Error())
 			Expect(err).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: cannot access time range %s because writer %s holds it",
+				MatchError(MatchRegexp(
+					"^channel %q: cannot access time range %s because writer %s holds it",
 					named().Name,
-					bounds,
-					holder,
-				))),
+					regexp.QuoteMeta(bounds.String()),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
