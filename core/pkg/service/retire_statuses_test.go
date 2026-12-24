@@ -49,7 +49,7 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 		return statuses
 	}
 
-	DescribeTable("Should warn of an Arc that it leaves as it is", func(
+	DescribeTable("Should warn of an Arc whose text a person has to check", func(
 		ctx SpecContext,
 		raw, message, description string,
 	) {
@@ -57,7 +57,7 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 		storeV062(
 			ctx,
 			n,
-			[]string{"stamp_in", "cmd", "valve"},
+			[]string{"stamp_in", "cmd", "valve", "trig"},
 			func(cs []channelv1.Channel) {
 				cs[0].DataType = telem.TimestampT
 				cs[1].DataType, cs[2].DataType = telem.Uint8T, telem.Uint8T
@@ -87,10 +87,11 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 			HaveField("Description", description),
 		)))
 	},
-		Entry("when a call changes the level that the time channel gave",
-			"import control\n\nauthority (50 ai_0 200)\n1.0 -> ai_0\n"+
+		Entry("when a call that changes a level can act apart",
+			"import control\n\nauthority (50 ai_0 200)\n"+
 				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
-				"cmd -> control.set_authority(value=20, channel=valve)",
+				"u8(trig) -> control.set_authority(value=20, channel=valve)\n"+
+				"trig -> ai_0",
 			"Check a control authority",
 			"The authority of `ai_0` on line 3 depended on its time channel, which "+
 				"is gone. In v0.62, it was 50 until the first call of "+

@@ -206,7 +206,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # Every job of a pull request but Dependency review waits for this job, so it
       # holds a branch of Agent - Issue before any of its code runs. A later push to the
       # branch can change its scripts, so the hold runs the default branch's.
       - name: Checkout the default branch scripts
@@ -665,6 +665,7 @@ jobs:
 
   copyright:
     name: Copyright
+    needs: changes
     uses: ./.github/workflows/test.copyright.yaml
 
   core:
@@ -1265,6 +1266,7 @@ jobs:
 
   format:
     name: Format
+    needs: changes
     uses: ./.github/workflows/test.format.yaml
 
   foundation:

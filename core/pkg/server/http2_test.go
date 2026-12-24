@@ -306,7 +306,7 @@ var _ = Describe("HTTP/2", func() {
 
 	It("Should route a gRPC client by its content type", func(ctx SpecContext) {
 		conn := MustSucceed(grpc.NewClient(
-			base[len("https://"):],
+			passthrough+base[len("https://"):],
 			grpc.WithTransportCredentials(
 				credentials.NewTLS(&tls.Config{RootCAs: anchors}),
 			),

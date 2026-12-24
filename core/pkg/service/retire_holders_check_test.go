@@ -53,6 +53,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Each spec stores the records that hold an index channel on a Core of this version,
@@ -825,6 +826,164 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		Expect(l.Arc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
 		expectUpgraded(ctx, n, l, key)
 	})
+
+	DescribeTable("Should keep the time of new data out of the index", func(
+		ctx SpecContext, starts int,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustOpenContext(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		// The writer of a client or of a task that writes ai_0 alone.
+		w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{data[0]},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: control.Subject{Name: "person"},
+		}))
+		clock := w.Clocks()[data[0]]
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{clock, data[0]},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11), telem.NewSeriesV[float32](1, 2),
+			},
+		))).To(BeTrue())
+		MustSucceed2(w.Commit())
+		Expect(w.Close()).To(Succeed())
+		Expect(timesOf(ctx, l, data[0])).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+			10 * telem.SecondTS, 11 * telem.SecondTS,
+		}))
+		Expect(readTimes(ctx, l, index.Key())).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}))
+		Expect(clock).ToNot(Equal(index.Key()))
+	},
+		Entry("at the first start", 1),
+		Entry("at the second start", 2),
+	)
+
+	DescribeTable("Should refuse a write of the index beside its data", func(
+		ctx SpecContext, starts int,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustOpenContext(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		// In v0.62 the samples of daq_time are the times of ai_0. This version would
+		// give ai_0 other times, so the writer must not open.
+		Expect(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{index.Key(), data[0]},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: control.Subject{Name: "person"},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("holds the stored times of another channel")),
+		))
+		stamps := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps))
+		Expect(timesOf(ctx, l, data[0])).To(Equal(stamps))
+	},
+		Entry("at the first start", 1),
+		Entry("at the second start", 2),
+	)
+
+	// remove deletes one of daq_time and ai_0, or its samples.
+	type remove func(
+		ctx SpecContext, db *gorp.DB, l *service.Layer, index, data channel.Key,
+	) error
+	deleteChannel := func(
+		ctx SpecContext, db *gorp.DB, l *service.Layer, key channel.Key,
+	) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+		})
+	}
+
+	DescribeTable("Should keep the samples of the others through a delete", func(
+		ctx SpecContext, starts int, del remove, indexStays, dataStays bool,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustSucceed(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		if err := del(ctx, n.DB, l, index.Key(), data[0]); err != nil {
+			// A refused delete must take nothing.
+			AddReportEntry("refused", err.Error())
+			indexStays, dataStays = true, true
+		}
+		stamps := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		check := func(l *service.Layer) {
+			GinkgoHelper()
+			Expect(timesOf(ctx, l, data[1])).To(Equal(stamps), "ai_1")
+			if dataStays {
+				Expect(timesOf(ctx, l, data[0])).To(Equal(stamps), "ai_0")
+			}
+			if indexStays {
+				Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps), "daq_time")
+			}
+		}
+		check(l)
+		// The close waits for the storage delete, which has its own worker.
+		Expect(l.Close(ctx)).To(Succeed())
+		check(MustOpenContext(layer.Open(ctx, n)))
+	},
+		lo.FlatMap([]int{1, 2}, func(starts, _ int) []TableEntry {
+			name := func(what string) string {
+				return fmt.Sprintf("of %s after start %d", what, starts)
+			}
+			return []TableEntry{
+				Entry(name("ai_0"), starts, remove(func(
+					ctx SpecContext, db *gorp.DB, l *service.Layer, _, data channel.Key,
+				) error {
+					return deleteChannel(ctx, db, l, data)
+				}), true, false),
+				Entry(name("the samples of ai_0"), starts, remove(func(
+					ctx SpecContext, _ *gorp.DB, l *service.Layer, _, data channel.Key,
+				) error {
+					return l.Framer.DeleteTimeRange(
+						ctx, channel.Keys{data}, telem.TimeRangeMax,
+					)
+				}), true, false),
+				Entry(name("daq_time"), starts, remove(func(
+					ctx SpecContext, db *gorp.DB, l *service.Layer, index, _ channel.Key,
+				) error {
+					return deleteChannel(ctx, db, l, index)
+				}), false, true),
+				Entry(name("the samples of daq_time"), starts, remove(func(
+					ctx SpecContext, _ *gorp.DB, l *service.Layer, index, _ channel.Key,
+				) error {
+					return l.Framer.DeleteTimeRange(
+						ctx, channel.Keys{index}, telem.TimeRangeMax,
+					)
+				}), false, true),
+			}
+		}),
+	)
 
 	DescribeTable("Should store no sample at another time than the Arc gave", func(
 		ctx SpecContext, empty bool,
