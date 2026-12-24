@@ -56,6 +56,7 @@ import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
+import { installation } from "@/installation";
 import { inspector } from "@/inspector";
 import { binding } from "@/inspector/binding";
 import { kafka } from "@/kafka";
@@ -422,6 +423,7 @@ export default class Synnax extends framer.Client {
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly license: license.Client;
+  readonly installation: installation.Client;
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
@@ -654,6 +656,10 @@ export default class Synnax extends framer.Client {
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
     this.license = new license.Client({ unary, connection: this.conn, cache });
+    this.installation = new installation.Client({
+      unary,
+      file: this.transport.file,
+    });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
