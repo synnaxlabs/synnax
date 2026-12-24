@@ -261,11 +261,11 @@ func (h Host) running() (bool, error) {
 	if loaded, err := h.loaded(coreLabel); err != nil || loaded {
 		return loaded, err
 	}
-	state, err := installation.ReadState(h.StateDir())
-	if err != nil || state == nil {
-		return false, err
+	if state, err := installation.ReadState(h.StateDir()); err == nil && state != nil {
+		return state.Live()
 	}
-	return state.Live()
+	// launchd has no job, and no state names a process that still exits.
+	return false, nil
 }
 
 // Look returns a function for launch.Config.Look. It reads the progress from the state
@@ -289,6 +289,13 @@ func (h Host) Look() func(*installation.State) (launch.Progress, error) {
 			return launch.ProgressMoves, nil
 		}
 	}
+}
+
+// Off implements launch.Gate. macOS gives a program no way to ask launchd, so the start
+// is off while the state folder, which only root can write, holds a hold.
+func (h Host) Off() (bool, error) {
+	held, err := installation.ReadHold(h.StateDir())
+	return held != nil, err
 }
 
 // StartType implements launch.Gate. An installed service always starts with the

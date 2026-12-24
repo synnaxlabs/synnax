@@ -11,6 +11,7 @@ package installation
 
 import (
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -158,9 +159,18 @@ func (r *Reporter) Running(addresses []Address) {
 	})
 }
 
-// Activities reports what a stop of the Core interrupts now.
+// Activities reports what a stop of the Core interrupts now. It writes nothing when
+// that is the same as before.
 func (r *Reporter) Activities(activities []Activity) {
-	r.update(func(s *State) { s.Activities = activities })
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	same := slices.Equal(r.mu.state.Activities, activities)
+	r.mu.Unlock()
+	if !same {
+		r.update(func(s *State) { s.Activities = activities })
+	}
 }
 
 // Stopping reports that the Core stops.
@@ -194,7 +204,7 @@ func (r *Reporter) Close(cause *Cause) {
 	r.mu.Unlock()
 	r.writing.Lock()
 	defer r.writing.Unlock()
-	r.write()
+	r.write(true)
 }
 
 // update changes the state with f, and makes a write due.
@@ -227,7 +237,7 @@ func (r *Reporter) flush() {
 	r.mu.next = r.cfg.Clock.Now().Add(r.cfg.Interval)
 	closed := r.mu.closed
 	r.mu.Unlock()
-	if closed || r.write() {
+	if closed || r.write(false) {
 		return
 	}
 	r.mu.Lock()
@@ -237,13 +247,14 @@ func (r *Reporter) flush() {
 	}
 }
 
-// write writes the state and returns whether it succeeded. The caller holds writing.
-func (r *Reporter) write() bool {
+// write writes the state, which is the last one with last, and returns whether it
+// succeeded. The caller holds writing.
+func (r *Reporter) write(last bool) bool {
 	r.mu.Lock()
 	state := r.mu.state
 	r.mu.Unlock()
 	state.Updated = telem.NewTimeStamp(r.cfg.Clock.Now())
-	err := r.writeState(state)
+	err := r.writeState(state, last)
 	if err != nil && !r.writing.failing {
 		r.cfg.L.Warn("failed to write the state of the Core", zap.Error(err))
 	}
@@ -251,12 +262,17 @@ func (r *Reporter) write() bool {
 	return err == nil
 }
 
-func (r *Reporter) writeState(state State) error {
+func (r *Reporter) writeState(state State, last bool) error {
 	if !r.writing.secured {
 		if err := secureDir(r.cfg.Dir); err != nil {
 			return err
 		}
 		r.writing.secured = true
 	}
-	return write(r.cfg.Dir, stateFile, state)
+	err := write(r.cfg.Dir, stateFile, state)
+	if err == nil || !last {
+		return err
+	}
+	// A full disk has no space for a second file, and the last state tells about it.
+	return overwrite(r.cfg.Dir, stateFile, state)
 }

@@ -37,7 +37,7 @@ var _ = Describe("Indirect", func() {
 			node := req.Resolutions.MustGet("test.Node")
 			form, ok := node.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			f := MustBeOk(form.Field(field))
+			f := MustBeOK(form.Field(field))
 			Expect(types.Indirect(f, node, req.Resolutions)).To(Equal(expected))
 		},
 		Entry("an optional field that holds the parent", "parent", true),

@@ -242,8 +242,15 @@ func undo(
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
 	owned := !closed && (!installed || filepath.Clean(inst.Data) == dir)
 	if owned && installed {
+		// An undo can put back a Core from before there were holds, and no command of
+		// that Core can end one.
 		if err = service.CheckHold(); err != nil {
-			return err
+			return errors.Wrap(
+				err,
+				"an undo needs a Core that is stopped without a hold. Run `synnax "+
+					"service start` as an administrator, then `synnax service stop`, "+
+					"and undo again. Cause",
+			)
 		}
 	}
 	var (

@@ -545,7 +545,7 @@ func (b *boot) prepare() (err error) {
 	)
 
 	// The first run on a large data folder takes time, so the lines above come first.
-	restrictServiceDirs(b.cfg)
+	restrictDataDir(b.cfg)
 	if *b.cfg.autoCert {
 		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
 			return errors.Wrap(err, "failed to generate auto certs")
@@ -738,7 +738,8 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		b.addresses,
 		func(a net.Address, _ int) installation.Address {
 			return installation.Address{
-				Host:   net.HostPort(a, 0),
+				Host:   a.Host,
+				Port:   lo.FromPtr(a.Port),
 				Secure: !*b.cfg.insecure,
 			}
 		},

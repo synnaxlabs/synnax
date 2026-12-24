@@ -50,14 +50,21 @@ func (e *PortInUseError) Unwrap() error { return e.cause }
 // holderTimeout bounds the search for the program that holds a port.
 const holderTimeout = 5 * time.Second
 
-// listen binds the port of l. It returns a *PortInUseError when another program holds
-// the port.
-func listen(l Listener) (net.Listener, error) {
-	lis, err := net.Listen("tcp", l.bindAddress())
+// listen binds the port of l with bind, a Config.Listen. It returns a *PortInUseError
+// when another program holds the port.
+func listen(
+	ctx context.Context,
+	bind func(ctx context.Context, network, address string) (net.Listener, error),
+	l Listener,
+) (net.Listener, error) {
+	lis, err := bind(ctx, "tcp", l.bindAddress())
 	if err == nil || !isPortInUse(err) {
 		return lis, err
 	}
-	program, holderErr := portHolder(*l.Address.Port)
+	program, found, holderErr := portHolder(*l.Address.Port)
+	if !found && canBeReserved(err) {
+		return nil, errors.Combine(err, holderErr)
+	}
 	return nil, &PortInUseError{
 		Port:    *l.Address.Port,
 		Program: program,
@@ -67,22 +74,22 @@ func listen(l Listener) (net.Listener, error) {
 
 // CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
 // bind it now. It returns a *PortInUseError when another program holds the port.
-func (l Listener) CheckPort() error {
-	bound, err := listen(l)
+func (l Listener) CheckPort(ctx context.Context) error {
+	bound, err := listen(ctx, (&net.ListenConfig{}).Listen, l)
 	if err != nil {
 		return err
 	}
 	return bound.Close()
 }
 
-// portHolder returns the name of the program that listens on port, or an empty name
-// when it finds none.
-func portHolder(port uint16) (string, error) {
+// portHolder returns the name of the program that listens on port, and whether there is
+// one.
+func portHolder(port uint16) (name string, found bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), holderTimeout)
 	defer cancel()
 	conns, err := psnet.ConnectionsWithContext(ctx, "tcp")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	for _, c := range conns {
 		if c.Status != "LISTEN" || c.Laddr.Port != uint32(port) || c.Pid <= 0 {
@@ -90,9 +97,10 @@ func portHolder(port uint16) (string, error) {
 		}
 		p, err := process.NewProcessWithContext(ctx, c.Pid)
 		if err != nil {
-			return "", err
+			return "", true, err
 		}
-		return p.NameWithContext(ctx)
+		name, err = p.NameWithContext(ctx)
+		return name, true, err
 	}
-	return "", nil
+	return "", false, nil
 }

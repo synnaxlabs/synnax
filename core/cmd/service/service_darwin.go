@@ -145,7 +145,7 @@ func install(ctx context.Context, out io.Writer) error {
 	return installTool(ctx, out, tool())
 }
 
-func uninstall(ctx context.Context) error {
+func uninstall(ctx context.Context, _ io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -186,19 +186,17 @@ func status() (StatusInfo, error) {
 	info := StatusInfo{Installed: installed, State: "Stopped", ConfigPath: ConfigPath()}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
+	live := false
 	state, err := installation.ReadState(core().StateDir())
-	if err != nil {
-		return info, err
+	if err == nil && state != nil {
+		live, err = state.Live()
 	}
-	if state != nil {
-		live, err := state.Live()
-		if err != nil {
-			return info, err
-		}
-		if live {
-			info.ProcessID = state.Process
-			info.State = phaseText(state.Phase)
-		}
+	switch {
+	case err != nil:
+		info.State = "Unknown"
+	case live:
+		info.ProcessID = state.Process
+		info.State = phaseText(state.Phase)
 	}
 	return info, info.readFiles(core().StateDir())
 }

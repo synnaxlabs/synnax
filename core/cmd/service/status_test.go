@@ -65,8 +65,9 @@ var _ = Describe("FormatStatus", func() {
 	It("Should show the addresses and what records of a Core that serves", func() {
 		core := state(installation.PhaseRunning)
 		core.Addresses = []installation.Address{
-			{Host: "127.0.0.1:9090"},
-			{Host: "core.local:9091", Secure: true},
+			{Host: "127.0.0.1", Port: 9090},
+			{Host: "core.local", Port: 9091, Secure: true},
+			{Host: "fe80::1", Port: 9092, Secure: true},
 		}
 		core.Activities = []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -85,9 +86,44 @@ var _ = Describe("FormatStatus", func() {
 			ContainSubstring("Status:  Running (PID: 42)\n"),
 			ContainSubstring("Address: 127.0.0.1:9090 (not encrypted)\n"),
 			ContainSubstring("Address: core.local:9091 (encrypted)\n"),
+			ContainSubstring("Address: [fe80::1]:9092 (encrypted)\n"),
 			ContainSubstring(
 				"Recording:\n  Task    Fuel pressure\n  Client  Notebook\n",
 			),
+		))
+	})
+
+	It("Should print no control character of a client or a program", func() {
+		core := state(installation.PhaseRunning)
+		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+		}}
+		core.Activities = []installation.Activity{{
+			Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: "Note\x1b]0;x\abook\r\n"},
+			},
+		}}
+		Expect(format(service.StatusInfo{
+			Installed: true,
+			ProcessID: 42,
+			Core:      core,
+		})).To(And(
+			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("  Client  Note ]0;x book  \n"),
+		))
+	})
+
+	It("Should say that it cannot read the state, and show the rest", func() {
+		Expect(format(service.StatusInfo{
+			Installed:  true,
+			State:      "Running",
+			ProcessID:  42,
+			CoreError:  errors.New("failed to read core.json: phase: invalid phase"),
+			ConfigPath: "config.yaml",
+		})).To(And(
+			ContainSubstring("Status:  Running (PID: 42)\n"),
+			ContainSubstring("Details: Not available: failed to read core.json: "),
+			ContainSubstring("Config file:  config.yaml\n"),
 		))
 	})
 
@@ -118,7 +154,7 @@ var _ = Describe("FormatStatus", func() {
 	DescribeTable("Stopped Cores", func(phase installation.Phase, want string) {
 		core := state(phase)
 		core.Cause = portInUse
-		core.Addresses = []installation.Address{{Host: "127.0.0.1:9090"}}
+		core.Addresses = []installation.Address{{Host: "127.0.0.1", Port: 9090}}
 		Expect(format(service.StatusInfo{
 			Installed: true,
 			State:     "Stopped",
@@ -189,7 +225,7 @@ var _ = Describe("FormatStatus", func() {
 		Expect(os.WriteFile(
 			log,
 			[]byte(`{"level":"info","ts":1,"msg":"fine"}`+"\n"+
-				`{"level":"error","ts":2,"msg":"broken","error":"no disk"}`+"\n"),
+				`{"level":"error","ts":2,"msg":"broken","error":"no\ndisk"}`+"\n"),
 			0o600,
 		)).To(Succeed())
 		info := service.StatusInfo{Installed: true, State: "Stopped", LogFile: log}

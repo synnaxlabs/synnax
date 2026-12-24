@@ -481,7 +481,7 @@ jobs:
           if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
           for FILE in files/*; do
             # A rerun downloads the signatures of the first run too, and the Core and
-            # Driver releases hold the statements of sign-statements.
+            # Driver releases hold the statements of the sign jobs.
             case "$FILE" in *.sig | *.mldsa | *.ed25519) continue ;; esac
             npx --yes @tauri-apps/cli@2.13.1 signer sign "${ARGS[@]}" "$FILE"
           done

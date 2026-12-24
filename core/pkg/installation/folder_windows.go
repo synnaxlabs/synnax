@@ -112,6 +112,20 @@ func trusted(path string, isDir bool) (bool, error) {
 	return slices.Contains([]string{systemSID, adminsSID}, owner.String()), nil
 }
 
+// removeForeign removes what is at path when an account outside xfs.TrustedSIDs owns
+// it, because the owner of a file can always change the access to it.
+func removeForeign(path string) error {
+	owner, err := xfs.OwnerSID(path)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	sids, err := xfs.TrustedSIDs()
+	if err != nil || slices.Contains(sids, owner.String()) {
+		return err
+	}
+	return os.RemoveAll(path)
+}
+
 // createDir creates the folder dir with the security descriptor sd. It fails when a
 // file or a folder is at dir.
 func createDir(dir string, sd *windows.SECURITY_DESCRIPTOR) error {

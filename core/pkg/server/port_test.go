@@ -39,18 +39,18 @@ var _ = Describe("Listener", func() {
 			}
 		}
 
-		It("Should let go of a port that the Core can bind", func() {
+		It("Should let go of a port that the Core can bind", func(ctx SpecContext) {
 			held, listener := hold()
 			Expect(held.Close()).To(Succeed())
-			Expect(listener.CheckPort()).To(Succeed())
-			Expect(listener.CheckPort()).To(Succeed())
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			Expect(listener.CheckPort(ctx)).To(Succeed())
 		})
 
-		It("Should name the program that holds the port", func() {
+		It("Should name the program that holds the port", func(ctx SpecContext) {
 			held, listener := hold()
 			DeferClose(held)
-			inUse := MustBeOk(
-				errors.AsType[*server.PortInUseError](listener.CheckPort()),
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 			)
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
@@ -72,7 +72,7 @@ var _ = Describe("PortInUseError", func() {
 			}},
 		})
 		Expect(s).To(BeNil())
-		inUse := MustBeOk(errors.AsType[*server.PortInUseError](err))
+		inUse := MustBeOK(errors.AsType[*server.PortInUseError](err))
 		Expect(inUse.Port).To(Equal(port))
 		Expect(inUse.Program).ToNot(BeEmpty())
 		self := filepath.Base(MustSucceed(os.Executable()))
@@ -81,7 +81,7 @@ var _ = Describe("PortInUseError", func() {
 			ContainSubstring("port %d is in use by %s: ", port, inUse.Program),
 			ContainSubstring("bind"),
 		)))
-		Expect(MustBeOk(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
+		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
 			To(Equal("listen"))
 	})
 

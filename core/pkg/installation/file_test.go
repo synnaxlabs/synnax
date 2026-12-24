@@ -44,10 +44,6 @@ var _ = Describe("Files", func() {
 			Expect(installation.ReadState(dir)).To(BeNil())
 		})
 
-		It("Should return nil on a system that has no state folder", func() {
-			Expect(installation.ReadState("")).To(BeNil())
-		})
-
 		It("Should ignore a field that it does not know", func() {
 			put("core.json", `{
 				"version": "0.70.0", "phase": "running", "step": "driver",
@@ -60,8 +56,9 @@ var _ = Describe("Files", func() {
 
 		It("Should fail on a file that is not JSON", func() {
 			put("core.json", "{")
-			Expect(installation.ReadState(dir)).Error().
-				To(MatchError(ContainSubstring("failed to read core.json")))
+			Expect(installation.ReadState(dir)).Error().To(MatchError(HavePrefix(
+				"failed to read %s: ", filepath.Join(dir, "core.json"),
+			)))
 		})
 
 		It("Should fail on a phase that it does not know", func() {

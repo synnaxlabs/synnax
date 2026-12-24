@@ -13,6 +13,7 @@ package status
 
 import (
 	servicestatus "github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -22,19 +23,25 @@ type Cursor struct {
 	Key servicestatus.Key `json:"key" msgpack:"key"`
 	// Name is the name of the status at the position, when the order sorts by it.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Time is the time of the status at the position, when the order sorts by it.
+	Time *telem.TimeStamp `json:"time,omitzero" msgpack:"time,omitempty"`
 }
 
 // OrderField is a field that statuses can be sorted by.
 type OrderField string
 
-// OrderFieldName sorts the statuses by name.
-const OrderFieldName OrderField = "name"
+const (
+	// OrderFieldName sorts the statuses by name.
+	OrderFieldName OrderField = "name"
+	// OrderFieldTime sorts the statuses by time.
+	OrderFieldTime OrderField = "time"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName:
+	case OrderFieldName, OrderFieldTime:
 		return true
 	default:
 		return false

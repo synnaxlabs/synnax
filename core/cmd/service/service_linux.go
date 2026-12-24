@@ -207,6 +207,9 @@ func createUser() (int, error) {
 	return strconv.Atoi(u.Gid)
 }
 
+// CheckHold returns nil, because Linux has no hold.
+func CheckHold() error { return nil }
+
 func uninstall() error {
 	if _, err := os.Stat(unitPath); errors.Is(err, os.ErrNotExist) {
 		return errors.Newf("service %s is not installed", name)

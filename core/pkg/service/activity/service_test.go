@@ -11,11 +11,14 @@ package activity_test
 
 import (
 	"context"
+	"io"
+	"sync/atomic"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -28,11 +31,38 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
+
+// failingDB is a database whose reads fail while failing is true.
+type failingDB struct {
+	kv.DB
+	failing atomic.Bool
+}
+
+var errRead = errors.New("the disk is gone")
+
+func (d *failingDB) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if d.failing.Load() {
+		return nil, nil, errRead
+	}
+	return d.DB.Get(key, opts...)
+}
+
+func (d *failingDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if d.failing.Load() {
+		return nil, errRead
+	}
+	return d.DB.OpenIterator(opts)
+}
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() activity.ServiceConfig {
@@ -246,9 +276,9 @@ var _ = Describe("Service", func() {
 			Expect(current(ctx)).To(BeEmpty())
 		})
 
-		It("Should say that a task with no Auto start setting starts again", func(
-			ctx SpecContext,
-		) {
+		// noSetting creates a running task of a type with no Auto start setting.
+		noSetting := func(ctx SpecContext) task.Task {
+			GinkgoHelper()
 			r := rack.Rack{Name: "Driver"}
 			t := task.Task{Type: "rack_status", Name: "Heartbeat"}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -259,7 +289,26 @@ var _ = Describe("Service", func() {
 				return svc.Task.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
 			setRunning(ctx, t, true)
+			return t
+		}
+
+		It("Should not promise a new start of a task with no such setting", func(
+			ctx SpecContext,
+		) {
+			noSetting(ctx)
+			Expect(current(ctx)).To(HaveExactElements(taskNamed("Heartbeat", epoch)))
+		})
+
+		It("Should keep a task with no stored config beside the others", func(
+			ctx SpecContext,
+		) {
+			t := noSetting(ctx)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.RackTask.Status.Delete(ctx, tx, t.Key)
+			})).To(Succeed())
+			setAutoStart(ctx, createTask(ctx, "Pump", false, true), true)
 			Expect(current(ctx)).To(HaveExactElements(
+				taskNamed("Heartbeat", epoch),
 				HaveField("Variant.AutoStart", BeTrue()),
 			))
 		})
@@ -350,6 +399,41 @@ var _ = Describe("Service", func() {
 			Expect(next(reports)).To(autoStart(true))
 			setAutoStart(ctx, t, false)
 			Expect(next(reports)).To(autoStart(false))
+		})
+
+		It("Should log the first of the searches that fail in a series", func(
+			ctx SpecContext,
+		) {
+			core, logs := observer.New(zapcore.WarnLevel)
+			kvDB := &failingDB{DB: node.DB.DB}
+			kvDB.failing.Store(true)
+			s = MustSucceed(activity.NewService(activity.ServiceConfig{
+				Instrumentation: alamos.New("activity", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+				DB:     gorp.Wrap(kvDB, gorp.WithCodec(node.DB.Codec)),
+				Task:   svc.Task,
+				Status: svc.Status,
+				Clock:  clock,
+			}))
+			reports := watch(ctx)
+			for range 3 {
+				Eventually(clock.Pending).Should(Equal(1))
+				clock.Advance(time.Second)
+			}
+			Eventually(clock.Pending).Should(Equal(1))
+			Expect(logs.FilterMessage("failed to find what a stop interrupts").Len()).
+				To(Equal(1))
+			Expect(reports).ToNot(Receive())
+			By("Reporting once a search succeeds")
+			kvDB.failing.Store(false)
+			Expect(next(reports)).To(BeEmpty())
+			By("Logging the next series")
+			kvDB.failing.Store(true)
+			defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(time.Second)
+			Eventually(logs.Len).Should(Equal(2))
 		})
 
 		It("Should report many changes in one interval once", func(ctx SpecContext) {

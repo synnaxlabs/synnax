@@ -10,6 +10,7 @@
 package installation_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,37 +22,38 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+const crashText = "panic: the test process crashed"
+
+// crash starts a process that opens the crash log at path and panics.
+func crash(ctx context.Context, path string) {
+	GinkgoHelper()
+	cmd := exec.CommandContext(ctx, MustSucceed(os.Executable()))
+	cmd.Env = append(os.Environ(), crashLogEnv+"="+path)
+	out, err := cmd.CombinedOutput()
+	Expect(MustBeOK(errors.AsType[*exec.ExitError](err)).ExitCode()).To(Equal(2))
+	Expect(string(out)).To(ContainSubstring(crashText))
+}
+
 var _ = Describe("OpenCrashLog", func() {
-	const text = "panic: the test process crashed"
 	var path string
 	BeforeEach(func() {
 		path = filepath.Join(GinkgoT().TempDir(), installation.CrashLogFile)
 	})
 
-	// crash starts a process that opens the crash log at path and panics.
-	crash := func(ctx SpecContext) {
-		GinkgoHelper()
-		cmd := exec.CommandContext(ctx, MustSucceed(os.Executable()))
-		cmd.Env = append(os.Environ(), crashLogEnv+"="+path)
-		out, err := cmd.CombinedOutput()
-		Expect(MustBeOk(errors.AsType[*exec.ExitError](err)).ExitCode()).To(Equal(2))
-		Expect(string(out)).To(ContainSubstring(text))
-	}
-
 	It("Should add the text of each crash to the file", func(ctx SpecContext) {
 		Expect(os.WriteFile(path, []byte("an old crash\n"), 0o600)).To(Succeed())
-		crash(ctx)
+		crash(ctx, path)
 		Expect(string(MustSucceed(os.ReadFile(filepath.Clean(path))))).
-			To(And(HavePrefix("an old crash\n"), ContainSubstring(text)))
+			To(And(HavePrefix("an old crash\n"), ContainSubstring(crashText)))
 	})
 
 	It("Should start a large file again", func(ctx SpecContext) {
 		Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
 		Expect(os.Truncate(path, 11<<20)).To(Succeed())
-		crash(ctx)
+		crash(ctx, path)
 		Expect(
 			string(MustSucceed(os.ReadFile(filepath.Clean(path)))),
-		).To(HavePrefix(text))
+		).To(HavePrefix(crashText))
 	})
 
 	It("Should fail when the folder does not exist", func() {

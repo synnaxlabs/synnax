@@ -11,19 +11,7 @@
 
 package installation
 
-import (
-	"os"
-	"runtime"
-)
-
-// StateDir returns the state folder of the Core that runs as a service on this
-// computer. It is empty on Linux, where systemd keeps the state of the service.
-func StateDir() string {
-	if runtime.GOOS == "darwin" {
-		return "/Library/Application Support/synnax-core/state"
-	}
-	return ""
-}
+import "os"
 
 // secureDir creates the state folder at dir if it does not exist. All users can read
 // the folder, and only the user of this process can write to it.
@@ -37,3 +25,5 @@ func secureDir(dir string) error {
 
 // trusted returns true, because only root can create the state folder.
 func trusted(string, bool) (bool, error) { return true, nil }
+
+func removeForeign(string) error { return nil }

@@ -266,6 +266,15 @@ func (s Service) config() (cfg mgr.Config, err error) {
 	return cfg, err
 }
 
+// Off implements launch.Gate. Windows lets each user who is logged in read it.
+func (s Service) Off() (bool, error) {
+	cfg, err := s.config()
+	if errors.Is(err, ErrNotInstalled) {
+		return false, nil
+	}
+	return cfg.StartType == mgr.StartDisabled, err
+}
+
 // StartType implements launch.Gate.
 func (s Service) StartType() (installation.StartType, error) {
 	cfg, err := s.config()

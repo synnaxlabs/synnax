@@ -39,6 +39,7 @@ var _ = Describe("Service", func() {
 		Expect(missing.Status()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Binary()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.StartType()).Error().To(MatchError(scm.ErrNotInstalled))
+		Expect(missing.Off()).To(BeFalse())
 		Expect(missing.Look()(nil)).Error().To(MatchError(scm.ErrNotInstalled))
 	})
 
@@ -282,10 +283,13 @@ var _ = Describe("Service", func() {
 				writeConfig(validConfig)
 				Expect(service.TurnOn(t)).To(Succeed())
 				Expect(service.StartType()).To(Equal(t))
+				Expect(service.Off()).To(BeFalse())
 				Expect(launch.Hold(stateDir, service)).To(Succeed())
+				Expect(service.Off()).To(BeTrue())
 				Expect(service.Start()).To(MatchError(windows.ERROR_SERVICE_DISABLED))
 				Expect(service.StartType()).To(Equal(installation.StartTypeManual))
 				Expect(start(ctx)).To(Succeed())
+				Expect(service.Off()).To(BeFalse())
 				Expect(service.StartType()).To(Equal(t))
 			},
 			Entry(
@@ -296,5 +300,36 @@ var _ = Describe("Service", func() {
 			Entry("delayed", installation.StartTypeDelayed, SpecTimeout(startTimeout)),
 			Entry("manual", installation.StartTypeManual, SpecTimeout(startTimeout)),
 		)
+
+		It("Should end a hold while another program has its record open", func(
+			ctx SpecContext,
+		) {
+			writeConfig(validConfig)
+			Expect(launch.Hold(stateDir, service)).To(Succeed())
+			record := MustSucceed(windows.CreateFile(
+				MustSucceed(windows.UTF16PtrFromString(
+					filepath.Join(stateDir, "hold.json"),
+				)),
+				windows.GENERIC_READ,
+				windows.FILE_SHARE_READ,
+				nil,
+				windows.OPEN_EXISTING,
+				0,
+				0,
+			))
+			DeferCleanup(windows.CloseHandle, record)
+			Expect(start(ctx)).To(Succeed())
+			Expect(installation.ReadHold(stateDir)).ToNot(BeNil())
+			Expect(launch.CheckHold(stateDir, service)).To(Succeed())
+			Expect(service.Stop()).To(Succeed())
+		}, SpecTimeout(startTimeout))
+
+		It("Should say that a person disabled the service", func(ctx SpecContext) {
+			Expect(service.TurnOff()).To(Succeed())
+			Expect(launch.Held(stateDir, service)).To(BeNil())
+			Expect(start(ctx)).
+				To(MatchError(HavePrefix("the Core service is disabled")))
+			Expect(service.Off()).To(BeTrue())
+		}, SpecTimeout(startTimeout))
 	})
 })

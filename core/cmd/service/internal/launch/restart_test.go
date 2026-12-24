@@ -95,6 +95,15 @@ var _ = Describe("Restart", func() {
 		Expect(g.off).To(BeTrue())
 	})
 
+	It("Should not stop a Core whose service another program disabled", func(
+		ctx SpecContext,
+	) {
+		g.off = true
+		Expect(launch.Restart(ctx, out, stop, cfg)).
+			To(MatchError(HavePrefix("the Core service is disabled")))
+		Expect(calls).To(BeEmpty())
+	})
+
 	It("Should keep a hold that another administrator starts during the stop", func(
 		ctx SpecContext,
 	) {

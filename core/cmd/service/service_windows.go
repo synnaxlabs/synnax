@@ -55,9 +55,13 @@ func ConfigDir() string {
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
 // prepareConfig makes the folder of the config file at path, and closes it to other
-// accounts. The service runs with the rights of SYSTEM and trusts that file, so
-// prepareConfig returns an error when another account owns it.
+// accounts. The service has the rights of SYSTEM and trusts what is in the folder, so
+// prepareConfig first checks who could write there. When that check fails, nothing
+// changes.
 func prepareConfig(out io.Writer, path string) error {
+	if err := checkConfig(path); err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	restriction, err := xfs.RestrictDir(dir)
 	if err != nil {
@@ -74,43 +78,81 @@ func prepareConfig(out io.Writer, path string) error {
 			return err
 		}
 	}
+	// Another account could add a file until the folder closed.
+	return checkConfig(path)
+}
+
+// checkConfig returns an error when an account outside xfs.TrustedSIDs owns the folder
+// of the config file at path or something directly in it, or can change that file. The
+// error says how to go on, for a person who does not use a terminal.
+func checkConfig(path string) error {
+	trusted, err := xfs.TrustedSIDs()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err = checkOwner(dir, dir, trusted); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	for _, entry := range entries {
+		if err = checkOwner(
+			dir,
+			filepath.Join(dir, entry.Name()),
+			trusted,
+		); err != nil {
+			return err
+		}
+	}
+	writable, err := xfs.WritableByOthers(path, trusted)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	if !writable {
+		return nil
+	}
+	return errors.Newf(
+		"accounts that are not administrators can change %s, so its settings are not "+
+			"safe to use. In File Explorer, rename the file, then install again to get "+
+			"a new one. Then copy the settings that you trust into the new file",
+		path,
+	)
+}
+
+// checkOwner returns an error when an account outside trusted owns what is at path,
+// which is the folder dir or something in it.
+func checkOwner(dir, path string, trusted []string) error {
 	owner, err := xfs.OwnerSID(path)
 	if err != nil {
 		return errors.Skip(err, os.ErrNotExist)
 	}
-	trusted, err := xfs.TrustedSIDs()
-	if err != nil || slices.Contains(trusted, owner.String()) {
-		return err
-	}
-	return setAside(path)
-}
-
-// setAside renames the config file at path, which another account owns, and returns an
-// error that says what to do.
-func setAside(path string) error {
-	unchecked := path + ".unchecked"
-	// A rename replaces a file that has the new name.
-	if _, err := os.Lstat(unchecked); err == nil {
-		return errors.Newf(
-			"another account owns %s, so the service does not use it, and %s is in the "+
-				"way of its new name. Check the two files and move them out of the "+
-				"folder. Then install the service again",
-			path,
-			unchecked,
-		)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Rename(path, unchecked); err != nil {
-		return err
+	if slices.Contains(trusted, owner.String()) {
+		return nil
 	}
 	return errors.Newf(
-		"another account owned %s, so the service does not use it. It is now %s. To "+
-			"keep its settings, copy it to the old name and check the copy. Then "+
-			"install the service again",
+		"the account %s owns %s, so the files in %s are not safe to use. In File "+
+			"Explorer, rename that folder, then install again. The old folder keeps its "+
+			"files. Or, if you trust all files in it, make administrators the owner: "+
+			"open its Properties, select Security, then Advanced, change the owner to "+
+			`Administrators, select "Replace owner on subcontainers and objects", and `+
+			"install again",
+		accountName(owner),
 		path,
-		unchecked,
+		dir,
 	)
+}
+
+// accountName returns the name of the account with sid, such as PC\guest, or the text
+// of sid when Windows finds no name for it.
+func accountName(sid *windows.SID) string {
+	account, domain, _, err := sid.LookupAccount("")
+	if err != nil {
+		return sid.String()
+	}
+	return domain + `\` + account
 }
 
 // Is returns true if the current process is running as a Windows Service.
@@ -228,7 +270,7 @@ func requireAdministrator() error {
 	return nil
 }
 
-func uninstall(ctx context.Context) error {
+func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -240,10 +282,17 @@ func uninstall(ctx context.Context) error {
 	if err = core().Uninstall(); err != nil {
 		return err
 	}
-	return errors.Combine(
-		installation.RemoveHold(installation.StateDir()),
-		tool.Remove(ctx),
-	)
+	err = tool.Remove(ctx)
+	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
+		// A record with no service holds nothing.
+		_, writeErr := fmt.Fprintf(
+			out,
+			"Warning: the record of a hold is still there: %v\n",
+			holdErr,
+		)
+		err = errors.Combine(err, writeErr)
+	}
+	return err
 }
 
 // FinishUndo makes this computer fit Core version v, which an undo of an update put

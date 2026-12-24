@@ -356,6 +356,47 @@ func OwnerSID(path string) (_ *windows.SID, err error) {
 	return owner, err
 }
 
+// writeAccess holds each right that lets an account change a file, or give itself the
+// right to.
+const writeAccess = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA |
+	windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE |
+	windows.GENERIC_ALL
+
+// WritableByOthers reports whether an account outside sids owns the file at path, or
+// has an access entry that lets it change the file. It follows a link.
+func WritableByOthers(path string, sids []string) (_ bool, err error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	sd, err := windows.GetSecurityInfo(
+		windows.Handle(f.Fd()),
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return false, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return false, err
+	}
+	// Windows reads a missing DACL as access for every account.
+	if dacl == nil || !slices.Contains(sids, owner.String()) {
+		return true, nil
+	}
+	var writable bool
+	err = eachUntrusted(dacl, sids, func(ace *windows.ACCESS_ALLOWED_ACE) {
+		writable = writable || ace.Mask&writeAccess != 0
+	})
+	return writable, err
+}
+
 func ownByAdmins(path string) error {
 	admins, err := windows.StringToSid(adminsSID)
 	if err != nil {
@@ -512,16 +553,32 @@ func setProtectedDACL(path string, owner *windows.SID, dacl *windows.ACL) error 
 }
 
 // untrustedAccess returns whether an inherited entry of dacl allows access to a SID
-// outside sids, and whether an entry that is not inherited does. An entry of a type
-// that it cannot read counts as one that allows access.
+// outside sids, and whether an entry that is not inherited does.
 func untrustedAccess(
 	dacl *windows.ACL,
 	sids []string,
 ) (inherited, explicit bool, err error) {
+	err = eachUntrusted(dacl, sids, func(ace *windows.ACCESS_ALLOWED_ACE) {
+		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
+			inherited = true
+		} else {
+			explicit = true
+		}
+	})
+	return inherited, explicit, err
+}
+
+// eachUntrusted calls f with each entry of dacl that allows access to a SID outside
+// sids. An entry of a type that it cannot read counts as one.
+func eachUntrusted(
+	dacl *windows.ACL,
+	sids []string,
+	f func(*windows.ACCESS_ALLOWED_ACE),
+) error {
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return false, false, err
+			return err
 		}
 		switch ace.Header.AceType {
 		case windows.ACCESS_DENIED_ACE_TYPE:
@@ -532,13 +589,9 @@ func untrustedAccess(
 				continue
 			}
 		}
-		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
-			inherited = true
-		} else {
-			explicit = true
-		}
+		f(ace)
 	}
-	return inherited, explicit, nil
+	return nil
 }
 
 // aclHeaderSize is the size of the ACL header that comes before the entries.

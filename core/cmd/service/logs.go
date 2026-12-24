@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -90,7 +91,7 @@ func readRecentLogs(filePath string, maxEntries int) (_ []string, err error) {
 		}
 		line := ts.Format(
 			"2006-01-02 15:04:05",
-		) + " " + info.color + info.label + colorReset + " " + msg
+		) + " " + info.color + info.label + colorReset + " " + launch.Printable(msg)
 		lines = append(lines, line)
 	}
 	return lines, scanner.Err()

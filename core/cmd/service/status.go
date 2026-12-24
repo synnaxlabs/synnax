@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -42,6 +43,9 @@ type StatusInfo struct {
 	// Core is the last state that the Core wrote. It is nil when there is none, and
 	// when the service runs another process than the one that wrote it.
 	Core *installation.State
+	// CoreError is the error from reading Core, if any. Another version of the Core can
+	// have written it.
+	CoreError error
 	// Hold is the hold of an administrator, or nil when there is none.
 	Hold *installation.Hold
 	// ConfigPath is the path of the config file of the service.
@@ -72,18 +76,15 @@ func (i *StatusInfo) readFiles(dir string) (err error) {
 		i.Listen = v.GetString(listener.FlagListen)
 		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
 	}
-	if i.Hold, err = installation.ReadHold(dir); err != nil {
+	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
-	if i.Core, err = installation.ReadState(dir); err != nil || i.Core == nil ||
-		i.ProcessID == 0 {
-		return err
+	i.Core, i.CoreError = installation.ReadState(dir)
+	if i.Core == nil || i.ProcessID == 0 {
+		return nil
 	}
-	live, err := i.Core.Live()
-	if err != nil {
-		return err
-	}
-	if !live || i.Core.Process != i.ProcessID {
+	live := false
+	if live, i.CoreError = i.Core.Live(); !live || i.Core.Process != i.ProcessID {
 		i.Core = nil
 	}
 	return nil
@@ -106,7 +107,9 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	}
 	if info.Installed {
 		formatHold(c, info.Hold)
-		if info.Core != nil {
+		if info.CoreError != nil {
+			c.Printf("Details: Not available: %v\n", info.CoreError)
+		} else if info.Core != nil {
 			formatCore(c, *info.Core, info.ProcessID > 0)
 		}
 	}
@@ -147,17 +150,21 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Step:    %s\n", launch.StepText(core.Step))
 	}
 	if core.Cause != nil {
-		c.Printf("Cause:   %s\n", core.Cause.Base().Message)
+		c.Printf("Cause:   %s\n", launch.Printable(core.Cause.Base().Message))
 	}
 	if !running {
 		return
 	}
 	for _, address := range core.Addresses {
+		encrypted := "not encrypted"
 		if address.Secure {
-			c.Printf("Address: %s (encrypted)\n", address.Host)
-		} else {
-			c.Printf("Address: %s (not encrypted)\n", address.Host)
+			encrypted = "encrypted"
 		}
+		hostPort := net.HostPort(
+			net.Address{Host: address.Host, Port: &address.Port},
+			0,
+		)
+		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
 	if core.Phase != installation.PhaseRunning {
 		return
@@ -172,7 +179,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, activity.Base().Name)
+		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
 	}
 }
 

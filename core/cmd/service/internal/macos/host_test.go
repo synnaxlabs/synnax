@@ -227,6 +227,20 @@ var _ = Describe("Host", func() {
 			Expect(host.Stop()).To(MatchError("the Core did not stop within 5ms"))
 		})
 
+		It("Should stop a Core whose state this version cannot read", func() {
+			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Start()).To(Succeed())
+			Expect(os.Mkdir(host.StateDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(host.StateDir(), "core.json"),
+				[]byte(`{"phase": "paused"}`),
+				0o644,
+			)).To(Succeed())
+			Expect(installation.ReadState(host.StateDir())).Error().
+				To(MatchError(ContainSubstring("invalid phase")))
+			Expect(host.Stop()).To(Succeed())
+		})
+
 		It("Should return the text of an error from launchctl", func() {
 			Expect(host.Install(core)).To(Succeed())
 			Expect(host.TurnOff()).To(Succeed())
@@ -281,7 +295,9 @@ var _ = Describe("Host", func() {
 		It("Should turn the job off until the hold ends", func(ctx SpecContext) {
 			Expect(host.Install(core)).To(Succeed())
 			launchctl.calls()
+			Expect(host.Off()).To(BeFalse())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(host.Off()).To(BeTrue())
 			Expect(launchctl.calls()).To(ConsistOf("disable " + coreTarget))
 			Expect(MustSucceed(installation.ReadHold(host.StateDir())).StartType).
 				To(Equal(installation.StartTypeAutomatic))
@@ -298,6 +314,15 @@ var _ = Describe("Host", func() {
 				"enable "+coreTarget,
 				HavePrefix("bootstrap system "),
 			))
+			Expect(host.Off()).To(BeFalse())
+		})
+
+		It("Should fail when it cannot read the hold", func() {
+			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			path := filepath.Join(host.StateDir(), "hold.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
+			Expect(host.Off()).Error().
+				To(MatchError(HavePrefix("failed to read %s: ", path)))
 		})
 	})
 

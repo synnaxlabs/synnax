@@ -13,6 +13,9 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -79,7 +82,10 @@ var _ = Describe("Launch", func() {
 					return state.Step, err
 				}).Should(Equal(installation.StepData))
 				time.Sleep(50 * time.Millisecond)
-				reporter.Running([]installation.Address{{Host: "127.0.0.1:9090"}})
+				reporter.Running([]installation.Address{{
+					Host: "127.0.0.1",
+					Port: 9090,
+				}})
 			}()
 			return nil
 		}
@@ -91,13 +97,13 @@ var _ = Describe("Launch", func() {
 	It("Should return the cause of a Core that fails", func(ctx SpecContext) {
 		cfg.Start = func() error {
 			open().Close(&installation.Cause{Variant: installation.PortInUseCause{
-				BaseCause: installation.BaseCause{Message: "port 9090 is in use"},
+				BaseCause: installation.BaseCause{Message: "port 9090 is\x1b in use"},
 				Port:      9090,
 			}})
 			return nil
 		}
 		Expect(launch.Launch(ctx, out, cfg)).
-			To(MatchError("the Core did not start: port 9090 is in use"))
+			To(MatchError("the Core did not start: port 9090 is  in use"))
 	})
 
 	It("Should not blame an old cause for a Core that stops with none", func(
@@ -147,6 +153,47 @@ var _ = Describe("Launch", func() {
 		cfg.Quiet = 10 * time.Millisecond
 		Expect(launch.Launch(ctx, out, cfg)).
 			To(MatchError(ContainSubstring("shows no progress for 10ms")))
+	})
+
+	Describe("A state that this version cannot read", func() {
+		BeforeEach(func() {
+			open().Close(nil)
+			path := filepath.Join(dir, "core.json")
+			state := string(MustSucceed(os.ReadFile(filepath.Clean(path))))
+			state = strings.Replace(state, `"stopped"`, `"paused"`, 1)
+			Expect(os.WriteFile(path, []byte(state), 0o644)).To(Succeed())
+		})
+
+		It("Should not stop the start", func(ctx SpecContext) {
+			seen := false
+			cfg.Look = func(state *installation.State) (launch.Progress, error) {
+				if state == nil && !seen {
+					seen = true
+					open().Running([]installation.Address{})
+				}
+				return look(state)
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+			Expect(seen).To(BeTrue())
+		})
+
+		It("Should be in the error of a start with no progress", func(ctx SpecContext) {
+			cfg.Quiet = 10 * time.Millisecond
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the start of the Core shows no progress for 10ms. Run "),
+				ContainSubstring("failed to read %s", filepath.Join(dir, "core.json")),
+			)))
+		})
+
+		It("Should be in the error of a Core that stopped", func(ctx SpecContext) {
+			cfg.Look = func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressStopped, nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the Core stopped before it was ready. Run "),
+				ContainSubstring("failed to read %s", filepath.Join(dir, "core.json")),
+			)))
+		})
 	})
 
 	It("Should wait for a start that goes on", func(ctx SpecContext) {
@@ -217,6 +264,52 @@ var _ = Describe("Launch", func() {
 			Expect(installation.ReadHold(dir)).ToNot(BeNil())
 		})
 
+		It("Should tell how to go on when a person disabled the service", func(
+			ctx SpecContext,
+		) {
+			Expect(installation.RemoveHold(dir)).To(Succeed())
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the Core service is disabled"),
+				ContainSubstring("Services program of Windows"),
+			)))
+			Expect(g.off).To(BeTrue())
+		})
+
+		It("Should name a record that it cannot read once", func(ctx SpecContext) {
+			path := filepath.Join(dir, "hold.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
+			err := launch.Launch(ctx, out, cfg)
+			Expect(err).To(MatchError(HavePrefix("failed to read %s: ", path)))
+			Expect(strings.Count(err.Error(), "failed to read")).To(Equal(1))
+			Expect(g.off).To(BeTrue())
+		})
+
+		It("Should start with a warning when the record cannot be removed", func(
+			ctx SpecContext,
+		) {
+			blockRemoval(filepath.Join(dir, "hold.json"))
+			cfg.Look = func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressServes, nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+			Expect(out.String()).To(HavePrefix("Warning: the hold ended, but "))
+			Expect(installation.ReadHold(dir)).ToNot(BeNil())
+			Expect(launch.CheckHold(dir, g)).To(Succeed())
+		})
+
+		It("Should fail when the record cannot be removed and is the hold", func(
+			ctx SpecContext,
+		) {
+			blockRemoval(filepath.Join(dir, "hold.json"))
+			cfg.Gate = recordGate{gate: g, dir: dir}
+			cfg.Start = func() error {
+				Fail("the hold must block the start")
+				return nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).
+				To(MatchError(HavePrefix("Operator stopped the Core on ")))
+		})
+
 		It("Should add the error of the operating system to the hold", func(
 			ctx SpecContext,
 		) {
@@ -227,6 +320,17 @@ var _ = Describe("Launch", func() {
 			)))
 		})
 	})
+})
+
+var _ = Describe("Printable", func() {
+	DescribeTable("Should replace each control character", func(text, printed string) {
+		Expect(launch.Printable(text)).To(Equal(printed))
+	},
+		Entry("none", "Prüfstand 1 → ok", "Prüfstand 1 → ok"),
+		Entry("escape", "\x1b[31mred", " [31mred"),
+		Entry("line end", "a\r\nb", "a  b"),
+		Entry("delete and C1", "a\x7fb\u009bc", "a b c"),
+	)
 })
 
 var _ = Describe("StepText", func() {

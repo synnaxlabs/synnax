@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -790,6 +791,41 @@ var _ = Describe("Service.Retrieve", func() {
 			Expect(res.Statuses).To(HaveExactElements(HaveField("Key", s.Key)))
 		},
 	)
+
+	It("Should page the statuses in order of time", func(ctx SpecContext) {
+		newer := createStatus(ctx, "newer")
+		older := createStatus(ctx, "older")
+		newer.Time, older.Time = 20, 10
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statusSvc.NewWriter(tx)
+			return errors.Join(w.Set(ctx, &newer), w.Set(ctx, &older))
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{
+				In: []status.Key{older.Key, newer.Key},
+			}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime, Descending: true},
+			Limit: new(uint32(1)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req))
+		Expect(first.Statuses).To(HaveExactElements(HaveField("Key", newer.Key)))
+		req.After = &apistatus.Cursor{
+			Key: newer.Key, Time: &first.Statuses[0].Time,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", older.Key)))
+	})
+
+	It("Should refuse to resume an order by time from a cursor with no time", func(
+		ctx SpecContext,
+	) {
+		Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime},
+			After: &apistatus.Cursor{Key: uuid.New().String()},
+		})).Error().To(MatchError(
+			"after.time: is required to resume an order by time: validation error",
+		))
+	})
 
 	It("Should return a path error under where for an invalid where", func(
 		ctx SpecContext,

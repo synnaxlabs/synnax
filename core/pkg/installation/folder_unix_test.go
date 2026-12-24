@@ -14,24 +14,14 @@ package installation_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-var _ = Describe("StateDir", func() {
-	It("Should name a folder on macOS only", func() {
-		want := ""
-		if runtime.GOOS == "darwin" {
-			want = "/Library/Application Support/synnax-core/state"
-		}
-		Expect(installation.StateDir()).To(Equal(want))
-	})
-})
 
 var _ = Describe("Access to the state folder", Serial, func() {
 	It("Should let every user read under the permission mask of the Core", func() {
@@ -47,5 +37,57 @@ var _ = Describe("Access to the state folder", Serial, func() {
 		}
 		Expect(mode(dir)).To(Equal(os.FileMode(0o755)))
 		Expect(mode(filepath.Join(dir, "hold.json"))).To(Equal(os.FileMode(0o644)))
+	})
+})
+
+var _ = Describe("A state folder with no space for a new file", Serial, func() {
+	var (
+		dir string
+		r   *installation.Reporter
+	)
+	cause := &installation.Cause{Variant: installation.DiskFullCause{
+		BaseCause: installation.BaseCause{Message: "no space left on device"},
+	}}
+	BeforeEach(func() {
+		if os.Geteuid() == 0 {
+			Skip("root can make a file in each folder")
+		}
+		dir = filepath.Join(GinkgoT().TempDir(), "state")
+		r = MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+			Dir:      dir,
+			Version:  "0.64.0",
+			Interval: time.Millisecond,
+		}))
+		Expect(os.Chmod(dir, 0o555)).To(Succeed())
+		DeferCleanup(os.Chmod, dir, os.FileMode(0o755))
+	})
+
+	It("Should still get the last state", func() {
+		r.Close(cause)
+		Expect(MustSucceed(installation.ReadState(dir)).Cause).To(Equal(cause))
+	})
+
+	It("Should keep the whole old state until then", func() {
+		r.Step(installation.StepDriver)
+		Consistently(func() (installation.Step, error) {
+			state, err := installation.ReadState(dir)
+			return state.Step, err
+		}).WithTimeout(100 * time.Millisecond).Should(Equal(installation.StepConfig))
+		r.Close(nil)
+		Expect(MustSucceed(installation.ReadState(dir)).Step).
+			To(Equal(installation.StepDriver))
+	})
+
+	It("Should let every user read a last state that is the first", func() {
+		Expect(os.Chmod(dir, 0o755)).To(Succeed())
+		path := filepath.Join(dir, "core.json")
+		Expect(os.Remove(path)).To(Succeed())
+		// A folder with the name of the temporary file stops only the new file.
+		Expect(os.MkdirAll(filepath.Join(path+".tmp", "keep"), 0o755)).To(Succeed())
+		mask := syscall.Umask(0o077)
+		DeferCleanup(func() { syscall.Umask(mask) })
+		r.Close(cause)
+		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).
+			To(Equal(os.FileMode(0o644)))
 	})
 })

@@ -808,6 +808,7 @@ var _ = Describe("References", Ordered, func() {
 			var cell table.ValueCellConfig
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
+			cell.Sparkline.Channels = []channel.Key{ch.Key()}
 			t := table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
@@ -833,6 +834,7 @@ var _ = Describe("References", Ordered, func() {
 			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(stored.Channel).To(Equal(ch.Key()))
+			Expect(stored.Sparkline.Channels).To(Equal([]channel.Key{ch.Key()}))
 		})
 	})
 

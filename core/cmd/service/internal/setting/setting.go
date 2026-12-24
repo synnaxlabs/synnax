@@ -12,6 +12,7 @@
 package setting
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -70,7 +71,7 @@ type Config struct {
 // Apply saves the change and restarts the Core with it. It changes nothing when the
 // Core cannot use the new value. When the Core does not start with the new value, Apply
 // puts the old file back, restarts the Core with that, and returns an error.
-func (c Change) Apply(cfg Config) error {
+func (c Change) Apply(ctx context.Context, cfg Config) error {
 	old, err := os.ReadFile(filepath.Clean(cfg.Path))
 	if err != nil {
 		return err
@@ -91,7 +92,7 @@ func (c Change) Apply(cfg Config) error {
 		)
 	}
 	l.Address.Port = &c.port
-	if err = l.CheckPort(); err != nil {
+	if err = l.CheckPort(ctx); err != nil {
 		return err
 	}
 	l.address.Value = net.HostPort(l.Address, 0)

@@ -23,9 +23,16 @@ const CrashLogFile = "crash.log"
 // maxCrashLogSize is the size at which a crash log starts again empty.
 const maxCrashLogSize = 10 << 20
 
-// OpenCrashLog makes a crash of this process append its text to the file at path. Only
-// the user of this process can read the file. The text also goes to standard error.
+// OpenCrashLog makes a crash of this process append its text to the file at path, which
+// it creates if it does not exist. The text also goes to standard error.
+//
+// On Unix, only the user of this process can read a new file. On Windows, its folder
+// sets who can read it, and OpenCrashLog replaces a file that an account other than
+// SYSTEM, the local Administrators group, and the user of this process owns.
 func OpenCrashLog(path string) (err error) {
+	if err = removeForeign(path); err != nil {
+		return err
+	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	info, err := os.Stat(path)
 	if errors.Skip(err, os.ErrNotExist) != nil {

@@ -61,7 +61,7 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 			"the Core service is not installed. Run `synnax service install`",
 		)
 	}
-	if err = CheckHold(); err != nil {
+	if err = launch.CheckStart(installation.StateDir(), core()); err != nil {
 		return err
 	}
 	// The save makes the file a file of the administrators, so another account must not
@@ -69,7 +69,7 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err = prepareConfig(w, ConfigPath()); err != nil {
 		return err
 	}
-	return change.Apply(setting.Config{
+	return change.Apply(ctx, setting.Config{
 		Path:    ConfigPath(),
 		Save:    saveConfig,
 		Restart: func() error { return restart(ctx, w) },
@@ -125,6 +125,10 @@ func hold() error {
 	}
 	return Stop()
 }
+
+// CheckHold returns an error while an administrator holds the Core, which must not
+// start then.
+func CheckHold() error { return launch.CheckHold(installation.StateDir(), core()) }
 
 // Lookup returns the Core service on this host, or false when none is installed.
 func Lookup() (Installation, bool, error) {

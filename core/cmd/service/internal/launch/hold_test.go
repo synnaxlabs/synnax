@@ -10,6 +10,8 @@
 package launch_test
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,9 +29,13 @@ type gate struct {
 	off   bool
 	// err is the error of each change.
 	err error
+	// offErr is the error of Off.
+	offErr error
 }
 
 var _ launch.Gate = (*gate)(nil)
+
+func (g *gate) Off() (bool, error) { return g.off, g.offErr }
 
 func (g *gate) StartType() (installation.StartType, error) {
 	if g.off {
@@ -50,6 +56,18 @@ func (g *gate) TurnOn(t installation.StartType) error {
 		g.off, g.start = false, t
 	}
 	return g.err
+}
+
+// recordGate is a gate whose start is off while the folder dir has the record of a
+// hold.
+type recordGate struct {
+	*gate
+	dir string
+}
+
+func (g recordGate) Off() (bool, error) {
+	held, err := installation.ReadHold(g.dir)
+	return held != nil, err
 }
 
 var _ = Describe("Hold", func() {
@@ -85,9 +103,29 @@ var _ = Describe("Hold", func() {
 			StartType: installation.StartTypeAutomatic,
 		}
 		Expect(installation.WriteHold(dir, held)).To(Succeed())
+		g.off = true
 		Expect(launch.Hold(dir, g)).To(Succeed())
 		Expect(g.off).To(BeTrue())
 		Expect(installation.ReadHold(dir)).To(HaveValue(Equal(held)))
+	})
+
+	It("Should replace the record of a hold that ended", func() {
+		Expect(installation.WriteHold(dir, installation.Hold{
+			User:      "Operator",
+			Created:   telem.TimeStamp(1),
+			StartType: installation.StartTypeAutomatic,
+		})).To(Succeed())
+		Expect(launch.Hold(dir, g)).To(Succeed())
+		held := MustSucceed(installation.ReadHold(dir))
+		Expect(held.Created).To(BeNumerically(">", telem.TimeStamp(1)))
+		Expect(held.StartType).To(Equal(installation.StartTypeDelayed))
+	})
+
+	It("Should change nothing when it cannot ask whether the start is off", func() {
+		g.offErr = errors.New("no answer")
+		Expect(launch.Hold(dir, g)).To(MatchError("no answer"))
+		Expect(g.off).To(BeFalse())
+		Expect(installation.ReadHold(dir)).To(BeNil())
 	})
 
 	It("Should record nothing when the start stays on", func() {
@@ -96,21 +134,69 @@ var _ = Describe("Hold", func() {
 		Expect(installation.ReadHold(dir)).To(BeNil())
 	})
 
-	Describe("CheckHold", func() {
-		It("Should return no error with no hold", func() {
-			Expect(launch.CheckHold(dir)).To(Succeed())
+	Describe("Held and CheckHold", func() {
+		held := installation.Hold{
+			User:      "Operator",
+			Created:   telem.TimeStamp(1),
+			StartType: installation.StartTypeAutomatic,
+		}
+
+		It("Should find no hold with no record", func() {
+			g.off = true
+			Expect(launch.Held(dir, g)).To(BeNil())
+			Expect(launch.CheckHold(dir, g)).To(Succeed())
 		})
 
 		It("Should name the administrator and the command that ends the hold", func() {
-			Expect(installation.WriteHold(dir, installation.Hold{
-				User:      "Operator",
-				Created:   telem.NewTimeStamp(time.Now()),
-				StartType: installation.StartTypeAutomatic,
-			})).To(Succeed())
-			Expect(launch.CheckHold(dir)).To(MatchError(And(
+			Expect(installation.WriteHold(dir, held)).To(Succeed())
+			g.off = true
+			Expect(launch.Held(dir, g)).To(HaveValue(Equal(held)))
+			Expect(launch.CheckHold(dir, g)).To(MatchError(And(
 				HavePrefix("Operator stopped the Core on "),
 				ContainSubstring("synnax service start"),
 			)))
+		})
+
+		It("Should ignore a record while the start is on", func() {
+			Expect(installation.WriteHold(dir, held)).To(Succeed())
+			Expect(launch.Held(dir, g)).To(BeNil())
+			Expect(launch.CheckHold(dir, g)).To(Succeed())
+		})
+
+		It("Should fail when it cannot ask whether the start is off", func() {
+			g.offErr = errors.New("no answer")
+			Expect(launch.Held(dir, g)).Error().To(MatchError("no answer"))
+			Expect(launch.CheckHold(dir, g)).To(MatchError("no answer"))
+		})
+	})
+
+	Describe("CheckStart", func() {
+		It("Should find nothing while the start is on", func() {
+			Expect(launch.CheckStart(dir, g)).To(Succeed())
+		})
+
+		It("Should return the error of a hold", func() {
+			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(HavePrefix("ana stopped the Core on ")))
+		})
+
+		It("Should say that another program disabled the service", func() {
+			g.off = true
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(HavePrefix("the Core service is disabled")))
+		})
+
+		It("Should fail when it cannot ask whether the start is off", func() {
+			g.offErr = errors.New("no answer")
+			Expect(launch.CheckStart(dir, g)).To(MatchError("no answer"))
+		})
+
+		It("Should fail when it cannot read the record of a hold", func() {
+			g.off = true
+			Expect(os.Mkdir(filepath.Join(dir, "hold.json"), 0o755)).To(Succeed())
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(ContainSubstring("hold.json")))
 		})
 	})
 })

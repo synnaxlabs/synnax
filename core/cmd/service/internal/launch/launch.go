@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -86,28 +88,36 @@ type Config struct {
 	Quiet time.Duration
 }
 
-const logHint = "Run `synnax service status` as an administrator for its last errors"
+// withHint returns an error with text and how to find out more. stateErr is the error
+// from the last read of the state, or nil.
+func withHint(text string, stateErr error) error {
+	text += ". Run `synnax service status` as an administrator for its last errors"
+	if stateErr != nil {
+		return errors.Wrap(stateErr, text)
+	}
+	return errors.New(text)
+}
 
 // Launch ends a hold, starts the service, and waits until the Core serves. It writes
 // each step of the start to w. When the Core stops first, Launch returns the cause.
 // When a hold is on and the user may not end it, it returns the error of CheckHold.
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
-	if err := endHold(cfg.Dir, cfg.Gate); err != nil {
-		held := CheckHold(cfg.Dir)
+	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {
+		held, heldErr := Held(cfg.Dir, cfg.Gate)
 		switch {
-		case held == nil:
+		case held == nil || heldErr != nil:
 			return err
 		case errors.Is(err, fs.ErrPermission):
-			return held
+			return holdError(*held)
 		default:
-			return errors.Wrap(err, held.Error())
+			return errors.Wrap(err, holdError(*held).Error())
 		}
 	}
 	return start(ctx, w, cfg)
 }
 
 // Restart stops the Core with stop, then starts it and waits until it serves, as Launch
-// does. While a hold is on, it changes nothing and returns the error of CheckHold.
+// does. While the start is off, it changes nothing and returns the error of CheckStart.
 //
 // A Restart that fails leaves no hold. When stop fails, Restart does not start the
 // Core. When the start fails, the Core is stopped and any user can start it.
@@ -117,14 +127,14 @@ func Restart(
 	stop func() error,
 	cfg Config,
 ) error {
-	if err := CheckHold(cfg.Dir); err != nil {
+	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
 	if err := stop(); err != nil {
 		return errors.Wrap(err, "the Core did not stop, so it did not start again")
 	}
 	// Another administrator can put a hold on the Core during the stop.
-	if err := CheckHold(cfg.Dir); err != nil {
+	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
 	return start(ctx, w, cfg)
@@ -143,10 +153,9 @@ func start(ctx context.Context, w io.Writer, cfg Config) error {
 	ticker := time.NewTicker(cfg.Interval)
 	defer ticker.Stop()
 	for {
-		state, err := stateSince(cfg.Dir, began)
-		if err != nil {
-			return err
-		}
+		// Another version can have written a state that this one cannot read, so an
+		// error counts as no state until the Core that starts writes its own.
+		state, stateErr := stateSince(cfg.Dir, began)
 		progress, err := cfg.Look(state)
 		if err != nil {
 			return err
@@ -161,10 +170,12 @@ func start(ctx context.Context, w io.Writer, cfg Config) error {
 			moved = time.Now()
 		}
 		if time.Since(moved) > cfg.Quiet {
-			return errors.Newf(
-				"the start of the Core shows no progress for %s. %s",
-				cfg.Quiet,
-				logHint,
+			return withHint(
+				fmt.Sprintf(
+					"the start of the Core shows no progress for %s",
+					cfg.Quiet,
+				),
+				stateErr,
 			)
 		}
 		if state != nil && state.Step != step {
@@ -202,11 +213,23 @@ func stateSince(dir string, began telem.TimeStamp) (*installation.State, error) 
 // again, because the Core can write its last state after a look.
 func stopError(dir string, began telem.TimeStamp) error {
 	state, err := stateSince(dir, began)
-	if err != nil {
-		return err
-	}
 	if state != nil && state.Phase == installation.PhaseFailed && state.Cause != nil {
-		return errors.Newf("the Core did not start: %s", state.Cause.Base().Message)
+		return errors.Newf(
+			"the Core did not start: %s",
+			Printable(state.Cause.Base().Message),
+		)
 	}
-	return errors.Newf("the Core stopped before it was ready. %s", logHint)
+	return withHint("the Core stopped before it was ready", err)
+}
+
+// Printable returns text with a space in place of each control character. A client or
+// another program can choose a part of what the Core reports, and must not control the
+// terminal of the person who reads it.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }

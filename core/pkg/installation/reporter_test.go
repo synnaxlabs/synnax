@@ -67,12 +67,18 @@ var _ = Describe("Reporter", func() {
 		Expect(state).ToNot(BeNil())
 		return *state
 	}
-	step := func() (installation.Step, error) {
+	// current is for Eventually, because on Windows a read can fail while the Reporter
+	// replaces the file.
+	current := func() (installation.State, error) {
 		state, err := installation.ReadState(dir)
 		if err != nil || state == nil {
-			return "", err
+			return installation.State{}, err
 		}
-		return state.Step, nil
+		return *state, nil
+	}
+	step := func() (installation.Step, error) {
+		state, err := current()
+		return state.Step, err
 	}
 
 	Describe("OpenReporter", func() {
@@ -147,7 +153,11 @@ var _ = Describe("Reporter", func() {
 
 	It("Should write each phase of a Core that serves", func() {
 		r := open()
-		addresses := []installation.Address{{Host: "localhost:9090", Secure: true}}
+		addresses := []installation.Address{{
+			Host:   "localhost",
+			Port:   9090,
+			Secure: true,
+		}}
 		activities := []installation.Activity{
 			{Variant: installation.TaskActivity{
 				BaseActivity: installation.BaseActivity{
@@ -166,14 +176,12 @@ var _ = Describe("Reporter", func() {
 		r.Running(addresses)
 		r.Activities(activities)
 		clock.Advance(time.Second)
-		Eventually(func() installation.Phase { return read().Phase }).
-			Should(Equal(installation.PhaseRunning))
+		Eventually(current).Should(HaveField("Phase", installation.PhaseRunning))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
 		clock.Advance(time.Second)
-		Eventually(func() installation.Phase { return read().Phase }).
-			Should(Equal(installation.PhaseStopping))
+		Eventually(current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Addresses).To(BeEmpty())
@@ -189,6 +197,25 @@ var _ = Describe("Reporter", func() {
 		clock.Advance(time.Second)
 		Eventually(step).Should(Equal(installation.StepServices))
 		Expect(clock.Pending()).To(BeZero())
+	})
+
+	It("Should write a list of activities only when it changed", func() {
+		r := open()
+		activities := func(name string) []installation.Activity {
+			return []installation.Activity{{Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: name},
+			}}}
+		}
+		r.Activities(nil)
+		Expect(clock.Pending()).To(BeZero())
+		r.Activities(activities("Notebook"))
+		Expect(clock.Pending()).To(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("Activities", activities("Notebook")))
+		r.Activities(activities("Notebook"))
+		Expect(clock.Pending()).To(BeZero())
+		r.Activities(activities("Script"))
+		Expect(clock.Pending()).To(Equal(1))
 	})
 
 	Describe("Close", func() {

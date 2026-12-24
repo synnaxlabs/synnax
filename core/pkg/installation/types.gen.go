@@ -429,8 +429,8 @@ type ActivityVariant interface {
 // TaskActivity is a running task.
 type TaskActivity struct {
 	BaseActivity
-	// AutoStart is whether the task starts again by itself when its Driver starts. A
-	// type with no such setting, such as a scan, always does.
+	// AutoStart is whether the task starts again by itself when its Driver starts. It
+	// is false when the config of the task has no such setting.
 	AutoStart bool `json:"auto_start" msgpack:"auto_start"`
 }
 
@@ -562,8 +562,10 @@ func (u *Activity) SetBase(base BaseActivity) {
 
 // Address is one address that the Core serves.
 type Address struct {
-	// Host is the host and port that the Core listens on.
+	// Host is the host that the Core listens on.
 	Host string `json:"host" msgpack:"host"`
+	// Port is the port that the Core listens on.
+	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
 	Secure bool `json:"secure" msgpack:"secure"`
 }
