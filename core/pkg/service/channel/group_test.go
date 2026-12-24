@@ -77,11 +77,11 @@ var _ = Describe("Group", Ordered, func() {
 	) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			RawKey: channel.FreeKey,
-			Group:       grp,
+			Name:     name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+			Group:    grp,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)

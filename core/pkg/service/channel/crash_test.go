@@ -61,6 +61,7 @@ type crashEngine struct {
 	store   kv.DB
 	cesium  *cesium.DB
 	svc     *channel.Service
+	holders *gorp.Table[string, *restrictingHolder]
 	closers []func() error
 	clock   channel.Channel
 	// broken is the first invariant that Recovered found broken, for Audit.
@@ -227,7 +228,7 @@ func openEngineHeld(
 	if err := e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
-	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT, IsIndex: true}
+	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT}
 	err = e.svc.NewRetrieve().
 		Where(channel.MatchNames(e.clock.Name)).
 		Entry(&e.clock).
@@ -396,6 +397,10 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	e.closers = append(e.closers, e.svc.Close, goRun(ctx, e.svc.Run))
+	if e.holders, err = openRestricting(ctx, e.db); err != nil {
+		return err
+	}
+	e.closers = append(e.closers, e.holders.Close)
 	return nil
 }
 
@@ -407,11 +412,7 @@ func (e *crashEngine) create(ctx context.Context, ch *channel.Channel) error {
 
 // samples returns a channel named name for the samples of the clock.
 func (e *crashEngine) samples(name string) channel.Channel {
-	return channel.Channel{
-		Name:       name,
-		DataType:   telem.Uint8T,
-		LocalIndex: e.clock.LocalKey,
-	}
+	return channel.Channel{Name: name, DataType: telem.Uint8T}
 }
 
 // stamps returns the timestamps of the record id with n payload bytes: one for each
@@ -690,7 +691,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 			To(BeEmpty())
 	},
 	Entry("plain", false, asEngine),
-	Entry("plain, with a refused delete of the index", false, withRefusedDelete),
+	Entry("plain, with a refused delete of the clock", false, withRefusedDelete),
 	Entry("with durable Cesium directories", true, asEngine),
 )
 
@@ -699,7 +700,7 @@ func asEngine(e *crashEngine) crash.Engine { return e }
 func withRefusedDelete(e *crashEngine) crash.Engine { return refusedDelete{e} }
 
 // refusedDelete is a crashEngine whose every commit then runs a transaction that
-// creates the channel x<k> and tries to delete the clock, which d<k> uses as its index.
+// creates the channel x<k> and tries to delete the clock, which another record holds.
 // The delete is refused, and the transaction commits the create.
 type refusedDelete struct{ *crashEngine }
 
@@ -714,6 +715,11 @@ func (e refusedDelete) Commit(
 	}
 	other := e.samples("x" + strconv.FormatUint(r.ID, 10))
 	return got, e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := e.holders.NewCreate().
+			Entry(&restrictingHolder{Key: "h", Channel: e.clock.Key()}).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
 		w := e.svc.NewWriter(tx)
 		var restricted gorp.RestrictError
 		if err := w.Delete(ctx, e.clock.Key(), false); !errors.As(err, &restricted) {

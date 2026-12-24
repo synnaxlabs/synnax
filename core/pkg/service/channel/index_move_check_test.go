@@ -51,11 +51,11 @@ var _ = Describe(
 		) channel.Channel {
 			GinkgoHelper()
 			calc := channel.Channel{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				RawKey: channel.FreeKey,
-				Group:       g,
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				Group:    g,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &calc)
@@ -67,12 +67,11 @@ var _ = Describe(
 		orphan := func(ctx context.Context, name string, g *group.Key) {
 			GinkgoHelper()
 			idx := channel.Channel{
-				Name:        name + "_time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Virtual:     true,
-				RawKey: channel.FreeKey,
-				Group:       g,
+				Name:     name + "_time",
+				DataType: telem.TimestampT,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				Group:    g,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &idx)

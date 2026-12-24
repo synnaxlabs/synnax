@@ -53,12 +53,12 @@ var _ = Describe("Service", func() {
 				countSvc := openService(ctx, node)
 				base := countSvc.CountLimited()
 				first := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
 				second := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
 				virtual := channel.Channel{
 					Name:     UniqueChannelName(),
@@ -66,8 +66,8 @@ var _ = Describe("Service", func() {
 					Virtual:  true,
 				}
 				builtin := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					w := countSvc.NewWriter(tx)
@@ -109,8 +109,8 @@ var _ = Describe("Service", func() {
 			)
 			defer disconnect()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
@@ -130,8 +130,8 @@ var _ = Describe("Service", func() {
 				}),
 			)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)

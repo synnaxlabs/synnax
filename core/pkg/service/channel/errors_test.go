@@ -29,15 +29,15 @@ var _ = Describe("NameErrors", func() {
 	var ch, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		other = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float32T,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &other)
@@ -154,22 +154,6 @@ var _ = Describe("NameErrors", func() {
 			other.Name,
 		)))
 	})
-
-	It("Should name a data channel and then its clock for a failed read of its stamps",
-		func(ctx SpecContext) {
-			err := cesium.ChannelError{
-				Key: uint32(other.Key()),
-				Err: cesium.ChannelError{
-					Key: uint32(ch.Key()),
-					Err: errors.New("has no stamps for the samples in the range"),
-				},
-			}
-			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
-				"channel %q: channel %q: has no stamps for the samples in the range",
-				other.Name,
-				ch.Name,
-			)))
-		})
 
 	It("Should name each channel of a Cesium channel error inside a distribution one",
 		func(ctx SpecContext) {

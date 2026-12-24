@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Built-in channels", func() {
@@ -192,16 +192,16 @@ var _ = Describe("Built-in channels", func() {
 		fresh := testutil.NewNode(ctx)
 		name := UniqueChannelName()
 		other := channel.Channel{
-			Name:        name,
-			RawKey: distchannel.NewKey(node.KeyFree, 7),
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		held := channel.Channel{
-			Name:        name,
-			RawKey: distchannel.NewKey(node.KeyFree, 8),
-			DataType:    telem.JSONT,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 8),
+			DataType: telem.JSONT,
+			Virtual:  true,
 		}
 		createStored(ctx, fresh.DB, other, held)
 		freshSvc := openService(ctx, fresh)

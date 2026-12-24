@@ -51,7 +51,6 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 			ix := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			data := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -62,7 +61,6 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 				if err := w.Create(ctx, &ix); err != nil {
 					return err
 				}
-				data.LocalIndex = ix.LocalKey
 				return w.Create(ctx, &data)
 			})).To(Succeed())
 			d := uint32(data.Key())
@@ -94,10 +92,9 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 				telem.TimeRange{},
 			))).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 			record := channel.Channel{
-				Name:        channeltestutil.UniqueChannelName(),
-				RawKey: distchannel.NewKey(clock.Lease(), clock.LocalKey()),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
+				Name:     channeltestutil.UniqueChannelName(),
+				RawKey:   clock,
+				DataType: telem.TimestampT,
 			}
 			Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 				Entry(&record).

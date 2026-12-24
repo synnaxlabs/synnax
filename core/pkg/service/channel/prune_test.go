@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,7 +25,6 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Untyped channel deletion", func() {
@@ -36,9 +36,9 @@ var _ = Describe("Untyped channel deletion", func() {
 			StartRun(db.Run)
 			free := func(name string, local channel.LocalKey) channel.Channel {
 				return channel.Channel{
-					Name:        name,
-					RawKey: distchannel.NewKey(node.KeyFree, local),
-					Virtual:     true,
+					Name:    name,
+					RawKey:  distchannel.NewKey(node.KeyFree, local),
+					Virtual: true,
 				}
 			}
 			unreferenced := free("unreferenced", 7101)
@@ -46,11 +46,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			typed.DataType = telem.Float64T
 			calculated := free("calculated", 7103)
 			restricted := free("restricted", 7104)
-			restricted.IsIndex = true
-			holder := free("holder", 7105)
-			holder.DataType = telem.Float64T
-			holder.LocalIndex = restricted.LocalKey
-			createStored(ctx, db, unreferenced, typed, calculated, restricted, holder)
+			createStored(ctx, db, unreferenced, typed, calculated, restricted)
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
@@ -90,6 +86,7 @@ var _ = Describe("Untyped channel deletion", func() {
 					Entry(&taggedHolder{Key: "calculation", Channel: calculated.Key()}).
 					Exec(ctx, tx)
 			})).To(Succeed())
+			restrict(ctx, db, restricted.Key())
 			ins := alamos.New("test", alamos.WithLogger(logger))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.UntypedDeleteMigration().Run(ctx, tx, ins)
@@ -101,7 +98,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			).To(Succeed())
 			keys := channel.KeysFromChannels(stored)
 			Expect(keys).To(ContainElements(
-				typed.Key(), calculated.Key(), restricted.Key(), holder.Key(),
+				typed.Key(), calculated.Key(), restricted.Key(),
 			))
 			Expect(keys).NotTo(ContainElement(unreferenced.Key()))
 			deleted := logs.FilterMessage("deleted a channel with no data type").All()
@@ -113,7 +110,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			Expect(kept).To(HaveLen(1))
 			Expect(kept[0].ContextMap()).To(HaveKeyWithValue("name", "restricted"))
 			Expect(kept[0].ContextMap()).To(HaveKeyWithValue(
-				"holder", "channel "+holder.Key().String(),
+				"holder", "restricting_holder h",
 			))
 		},
 	)

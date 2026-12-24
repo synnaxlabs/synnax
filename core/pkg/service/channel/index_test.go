@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -24,30 +25,25 @@ var _ = Describe("Index facts", func() {
 	var (
 		db    *gorp.DB
 		index = channel.Channel{
-			RawKey: distchannel.NewKey(1, 1),
-			LocalIndex:  1,
-			Name:        "daq_time",
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
+			RawKey:   distchannel.NewKey(1, 1),
+			Name:     "daq_time",
+			DataType: telem.TimestampT,
 		}
 		data = channel.Channel{
-			RawKey: distchannel.NewKey(1, 2),
-			LocalIndex:  1,
-			Name:        "ai_0",
-			DataType:    telem.Float64T,
+			RawKey:   distchannel.NewKey(1, 2),
+			Name:     "ai_0",
+			DataType: telem.Float64T,
 		}
-		// A v0.62 Core stored the index of some virtual index channels as 0.
 		virtual = channel.Channel{
-			RawKey: distchannel.NewKey(1, 3),
-			Name:        "calc_time",
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
+			RawKey:   distchannel.NewKey(1, 3),
+			Name:     "calc_time",
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}
 		plain = channel.Channel{
-			RawKey: distchannel.NewKey(1, 4),
-			Name:        "ai_1",
-			DataType:    telem.Float64T,
+			RawKey:   distchannel.NewKey(1, 4),
+			Name:     "ai_1",
+			DataType: telem.Float64T,
 		}
 	)
 	facts := map[channel.Key]channel.IndexFact{
@@ -71,6 +67,11 @@ var _ = Describe("Index facts", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 			Set(ctx, &index, &data, &virtual, &plain)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			channeltestutil.StageIndexFacts(ctx, tx, virtual.Key())
+			return nil
+		})).To(Succeed())
 	})
 
 	Describe("IndexFacts", func() {
@@ -79,10 +80,7 @@ var _ = Describe("Index facts", func() {
 		})
 		It("Should read the writes of its transaction", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				moved := plain
-				moved.LocalIndex = index.LocalKey
-				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-					Set(ctx, &moved)).To(Succeed())
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), plain.Key())
 				Expect(MustSucceed(channel.IndexFacts(ctx, tx))[plain.Key()].Index).
 					To(Equal(index.Key()))
 				return nil

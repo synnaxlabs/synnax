@@ -89,7 +89,6 @@ var _ = Describe("The end of a clock", func() {
 		ix := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		data := []channel.Channel{
 			{Name: channeltestutil.UniqueChannelName(), DataType: telem.Float64T},
@@ -101,7 +100,6 @@ var _ = Describe("The end of a clock", func() {
 				return err
 			}
 			for i := range data {
-				data[i].LocalIndex = ix.LocalKey
 				if err := w.Create(ctx, &data[i]); err != nil {
 					return err
 				}
@@ -315,10 +313,9 @@ var _ = Describe("The end of a clock", func() {
 			deleteChannels(ctx, svc, a)
 			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
 			createStored(ctx, node.DB, channel.Channel{
-				Name:        channeltestutil.UniqueChannelName(),
-				RawKey: distchannel.NewKey(clock.Lease(), clock.LocalKey()),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
+				Name:     channeltestutil.UniqueChannelName(),
+				RawKey:   clock,
+				DataType: telem.TimestampT,
 			})
 			corruptChannel(ctx, node.DB, clock)
 			deleteChannels(ctx, svc, b)

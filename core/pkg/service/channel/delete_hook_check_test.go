@@ -104,19 +104,11 @@ var _ = Describe("Delete hook", func() {
 		idx := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
-		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Int64T,
-			LocalIndex: idx.LocalKey,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
+		restricted := restrict(ctx, node.DB, idx.Key())
 		key, stamps := cesium.ChannelKey(idx.Key()), telem.NewSeriesSecondsTSV(1, 2)
 		Expect(commitFrame(
 			ctx,
@@ -126,13 +118,8 @@ var _ = Describe("Delete hook", func() {
 			telem.UnaryFrame(key, stamps),
 		)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).To(MatchError(
-				gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", idx.Key()),
-					Holder:    gorp.NewTarget("channel", data.Key()),
-					Reference: "index",
-				},
-			))
+			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).
+				To(MatchError(restricted))
 			return nil
 		})).To(Succeed())
 		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))

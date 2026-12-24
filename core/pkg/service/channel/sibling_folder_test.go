@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -23,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, func() {
@@ -246,10 +246,10 @@ var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
 		})).To(Succeed())
 		stored := channel.Channel{
-			Name:        "pt_dup",
-			RawKey: distchannel.NewKey(node.KeyFree, 7),
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_dup",
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		createStored(ctx, fresh.DB, stored)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
