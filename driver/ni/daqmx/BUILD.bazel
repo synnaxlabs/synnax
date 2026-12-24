@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -27,6 +28,7 @@ cc_library(
         "//driver/ni/daqmx:nidaqmx_official",
         "//driver/ni/errors",
         "//x/cpp/lib",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -66,6 +68,49 @@ cc_test(
     srcs = ["sugared_test.cpp"],
     deps = [
         ":mock",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "libfake_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_binary(
+    name = "libold_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    # Leaves out a function that every task calls.
+    local_defines = ["OLD_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
+    name = "prod_test",
+    srcs = ["prod_test.cpp"],
+    data = [
+        ":libfake_nidaqmx.so",
+        ":libold_nidaqmx.so",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":daqmx",
+        "//x/cpp/lib",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

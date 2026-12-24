@@ -48,6 +48,46 @@ int LJM_WriteLibraryConfigS(const char *, double) {
     return 0;
 }
 
+int LJM_ReadLibraryConfigS(const char *, double *value) {
+    *value = driver::labjack::device::READ_VALUE;
+    return 0;
+}
+
+int LJM_eWriteAddress(int, int, int, double) {
+    return 0;
+}
+
+int LJM_eWriteAddresses(int, int, const int *, const int *, const double *, int *) {
+    return 0;
+}
+
+int LJM_eWriteName(int, const char *, double) {
+    return 0;
+}
+
+int LJM_eWriteNames(int, int, const char **, const double *, int *) {
+    return 0;
+}
+
+int LJM_NamesToAddresses(int, const char **, int *, int *) {
+    return 0;
+}
+
+int LJM_eReadNames(int, int, const char **, double *, int *) {
+    return 0;
+}
+
+int LJM_ListAll(int, int, int *num_found, int *, int *, int *, int *) {
+    *num_found = 0;
+    return 0;
+}
+
+#ifndef OLD_LIBRARY
+int LJM_TCVoltsToTemp(int, double, double, double *) {
+    return 0;
+}
+#endif
+
 int LJM_eStreamRead(const int handle, double *data, int *, int *) {
     if (handle == driver::labjack::device::LATE_SCANS_HANDLE &&
         late_scans_reads++ < driver::labjack::device::LATE_SCANS_EMPTY_READS)

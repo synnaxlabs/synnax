@@ -51,6 +51,15 @@ inline x::errors::Error missing_lib(const LibraryInfo &lib) {
     return x::errors::Error(x::lib::LOAD_ERROR, message);
 }
 
+/// @brief returns the error for a vendor library that lacks a function that the Driver
+/// needs.
+inline x::errors::Error old_lib(const LibraryInfo &lib, const std::string &function) {
+    std::string message = lib.name + " library is too old: it has no function " +
+                          function + ". Install a newer version: " + lib.url + ".";
+    if (!lib.lazy) message += " Restart Driver after installation.";
+    return x::errors::Error(x::lib::LOAD_ERROR, message);
+}
+
 /// @brief wraps an error with channel name and hardware location context for easier
 /// debugging. The hardware location is integration-specific (e.g., node_id for OPC UA,
 /// port for LabJack, physical_channel for NI, address for Modbus).

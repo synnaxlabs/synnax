@@ -9,8 +9,9 @@
 
 /// std. lib.
 #include <cstdarg>
-#include <cstdio>
-#include <cstring>
+#include <memory>
+#include <string>
+#include <utility>
 
 #include "driver/errors/errors.h"
 #include "driver/ni/syscfg/nisyscfg.h"
@@ -27,61 +28,39 @@ namespace driver::ni::syscfg {
 const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
 
 std::pair<std::shared_ptr<API>, x::errors::Error> ProdAPI::load() {
-    auto lib = std::make_unique<x::lib::Shared>(LIB_NAME);
+    return load(LIB_NAME);
+}
+
+std::pair<std::shared_ptr<API>, x::errors::Error>
+ProdAPI::load(const std::string &library) {
+    auto lib = std::make_unique<x::lib::Shared>(library);
     if (!lib->load()) return {nullptr, LOAD_ERROR};
-    return {std::make_shared<ProdAPI>(lib), x::errors::NIL};
+    FunctionPointers f{};
+    std::string missing;
+    const auto require = [&](auto &fn, const char *name) {
+        if (!x::lib::resolve(*lib, fn, name) && missing.empty()) missing = name;
+    };
+    require(f.InitializeSession, "NISysCfgInitializeSession");
+    require(f.CreateFilter, "NISysCfgCreateFilter");
+    require(f.SetFilterPropertyV, "NISysCfgSetFilterPropertyV");
+    require(f.CloseHandle, "NISysCfgCloseHandle");
+    require(f.FindHardware, "NISysCfgFindHardware");
+    require(f.NextResource, "NISysCfgNextResource");
+    require(f.NextExpertInfo, "NISysCfgNextExpertInfo");
+    require(f.GetResourceProperty, "NISysCfgGetResourceProperty");
+    require(f.GetResourceIndexedProperty, "NISysCfgGetResourceIndexedProperty");
+    if (!missing.empty()) return {nullptr, errors::old_lib(LIBRARY_INFO, missing)};
+    // These only describe a failure, so a library that lacks them still loads.
+    x::lib::resolve(*lib, f.GetStatusDescriptionW, "NISysCfgGetStatusDescriptionW");
+    x::lib::resolve(*lib, f.FreeDetailedStringW, "NISysCfgFreeDetailedStringW");
+    return {std::shared_ptr<API>(new ProdAPI(std::move(lib), f)), x::errors::NIL};
 }
 
-ProdAPI::ProdAPI(std::unique_ptr<x::lib::Shared> &lib_): lib(std::move(lib_)) {
-    memset(&function_pointers, 0, sizeof(function_pointers));
-    function_pointers.InitializeSession = reinterpret_cast<InitializeSessionPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgInitializeSession"))
-    );
-
-    function_pointers.CreateFilter = reinterpret_cast<CreateFilterPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgCreateFilter"))
-    );
-
-    function_pointers.SetFilterPropertyV = reinterpret_cast<SetFilterPropertyVPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgSetFilterPropertyV"))
-    );
-
-    function_pointers.CloseHandle = reinterpret_cast<CloseHandlePtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgCloseHandle"))
-    );
-
-    function_pointers.FindHardware = reinterpret_cast<FindHardwarePtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgFindHardware"))
-    );
-
-    function_pointers.NextResource = reinterpret_cast<NextResourcePtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgNextResource"))
-    );
-
-    function_pointers.NextExpertInfo = reinterpret_cast<NextExpertInfoPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgNextExpertInfo"))
-    );
-
-    function_pointers.GetResourceProperty = reinterpret_cast<GetResourcePropertyPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgGetResourceProperty"))
-    );
-
-    function_pointers
-        .GetResourceIndexedProperty = reinterpret_cast<GetResourceIndexedPropertyPtr>(
-        const_cast<void *>(
-            this->lib->get_func_ptr("NISysCfgGetResourceIndexedProperty")
-        )
-    );
-
-    function_pointers
-        .GetStatusDescriptionW = reinterpret_cast<GetStatusDescriptionWPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgGetStatusDescriptionW"))
-    );
-
-    function_pointers.FreeDetailedStringW = reinterpret_cast<FreeDetailedStringWPtr>(
-        const_cast<void *>(this->lib->get_func_ptr("NISysCfgFreeDetailedStringW"))
-    );
-}
+ProdAPI::ProdAPI(
+    std::unique_ptr<x::lib::Shared> lib,
+    const FunctionPointers &function_pointers
+):
+    lib(std::move(lib)), function_pointers(function_pointers) {}
 
 NISYSCFGCFUNC ProdAPI::InitializeSession(
     const char *targetName,
@@ -204,11 +183,15 @@ NISysCfgStatus ProdAPI::GetStatusDescriptionW(
     NISysCfgStatus status,
     wchar_t **detailedDescription
 ) {
+    if (function_pointers.GetStatusDescriptionW == nullptr)
+        return NISysCfg_NotImplemented;
     return function_pointers
         .GetStatusDescriptionW(sessionHandle, status, detailedDescription);
 }
 
 NISYSCFGCFUNC ProdAPI::FreeDetailedStringW(wchar_t str[]) {
+    if (function_pointers.FreeDetailedStringW == nullptr)
+        return NISysCfg_NotImplemented;
     return function_pointers.FreeDetailedStringW(str);
 }
 }

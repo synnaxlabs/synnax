@@ -29,11 +29,17 @@ const int WORKING_HANDLE = 0;
 
 /// @brief returns the LJM API over the fake library.
 std::shared_ptr<ljm::API> open_fake_api() {
-    auto lib = std::make_unique<x::lib::Shared>(
-        "./driver/labjack/device/libfake_ljm.so"
-    );
-    EXPECT_TRUE(lib->load());
-    return std::make_shared<ljm::API>(std::move(lib));
+    auto [api, err] = ljm::API::load("./driver/labjack/device/libfake_ljm.so");
+    EXPECT_NIL(err);
+    return api;
+}
+
+/// @brief it should refuse a library that lacks a function, and name the function.
+TEST(LJMAPITest, testRefusesOldLibrary) {
+    const auto [api, err] = ljm::API::load("./driver/labjack/device/libold_ljm.so");
+    ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
+    EXPECT_THAT(err.data(), ::testing::HasSubstr("LJM_TCVoltsToTemp"));
+    EXPECT_EQ(api, nullptr);
 }
 
 /// @brief starts a stream on the device.

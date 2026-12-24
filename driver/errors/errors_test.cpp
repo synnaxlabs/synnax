@@ -79,6 +79,23 @@ TEST(ErrorsTest, RestartOnlyForEagerLibrary) {
     );
 }
 
+/// @brief it should name the missing function, and ask for a Driver restart only for a
+/// library that does not load on use.
+TEST(ErrorsTest, OldLibraryNamesFunction) {
+    LibraryInfo lib = {.name = "Test", .url = "https://example.com", .lazy = true};
+    const auto err = old_lib(lib, "Test_Open");
+    ASSERT_MATCHES(err, x::lib::LOAD_ERROR);
+    const std::string message = "Test library is too old: it has no function "
+                                "Test_Open. Install a newer version: "
+                                "https://example.com.";
+    EXPECT_EQ(err.data(), message);
+    lib.lazy = false;
+    EXPECT_EQ(
+        old_lib(lib, "Test_Open").data(),
+        message + " Restart Driver after installation."
+    );
+}
+
 /// @brief it should wrap error with channel name and hardware location.
 TEST(ErrorsTest, WrapChannelError) {
     auto base_err = x::errors::Error(CRITICAL_HARDWARE_ERROR, "some hardware error");

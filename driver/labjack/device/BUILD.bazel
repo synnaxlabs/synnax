@@ -80,13 +80,32 @@ cc_binary(
     }),
 )
 
+cc_binary(
+    name = "libold_ljm.so",
+    testonly = True,
+    srcs = [
+        "fake_ljm.cpp",
+        "fake_ljm.h",
+    ],
+    linkshared = True,
+    # Leaves out a function, as an old LJM does.
+    local_defines = ["OLD_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 cc_test(
     name = "ljm_device_test",
     srcs = [
         "fake_ljm.h",
         "ljm_device_test.cpp",
     ],
-    data = [":libfake_ljm.so"],
+    data = [
+        ":libfake_ljm.so",
+        ":libold_ljm.so",
+    ],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
