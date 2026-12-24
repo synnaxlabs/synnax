@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
@@ -74,6 +75,8 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
+				GoBack: findGoBack,
+				Resume: func(context.Context) error { return core().RequestResume() },
 			})
 		},
 	}, &cobra.Command{
@@ -108,6 +111,22 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 		},
 	})
 }
+
+// findGoBack returns how an undo of the last update of data can put back its Core.
+// macOS
+// had no Core service before the management tool, so an undo never removes the tool.
+func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
+	return goback.Find(
+		ctx,
+		Installation{Binary: core().Binary()}.Old(),
+		data,
+		func(string) bool { return false },
+	)
+}
+
+// trustEnvironment does nothing, because launchd sets the environment of the control
+// job.
+func trustEnvironment() error { return nil }
 
 // requireAdministrator returns an error for a user other than root, who cannot change a
 // job of launchd.
@@ -152,7 +171,13 @@ func uninstall(ctx context.Context, _ io.Writer) error {
 	if err := core().Uninstall(); err != nil {
 		return err
 	}
-	return tool().Remove(ctx)
+	// The binary is gone, so no undo can put the old one back.
+	inst := Installation{Binary: core().Binary()}
+	err := errors.Combine(
+		inst.ForgetUpdate(StateDir()),
+		errors.Skip(os.Remove(inst.Old()), os.ErrNotExist),
+	)
+	return errors.Combine(tool().Remove(ctx), err)
 }
 
 // Start starts the Core service. It returns at the launch, before the Core serves. For

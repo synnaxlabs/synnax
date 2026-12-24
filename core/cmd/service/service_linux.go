@@ -236,6 +236,25 @@ func Start() error {
 // systemd cannot tell.
 func startAndWait(context.Context, io.Writer) error { return Start() }
 
+// Launch starts the Core service after a change of it. It does not wait until the Core
+// serves, because systemd cannot tell.
+func Launch(context.Context, io.Writer) error { return Start() }
+
+// StateDir returns an empty path, because the Core service of Linux has no state
+// folder.
+func StateDir() string { return "" }
+
+// AnswerTool makes execute the work of c. Linux has no management tool, so tool is
+// always nil.
+func AnswerTool(
+	c *cobra.Command,
+	execute func(c *cobra.Command, args []string, tool io.Reader) error,
+) {
+	c.RunE = func(c *cobra.Command, args []string) error {
+		return execute(c, args, nil)
+	}
+}
+
 // restart stops the Core service, waits until the Core exits, and starts it. It does
 // not wait until the Core serves, because systemd cannot tell.
 func restart(context.Context, io.Writer) error {

@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,20 +53,24 @@ var _ = Describe("Handler", func() {
 		DeferCleanup(viper.Reset)
 		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
-		handler = scm.Handler{
+		handler = scm.Handler{Session: session.Config{
 			Ready: func(context.Context) error {
 				calls++
 				return errors.New("no rights")
 			},
-			ConfigPath: filepath.Join(dir, "config.yaml"),
-			StateDir:   filepath.Join(dir, "state"),
-		}
+			GoBack: func(context.Context, string) (*installation.GoBack, error) {
+				return nil, nil
+			},
+			Resume:   func(context.Context) error { return nil },
+			Path:     filepath.Join(dir, "config.yaml"),
+			StateDir: filepath.Join(dir, "state"),
+		}}
 		requests = make(chan svc.ChangeRequest)
 		changes = make(chan svc.Status, 100)
 	})
 	execute := func(config string) <-chan result {
 		GinkgoHelper()
-		Expect(os.WriteFile(handler.ConfigPath, []byte(config), 0o600)).To(Succeed())
+		Expect(os.WriteFile(handler.Session.Path, []byte(config), 0o600)).To(Succeed())
 		results := make(chan result, 1)
 		go func() {
 			specific, code := handler.Execute(nil, requests, changes)
@@ -93,21 +98,21 @@ var _ = Describe("Handler", func() {
 		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
 		Expect(calls).To(Equal(1))
 		Expect(states()).To(Equal([]svc.State{svc.StopPending}))
-		Expect(MustSucceed(installation.ReadState(handler.StateDir)).Phase).
+		Expect(MustSucceed(installation.ReadState(handler.Session.StateDir)).Phase).
 			To(Equal(installation.PhaseStopped))
 	})
 
 	It(
 		"Should return the code of an error, so that Windows starts the Core again",
 		func() {
-			dir := filepath.Join(filepath.Dir(handler.ConfigPath), "file")
+			dir := filepath.Join(filepath.Dir(handler.Session.Path), "file")
 			Expect(os.WriteFile(dir, nil, 0o600)).To(Succeed())
 			config := "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
 				"password: test-password\ndata: '" + filepath.Join(dir, "data") + "'\n"
 			Eventually(execute(config)).WithTimeout(time.Minute).
 				Should(Receive(Equal(result{specific: true, code: exit.Failure})))
 			Expect(states()).To(Equal([]svc.State{svc.StartPending}))
-			Expect(MustSucceed(installation.ReadState(handler.StateDir)).Phase).
+			Expect(MustSucceed(installation.ReadState(handler.Session.StateDir)).Phase).
 				To(Equal(installation.PhaseFailed))
 		},
 	)
@@ -115,7 +120,7 @@ var _ = Describe("Handler", func() {
 	It("Should return no error for a config that a person must fix", func() {
 		Eventually(execute("listen: [\n")).WithTimeout(time.Minute).
 			Should(Receive(Equal(result{})))
-		state := MustSucceed(installation.ReadState(handler.StateDir))
+		state := MustSucceed(installation.ReadState(handler.Session.StateDir))
 		Expect(state.Phase).To(Equal(installation.PhaseFailed))
 		Expect(state.Cause.Variant).
 			To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))

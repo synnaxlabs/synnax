@@ -134,6 +134,12 @@ func Restart(
 		return errors.Wrap(err, "the Core did not stop, so it did not start again")
 	}
 	// Another administrator can put a hold on the Core during the stop.
+	return Start(ctx, w, cfg)
+}
+
+// Start is Launch for a start that no person asked for. While the start is off, it
+// changes nothing and returns the error of CheckStart.
+func Start(ctx context.Context, w io.Writer, cfg Config) error {
 	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
