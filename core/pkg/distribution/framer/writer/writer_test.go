@@ -931,7 +931,7 @@ var _ = Describe("Writer", func() {
 				// Cesium writes its log in the background. A crash leaves no frame of
 				// the log without the one before it, but a copy between two writes can.
 				release := make(chan struct{})
-				tsFS.SetOptions(WithBeforeWrite(func() { <-release }))
+				tsFS.SetOptions(WithBeforeWrite(func(string) { <-release }))
 				Expect(func() error {
 					defer func() {
 						tsFS.SetOptions()
