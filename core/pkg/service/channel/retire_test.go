@@ -784,7 +784,11 @@ var _ = Describe("RetireIndexes", func() {
 					HaveField(
 						"Message", "Failed to copy the times of old time channels",
 					),
-					HaveField("Description", ContainSubstring("clock`: ")),
+					HaveField("Description", SatisfyAll(
+						ContainSubstring("takes no writes and no deletes until"),
+						ContainSubstring("`daq.clock`: "),
+						HaveSuffix(". Start the Core again to copy them."),
+					)),
 				))
 				Expect(inTx(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, data.Key(), false)
