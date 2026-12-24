@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,6 +51,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -67,6 +69,28 @@ func (t fullTx) Set(ctx context.Context, key, value []byte) error {
 		return t.err
 	}
 	return t.Tx.Set(ctx, key, value)
+}
+
+var errRead = errors.New("disk is gone")
+
+// unreadableTx fails each read after the first left reads.
+type unreadableTx struct {
+	gorp.Tx
+	left int
+}
+
+func (t *unreadableTx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if t.left--; t.left < 0 {
+		return nil, nil, errRead
+	}
+	return t.Tx.Get(key, opts...)
+}
+
+func (t *unreadableTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if t.left--; t.left < 0 {
+		return nil, errRead
+	}
+	return t.Tx.OpenIterator(opts)
 }
 
 var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
@@ -252,6 +276,24 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(ok).To(BeTrue())
 		return src.Graph
 	}
+	// programOf returns the text of the Arc with key, or its graph.
+	programOf := func(ctx context.Context, key svcarc.Key) any {
+		GinkgoHelper()
+		var a svcarc.Arc
+		Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+			Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
+			Exec(ctx, n.DB)).To(Succeed())
+		if src, ok := a.Base().Source.Variant.(svcarc.TextSource); ok {
+			return src.Text.Materialize().Raw
+		}
+		return a.Base().Source.Variant
+	}
+	arcCount := func(ctx context.Context) int {
+		GinkgoHelper()
+		return MustSucceed(
+			gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().Count(ctx, n.DB),
+		)
+	}
 	// report is what a status tells a person.
 	type report struct {
 		Variant              status.Variant
@@ -352,23 +394,27 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			build func() graph.Graph,
 		) {
 			// The step takes the keys that n issued after its first open for unissued.
-			// An import stays a graph.
-			markApplied(
-				ctx, n.DB, "Composition",
-				"v63_clear_unissued_channel_links", "v63_graph_arcs_to_text",
-			)
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 			g := build()
 			stored := storeNamedArcV062(
 				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
 			)
 			l := upgrade(ctx)
-			upgraded := graphOf(ctx, stored)
-			Expect(upgraded.Inputs).ToNot(Equal(g.Inputs))
-			imported := graphOf(ctx, importGraph(ctx, l, g))
-			Expect(imported.Inputs).To(Equal(upgraded.Inputs))
-			Expect(imported.Edges).To(Equal(upgraded.Edges))
+			upgraded := programOf(ctx, stored)
+			Expect(programOf(ctx, importGraph(ctx, l, g))).To(Equal(upgraded))
 			Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
+			// A second import of the file does the same.
+			Expect(programOf(ctx, importGraph(ctx, l, g))).To(Equal(upgraded))
+			Expect(told(ctx, l, "pump_2")).To(Equal(told(ctx, l, "text")))
 		},
+			Entry("that names no time channel", func() graph.Graph {
+				return connect(node("on", ai0), node("write", ai1))
+			}),
+			Entry("with no text form", func() graph.Graph {
+				to := node("set_authority", ai1)
+				to["value"] = 50.0
+				return connect(node("on", ai0), to)
+			}),
 			Entry("that reads the time channel", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", ai0))
 			}),
@@ -389,6 +435,80 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				return g
 			}),
 		)
+
+		It("Should write the graph as text", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			key := importGraph(ctx, l, connect(node("on", daqTime), node("write", ai0)))
+			Expect(sourceOf(ctx, n, key)).To(ContainSubstring("time.of(ai_1) -> ai_0"))
+			Expect(told(ctx, l, "pump")).ToNot(ContainElement(
+				HaveField("Message", "Kept as a graph"),
+			))
+		})
+
+		It("Should keep a graph of a channel that the Core does not have", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			none := channelv1.Channel{Leaseholder: ai0.Leaseholder, LocalKey: 999}
+			g := graphOf(ctx, importGraph(
+				ctx, l, connect(node("on", ai0), node("write", none)),
+			))
+			Expect(g.Inputs["from"]["channel"]).To(BeEquivalentTo(ai0.Key()))
+			Expect(g.Inputs["to"]["channel"]).To(BeEquivalentTo(0))
+			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Kept as a graph"),
+				HaveField("Description", ContainSubstring("does not compile")),
+			)))
+		})
+
+		It("Should keep the graph of a file of this version, with no status", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			g := connect(node("on", ai0), node("write", ai1))
+			key := importSource(
+				ctx, l, after, svcarc.Source{Variant: svcarc.GraphSource{Graph: g}},
+			)
+			Expect(graphOf(ctx, key).Inputs).To(Equal(g.Inputs))
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+		})
+
+		It("Should fail, and store nothing, when a read of the conversion fails", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			env := fileOf(before, arcv4.Source{Variant: arcv4.GraphSource{
+				Graph: connect(node("on", ai0), node("write", ai1)),
+			}})
+			// importAfter imports env with a Tx that fails each read after the first
+			// left, and returns how many reads of left are over.
+			importAfter := func(left int) (int, error) {
+				err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+					write, err := imp.Decode(env, "pump.json")
+					if err = errors.Combine(err, imp.Err()); err != nil {
+						return err
+					}
+					failing := &unreadableTx{Tx: tx, left: left}
+					defer func() { left = failing.left }()
+					_, err = write(ctx, failing, imex.ImportOptions{Allows: allows})
+					return err
+				})
+				return left, err
+			}
+			const enough = 10000
+			for reads := range enough {
+				left, err := importAfter(reads)
+				if left >= 0 {
+					Expect(err).ToNot(HaveOccurred())
+					break
+				}
+				Expect(err).To(MatchError(errRead), "read %d", reads+1)
+				Expect(arcCount(ctx)).To(BeZero())
+			}
+			Expect(arcCount(ctx)).To(Equal(1))
+		})
 
 		graphFile := func(g graph.Graph) string {
 			GinkgoHelper()
@@ -559,17 +679,6 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				}))), project.ResourceID(proj.Key)
 			}),
 		)
-
-		It("Should clear a key that no channel had", func(ctx SpecContext) {
-			l := upgrade(ctx)
-			none := channelv1.Channel{Leaseholder: ai0.Leaseholder, LocalKey: 999}
-			g := graphOf(ctx, importGraph(
-				ctx, l, connect(node("on", ai0), node("write", none)),
-			))
-			Expect(g.Inputs["from"]["channel"]).To(BeEquivalentTo(ai0.Key()))
-			Expect(g.Inputs["to"]["channel"]).To(BeEquivalentTo(0))
-			Expect(told(ctx, l, "pump")).To(BeEmpty())
-		})
 	})
 
 	It("Should keep a text of this version that names the time channel, with no status",
