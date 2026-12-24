@@ -245,6 +245,7 @@ func GetCoreConfigFromViper(
 	}
 	cfg := configFromFlags(ins)
 	cfg.fips = fips
+	cfg.serviceConfigPath = serviceConfigPath
 	cfg.licenseKey = licenseKey
 	cfg.listeners = listeners
 	cfg.certFactoryConfig = factoryCfg
