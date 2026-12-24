@@ -18,14 +18,14 @@ sweep, new issues first, at most MAX_AGENTS a sweep. The rest wait for their nex
 failure. gate decides in that workflow whether an agent may start on an issue. It may
 when the sweep filed the issue, the issue is open with the `flake` label, no open pull
 request names it, no agent started on it in the last WINDOW, and no agent ended on it
-with no pull request since a maintainer last commented. gate takes the issue and the
-other open flake issues of its test file that may start, so a dispatched issue that
-may not start does not hold back the rest of its file. It takes at most MAX_ISSUES and
-MAX_EVIDENCE bytes of their text. Then it comments the MARKER on each issue it took,
-and writes the prompt for them all to --output. Anyone can comment on a public issue, so
-the prompt holds only the text that the sweep wrote. It prints "run" or "skip
-<reason>". Environment: GH_TOKEN, GITHUB_REPOSITORY, and AGENT_LOGINS (optional, a JSON
-array).
+with no pull request since a person with write access last commented. gate takes the
+issue and the other open flake issues of its test file that may start, so a dispatched
+issue that may not start does not hold back the rest of its file. It takes at most
+MAX_ISSUES and MAX_EVIDENCE bytes of their text. Then it comments the MARKER on each
+issue it took, and writes the prompt for them all to --output. Anyone can comment on a
+public issue, so the prompt holds only the text that the sweep wrote. It prints "run" or
+"skip <reason>". Environment: GH_TOKEN, GITHUB_REPOSITORY, and AGENT_LOGINS (optional, a
+JSON array).
 """
 
 import argparse
@@ -49,7 +49,7 @@ DONE = "<!-- agent:flake-done -->"
 # The login of GITHUB_TOKEN, which files the issues and posts the MARKER.
 ACTIONS = "github-actions[bot]"
 AGENTS = '["synnax-claude-code[bot]", "synnax-codex[bot]"]'
-MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")
+WRITERS = ("admin", "write")
 WINDOW = timedelta(hours=24)
 MAX_AGENTS = 3
 # The newest failures of each issue that the prompt holds, and the most text of each.
@@ -65,6 +65,17 @@ PROMPT = Path(__file__).resolve().parents[1] / "agents" / "flake.md"
 
 Api = Callable[..., str]
 Event = dict[str, Any]
+Authority = Callable[[dict[str, Any]], bool]
+"""Reports whether a user is a person with write access."""
+
+
+def writes(api: Api, repo: str, user: dict[str, Any]) -> bool:
+    """Returns True if user is a person with write access. An agent is not one, so
+    what it writes or labels never starts another agent."""
+    if user["type"] != "User":
+        return False
+    path = f"repos/{repo}/collaborators/{user['login']}/permission"
+    return api(path, "--jq", ".permission").strip() in WRITERS
 
 
 def test_file(key: str) -> str:
@@ -136,9 +147,9 @@ def last_start(timeline: list[Event]) -> datetime | None:
     return max(starts, default=None)
 
 
-def ended(timeline: list[Event], agents: list[str]) -> bool:
+def ended(timeline: list[Event], agents: list[str], can: Authority) -> bool:
     """Returns True if an agent ended on the issue with no pull request after the
-    last comment of a maintainer."""
+    last comment of a person with write access."""
     done = [
         _time(e["created_at"])
         for e in _comments(timeline)
@@ -146,16 +157,23 @@ def ended(timeline: list[Event], agents: list[str]) -> bool:
     ]
     if not done:
         return False
-    asked = [
-        _time(e["created_at"])
+    # The association is NONE for a stranger, which saves a request for each.
+    return not any(
+        can(e["user"])
         for e in _comments(timeline)
-        if e.get("author_association") in MAINTAINERS and _login(e) not in agents
-    ]
-    return max(asked, default=datetime.min.replace(tzinfo=UTC)) < max(done)
+        if _time(e["created_at"]) >= max(done)
+        and e.get("user")
+        and _login(e) not in agents
+        and e.get("author_association") != "NONE"
+    )
 
 
 def skip(
-    issue: dict[str, Any], timeline: list[Event], now: datetime, agents: list[str]
+    issue: dict[str, Any],
+    timeline: list[Event],
+    now: datetime,
+    agents: list[str],
+    can: Authority,
 ) -> str:
     """Returns why no agent may start on the issue, or an empty string."""
     if issue.get("pull_request"):
@@ -175,8 +193,11 @@ def skip(
         return (
             f"an agent started on it at {started:%F %R} UTC, in the last {hours} hours"
         )
-    if ended(timeline, agents):
-        return "an agent ended with no pull request, and no maintainer commented since"
+    if ended(timeline, agents, can):
+        return (
+            "an agent ended with no pull request, and no person with write access"
+            " commented since"
+        )
     return ""
 
 
@@ -217,6 +238,15 @@ class Gate:
         self.write = write
         self.repo = repo
         self.agents = agents
+        self.known: dict[str, bool] = {}
+
+    def can(self, user: dict[str, Any]) -> bool:
+        """Reports whether user is a person with write access. It asks GitHub once
+        for each login."""
+        login = user["login"]
+        if login not in self.known:
+            self.known[login] = writes(self.api, self.repo, user)
+        return self.known[login]
 
     def _lines(self, path: str) -> list[Event]:
         out = self.api(path, "--paginate", "--jq", ".[] | tojson")
@@ -248,7 +278,7 @@ class Gate:
         start."""
         issue = json.loads(self.api(f"repos/{self.repo}/issues/{number}"))
         timeline = self.timeline(number)
-        reason = skip(issue, timeline, now, self.agents)
+        reason = skip(issue, timeline, now, self.agents, self.can)
         if issue.get("pull_request") or _login(issue) != ACTIONS:
             return f"skip {reason}", ""
         taken: list[tuple[dict[str, Any], list[Event]]] = []
@@ -258,7 +288,7 @@ class Gate:
             if len(taken) == MAX_ISSUES:
                 break
             t = self.timeline(i["number"]) if t is None else t
-            if skip(i, t, now, self.agents):
+            if skip(i, t, now, self.agents, self.can):
                 continue
             more = len(evidence(i, t).encode())
             if taken and size + more > MAX_EVIDENCE:

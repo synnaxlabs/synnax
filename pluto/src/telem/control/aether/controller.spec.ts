@@ -291,6 +291,22 @@ describe("control/aether/Controller", SUITE, () => {
     expect(controller.holds({ ...state.subject, source: undefined })).toBe(true);
   });
 
+  // The control state can report the release after the writer closed.
+  it("should know the subject of its last writer until it opens another", async () => {
+    const ch = await createStored();
+    const { controller } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    const [{ subject }] = await client.control.retrieve([ch.key]);
+    controller.release();
+    await expect.poll(() => controller.state.status, POLL).toEqual("released");
+    expect(controller.holds(subject)).toBe(true);
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    expect(controller.holds(subject)).toBe(false);
+  });
+
   it("should open a single writer when acquire is called twice", async () => {
     const ch = await createStored();
     const { openWriter, openCount } = interceptWrites();

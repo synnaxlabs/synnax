@@ -357,6 +357,11 @@ controller.
 | `keys=`           | A list with one `State` for each controlled channel.             |
 | No parameters     | A list with one `State` for each controlled channel in the Core. |
 
-A `State` has `subject.name` and `subject.key` (the writer), `resource` (the channel
-key), and `authority`. Raises `NotFoundError` if the channel given by `name` or `key`
-does not exist. `names=` drops names that do not exist, with no error.
+A `State` has `subject` (the writer), `resource` (the channel key), and `authority`. The
+subject has a `name` and a `key`. Its `source` is what opened the writer, such as a task
+or a schematic, and its `owner` is the user or rack that logged in. Each of the two has
+a `type` and a `key`, or is `None`: a script has no `source`, and a writer that the Core
+opens for itself has no `owner`.
+
+Raises `NotFoundError` if the channel given by `name` or `key` does not exist. `names=`
+drops names that do not exist, with no error.

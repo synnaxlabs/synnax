@@ -763,85 +763,15 @@ func (r *beginDeleteRequest) run(s *State) {
 		if ch == nil {
 			continue
 		}
-		for _, cl := range ch.claims {
-			if cl.w != nil && cl.w == r.own {
-				continue
-			}
-			if !cl.blocks(r.d.c) {
-				continue
-			}
-			if cl.cuts {
-				r.released = cl.released
-				r.d.done <- nil
-				return
-			}
-			r.d.done <- errors.Wrapf(
-				cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
-				"delete of key %d from %d to %d reaches the claim of %s from %d",
-				key,
-				r.start,
-				r.end,
-				cl.owner(),
-				cl.start,
-			)
-			return
-		}
-		if w, sp, ok := s.pending(ch, r.start, last); ok {
-			r.d.done <- errors.Wrapf(
-				heldBy(
-					w,
-					key,
-					claimed(sp.first, sp.last),
-					telem.TimeRange{Start: r.start, End: r.end},
-					false,
-				),
-				"delete of key %d from %d to %d reaches samples of another writer that "+
-					"are not durable, from %d",
-				key,
-				r.start,
-				r.end,
-				sp.first,
-			)
+		if r.refuse(s, key, ch, last) {
 			return
 		}
 		pl, _ := r.d.pre.of(ch, r.start, last)
 		entries, pres = append(entries, ch), append(pres, pl)
 		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
 	}
-	var clocks []*keyEntry
-	for _, clock := range r.clocks {
-		ch := s.core.channels[clock]
-		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) ||
-			!r.d.whole && len(r.keys) > 0 &&
-				!s.usesClock(r.d.keys, pres, clock, r.start, last) {
-			continue
-		}
-		pl, _ := r.d.pre.of(ch, r.start, last)
-		clocks, pres = append(clocks, ch), append(pres, pl)
-		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
-		if r.d.whole {
-			// The check of the log step then finds the records that it needs.
-			s.clockUsed(ch, &r.d.pre, r.d.c.released, r.d.keeps)
-		}
-	}
-	if r.released = inFlight(slices.Concat(entries, clocks)); r.released != nil {
-		r.d.done <- nil
-		return
-	}
-	for _, ch := range clocks {
-		if r.released = s.usersInFlight(ch, users); r.released != nil {
-			r.d.done <- nil
-			return
-		}
-	}
-	all := slices.Concat(r.keys, r.clocks)
-	if s.chk != nil && slices.ContainsFunc(all, s.chk.touches) {
-		r.released = s.chk.released
-		r.d.done <- nil
-		return
-	}
-	if s.rep != nil && slices.ContainsFunc(all, s.rep.touches) {
-		r.released = s.rep.released
+	clocks, pres := r.clockEntries(s, pres, users, last)
+	if r.released = r.waitFor(s, entries, clocks, users); r.released != nil {
 		r.d.done <- nil
 		return
 	}
@@ -850,25 +780,7 @@ func (r *beginDeleteRequest) run(s *State) {
 		free []Free
 	)
 	if !r.d.pre.missing && !r.d.whole {
-		for i, ch := range entries {
-			if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
-				s.addStamps(&r.d.pre, e.Left)
-				s.addStamps(&r.d.pre, e.Right)
-				ends = append(ends, e)
-			}
-		}
-		for i, ch := range clocks {
-			parts := s.freeParts(ch, r.d.keys, users, r.start, last)
-			for _, sp := range slices.Backward(parts) {
-				e, ok := ch.ends(sp.first, sp.last+1, pres[len(entries)+i])
-				if !ok {
-					continue
-				}
-				s.addStamps(&r.d.pre, e.Left)
-				s.addStamps(&r.d.pre, e.Right)
-				free = append(free, Free{Ends: e, Start: sp.first, End: sp.last + 1})
-			}
-		}
+		ends, free = r.bounds(s, entries, clocks, pres, users, last)
 	}
 	if r.d.pre.missing {
 		r.d.done <- errMissing
@@ -902,6 +814,148 @@ func (r *beginDeleteRequest) run(s *State) {
 	}
 	r.d.Ends, r.d.Free, r.d.claimed = ends, free, entries
 	r.d.done <- nil
+}
+
+// refuse answers the begin and returns true when the claim of another writer or delete,
+// or samples of another writer that are not durable, block the delete of key, whose
+// entry is ch, up to last. A claim that cuts makes the begin wait for its release.
+func (r *beginDeleteRequest) refuse(
+	s *State,
+	key uint32,
+	ch *keyEntry,
+	last telem.TimeStamp,
+) bool {
+	for _, cl := range ch.claims {
+		if cl.w != nil && cl.w == r.own {
+			continue
+		}
+		if !cl.blocks(r.d.c) {
+			continue
+		}
+		if cl.cuts {
+			r.released = cl.released
+			r.d.done <- nil
+			return true
+		}
+		r.d.done <- errors.Wrapf(
+			cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
+			"delete of key %d from %d to %d reaches the claim of %s from %d",
+			key,
+			r.start,
+			r.end,
+			cl.owner(),
+			cl.start,
+		)
+		return true
+	}
+	w, sp, ok := s.pending(ch, r.start, last)
+	if !ok {
+		return false
+	}
+	r.d.done <- errors.Wrapf(
+		heldBy(
+			w,
+			key,
+			claimed(sp.first, sp.last),
+			telem.TimeRange{Start: r.start, End: r.end},
+			false,
+		),
+		"delete of key %d from %d to %d reaches samples of another writer that "+
+			"are not durable, from %d",
+		key,
+		r.start,
+		r.end,
+		sp.first,
+	)
+	return true
+}
+
+// clockEntries returns the entries of the clocks of the delete that it must check up
+// to last, with their preloads appended to pres and their users added to users.
+func (r *beginDeleteRequest) clockEntries(
+	s *State,
+	pres []*Preload,
+	users map[uint32][]Segment,
+	last telem.TimeStamp,
+) ([]*keyEntry, []*Preload) {
+	var clocks []*keyEntry
+	for _, clock := range r.clocks {
+		ch := s.core.channels[clock]
+		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) ||
+			!r.d.whole && len(r.keys) > 0 &&
+				!s.usesClock(r.d.keys, pres, clock, r.start, last) {
+			continue
+		}
+		pl, _ := r.d.pre.of(ch, r.start, last)
+		clocks, pres = append(clocks, ch), append(pres, pl)
+		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
+		if r.d.whole {
+			// The check of the log step then finds the records that it needs.
+			s.clockUsed(ch, &r.d.pre, r.d.c.released, r.d.keeps)
+		}
+	}
+	return clocks, pres
+}
+
+// waitFor returns the release that the begin must wait for before it claims entries
+// and clocks: that of a commit in flight, of a user of a clock, or of a check or
+// replay that touches a key of the delete. It returns nil when nothing blocks it.
+func (r *beginDeleteRequest) waitFor(
+	s *State,
+	entries, clocks []*keyEntry,
+	users map[uint32][]Segment,
+) <-chan struct{} {
+	if released := inFlight(slices.Concat(entries, clocks)); released != nil {
+		return released
+	}
+	for _, ch := range clocks {
+		if released := s.usersInFlight(ch, users); released != nil {
+			return released
+		}
+	}
+	all := slices.Concat(r.keys, r.clocks)
+	if s.chk != nil && slices.ContainsFunc(all, s.chk.touches) {
+		return s.chk.released
+	}
+	if s.rep != nil && slices.ContainsFunc(all, s.rep.touches) {
+		return s.rep.released
+	}
+	return nil
+}
+
+// bounds returns the ends of the delete in entries and the stamps of clocks that it
+// frees up to last, and adds the stamps at their edges to the preload of the delete.
+func (r *beginDeleteRequest) bounds(
+	s *State,
+	entries, clocks []*keyEntry,
+	pres []*Preload,
+	users map[uint32][]Segment,
+	last telem.TimeStamp,
+) ([]Ends, []Free) {
+	var (
+		ends []Ends
+		free []Free
+	)
+	for i, ch := range entries {
+		if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
+			s.addStamps(&r.d.pre, e.Left)
+			s.addStamps(&r.d.pre, e.Right)
+			ends = append(ends, e)
+		}
+	}
+	for i, ch := range clocks {
+		parts := s.freeParts(ch, r.d.keys, users, r.start, last)
+		for _, sp := range slices.Backward(parts) {
+			e, ok := ch.ends(sp.first, sp.last+1, pres[len(entries)+i])
+			if !ok {
+				continue
+			}
+			s.addStamps(&r.d.pre, e.Left)
+			s.addStamps(&r.d.pre, e.Right)
+			free = append(free, Free{Ends: e, Start: sp.first, End: sp.last + 1})
+		}
+	}
+	return ends, free
 }
 
 // usesClock reports whether a segment of one of keys on clock, in memory or in the
@@ -1144,23 +1198,10 @@ type logDeleteRequest struct {
 func (r *logDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *logDeleteRequest) run(s *State) {
-	var ended []*keyEntry
-	for _, clock := range r.d.clocks {
-		ch := s.core.channels[clock]
-		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) {
-			continue
-		}
-		if r.d.whole {
-			users := map[uint32][]Segment{}
-			s.core.addUsers(users, &r.d.pre, ch, r.d.start, r.d.end-1)
-			if inFlight([]*keyEntry{ch}) != nil || s.usersInFlight(ch, users) != nil {
-				r.d.done <- errBusy
-				return
-			}
-		}
-		if !s.clockUsed(ch, &r.d.pre, r.d.c.released, r.d.keeps) {
-			ended = append(ended, ch)
-		}
+	ended, err := r.endedClocks(s)
+	if err != nil {
+		r.d.done <- err
+		return
 	}
 	if r.d.pre.missing {
 		r.d.done <- errMissing
@@ -1171,7 +1212,7 @@ func (r *logDeleteRequest) run(s *State) {
 			return ch.key == t.Key
 		})
 	})
-	err := s.checkDelete(r.d, ts)
+	err = s.checkDelete(r.d, ts)
 	if err != nil || len(ts)+len(ended)+len(r.d.intents) == 0 {
 		s.endDelete(r.d, err)
 		return
@@ -1202,6 +1243,30 @@ func (r *logDeleteRequest) run(s *State) {
 	}
 	s.deletes = append(s.deletes, r.d)
 	s.cfg.Append(&e)
+}
+
+// endedClocks returns the entries of the clocks of the delete that no key uses after
+// it. In a delete of whole channels, it returns errBusy when a commit to a clock or to
+// a user of one is in flight.
+func (r *logDeleteRequest) endedClocks(s *State) ([]*keyEntry, error) {
+	var ended []*keyEntry
+	for _, clock := range r.d.clocks {
+		ch := s.core.channels[clock]
+		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) {
+			continue
+		}
+		if r.d.whole {
+			users := map[uint32][]Segment{}
+			s.core.addUsers(users, &r.d.pre, ch, r.d.start, r.d.end-1)
+			if inFlight([]*keyEntry{ch}) != nil || s.usersInFlight(ch, users) != nil {
+				return nil, errBusy
+			}
+		}
+		if !s.clockUsed(ch, &r.d.pre, r.d.c.released, r.d.keeps) {
+			ended = append(ended, ch)
+		}
+	}
+	return ended, nil
 }
 
 // keeps reports whether key keeps a sample of ptrs, pointers on a clock of d, after

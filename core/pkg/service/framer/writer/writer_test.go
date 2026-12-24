@@ -238,6 +238,31 @@ var _ = Describe("Writer", func() {
 				To(MatchError(control.ErrSubjectTaken))
 		})
 
+		It("Should name a writer that only persists, not the live writer of its task, "+
+			"when it holds the time of a write", func(ctx SpecContext) {
+			key := createStored(ctx, telem.Int64T).Key()
+			cfg := writer.Config{
+				ControlSubject: control.Subject{Name: "fill", Source: task},
+				Keys:           channel.Keys{key},
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}
+			fill := MustSucceed(writerSvc.Open(ctx, cfg))
+			cfg.ControlSubject.Name = "live"
+			cfg.Mode = writer.ModePersistStream
+			live := MustSucceed(writerSvc.Open(ctx, cfg))
+			Expect(live.Write(frame.NewMulti(timed(live, key), []telem.Series{
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](10),
+			}))).Error().To(SatisfyAll(
+				MatchError(MatchRegexp(`because writer \[fill\]<.+> holds it`)),
+				Not(MatchError(ContainSubstring(task.Key))),
+			))
+			Expect(fill.Close()).To(Succeed())
+			Expect(live.Close()).To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should let two writers of a schematic open on a channel", func(
 			ctx SpecContext,
 		) {
@@ -877,7 +902,7 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+				Expect(MustBeOK(errors.AsType[distchannel.Error](w.Close())).Key).
 					To(Equal(dataCh.Key()))
 			},
 		)

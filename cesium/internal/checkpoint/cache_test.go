@@ -449,7 +449,7 @@ var _ = Describe("Part cache", func() {
 				).To(Equal([]uint64{4}))
 				w := MustSucceed(c.Cache().Window(ch, 3, 4))
 				m := checkpoint.Merge{Channel: ch, Window: w}
-				Expect(MustBeOk(m.SeekGE(3)).Segment.ID).To(BeEquivalentTo(4))
+				Expect(MustBeOK(m.SeekGE(3)).Segment.ID).To(BeEquivalentTo(4))
 
 				ch.Kills = []state.Kill{{Key: 2, Segment: 4, Generation: 2}}
 				Expect(MustSucceed(read(3, 1, 2, ch.Kills...))).To(BeEmpty())

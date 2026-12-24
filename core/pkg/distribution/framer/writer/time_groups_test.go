@@ -503,7 +503,7 @@ var _ = Describe("Time groups", func() {
 					return errors.Is(err, cesium.ErrNoSampleAtStart)
 				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
-					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no sample at the start. A writer "+
@@ -582,7 +582,7 @@ var _ = Describe("Time groups", func() {
 					return errors.Is(err, cesium.ErrNoSampleAtStart)
 				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
-					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no sample at the start. A writer "+
