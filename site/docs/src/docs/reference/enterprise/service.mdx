@@ -182,7 +182,8 @@ icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
 
 The service logs on as SYSTEM. Before you change it to an account that is not an
 administrator, give that account full access (`F`) to both folders and, with `/T`, to
-all files in them.
+all files in them. With such an account, `synnax service status` shows whether the Core
+is running, but not why it stopped or what it saves now.
 
 When the Core crashes or stops with an error, Windows starts it again after 5 seconds,
 then 30 seconds, then 60 seconds, except after an error that only you can fix, such as a

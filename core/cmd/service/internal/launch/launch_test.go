@@ -158,10 +158,11 @@ var _ = Describe("Launch", func() {
 	Describe("A state that this version cannot read", func() {
 		BeforeEach(func() {
 			open().Close(nil)
-			path := filepath.Join(dir, "core.json")
-			state := string(MustSucceed(os.ReadFile(filepath.Clean(path))))
-			state = strings.Replace(state, `"stopped"`, `"paused"`, 1)
-			Expect(os.WriteFile(path, []byte(state), 0o644)).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(dir, "core.json"),
+				[]byte(`{"phase": "paused"}`),
+				0o644,
+			)).To(Succeed())
 		})
 
 		It("Should not stop the start", func(ctx SpecContext) {

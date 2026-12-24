@@ -182,6 +182,14 @@ var _ = Describe("Host", func() {
 			Expect(launchctl.calls()).To(ConsistOf("kickstart " + coreTarget))
 		})
 
+		It("Should start with another start at the same time", func() {
+			Expect(host.Install(core)).To(Succeed())
+			launchctl.set("raced")
+			launchctl.calls()
+			Expect(host.Start()).To(Succeed())
+			Expect(launchctl.calls()).To(ConsistOf("bootstrap system " + plist))
+		})
+
 		It("Should unload the job, and do nothing when it is not loaded", func() {
 			Expect(host.Install(core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
@@ -314,7 +322,16 @@ var _ = Describe("Host", func() {
 			Expect(host.Off()).To(BeFalse())
 		})
 
+		It("Should change nothing when the service is not installed", func() {
+			Expect(launch.Hold(host.StateDir(), host)).To(MatchError(
+				"the Core service is not installed. Run `sudo synnax service install`",
+			))
+			Expect(host.StateDir()).ToNot(BeADirectory())
+			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+		})
+
 		It("Should fail when it cannot read the hold", func() {
+			Expect(host.Install(core)).To(Succeed())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
 			path := filepath.Join(host.StateDir(), "hold.json")
 			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
