@@ -1349,8 +1349,8 @@ only, except for the copy of extra times in step 3.
 
 - **Order**: The OPC UA read step and the ICD rename register in their own phases (36
   and 37), since their readers move with them. Every other holder step registers at
-  Phase 50 as a composition migration, and `v63_retire_indexes` runs last of them, so no
-  `restrict` link blocks it. They commit together. After the commit come the copy of
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last but for the
+  graph step, so no `restrict` link blocks it. They commit together. After the commit come the copy of
   extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
   converts graph Arcs to text goes right after the retire, so the text names the final
   channels. No writer opens during the upgrade.

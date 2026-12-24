@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var errRead = errors.New("read failed")
