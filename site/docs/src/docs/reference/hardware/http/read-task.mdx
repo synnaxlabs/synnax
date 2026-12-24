@@ -332,9 +332,10 @@ be running.
 | `auto_start`           | `false` | Starts the task each time the Driver starts.                     |
 
 A missing or invalid field skips every stored field of its message. A field on a virtual
-channel skips alone. Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a
-missing or invalid float field instead. It still sends a warning. A missing or invalid
-non-float field always skips the message.
+channel skips alone, and fields that different multiplexor values select skip
+separately. Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or
+invalid float field instead. It still sends a warning. NaN fill does not change what a
+missing or invalid non-float field skips.
 
 The task has no [stream rate](/reference/hardware/tasks#read-tasks). Each response goes
 to the Core at once.
