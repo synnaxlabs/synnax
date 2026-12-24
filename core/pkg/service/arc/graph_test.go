@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/spatial"
 )
 
 var errRead = errors.New("read failed")
@@ -132,17 +133,35 @@ var _ = Describe("ConvertGraph", func() {
 				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
 		})
 
+	It("Should write a float that JSON cannot hold as text in the comment",
+		func(ctx SpecContext) {
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{
+					Key:      "a",
+					Position: spatial.XY{X: math.Inf(1), Y: math.NaN()},
+				}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"a": {"type": "select", "bound": math.Inf(-1)},
+				},
+			})
+			Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
+			Expect(rawOf(a)).To(SatisfyAll(
+				ContainSubstring(`"x": "Infinity"`),
+				ContainSubstring(`"y": "NaN"`),
+				ContainSubstring(`"bound": "-Infinity"`),
+			))
+		})
+
 	It("Should return an error for a graph with no text form that JSON cannot hold",
 		func(ctx SpecContext) {
 			a := heldGraph(graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}},
 				Inputs: map[string]msgpack.EncodedJSON{
-					"a": {"type": "select", "bound": math.Inf(1)},
+					"a": {"type": "select", "bound": make(chan int)},
 				},
 			})
-			Expect(
-				convert(ctx, &a),
-			).To(MatchError(ContainSubstring("unsupported value")))
+			Expect(convert(ctx, &a)).To(MatchError(ContainSubstring("chan int")))
+			Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
 		})
 
 	It("Should keep a graph that reads a channel that does not exist as a comment",

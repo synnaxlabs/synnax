@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,6 +30,7 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -131,6 +133,19 @@ var _ = Describe("Graph upgrade", func() {
 			).To(ContainSubstring("node a (select) has no edges"))
 			Expect(stats[0].Details.Running).To(BeFalse())
 		}
+	})
+
+	It("Should start the Core when a node with no text form has a position that JSON "+
+		"cannot hold", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+		g := unconverted
+		g.Nodes = graph.Nodes{{Key: "a", Position: spatial.XY{X: math.Inf(1)}}}
+		key, tks := storeGraphArc(ctx, n, g, "Pressure task")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).To(ContainSubstring(`"x": "Infinity"`))
+		Expect(autoStarts(ctx, n, tks[0])).To(BeFalse())
+		Expect(taskStatuses(ctx, l.Status, n, tks[0])).To(HaveLen(1))
 	})
 
 	It("Should keep a graph with no text form and no task as a comment",

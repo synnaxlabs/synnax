@@ -10,9 +10,9 @@
 package arc
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"strings"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -56,18 +56,29 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	return convErr
 }
 
+// floats writes each float that JSON has no form for as text, such as "NaN". The layout
+// of a stored graph can hold one.
+var floats = json.WithMarshalers(json.MarshalToFunc(
+	func(enc *jsontext.Encoder, f float64) error {
+		return enc.WriteToken(jsontext.Float(f))
+	},
+))
+
 // commented returns g as Arc comments.
 func commented(g graph.Graph) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(g); err != nil {
+	data, err := json.Marshal(
+		g,
+		floats,
+		json.Deterministic(true),
+		jsontext.AllowInvalidUTF8(true),
+		jsontext.WithIndent("  "),
+	)
+	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("// This Arc was a graph with no text form. The graph follows.\n")
-	for line := range strings.SplitSeq(strings.TrimRight(buf.String(), "\n"), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		b.WriteString("// " + line + "\n")
 	}
 	return b.String(), nil
