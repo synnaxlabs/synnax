@@ -1051,11 +1051,26 @@ class TestRetrieve:
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
-        ):
+        ) as writer:
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert state.resource == ch.key
             assert state.subject.name == "philadelphia"
+            assert state.subject.key == writer.subject_key != ""
+
+    @pytest.mark.asyncio
+    async def test_retrieve_async_writer(self, client: sy.Synnax) -> None:
+        """Should hold the key that the async writer reports."""
+        ch = client.channels.create(
+            name="control_retrieve_async",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            retrieve_if_name_exists=True,
+        )
+        async with await client.open_async_writer(sy.Timestamp.now(), ch.key) as writer:
+            state = client.control.retrieve(key=ch.key)
+            assert state is not None
+            assert state.subject.key == writer.subject_key != ""
 
     def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
         """Should name a writer opened without a name after the user and username."""

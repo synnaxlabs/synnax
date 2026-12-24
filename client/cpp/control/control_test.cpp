@@ -34,6 +34,7 @@ TEST(ControlTests, testRetrieveHeld) {
     ASSERT_EQ(states[0].resource, ch.key);
     ASSERT_EQ(states[0].subject.name, "philadelphia");
     ASSERT_EQ(states[0].subject.key, "42");
+    ASSERT_EQ(writer.subject_key(), "42");
     ASSERT_EQ(states[0].subject.source.value().type, "task");
     ASSERT_EQ(states[0].subject.source.value().key, "42");
     ASSERT_EQ(states[0].subject.owner.value().type, "user");

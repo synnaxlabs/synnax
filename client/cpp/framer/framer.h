@@ -726,6 +726,13 @@ public:
     /// it can regain control.
     [[nodiscard]] std::pair<CommitResult, x::errors::Error> commit_result();
 
+    /// @brief the key that the Core made for the control subject of the writer. The
+    /// writer holds a channel when the subject in the control state of the channel has
+    /// this key. Empty for a writer that did not open.
+    [[nodiscard]] const std::string &subject_key() const {
+        return this->opened_subject_key;
+    }
+
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
     /// Later calls to write, commit, and set_authority return the close error, or
@@ -763,6 +770,8 @@ private:
 
     /// @brief the configuration used to open the writer.
     WriterConfig cfg;
+    /// @brief the key of the control subject, from the reply to the open.
+    std::string opened_subject_key;
 
     /// @brief the custom synnax frame codec for encoding/decoding frames.
     Codec codec;

@@ -5202,14 +5202,13 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
         x::telem::FLOAT32_T
     ));
 
-    const x::control::Subject writer_sub{"test_writer", "tw-1"};
     const x::control::Subject other_sub{"other", "other-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
-            .subject = writer_sub,
+            .subject = {.name = "test_writer"},
             .time_groups = {{data_ch.key}},
         }
     ));
@@ -5221,7 +5220,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
                    "to hold authority on channel";
         }
     );
-    ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
+    ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
 
     ASSERT_NIL(writer.close());
 }
@@ -5234,7 +5233,6 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
         x::telem::FLOAT32_T
     ));
 
-    const x::control::Subject writer_sub{"initial_writer", "sw-1"};
     const x::control::Subject other_sub{"other", "other-2"};
     // Opened before the manager starts, so the transfer never crosses the stream and
     // only the initial retrieve can put it in the mirror.
@@ -5243,7 +5241,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
             .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
-            .subject = writer_sub,
+            .subject = {.name = "initial_writer"},
             .time_groups = {{data_ch.key}},
         }
     ));
@@ -5266,7 +5264,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     auto states = factory_ptr->captured_ctx->control_states();
     ASSERT_NE(states, nullptr);
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
-    ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
+    ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
 
     ASSERT_NIL(writer.close());
 }
@@ -6007,13 +6005,12 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     ASSERT_NE(f->captured_ctx, nullptr);
     const auto states = f->captured_ctx->control_states();
     // The scripted stream never delivers this transfer or this rename.
-    const x::control::Subject writer_sub{"missed_writer", "mw-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
-            .subject = writer_sub,
+            .subject = {.name = "missed_writer"},
             .time_groups = {{data_ch.key}},
         }
     ));
@@ -6027,7 +6024,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     missed.set_missed(true);
     stream->push(missed);
     ASSERT_EVENTUALLY_EQ(f->captured_ctx->rack_name(), "missed_rack");
-    ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
+    ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
     ASSERT_FALSE(states->is_authorized(data_ch.key, {"other", "other-3"}));
     ASSERT_NIL(writer.close());
 }
@@ -6040,7 +6037,6 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
         make_unique_channel_name("missed_fail_data"),
         x::telem::FLOAT32_T
     ));
-    const x::control::Subject writer_sub{"held_writer", "hw-1"};
     const x::control::Subject other_sub{"other", "other-4"};
     // Opened before the manager starts, so the initial read puts it in the mirror.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
@@ -6048,7 +6044,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
             .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
-            .subject = writer_sub,
+            .subject = {.name = "held_writer"},
             .time_groups = {{data_ch.key}},
         }
     ));
@@ -6098,7 +6094,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     // the rack starts another run and the Driver keeps running.
     ASSERT_NIL(end.get());
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
-    ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
+    ASSERT_TRUE(states->is_authorized(data_ch.key, {.key = writer.subject_key()}));
     pipe->resume();
     ASSERT_NIL(writer.close());
 }
@@ -6237,7 +6233,7 @@ bool held_by(
     const x::control::Subject &subject
 ) {
     const auto holder = st.holder(key);
-    return holder.has_value() && holder->subject == subject;
+    return holder.has_value() && holder->subject.key == subject.key;
 }
 
 class ScriptedControlTest : public TaskManagerTest {
