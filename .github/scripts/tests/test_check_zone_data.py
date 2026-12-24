@@ -7,12 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
 import re
+import runpy
+import urllib.request
 from pathlib import Path
 
 import pytest
 
-from check_zone_data import GENERATOR, ROOT, main, pinned
+from check_zone_data import GENERATOR, ROOT, VERSION, main, pinned
 
 
 class TestPinned:
@@ -49,3 +52,18 @@ class TestMain:
     def test_should_fail_when_the_answer_is_not_a_release(self, root: Path) -> None:
         with pytest.raises(ValueError, match="holds no release name"):
             main(root, lambda: "<html>")
+
+    def test_should_ask_iana_for_the_newest_release(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        release = pinned((ROOT / GENERATOR).read_text())
+        answers = {VERSION: f"{release}\n".encode()}
+        monkeypatch.setattr(
+            urllib.request, "urlopen", lambda url, timeout: io.BytesIO(answers[url])
+        )
+        with pytest.raises(SystemExit) as stop:
+            runpy.run_path(
+                str(ROOT / ".github/scripts/check_zone_data.py"), run_name="__main__"
+            )
+        assert stop.value.code == 0
+        assert f"newest IANA release, {release}" in capsys.readouterr().out
