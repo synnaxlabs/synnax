@@ -73,11 +73,12 @@ const baseWriterConfigZ = z.object({
    */
   start: TimeStamp.z.optional(),
   /**
-   * controlSubject sets the control subject of the writer. Without a name, the Core
-   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
-   * name or username.
+   * controlSubject says what opens the writer: a name, and the resource that it writes
+   * for as source. Without a name, the Core names it "<owner> (<qualifier>)": the user
+   * or rack that logged in, and its API key name or username. The Core makes the key of
+   * the subject, which the writer holds as subjectKey.
    */
-  controlSubject: control.subjectZ.partial({ name: true }).optional(),
+  controlSubject: control.writerSubjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -167,6 +168,8 @@ const resZ = z.object({
   unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  // The key of the control subject of the writer, in the reply to an open.
+  subjectKey: z.string().optional(),
 });
 
 /** The result of a commit. */
@@ -265,6 +268,7 @@ export class Writer {
 
   private readonly stream: Stream<typeof reqZ, typeof resZ>;
   private readonly adapter: WriteAdapter;
+  private openedSubjectKey = "";
   // The calls that wait, in the order of their requests. The Core answers in order.
   private waiting: Waiting[] = [];
   private readonly endHandlers = new Set<EndHandler>();
@@ -296,12 +300,21 @@ export class Writer {
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    const { clocks } = await writer.execute({
+    const { clocks, subjectKey } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
+    writer.openedSubjectKey = subjectKey ?? "";
     return writer;
+  }
+
+  /**
+   * The key that the Core made for the control subject of the writer. The writer holds
+   * a channel when the subject in the control state of the channel has this key.
+   */
+  get subjectKey(): string {
+    return this.openedSubjectKey;
   }
 
   async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;

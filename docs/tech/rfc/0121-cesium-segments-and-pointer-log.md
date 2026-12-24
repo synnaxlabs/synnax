@@ -1538,19 +1538,21 @@ since a lost record can be all that named it.
    its key, no segment file of the clock stays unplaced, and the clock has or had no
    other stamp for it. Such a stamp lies after the last sample of the data's segment
    before the gap and before the first stamp of the next Commit of that segment, since
-   stamps rise in a segment. It is a free clock sample, one that the clock held before
-   the gap at an alignment with no sample of the key, or a stamp that the clock can have
-   lost: in an earlier gap that repair did not place, in a skipped Commit, or in a
-   segment whose file is gone or that repair cannot see. A later delete of the data or
-   of its clock holds the extent back too when it can have taken samples of it: when its
-   range holds a time that no known clock pointer covers, after that last sample and
-   before the first lost stamp of the clock, or before its own end when the log holds it
-   before the next Commit of the segment. Such an earlier delete that reaches past the
-   first stamp of that Commit holds the extent back in any case. The log keeps the range
-   of a delete and not what it took, so such a delete can also hold back data that was
-   right to place. Every other data extent is not placed and is listed. In three cases
-   of two faults at once, repair can place data at wrong stamps, and the list does not
-   show it:
+   stamps rise in a segment. A segment that the gap made has no such last sample, so any
+   older stamp counts, also when its next Commit names the clock: the log does not keep
+   which writer made a segment. The stamp is a free clock sample, one that the clock
+   held before the gap at an alignment with no sample of the key, or a stamp that the
+   clock can have lost: in an earlier gap that repair did not place, in a skipped
+   Commit, or in a segment whose file is gone or that repair cannot see. A later delete
+   of the data or of its clock holds the extent back too when it can have taken samples
+   of it: when its range holds a time that no known clock pointer covers, after that
+   last sample and before the first lost stamp of the clock, or before its own end when
+   the log holds it before the next Commit of the segment. Such an earlier delete that
+   reaches past the first stamp of that Commit holds the extent back in any case. The
+   log keeps the range of a delete and not what it took, so such a delete can also hold
+   back data that was right to place. Every other data extent is not placed and is
+   listed. In three cases of two faults at once, repair can place data at wrong stamps,
+   and the list does not show it:
    - A bad frame lost a delete of the data, and the clock then went on without that
      channel by the same count. A read then returns the data at a wrong stamp, and
      nothing on disk shows it.

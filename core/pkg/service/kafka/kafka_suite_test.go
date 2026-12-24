@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -92,6 +93,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	kafkaSvc       *kafka.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	cluster        *kfake.Cluster
@@ -142,6 +144,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
 	clocks.Bind(node.Channel)
 	db = node.DB
+	controlSvc = node.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))

@@ -53,8 +53,7 @@ export class Writer {
 
   /**
    * Deletes the channels at the keys and the paths of props, which the Core reads.
-   * @returns the key of each channel that the Core deleted, the unused index of each
-   * deleted calculated channel included.
+   * @returns the key of each channel that the Core deleted.
    */
   async delete(props: DeleteProps): Promise<Key[]> {
     const { keys } = await this.client.send(

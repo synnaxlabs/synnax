@@ -657,8 +657,8 @@ func (t *impl) connectWriter(
 	}
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Name: t.prog.Name,
-			Key:  t.task.Key.String(),
+			Name:   t.prog.Name,
+			Source: framer.SubjectReference(t.task.ResourceID()),
 		},
 		Keys:        writeKeys,
 		Authorities: authorities,
@@ -671,7 +671,7 @@ func (t *impl) connectWriter(
 		TimeGroups: unclockedGroups(groups),
 		SkipsLate:  new(true),
 	}
-	wrt, picked, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
+	wrt, opened, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
 	if err != nil {
 		return err
 	}
@@ -680,7 +680,7 @@ func (t *impl) connectWriter(
 			continue
 		}
 		key := channel.Key(g.Channels[0])
-		clock := picked[key]
+		clock := opened.Clocks[key]
 		if clock == 0 {
 			return errors.Newf("writer picked no clock for channel %v", key)
 		}

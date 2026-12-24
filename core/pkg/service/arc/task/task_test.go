@@ -3028,7 +3028,7 @@ var _ = Describe("Task", func() {
 		}
 
 		named := func(name string) control.Subject {
-			return control.Subject{Key: uuid.New().String(), Name: name}
+			return control.Subject{Name: name}
 		}
 
 		// startProgram starts a task that runs raw, and stops it at cleanup.
@@ -3141,7 +3141,8 @@ var _ = Describe("Task", func() {
 					states, err := controlSvc.Retrieve(ctx, ch.Key())
 					g.Expect(err).ToNot(HaveOccurred())
 					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Key).To(Equal(first.String()))
+					g.Expect(states[0].Subject.Source).
+						To(HaveValue(Equal(control.Reference{Type: "task", Key: first.String()})))
 				}).Should(Succeed())
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
@@ -3326,13 +3327,20 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
 				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
-				a := openHolder(ctx, first, named("Schematic 1"), 150)
+				third := createVirtualCh(ctx, "blocked_third", telem.Uint8T)
+				a := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{first.Key(), third.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{150},
+					ControlSubject: named("Schematic 1"),
+				}))
 				b := openHolder(ctx, second, named("Schematic 2"), 200)
 				defer func() { Expect(b.Close()).To(Succeed()) }()
-				key, _ := startIdle(ctx, 100, "", "", first, second)
+				key, _ := startIdle(ctx, 100, "", "", first, second, third)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. Schematic 2 controls %s[200]. %s",
-					first.Name, second.Name, advice,
+					"Schematic 1 controls %s[150], %s[150]. "+
+						"Schematic 2 controls %s[200]. %s",
+					first.Name, third.Name, second.Name, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
@@ -3399,7 +3407,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					100,
 				)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
@@ -3422,7 +3430,7 @@ var _ = Describe("Task", func() {
 				first := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					120,
 				)
 				defer func() { Expect(first.Close()).To(Succeed()) }()
@@ -3485,7 +3493,7 @@ var _ = Describe("Task", func() {
 				second := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 2"},
+					control.Subject{Name: "Schematic 2"},
 					150,
 				)
 				defer func() { Expect(second.Close()).To(Succeed()) }()
@@ -4916,7 +4924,6 @@ var _ = Describe("Task", func() {
 						Start:       click,
 						Authorities: []control.Authority{200},
 						ControlSubject: control.Subject{
-							Key:  "click",
 							Name: "Schematic",
 						},
 					})
@@ -6386,7 +6393,7 @@ var _ = Describe("Task", func() {
 						Keys:           channel.Keys{ch.Key()},
 						TimeOf:         source.Key(),
 						Start:          start,
-						ControlSubject: control.Subject{Key: ch.Name, Name: ch.Name},
+						ControlSubject: control.Subject{Name: ch.Name},
 					}))
 					DeferClose(w)
 					return func(first int, values ...string) {
