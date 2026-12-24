@@ -32,8 +32,8 @@ export type Condition = z.infer<typeof conditionZ>;
 // During an update, a newer Core can write what this version of the tool does not know.
 // The tool then still shows the condition, which its own native side finds.
 const readable = <S extends z.ZodType>(schema: S) =>
-  schema.optional().catch(({ error }) => {
-    console.error(error);
+  schema.optional().catch(({ issues }) => {
+    console.error("failed to read a part of the state of the Core", issues);
     return undefined;
   });
 

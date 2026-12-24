@@ -19,8 +19,8 @@ const ROOT = join(import.meta.dirname, "..");
 const LOGO = join(ROOT, "../lyra/static/logo/icon-black-transparent.svg");
 const [, MARK] = /\sd="([^"]+)"/.exec(readFileSync(LOGO, "utf8")) ?? [];
 const ERROR = "#f5242e";
-// A frame is 24 by 24 units, with a margin of 2. The mark has the same size and place in
-// each one, and the badge cuts its shape and a gap out of the top right corner.
+// A frame is 24 by 24 units, with a margin of 2. The mark has the same size and place
+// in each one, and the badge cuts its shape and a gap out of the top right corner.
 const PLACE = "translate(2 2.6) scale(0.1)";
 const GAP = 1.5;
 const X = 18.8;
