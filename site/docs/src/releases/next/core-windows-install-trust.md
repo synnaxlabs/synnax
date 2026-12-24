@@ -8,7 +8,7 @@ topic: Core on Windows
   command that used its data or certificates folder stops, such as `synnax start` and
   `synnax service install`. Check the file, copy it to a folder that only administrators
   can change, delete the old file, and pass the new path. If you do not need the file,
-  delete it.
+  delete it. The installer of the Core ignores the file.
 - On Windows, `synnax start` and `synnax cert` now keep certificates in
   `%LOCALAPPDATA%\Synnax\certs` of the account that runs the command. Before, they used
   `\usr\local\synnax\certs`. When certificates are still there, the commands stop and

@@ -152,10 +152,11 @@ Section "MainSection" SEC01
         ${If} $InstallService == ${BST_CHECKED}
             DetailPrint "Installing Synnax as Windows Service..."
 
+            ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
             ${Else}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
             ${EndIf}
             Pop $0
 

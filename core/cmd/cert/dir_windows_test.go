@@ -48,13 +48,19 @@ var _ = Describe("Certificates folder on Windows", func() {
 		Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
 	}
 
-	It("Should write to the folder of the user by default", func() {
-		testutil.UseDrive(root)
-		Expect(run("ca")).To(Succeed())
-		Expect(run("node", "localhost")).To(Succeed())
-		Expect(filepath.Join(dir, "ca.key")).To(BeARegularFile())
-		Expect(filepath.Join(dir, "node.key")).To(BeARegularFile())
-	})
+	DescribeTable("Should write to the folder of the user by default",
+		func(flags ...string) {
+			testutil.UseDrive(root)
+			Expect(run(append([]string{"ca"}, flags...)...)).To(Succeed())
+			Expect(run(append([]string{"node", "localhost"}, flags...)...)).
+				To(Succeed())
+			Expect(filepath.Join(dir, "ca.key")).To(BeARegularFile())
+			Expect(filepath.Join(dir, "node.key")).To(BeARegularFile())
+			Expect(os.ReadDir(old)).To(BeEmpty())
+		},
+		Entry("no flag"),
+		Entry("empty flag", "--certs-dir", ""),
+	)
 
 	DescribeTable("Should stop when the certificates are in the old default folder",
 		func(name string, args ...string) {
@@ -71,6 +77,7 @@ var _ = Describe("Certificates folder on Windows", func() {
 		Entry("ca key", "ca.key", "ca"),
 		Entry("node certificate", "node.crt", "node", "localhost"),
 		Entry("node key", "node.key", "node", "localhost"),
+		Entry("empty flag", "ca.key", "ca", "--certs-dir", ""),
 	)
 
 	Describe("CheckDir", func() {

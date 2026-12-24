@@ -73,8 +73,8 @@ var _ = Describe("Config file on Windows", func() {
 			Expect(root.Execute()).To(Succeed())
 		},
 		Entry("version", "version"),
-		Entry("update help", "update", "--help"),
-		Entry("service status help", "service", "status", "--help"),
+		Entry("update", "update"),
+		Entry("service status", "service", "status"),
 	)
 
 	It("Should read the file at the old default path when its path is passed", func() {
