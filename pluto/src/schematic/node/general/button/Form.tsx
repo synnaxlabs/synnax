@@ -45,7 +45,7 @@ const ButtonTelemForm = (): ReactElement => {
             onChange={handleSinkChange}
           />
         </Input.Item>
-        <Form.ControlChipField />
+        <Form.ControlIconField />
       </Base.Section>
       <Base.Section title="Actuation">
         <Base.Field path={path.mode} label="Mode">

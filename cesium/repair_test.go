@@ -3815,51 +3815,60 @@ var _ = Describe("Repair", func() {
 				}, 1, 3),
 		)
 
-		It("Should not place it when it is of older stamps and in a new segment", func(
+		DescribeTable(
+			"Should not place it when it is of older stamps and in a new segment",
+			func(ctx SpecContext, together bool) {
+				// The sample at 100 seconds fills the first segment of data, so the one
+				// at 12 seconds makes a new one.
+				capped = append(capped, cesium.WithFileSizeCap(24))
+				source := GenerateChannelKey()
+				session(ctx, func(db *cesium.DB) {
+					both := []cesium.ChannelKey{idx, source}
+					commitEach(ctx, db, both, stretch(10, 4))
+					commitEach(ctx, db, keys[1:], stretch(10, 2))
+					w := live(ctx, db, later, idx)
+					step(ctx, w, keys[:1], later)
+					commitEach(ctx, db, keys[1:], []telem.TimeStamp{later})
+					step(ctx, w, keys[:1], later+1)
+					Expect(w.Close(ctx)).To(Succeed())
+					if together {
+						commitEach(ctx, db, keys[1:], []telem.TimeStamp{12})
+						commitEach(ctx, db, keys, []telem.TimeStamp{later + 2})
+						return
+					}
+					timeOf := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:  dataTypes,
+						Groups: []cesium.Group{{TimeOf: source, Keys: keys[1:]}},
+						Start:  12 * telem.SecondTS,
+					}))
+					step(ctx, timeOf, keys, 12)
+					commitEach(ctx, db, both, []telem.TimeStamp{later + 2})
+					step(ctx, timeOf, keys, later+2)
+					Expect(timeOf.Close(ctx)).To(Succeed())
+				}, source)
+				breakBetween(4, 5)
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
+				Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
+					HaveField("Key", data),
+					HaveField("Samples", BeEquivalentTo(1)),
+					HaveField("Reason", freeStamp),
+				)))
+				stamps, values := read(ctx)
+				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
+				Expect(values).To(Equal([]int64{10, 11, 100, 102}))
+			},
+			Entry("that a writer of data alone goes on with", false),
+			// The last frame names the segment of 12 seconds and the clock.
+			Entry("that a writer of its clock goes on with", true),
+		)
+
+		It("Should not place a new segment of a key that starts after its clock", func(
 			ctx SpecContext,
 		) {
-			// The sample at 100 seconds fills the first segment of data. One writer of
-			// data then writes 12 and 102 seconds, so its commit after the gap names
-			// the segment that it made in the gap.
-			capped = append(capped, cesium.WithFileSizeCap(24))
-			source := GenerateChannelKey()
-			session(ctx, func(db *cesium.DB) {
-				both := []cesium.ChannelKey{idx, source}
-				commitEach(ctx, db, both, stretch(10, 4))
-				commitEach(ctx, db, keys[1:], stretch(10, 2))
-				w := live(ctx, db, later, idx)
-				step(ctx, w, keys[:1], later)
-				commitEach(ctx, db, keys[1:], []telem.TimeStamp{later})
-				step(ctx, w, keys[:1], later+1)
-				Expect(w.Close(ctx)).To(Succeed())
-				timeOf := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types:  dataTypes,
-					Groups: []cesium.Group{{TimeOf: source, Keys: keys[1:]}},
-					Start:  12 * telem.SecondTS,
-				}))
-				step(ctx, timeOf, keys, 12)
-				commitEach(ctx, db, both, []telem.TimeStamp{later + 2})
-				step(ctx, timeOf, keys, later+2)
-				Expect(timeOf.Close(ctx)).To(Succeed())
-			}, source)
-			breakBetween(4, 5)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
-			Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
-				HaveField("Key", data),
-				HaveField("Samples", BeEquivalentTo(1)),
-				HaveField("Reason", freeStamp),
-			)))
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 100, 101, 102)))
-			Expect(values).To(Equal([]int64{10, 11, 100, 102}))
-		})
-
-		It("Should place a new segment of a key that starts after its clock, when the "+
-			"writer of the clock wrote it", func(ctx SpecContext) {
 			// No sample of data has the stamp of 10 seconds. Its writer fills its first
 			// segment at 14 seconds, so the frame of 15 seconds makes its second one.
-			// The frame of 16 seconds names it and the second segment of the clock.
+			// Another writer can have made that one, with the sample of 10 seconds.
 			capped = append(capped, cesium.WithFileSizeCap(24))
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys[:1], stretch(10, 1))
@@ -3870,35 +3879,48 @@ var _ = Describe("Repair", func() {
 			breakBetween(4, 4)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
-			Expect(rep.Unplaced).To(BeEmpty())
+			Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
+			Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Samples", BeEquivalentTo(1)),
+				HaveField("Reason", freeStamp),
+			)))
 			stamps, values := read(ctx)
 			Expect(stamps).To(Equal(seconds(append([]int64{10}, numbers(12, 6)...)...)))
-			Expect(values).To(Equal(numbers(12, 6)))
+			Expect(values).To(Equal([]int64{12, 13, 14, 16, 17}))
 		})
 
-		It("Should place it when a later delete takes stamps from before the last "+
-			"sample of its key before the gap", func(ctx SpecContext) {
-			// The delete of 9 to 11 seconds takes the stamp of 10 seconds. The new
-			// segment of data holds samples after 14 seconds, its last sample before
-			// the gap, so the delete cannot have taken any of them.
-			capped = append(capped, cesium.WithFileSizeCap(24))
-			session(ctx, func(db *cesium.DB) {
-				commitEach(ctx, db, keys[:1], stretch(10, 1))
-				commitEach(ctx, db, keys, stretch(12, 1), stretch(13, 1),
-					stretch(14, 1), stretch(15, 1), stretch(16, 1), stretch(17, 1))
-				Expect(db.DeleteTimeRange(
-					ctx, keys, nil,
-					(9 * telem.SecondTS).Range(11*telem.SecondTS),
-				)).To(Succeed())
-			})
-			breakBetween(4, 4)
-			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFrames).To(HaveLen(1))
-			Expect(rep.Unplaced).To(BeEmpty())
-			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(numbers(12, 6)...)))
-			Expect(values).To(Equal(numbers(12, 6)))
-		})
+		It(
+			"Should not place it in a new segment when a later delete can have taken an "+
+				"older stamp of its clock",
+			func(ctx SpecContext) {
+				// Both channels have a sample at 10 seconds. The log does not keep what
+				// a delete took, so the delete of 9 to 11 seconds can have taken the
+				// stamp of the sample in the new segment of data.
+				capped = append(capped, cesium.WithFileSizeCap(24))
+				session(ctx, func(db *cesium.DB) {
+					commitEach(ctx, db, keys, stretch(10, 1))
+					commitEach(ctx, db, keys, stretch(12, 1), stretch(13, 1),
+						stretch(14, 1), stretch(15, 1), stretch(16, 1), stretch(17, 1))
+					Expect(db.DeleteTimeRange(
+						ctx, keys, nil,
+						(9 * telem.SecondTS).Range(11*telem.SecondTS),
+					)).To(Succeed())
+				})
+				breakBetween(3, 3)
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.BadFrames).To(HaveLen(1))
+				Expect(rep.Rebuilt).To(HaveExactElements(HaveField("Key", idx)))
+				Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
+					HaveField("Key", data),
+					HaveField("Samples", BeEquivalentTo(1)),
+					HaveField("Reason", doubted(data, 9, 11)),
+				)))
+				stamps, values := read(ctx)
+				Expect(stamps).To(Equal(seconds(numbers(12, 6)...)))
+				Expect(values).To(Equal([]int64{12, 13, 15, 16, 17}))
+			},
+		)
 
 		It("Should place it when a Commit of another clock names a segment that a "+
 			"later Create makes, and a segment of data whose file is gone", func(
@@ -3931,7 +3953,7 @@ var _ = Describe("Repair", func() {
 						Start:    start * telem.SecondTS,
 					}))
 				}
-				commitEach(ctx, db, keys[:1], stretch(10, 1))
+				commitEach(ctx, db, keys, stretch(10, 1))
 				w := writer(10, clock)
 				commit(w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10, 11)))
 				Expect(w.Close(ctx)).To(Succeed())
@@ -3958,8 +3980,9 @@ var _ = Describe("Repair", func() {
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.Unplaced).To(BeEmpty())
 			stamps, values := read(ctx)
-			Expect(stamps).To(Equal(seconds(append([]int64{10}, numbers(12, 6)...)...)))
-			Expect(values).To(Equal(numbers(12, 6)))
+			all := append([]int64{10}, numbers(12, 6)...)
+			Expect(stamps).To(Equal(seconds(all...)))
+			Expect(values).To(Equal(all))
 		})
 
 		It(

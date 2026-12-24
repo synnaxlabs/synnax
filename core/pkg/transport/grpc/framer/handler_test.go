@@ -30,6 +30,8 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
+	"github.com/synnaxlabs/x/control"
+	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -352,6 +354,35 @@ var _ = Describe("gRPC Framer Transport", func() {
 			))
 		})
 
+		It("Should translate the control subject of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys: keys.Uint32(),
+						ControlSubject: &controlpb.WriterSubject{
+							Name:   "rig",
+							Group:  3,
+							Source: &controlpb.Reference{Type: "task", Key: "1"},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.ControlSubject).To(Equal(control.WriterSubject{
+				Name:   "rig",
+				Group:  3,
+				Source: &control.Reference{Type: "task", Key: "1"},
+			}))
+		})
+
 		It("Should translate the data types of an open command", func(
 			ctx SpecContext,
 		) {
@@ -411,6 +442,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 				},
 			)[0]
 			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
+
+		It("Should send the subject key of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command:    framer.WriterCommandOpen,
+				SubjectKey: "7f0c",
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.SubjectKey).To(Equal("7f0c"))
 		})
 
 		It("Should send the late samples of a write", func(ctx SpecContext) {

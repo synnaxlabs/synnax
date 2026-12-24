@@ -2,7 +2,7 @@ Plan review: 2026-12-12, holds; 18 fixes in place (one I/O thread per connection
 union in its own schema, frame kind of start and poll, cited lines and touches); the
 author then renamed the field `start` to `start_request` (decision 10).
 
-# 131 WebSocket integration
+# 140 WebSocket integration
 
 - **Author**: Emiliano Bonilla
 - **Date**: 2026-12-12

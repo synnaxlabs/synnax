@@ -1770,6 +1770,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				stream:       streamedChannels,
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
+			newGraphMigration(l.Arc, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err

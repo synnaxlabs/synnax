@@ -18,14 +18,7 @@
         width: min-content;
     }
 
-    .lyra-dialog__frame {
-        border-top-right-radius: 0;
-        border-bottom-right-radius: 0;
-    }
-
     .lyra-btn.lyra-dialog__trigger {
-        border-top-right-radius: 0;
-        border-bottom-right-radius: 0;
         border-width: 1px;
     }
 

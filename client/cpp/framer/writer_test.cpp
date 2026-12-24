@@ -73,7 +73,7 @@ TEST(WriterTests, testOpenWriterOnNonexistentChannel) {
                 std::vector<synnax::channel::Key>{data.key, 1000},
                 now,
                 std::vector{x::control::AUTHORITY_ABSOLUTE},
-                x::control::Subject{"test_writer"},
+                x::control::WriterSubject{"test_writer"},
             }
         ),
         x::errors::NOT_FOUND
@@ -213,7 +213,7 @@ TEST(WriterTests, testWriteErrOnUnauthorized) {
             .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
             .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"test_writer_1"},
+            .subject = x::control::WriterSubject{"test_writer_1"},
             .err_on_unauthorized = true,
             .time_groups = {{data.key}},
         }
@@ -223,7 +223,7 @@ TEST(WriterTests, testWriteErrOnUnauthorized) {
             .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
             .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"test_writer_2"},
+            .subject = x::control::WriterSubject{"test_writer_2"},
             .err_on_unauthorized = true,
             .time_groups = {{data.key}},
         }
@@ -254,7 +254,7 @@ TEST(WriterTests, testCommitResultReportsControl) {
             .channels = std::vector{data.key},
             .start = start,
             .authorities = std::vector{authority},
-            .subject = x::control::Subject{key},
+            .subject = x::control::WriterSubject{key},
             .enable_auto_commit = false,
             .time_groups = {{data.key}},
         };
@@ -294,7 +294,7 @@ TEST(WriterTests, testSetAuthority) {
             .start = x::telem::Timestamp::now(),
             .authorities = std::
                 vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"test_writer"},
+            .subject = x::control::WriterSubject{"test_writer"},
             .err_on_unauthorized = true,
             .time_groups = {{data1.key, data2.key}},
         }
@@ -327,7 +327,7 @@ TEST(WriterTests, testSetAuthorityFireAndForget) {
             .start = x::telem::Timestamp::now(),
             .authorities = std::
                 vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"test_writer_ff"},
+            .subject = x::control::WriterSubject{"test_writer_ff"},
             .err_on_unauthorized = true,
             .time_groups = {{data1.key, data2.key}},
         }
@@ -360,7 +360,7 @@ TEST(WriterTests, testSetAuthorityFireAndForgetTakesEffect) {
             .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
             .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"writer_1"},
+            .subject = x::control::WriterSubject{"writer_1"},
             .err_on_unauthorized = true,
             .time_groups = {{data.key}},
         }
@@ -380,7 +380,7 @@ TEST(WriterTests, testSetAuthorityFireAndForgetTakesEffect) {
                 .channels = std::vector{data.key},
                 .start = x::telem::Timestamp::now(),
                 .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
-                .subject = x::control::Subject{"writer_2"},
+                .subject = x::control::WriterSubject{"writer_2"},
                 .err_on_unauthorized = true,
                 .time_groups = {{data.key}},
             }

@@ -48,6 +48,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (!net_writer->send(req).ok()) net_writer->close_send();
     auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
+    writer.opened_subject_key = res.subject_key();
     const bool sourced = cfg.time_of != 0;
     if (res_exc || (cfg.time_groups.empty() && !sourced))
         return {std::move(writer), res_exc};
