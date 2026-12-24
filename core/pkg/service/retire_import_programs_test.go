@@ -11,11 +11,13 @@ package service_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -308,15 +310,23 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Variant              status.Variant
 		Message, Description string
 	}
-	// told reads every status, since a write through fullTx is in no index.
+	// told reads every status, since a write through fullTx is in no index. It sorts
+	// them, since their keys are random.
 	told := func(ctx context.Context, l *service.Layer, name string) []report {
 		GinkgoHelper()
 		var all []status.Status[any]
 		Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, n.DB)).
 			To(Succeed())
-		return lo.FilterMap(all, func(s status.Status[any], _ int) (report, bool) {
+		reports := lo.FilterMap(all, func(s status.Status[any], _ int) (report, bool) {
 			return report{s.Variant, s.Message, s.Description}, s.Name == name
 		})
+		slices.SortFunc(reports, func(a, b report) int {
+			return cmp.Or(
+				cmp.Compare(a.Message, b.Message),
+				cmp.Compare(a.Description, b.Description),
+			)
+		})
+		return reports
 	}
 	names := func(ctx context.Context, l *service.Layer) []string {
 		GinkgoHelper()
@@ -399,8 +409,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		}
 
 		// A graph that becomes the text raw has an empty kept. Another one stays, for
-		// the
-		// reason kept.
+		// the reason kept.
 		DescribeTable("Should make of it what the upgrade made of the stored one", func(
 			ctx SpecContext,
 			build func() graph.Graph,
@@ -449,7 +458,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			}, "", "i64 ns is not compatible with f32"),
 			Entry("that reads the time channel", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", stampIn))
-			}, "time.of(ai_1) -> stamp_in", ""),
+			}, "time.of(channel=ai_1) -> stamp_in", ""),
 			Entry("that writes marks", func() graph.Graph {
 				return connect(node("on", stampIn), node("write", daqTime))
 			}, "stamp_in -> daq_time_extra", ""),
