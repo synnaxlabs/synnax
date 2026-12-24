@@ -726,10 +726,12 @@ The command checks that the new Core is for the computer and not older than the
 installed Core. For a [Core service](#service), it stops the service, puts the new
 binary in place of the old one, and starts the service. It then waits for the new Core
 to commit the update. If the new Core fails, the command puts the old Core back and
-starts it. Without a service, it only replaces the binary that runs the command, so stop
-the Core first and start it after. The old binary stays next to the new one, with an
-`.old` extension. When the installed Core is the same version, the command does nothing.
-It refuses while an update of the data has not finished, and after
+starts it. If the new Core only
+[finds its port in use](/reference/enterprise/upgrade#when-an-update-fails), the update
+stays. Without a service, it only replaces the binary that runs the command, so stop the
+Core first and start it after. The old binary stays next to the new one, with an `.old`
+extension. When the installed Core is the same version, the command does nothing. It
+refuses while an update of the data has not finished, and after
 `synnax service stop --hold` until an administrator starts the service. It also refuses
 when an update to that version failed before, until you run `synnax update retry`. For a
 service, the new binary can also run the command, such as for an update from a Core that
