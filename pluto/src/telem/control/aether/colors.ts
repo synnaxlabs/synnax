@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, type Synnax } from "@synnaxlabs/client";
+import type { control, Synnax } from "@synnaxlabs/client";
 import { color, type destructor, observe } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -25,16 +25,6 @@ interface InternalState {
 }
 
 const CONTEXT_KEY = aether.createContextKey<Colors>("control-colors");
-
-/**
- * A control state with the color assigned to the subject holding it, which is how
- * control state reaches the main thread.
- */
-export const coloredStateZ = control.stateZ.extend({ subjectColor: color.colorZ });
-
-export interface ColoredState extends control.State {
-  subjectColor: color.Color;
-}
 
 /** What picks the color of a subject. */
 export type ColoredSubject = Pick<control.Subject, "key" | "source">;

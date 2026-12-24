@@ -27,7 +27,6 @@ import (
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -124,14 +123,9 @@ var (
 		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 		}}),
-		Mode: vis.ButtonMode("fire"),
-		Size: v14.ComponentSize("tiny"),
-		Control: v14.ControlStateConfig{
-			Authority:       new(control.Authority(26)),
-			Hidden:          false,
-			ChipHidden:      true,
-			IndicatorHidden: false,
-		},
+		Mode:    vis.ButtonMode("fire"),
+		Size:    v14.ComponentSize("tiny"),
+		Control: v14.ControlStateConfig{Hidden: true},
 	}
 	fullyPopulatedGaugeSymbolConfig = v14.GaugeSymbolConfig{
 		Label: v14.LabelConfig{
@@ -208,13 +202,8 @@ var (
 		Disabled:         false,
 		Size:             v14.ComponentSize("tiny"),
 		Dimensions:       spatial.Dimensions{Width: 27.5, Height: 28.5},
-		Control: v14.ControlStateConfig{
-			Authority:       new(control.Authority(31)),
-			Hidden:          true,
-			ChipHidden:      false,
-			IndicatorHidden: true,
-		},
-		InlineSize: 35,
+		Control:          v14.ControlStateConfig{Hidden: false},
+		InlineSize:       32,
 	}
 	fullyPopulatedSelectSymbolConfig = v14.SelectSymbolConfig{
 		Label: v14.LabelConfig{
@@ -252,13 +241,8 @@ var (
 		Disabled:         false,
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 		Size:             v14.ComponentSize("tiny"),
-		Control: v14.ControlStateConfig{
-			Authority:       new(control.Authority(29)),
-			Hidden:          true,
-			ChipHidden:      false,
-			IndicatorHidden: true,
-		},
-		InlineSize: 33,
+		Control:          v14.ControlStateConfig{Hidden: false},
+		InlineSize:       30,
 	}
 	fullyPopulatedScaleIndicatorConfig = v14.ScaleIndicatorConfig{
 		Channel:          channel.Key(2),
@@ -321,13 +305,8 @@ var (
 		Units:            "test_25",
 		Size:             v14.ComponentSize("tiny"),
 		Dimensions:       spatial.Dimensions{Width: 28.5, Height: 29.5},
-		Control: v14.ControlStateConfig{
-			Authority:       new(control.Authority(32)),
-			Hidden:          false,
-			ChipHidden:      true,
-			IndicatorHidden: false,
-		},
-		InlineSize: 36,
+		Control:          v14.ControlStateConfig{Hidden: true},
+		InlineSize:       33,
 	}
 	fullyPopulatedReadoutConfig = vis.ReadoutConfig{
 		Channel:          channel.Key(2),
@@ -389,12 +368,7 @@ var _ = Describe("Codec", func() {
 				FillColor:      nil,
 				Mode:           vis.ButtonMode(""),
 				Size:           v14.ComponentSize(""),
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-				},
+				Control:        v14.ControlStateConfig{Hidden: false},
 			}),
 		)
 	})
@@ -424,18 +398,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v14.ControlStateConfig{
-				Authority:       new(control.Authority(2)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Entry("zero values", v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			}),
+			Entry("fully populated", v14.ControlStateConfig{Hidden: true}),
+			Entry("zero values", v14.ControlStateConfig{Hidden: false}),
 		)
 	})
 	Describe("Edge", func() {
@@ -642,13 +606,8 @@ var _ = Describe("Codec", func() {
 				Disabled:         false,
 				Size:             v14.ComponentSize(""),
 				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-				},
-				InlineSize: 0,
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
 			}),
 		)
 	})
@@ -975,14 +934,9 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-				Control: new(v14.ControlStateConfig{
-					Authority:       new(control.Authority(40)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				}),
-				Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-				Mirrored: true,
+				Control:  new(v14.ControlStateConfig{Hidden: true}),
+				Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+				Mirrored: false,
 			}}),
 		)
 	})
@@ -1261,13 +1215,8 @@ var _ = Describe("Codec", func() {
 				Disabled:         false,
 				Enumeration:      nil,
 				Size:             v14.ComponentSize(""),
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-				},
-				InlineSize: 0,
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
 			}),
 		)
 	})
@@ -1303,13 +1252,8 @@ var _ = Describe("Codec", func() {
 				Units:            "",
 				Size:             v14.ComponentSize(""),
 				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-				},
-				InlineSize: 0,
+				Control:          v14.ControlStateConfig{Hidden: false},
+				InlineSize:       0,
 			}),
 		)
 	})
@@ -1446,12 +1390,7 @@ func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeControlStateConfig(b *testing.B) {
-	seed := v14.ControlStateConfig{
-		Authority:       new(control.Authority(2)),
-		Hidden:          false,
-		ChipHidden:      true,
-		IndicatorHidden: false,
-	}
+	seed := v14.ControlStateConfig{Hidden: true}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -2034,12 +1973,7 @@ func FuzzDecodeButtonSymbolConfig(f *testing.F) {
 			FillColor:      nil,
 			Mode:           vis.ButtonMode(""),
 			Size:           v14.ComponentSize(""),
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			},
+			Control:        v14.ControlStateConfig{Hidden: false},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2110,12 +2044,7 @@ func FuzzDecodeCommandBinding(f *testing.F) {
 
 func FuzzDecodeControlStateConfig(f *testing.F) {
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       new(control.Authority(2)),
-			Hidden:          false,
-			ChipHidden:      true,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: true}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2123,12 +2052,7 @@ func FuzzDecodeControlStateConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       nil,
-			Hidden:          false,
-			ChipHidden:      false,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: false}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2573,13 +2497,8 @@ func FuzzDecodeInputSymbolConfig(f *testing.F) {
 			Disabled:         false,
 			Size:             v14.ComponentSize(""),
 			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			},
-			InlineSize: 0,
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3107,14 +3026,9 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				},
 			},
 			Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-			Control: new(v14.ControlStateConfig{
-				Authority:       new(control.Authority(40)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-			Mirrored: true,
+			Control:  new(v14.ControlStateConfig{Hidden: true}),
+			Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+			Mirrored: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3602,13 +3516,8 @@ func FuzzDecodeSelectSymbolConfig(f *testing.F) {
 			Disabled:         false,
 			Enumeration:      nil,
 			Size:             v14.ComponentSize(""),
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			},
-			InlineSize: 0,
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3668,13 +3577,8 @@ func FuzzDecodeSetpointSymbolConfig(f *testing.F) {
 			Units:            "",
 			Size:             v14.ComponentSize(""),
 			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			},
-			InlineSize: 0,
+			Control:          v14.ControlStateConfig{Hidden: false},
+			InlineSize:       0,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -258,10 +259,27 @@ func autoMigrateLabeledConfig(ctx context.Context, old v13.LabeledConfig) (Label
 	}, nil
 }
 
-func autoMigrateScaleIndicatorConfig(_ context.Context, old v13.ScaleIndicatorConfig) (ScaleIndicatorConfig, error) {
+func autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(_ context.Context, old v13.NumericTelemConfig) (vis.NumericTelemConfig, error) {
+	return vis.NumericTelemConfig{
+		Channel:        old.Channel,
+		RollingAverage: old.RollingAverage,
+		Precision:      old.Precision,
+		Notation:       old.Notation,
+	}, nil
+}
+
+func autoMigrateScaleIndicatorConfig(ctx context.Context, old v13.ScaleIndicatorConfig) (ScaleIndicatorConfig, error) {
+	numericTelemConfig, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(ctx, old.NumericTelemConfig)
+	if err != nil {
+		return ScaleIndicatorConfig{}, err
+	}
+	stalenessConfig, err := migrateScaleIndicatorConfigStalenessConfig(ctx, old.StalenessConfig)
+	if err != nil {
+		return ScaleIndicatorConfig{}, err
+	}
 	return ScaleIndicatorConfig{
-		NumericTelemConfig: old.NumericTelemConfig,
-		StalenessConfig:    old.StalenessConfig,
+		NumericTelemConfig: numericTelemConfig,
+		StalenessConfig:    stalenessConfig,
 		Units:              old.Units,
 		LevelHidden:        old.LevelHidden,
 		CaretHidden:        old.CaretHidden,

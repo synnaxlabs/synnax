@@ -20,7 +20,6 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -144,45 +143,14 @@ func (cb *CommandBinding) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (csc ControlStateConfig) EncodeOrc(w *orc.Writer) error {
-	if csc.Authority != nil {
-		w.Bool(true)
-		w.Uint8(uint8(*csc.Authority))
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(csc.Hidden)
-	w.Bool(csc.ChipHidden)
-	w.Bool(csc.IndicatorHidden)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (csc *ControlStateConfig) DecodeOrc(r *orc.Reader) error {
 	var err error
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv control.Authority
-			{
-				rawV, err := r.Uint8()
-				if err != nil {
-					return err
-				}
-				hv = control.Authority(rawV)
-			}
-			csc.Authority = &hv
-		}
-	}
 	if csc.Hidden, err = r.Bool(); err != nil {
-		return err
-	}
-	if csc.ChipHidden, err = r.Bool(); err != nil {
-		return err
-	}
-	if csc.IndicatorHidden, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil

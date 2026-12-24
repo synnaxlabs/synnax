@@ -26,7 +26,6 @@ import (
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -971,18 +970,10 @@ func (l LabeledConfig) Validate() error {
 // ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
 type ScaledConfig = v13.ScaledConfig
 
-// ControlStateConfig is the control authority and state display configuration for
-// actuated symbols.
+// ControlStateConfig is the display configuration of the control state of a symbol.
 type ControlStateConfig struct {
-	// Authority is the control authority requested when the symbol acquires its command
-	// channel. Defaults to absolute authority when unset.
-	Authority *control.Authority `json:"authority,omitzero" msgpack:"authority,omitempty"`
-	// Hidden hides the control state widget.
+	// Hidden hides the control state of the symbol.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
-	// ChipHidden hides the authority chip.
-	ChipHidden bool `json:"chip_hidden" msgpack:"chip_hidden"`
-	// IndicatorHidden hides the state indicator.
-	IndicatorHidden bool `json:"indicator_hidden" msgpack:"indicator_hidden"`
 }
 
 // ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
