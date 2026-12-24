@@ -556,6 +556,23 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Entry("over OPC UA", "opc_write", "6110"),
 	)
 
+	It("Should move the channel that a tag of a Sparkplug edge task sends", func(
+		ctx SpecContext,
+	) {
+		var env imex.Envelope
+		Expect(json.Unmarshal(fmt.Appendf(nil, `{
+			"type": "mqtt_sparkplug_edge", "version": 2, "name": "edge",
+			"auto_start": false, "device": "", "group": "stand", "edge_node": "one",
+			"authority": 1, "tags": [{
+				"key": "a", "disabled": false, "name": "time", "channel": %d,
+				"tag_type": "date_time", "command_channel": 0
+			}]
+		}`, channels["feed_time"].Key()), &env)).To(Succeed())
+		id := importFile(ctx, env, allowAll)
+		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
+		Expect(warnings(ctx)).To(BeEmpty())
+	})
+
 	It("Should take the channel out of the list of a Sift stream, as the upgrade does",
 		func(ctx SpecContext) {
 			var env imex.Envelope
