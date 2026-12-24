@@ -11,6 +11,6 @@ section: feature
 - You can restart the Core from the same page. First, the Console lists the recordings
   that the restart interrupts, and the tasks that you must start again yourself.
 - When you need help, save a support file from the Console, the Synnax Core tool, or a
-  terminal. It is one file with the log, the versions, and the settings of the Core,
-  with each secret removed. See
+  terminal. It is one file with the log, the versions, and the settings of the Core. The
+  secrets in the settings are removed. See
   [Get help with a problem](/reference/enterprise/service#get-help-with-a-problem).
