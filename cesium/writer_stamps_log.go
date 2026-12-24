@@ -759,33 +759,32 @@ func (w *logWriter) writeData(
 		return fr, false, err
 	}
 	keys := fr.RawKeys()
-	sp := splitter{w: w, fr: fr, keys: keys, whole: w.cut(fr, skip)}
+	sp := splitter{w: w, keys: keys, whole: w.cut(fr, skip)}
 	left := n
 	for j, p := range pieces {
 		if p.clock != w.clock {
 			if err = w.moveClock(ctx, p.clock, p.from); err != nil {
-				return sp.fr, false, err
+				return fr, false, err
 			}
 		}
 		left -= p.samples
-		if err = sp.write(ctx, j, p); err != nil {
-			return sp.fr, false, err
+		if fr, err = sp.write(ctx, fr, j, p); err != nil {
+			return fr, false, err
 		}
 	}
 	if left > 0 {
-		if err = sp.splitRest(len(pieces), left); err != nil {
-			return sp.fr, false, err
+		if fr, err = sp.splitRest(fr, len(pieces), left); err != nil {
+			return fr, false, err
 		}
 	}
-	return sp.fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
 }
 
-// splitter splits the series of the frame of one writeData into its pieces.
+// splitter splits the series of the frame of one writeData into its pieces. Its methods
+// take and return the frame to stream, as a frame in a field would escape to the heap.
+// The first piece of a series takes its place, and the later ones follow at the end.
 type splitter struct {
 	w *logWriter
-	// fr is the frame to stream. The first piece of a series takes its place, and the
-	// later ones follow at the end.
-	fr Frame
 	// keys and whole are the raw keys and series of the frame before the split. The
 	// cuts of w hold the offset of the bytes of each that no piece took yet.
 	keys  []ChannelKey
@@ -794,23 +793,34 @@ type splitter struct {
 
 // split makes the bytes of series i up to the offset to piece j of the write, at
 // alignment a of clock.
-func (sp *splitter) split(j, i, to int, a telem.Alignment, clock ChannelKey) {
+func (sp *splitter) split(
+	fr Frame,
+	j, i, to int,
+	a telem.Alignment,
+	clock ChannelKey,
+) Frame {
 	w, s := sp.w, sp.whole[i]
 	s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
 	if w.stamps.source != 0 || (w.streamed && clock != 0) {
 		s.Clock = clock
 	}
 	if j == 0 {
-		sp.fr.SetRawSeriesAt(i, s)
+		fr.SetRawSeriesAt(i, s)
 	} else {
-		sp.fr = sp.fr.Append(sp.keys[i], s)
+		fr = fr.Append(sp.keys[i], s)
 	}
 	w.cuts[i] = to
+	return fr
 }
 
 // write stores and splits piece j of each series, p. For a streamed writer, it adds
 // the stamps of the stamped prefix of p to the frame.
-func (sp *splitter) write(ctx context.Context, j int, p piece) error {
+func (sp *splitter) write(
+	ctx context.Context,
+	fr Frame,
+	j int,
+	p piece,
+) (Frame, error) {
 	w, wrote := sp.w, false
 	for i, key := range sp.keys {
 		if w.cuts[i] < 0 {
@@ -822,49 +832,49 @@ func (sp *splitter) write(ctx context.Context, j int, p piece) error {
 		if !w.unstored {
 			if err := w.append(ctx, lk, s.Data[w.cuts[i]:to]); err != nil {
 				w.putBack()
-				return err
+				return fr, err
 			}
 		}
-		sp.split(j, i, to, p.alignment, p.clock)
+		fr = sp.split(fr, j, i, to, p.alignment, p.clock)
 		wrote = true
 	}
 	w.samples += p.samples
 	if !w.streamed || !wrote {
-		return nil
+		return fr, nil
 	}
 	stamps, err := w.e.stampSeries(p.clock, p.alignment, p.samples, p.from)
 	if err != nil {
-		return err
+		return fr, err
 	}
 	if stamps.Len() > 0 {
 		// The clock stores the stamps of the samples before p too, and can have stored
 		// them after sendUnsent read them.
-		if sp.fr, err = w.sendUnsent(sp.fr); err != nil {
-			return err
+		if fr, err = w.sendUnsent(fr); err != nil {
+			return fr, err
 		}
-		sp.fr = sp.fr.Append(p.clock, stamps)
+		fr = fr.Append(p.clock, stamps)
 	}
 	w.stamps.owe(p, uint32(stamps.Len()))
-	return nil
+	return fr, nil
 }
 
 // splitRest makes the last left samples of each series, which have no place, piece j
 // of the write, with an alignment of data that is not stored.
-func (sp *splitter) splitRest(j int, left uint32) error {
+func (sp *splitter) splitRest(fr Frame, j int, left uint32) (Frame, error) {
 	w := sp.w
 	if !w.stamps.started && !w.stamps.stopped && !w.unstored {
 		w.keepEarly(sp.keys, sp.whole, left)
 	}
 	a, err := w.stamps.unstoredAt(left)
 	if err != nil {
-		return err
+		return fr, err
 	}
 	for i := range sp.keys {
 		if w.cuts[i] >= 0 {
-			sp.split(j, i, len(sp.whole[i].Data), a, 0)
+			fr = sp.split(fr, j, i, len(sp.whole[i].Data), a, 0)
 		}
 	}
-	return nil
+	return fr, nil
 }
 
 // earlyWrite is the bytes of the samples of one write that came before the first
