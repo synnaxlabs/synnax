@@ -158,11 +158,11 @@ func (s *Service) writePaths(
 	a *Arc,
 	retired []channel.Channel,
 ) (reads, writes []channel.Key, err error) {
-	var channels []channel.Channel
-	if err = s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
+	var live []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().Entries(&live).Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	channels = append(channels, retired...)
+	channels := slices.Concat(live, retired)
 	if err = s.quoteDashes(ctx, tx, a, channels); err != nil {
 		return nil, nil, err
 	}

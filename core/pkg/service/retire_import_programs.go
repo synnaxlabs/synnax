@@ -223,10 +223,9 @@ func indexSymbol(name string, key channel.Key) *symbol.Symbol {
 // indexChannel returns the channel that the index of clock was.
 func indexChannel(clock channel.RetiredClock) channel.Channel {
 	return channel.Channel{
-		Name:        clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
-		Leaseholder: clock.Key.Lease(),
-		LocalKey:    clock.Key.LocalKey(),
-		DataType:    telem.TimestampT,
+		RawKey:   clock.Key,
+		Name:     clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
+		DataType: telem.TimestampT,
 	}
 }
 
@@ -403,7 +402,7 @@ func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
 			timing[user] = append(timing[user], key)
 		}
 	}
-	m := programMove{Result: retired.Result{Program: prog.Program, Parsed: true}}
+	m := programMove{Program: prog.Program, Parsed: true}
 	used, err := prog.uses(ctx, indexes, timing, p.names)
 	if err != nil || len(used) == 0 {
 		return m, err
@@ -574,46 +573,13 @@ func (p importPass) reportUnknown(ctx context.Context, prog storedProgram) error
 	var places []string
 	seen := make(set.Set[string])
 	for _, src := range prog.Sources {
-		a, ok, err := channelv1.Rewriter{Ambient: prog.ambient}.Analyze(
-			ctx, src, p.names,
-		)
+		refs, err := p.unknown(ctx, src, prog.ambient)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			continue
-		}
-		modules := make(set.Set[string])
-		if ast, ok := a.AST.(parser.IProgramContext); ok {
-			for _, e := range parser.Imports(ast) {
-				modules.Add(e.Alias, e.Path)
-			}
-		}
-		for _, ref := range text.References(src.Text, parser.Config{}) {
-			column := ref.Column
-			if ref.Line == 1 {
-				column += a.Shift
-			}
-			sym, bound, err := text.Bind(
-				ctx, symbol.ScopeAt(a.Scope, ref.Line, column), ref.Name,
-			)
-			if err != nil {
-				return err
-			}
+		for _, ref := range refs {
 			name := ref.Name.String()
-			if !bound || sym != nil || seen.Contains(name) ||
-				modules.Contains(ref.Name.Head) ||
-				p.names.shared.Contains(norm.NFC.String(name)) {
-				continue
-			}
-			held, err := p.channels.NewRetrieve().
-				Where(channel.MatchNames(name)).
-				Exists(ctx, p.snap)
-			if err != nil {
-				return err
-			}
-			if held {
-				// The import warned that several channels have the name.
+			if seen.Contains(name) {
 				continue
 			}
 			seen.Add(name)
@@ -631,6 +597,55 @@ func (p importPass) reportUnknown(ctx context.Context, prog storedProgram) error
 		"The Arc does not start until you change this: "+strings.Join(places, "; ")+
 			". Create the channel. If it was a time channel, write `time.of` and a "+
 			"data channel in its place, such as `time.of(ai_0)`.")
+}
+
+// unknown returns each reference in src that binds to nothing and whose name no channel
+// has. It returns none for a text that does not analyze.
+func (p importPass) unknown(
+	ctx context.Context,
+	src channelv1.Source,
+	ambient []*symbol.Symbol,
+) ([]text.Reference, error) {
+	a, ok, err := channelv1.Rewriter{Ambient: ambient}.Analyze(ctx, src, p.names)
+	if err != nil || !ok {
+		return nil, err
+	}
+	modules := make(set.Set[string])
+	if ast, ok := a.AST.(parser.IProgramContext); ok {
+		for _, e := range parser.Imports(ast) {
+			modules.Add(e.Alias, e.Path)
+		}
+	}
+	var unknown []text.Reference
+	for _, ref := range text.References(src.Text, parser.Config{}) {
+		column := ref.Column
+		if ref.Line == 1 {
+			column += a.Shift
+		}
+		sym, bound, err := text.Bind(
+			ctx, symbol.ScopeAt(a.Scope, ref.Line, column), ref.Name,
+		)
+		if err != nil {
+			return nil, err
+		}
+		// The import warned of each name of shared.
+		name := ref.Name.String()
+		if !bound || sym != nil || modules.Contains(ref.Name.Head) ||
+			p.names.shared.Contains(norm.NFC.String(name)) {
+			continue
+		}
+		held, err := p.channels.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Exists(ctx, p.snap)
+		if err != nil {
+			return nil, err
+		}
+		// The import warned that several channels have the name.
+		if !held {
+			unknown = append(unknown, ref)
+		}
+	}
+	return unknown, nil
 }
 
 func (p importPass) warn(ctx context.Context, name, message, description string) error {

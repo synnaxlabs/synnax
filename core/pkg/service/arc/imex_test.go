@@ -348,7 +348,7 @@ var _ = Describe("ImEx", func() {
 			if !ok {
 				return "", "", errors.New("the Arc has no text")
 			}
-			return res.Base().Name, src.Text.Raw, nil
+			return res.Base().Name, src.Text.Materialize().Raw, nil
 		}
 
 		It("Should store the Arc that Convert returns for a file of v0.62", func(
@@ -358,7 +358,7 @@ var _ = Describe("ImEx", func() {
 			importRetired = func(a arc.Arc) (arc.RetiredIndexes, error) {
 				got = a.Base().Name
 				return arc.RetiredIndexes{
-					Names: []channel.Channel{{Name: "gone_time", LocalKey: 1 << 19}},
+					Names: []channel.Channel{{Name: "gone_time", RawKey: 1 << 19}},
 					Convert: func(_ context.Context, a *arc.Arc) error {
 						b := a.Base()
 						b.Name = "converted"

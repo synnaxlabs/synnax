@@ -12,8 +12,10 @@ package service_test
 import (
 	"context"
 	"encoding/json/v2"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,7 +38,6 @@ import (
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
-	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -70,7 +71,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
 		GinkgoHelper()
 		clock := uint32(daqTime.Key())
-		keys, series := []cesium.ChannelKey{clock}, []telem.Series{stamps}
+		keys := make([]cesium.ChannelKey, 1, len(channels)+1)
+		keys[0] = clock
+		series := []telem.Series{stamps}
 		dataTypes := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
 		for _, ch := range channels {
 			key := uint32(ch.Key())
@@ -100,15 +103,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			cs[2].LocalIndex, cs[3].LocalIndex = cs[2].LocalKey, cs[2].LocalKey
 			cs[3].Expression = "return trig * 2"
 		})[2]
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
-		}))
-		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+		names := []string{"daq_time", "ai_0", "ai_1"}
+		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Leaseholder,
-				LocalKey:    k.LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  1,
 				DataType:    telem.Float32T,
 			}
 		})
@@ -263,7 +265,11 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		stored := storeArcV062(ctx, n, raw)
 		l := upgrade(ctx)
 		upgraded := sourceOf(ctx, n, stored)
-		Expect(upgraded != raw).To(Equal(changes))
+		if changes {
+			Expect(upgraded).ToNot(Equal(raw))
+		} else {
+			Expect(upgraded).To(Equal(raw))
+		}
 		channels := names(ctx, l)
 		Expect(importText(ctx, l, before, raw)).To(Equal(upgraded))
 		Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
@@ -573,14 +579,18 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
-		env := LoadEnvelope(filepath.Join(
+		// The file is a log that a v0.62 Core exported, with the key of this store. Its
+		// other keys are of no channel here.
+		file := MustSucceed(os.ReadFile(filepath.Join(
 			"testdata", "released", "v0.62.1", "log_index_log.json",
-		))
-		body := MustSucceed(env.Decode[map[string]any]())
-		entries := body["channels"].([]any)
-		entries[0].(map[string]any)["channel"] = uint32(doubledTime.Key())
-		body["channels"] = entries[:1]
-		Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &env)).To(Succeed())
+		)))
+		const exported = "1048584"
+		Expect(string(file)).To(ContainSubstring(exported))
+		key := strconv.FormatUint(uint64(doubledTime.Key()), 10)
+		var env imex.Envelope
+		Expect(json.Unmarshal(
+			[]byte(strings.Replace(string(file), exported, key, 1)), &env,
+		)).To(Succeed())
 		id := importInto(ctx, l, project.ResourceID(proj.Key), env)
 		uses := MustSucceed(
 			l.Channel.Uses(ctx, n.DB, channel.Keys{doubledTime.Key()}),
@@ -690,16 +700,15 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		storeV062(ctx, n, []string{"stamp_in"}, func(cs []channelv1.Channel) {
 			cs[0].DataType = telem.TimestampT
 		}, folders...)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "clock"}, {Name: "pressure"}, {Name: "clock"}, {Name: "pressure"},
-		}))
-		stored := lo.Map(keys, func(k distchannel.Channel, i int) *channelv1.Channel {
+		names := []string{"clock", "pressure", "clock", "pressure"}
+		stored := lo.Map(names, func(name string, i int) *channelv1.Channel {
 			isIndex := i%2 == 0
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return &channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Leaseholder,
-				LocalKey:    k.LocalKey,
-				LocalIndex:  keys[i/2*2].LocalKey,
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  distchannel.LocalKey(i/2*2 + 1),
 				IsIndex:     isIndex,
 				DataType:    lo.Ternary(isIndex, telem.TimestampT, telem.Float32T),
 				Group:       &folders[i/2].Key,

@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -642,15 +644,16 @@ var _ = Describe(
 			})).To(Succeed())
 
 			// The file is a log that a v0.62 Core exported, with the key of this store.
-			var body map[string]any
-			Expect(json.Unmarshal(MustSucceed(os.ReadFile(filepath.Join(
+			// Its other keys are of no channel here.
+			file := string(MustSucceed(os.ReadFile(filepath.Join(
 				"testdata", "released", "v0.62.1", "log_index_log.json",
-			))), &body)).To(Succeed())
-			value := body["channels"].([]any)[0].(map[string]any)
-			value["channel"] = uint32(gone)
-			body["channels"] = []any{value}
+			))))
+			const exported = "1048584"
+			Expect(file).To(ContainSubstring(exported))
 			var env imex.Envelope
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &env)).To(Succeed())
+			Expect(json.Unmarshal([]byte(strings.Replace(
+				file, exported, strconv.FormatUint(uint64(gone), 10), 1,
+			)), &env)).To(Succeed())
 			var id resource.ID
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
