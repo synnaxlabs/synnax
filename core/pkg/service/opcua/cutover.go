@@ -11,6 +11,7 @@ package opcua
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -170,6 +171,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		}
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
+	if err := m.reportTimeouts(ctx, d, p.Connection, next.Connection); err != nil {
+		return err
+	}
 	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
 	); err != nil {
@@ -212,13 +216,13 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 	if !strings.Contains(conn.Endpoint, "://") {
 		conn.Endpoint = "opc.tcp://" + conn.Endpoint
 	}
-	m.timeouts(d, c, conn)
+	timeouts(c, conn)
 	m.auth(d, c, conn)
 	m.security(d, c, conn)
 	return next
 }
 
-func (m move) timeouts(d device.Device, c legacyConnection, conn *server.Connection) {
+func timeouts(c legacyConnection, conn *server.Connection) {
 	conn.ClientTimeout = timeout(
 		c.ClientTimeoutMs,
 		conn.ClientTimeout,
@@ -236,13 +240,47 @@ func (m move) timeouts(d device.Device, c legacyConnection, conn *server.Connect
 	)
 	if conn.ClientTimeout >= conn.SessionTimeout {
 		conn.ClientTimeout = conn.SessionTimeout - telem.Millisecond
-		m.ins.L.Warn(
-			"shortened the client timeout of an OPC UA device to below its session "+
-				"timeout",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
+}
+
+// reportTimeouts reports each timeout of c that took another value in conn, because a
+// server does not accept it.
+func (m move) reportTimeouts(
+	ctx context.Context,
+	d device.Device,
+	c legacyConnection,
+	conn server.Connection,
+) error {
+	var changes []string
+	for _, t := range []struct {
+		name string
+		ms   int64
+		next telem.TimeSpan
+	}{
+		{"client_timeout_ms", c.ClientTimeoutMs, conn.ClientTimeout},
+		{
+			"secure_channel_lifetime_ms",
+			c.SecureChannelLifetimeMs,
+			conn.SecureChannelLifetime,
+		},
+		{"session_timeout_ms", c.SessionTimeoutMs, conn.SessionTimeout},
+	} {
+		if next := int64(t.next / telem.Millisecond); t.ms > 0 && t.ms != next {
+			changes = append(
+				changes,
+				fmt.Sprintf("`%s` %d is now %d", t.name, t.ms, next),
+			)
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return device.Report(
+		ctx, m.tx, m.cfg.Status, d, "Changed limits in the upgrade", fmt.Sprintf(
+			"A server does not accept these values, so each took the nearest one: %s.",
+			strings.Join(changes, ", "),
+		),
+	)
 }
 
 func (m move) auth(d device.Device, c legacyConnection, conn *server.Connection) {

@@ -39,6 +39,10 @@ type location struct {
 // replaces, and returns a note for each part.
 func (l *location) mergeAuth(a *legacyAuth) []string {
 	var notes []string
+	// A key with no value sent no credentials, so the user info stands.
+	if a.Type == "api_key" && a.Key == "" {
+		a.Type = "none"
+	}
 	switch a.Type {
 	case "", "none":
 		if l.login != nil {
@@ -48,6 +52,12 @@ func (l *location) mergeAuth(a *legacyAuth) []string {
 				Username: l.login.Username(),
 				Password: password,
 			}
+			notes = append(
+				notes,
+				"The user name and the password of the host are now the "+
+					"basic auth of the server. They take the place of an `Authorization` "+
+					"header that a request sets.",
+			)
 		}
 	case "api_key":
 		if l.login != nil {
@@ -92,6 +102,17 @@ func parseQuery(raw string) []xhttp.QueryParam {
 	return out
 }
 
+// queryNames returns the name of each query parameter of params.
+func queryNames(params []icd.HTTPParameter) set.Set[string] {
+	names := make(set.Set[string])
+	for _, p := range params {
+		if p.Location == icd.HTTPParameterLocationQuery {
+			names.Add(p.Name)
+		}
+	}
+	return names
+}
+
 // addQuery returns params with the first parameter of each name of query that params
 // lacks. It adds to kept each name that params holds.
 func addQuery(
@@ -99,12 +120,7 @@ func addQuery(
 	query []xhttp.QueryParam,
 	kept set.Set[string],
 ) []icd.HTTPParameter {
-	names := make(set.Set[string])
-	for _, p := range params {
-		if p.Location == icd.HTTPParameterLocationQuery {
-			names.Add(p.Name)
-		}
-	}
+	names := queryNames(params)
 	params = slices.Clone(params)
 	for _, q := range lo.UniqBy(query, parameterOf) {
 		if names.Contains(q.Parameter) {
@@ -139,15 +155,15 @@ func (l *location) takeAPIKey(
 		return nil
 	}
 	q := l.query[0]
-	kept := make(set.Set[string])
 	for _, ic := range icds {
 		for _, msg := range ic.Messages {
-			if msg.HTTP != nil {
-				addQuery(msg.HTTP.Parameters, l.query, kept)
+			if msg.HTTP != nil &&
+				queryNames(msg.HTTP.Parameters).Contains(q.Parameter) {
+				return nil
 			}
 		}
 	}
-	if len(kept) > 0 || slices.Contains(lo.Map(checked, parameterAt), q.Parameter) {
+	if slices.Contains(lo.Map(checked, parameterAt), q.Parameter) {
 		return nil
 	}
 	*a = legacyAuth{

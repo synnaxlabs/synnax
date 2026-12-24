@@ -1230,19 +1230,20 @@ field of its typed device in a new schema version:
    and names both, so a new device named like a channel folder can break a lookup that
    worked.
 5. **Devices with no typed home** (RFC 0081 decision 9): The upgrade moves each device
-   that the Console or a public Python class of 0.62.1 could store, even when a typed
-   table has no field for a part of it. A missing NI resource name becomes the device
-   key. An EtherCAT slave with no usable network goes under a master named `No network`,
-   on the interface `none`, which no scan finds. An MQTT broker moves without a client
-   certificate that the Core cannot read, and keeps its server trust. One parameter in
-   the query of an HTTP host becomes the API key of a server with no auth. Any other
-   query moves to each request of its tasks and to its health check, and a request keeps
-   its own value of a parameter. A Modbus limit out of its range takes the nearest
-   value. Every other device is dropped, as decision 9 says, and there is still no
-   quarantine. Each change and each drop also raises a warning status with no owner, so
-   the log is not the only record. No status holds a property that can be a password.
-   Rejected: a copy of each dropped record in the store, which no code reads and which
-   can hold a password.
+   that the Console or a public Python class of 0.62.1 could store, unless its address
+   is not valid, even when a typed table has no field for a part of it. A missing NI
+   resource name becomes the device key. An EtherCAT slave with no usable network goes
+   under a master named `No network`, on the interface `none`, which no scan finds. An
+   MQTT broker moves without a client certificate that the Core cannot read, and keeps
+   its server trust. One parameter in the query of an HTTP host becomes the API key of a
+   server with no auth. Any other query moves to each request of its tasks and to its
+   health check, and a request keeps its own value of a parameter. The login of an HTTP
+   host becomes basic auth, and beside an API key it is left out. A limit out of its
+   range takes the nearest value. Every other device is dropped, as decision 9 says, and
+   there is still no quarantine. Each of these changes but the NI name, and each drop,
+   also raises a warning status with no owner, so the log is not the only record. No
+   status of the upgrade holds a property that can be a password. Rejected: a copy of
+   each dropped record in the store, which no code reads and which can hold a password.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):

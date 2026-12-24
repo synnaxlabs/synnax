@@ -339,7 +339,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 				To(Succeed())
 			return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
 				return s.Description, s.Name == dev.Name &&
-					s.Message == "Changed the host in the upgrade"
+					s.Message == "Changed server in the upgrade"
 			})
 		}
 

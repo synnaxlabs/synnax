@@ -193,7 +193,7 @@ var _ = Describe("Legacy device drop", func() {
 			"key":    unknown.Key,
 			"name":   unknown.Name,
 			"make":   unknown.Make,
-			"reason": "this version has no table for its make",
+			"reason": "this version does not support its make",
 		}))
 		var all []status.Status[any]
 		Expect(layer.Status.NewRetrieve[any]().

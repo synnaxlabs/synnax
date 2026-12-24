@@ -470,6 +470,11 @@ var _ = Describe("DeviceMigration", func() {
 				To(Equal(password))
 		},
 		Entry("user info", "me:p%40w@10.0.0.5", "me", "p@w", map[string]any{}),
+		Entry("user info beside an empty API key", "me:pw@10.0.0.5", "me", "pw",
+			map[string]any{"version": 1, "auth": map[string]any{
+				"type": "api_key", "send_as": "header", "header": "X-Key",
+			}},
+		),
 		Entry("a user name with a colon", "10.0.0.5", "a", "b:pw", map[string]any{
 			"version": 1,
 			"auth": map[string]any{
@@ -505,7 +510,7 @@ var _ = Describe("DeviceMigration", func() {
 				To(Succeed())
 			Expect(all).To(ContainElement(And(
 				HaveField("Name", dev.Name),
-				HaveField("Message", "Changed the host in the upgrade"),
+				HaveField("Message", "Changed server in the upgrade"),
 				HaveField("Description", And(
 					ContainSubstring(
 						"the user name and the password of the host are left",
@@ -526,6 +531,33 @@ var _ = Describe("DeviceMigration", func() {
 			"query_params": map[string]any{"key": "own"},
 		}),
 	)
+
+	It("Should report each limit that took the nearest value", func(ctx SpecContext) {
+		dev := create(ctx, "http", "me:hunter2@10.0.0.5", map[string]any{
+			"timeout_ms":              7_200_000,
+			"max_concurrent_requests": 500,
+		})
+		dev.Name = uuid.New().String()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		var all []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Name", dev.Name),
+			HaveField("Description", And(
+				ContainSubstring(
+					"`timeout_ms` 7.2e+06 was out of range and is now 3600000",
+				),
+				ContainSubstring(
+					"`max_concurrent_requests` 500 was out of range and is now 64",
+				),
+				ContainSubstring("are now the basic auth of the server"),
+				Not(ContainSubstring("hunter2")),
+			)),
+		)))
+	})
 
 	It("Should leave out the fragment of a location", func(ctx SpecContext) {
 		dev := create(ctx, "http", "10.0.0.5/a#part", map[string]any{})

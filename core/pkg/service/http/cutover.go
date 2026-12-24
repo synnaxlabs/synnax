@@ -11,6 +11,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -177,16 +178,7 @@ func (m *move) run(ctx context.Context) error {
 	notes := loc.mergeAuth(&p.Auth)
 	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
-	next.Timeout = defaultLegacyTimeout
-	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
-	}
-	next.MaxConcurrentRequests = defaultLegacyRequests
-	if p.MaxConcurrentRequests != nil {
-		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
-		next.MaxConcurrentRequests = uint32(n)
-	}
+	notes = append(notes, setLimits(&next, p)...)
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
@@ -231,7 +223,7 @@ func (m *move) run(ctx context.Context) error {
 	if notes = append(notes, moved...); len(notes) > 0 {
 		if err := device.Report(
 			ctx, m.tx, m.svc.cfg.Status, m.d,
-			"Changed the host in the upgrade", strings.Join(notes, " "),
+			"Changed server in the upgrade", strings.Join(notes, " "),
 		); err != nil {
 			return err
 		}
@@ -246,6 +238,35 @@ func (m *move) run(ctx context.Context) error {
 		m.legacyWrites(p, m.bindings[next.Key])...,
 	)
 	return m.bind(ctx, next.Key)
+}
+
+// setLimits gives next the timeout and the request limit of p, or the nearest value
+// that a server takes, with a note.
+func setLimits(next *server.Server, p legacyProperties) []string {
+	var notes []string
+	next.Timeout = defaultLegacyTimeout
+	if p.TimeoutMs != nil {
+		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
+		next.Timeout = min(max(ms, minTimeout), maxTimeout)
+		if next.Timeout != ms {
+			notes = append(notes, fmt.Sprintf(
+				"`timeout_ms` %v was out of range and is now %d.",
+				*p.TimeoutMs, next.Timeout/telem.Millisecond,
+			))
+		}
+	}
+	next.MaxConcurrentRequests = defaultLegacyRequests
+	if p.MaxConcurrentRequests != nil {
+		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
+		next.MaxConcurrentRequests = uint32(n)
+		if n != *p.MaxConcurrentRequests {
+			notes = append(notes, fmt.Sprintf(
+				"`max_concurrent_requests` %v was out of range and is now %v.",
+				*p.MaxConcurrentRequests, n,
+			))
+		}
+	}
+	return notes
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
