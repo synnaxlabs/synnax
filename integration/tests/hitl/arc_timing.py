@@ -62,9 +62,7 @@ class Bound:
 
     def strays(self, spacing_us: np.ndarray) -> np.ndarray:
         """Returns how far each spacing is from the period."""
-        period_us = float(self.rate.period / sy.TimeSpan.MICROSECOND)
-        strays: np.ndarray = np.abs(spacing_us - period_us)
-        return strays
+        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
 
     def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
         """Returns whether a fire of spacing_us strays over the worst limit. The seen

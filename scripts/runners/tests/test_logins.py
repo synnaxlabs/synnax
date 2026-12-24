@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
+
 import pytest
 
 from conftest import Secrets
@@ -30,22 +32,8 @@ def stored() -> tuple[Secrets, Logins, Login]:
     return secrets, logs, logs.read()["login-ada"]
 
 
-def login(
-    *,
-    expires: int,
-    limited_until: int = 0,
-    broken: bool = False,
-    holders: list[str] | None = None,
-) -> Login:
-    return Login(
-        name="login-ada",
-        arn="a",
-        agent="claude",
-        expires=expires,
-        limited_until=limited_until,
-        broken=broken,
-        holders=holders or [],
-    )
+def login(**fields: Any) -> Login:
+    return Login(**{"name": "login-ada", "arn": "a", "agent": "claude"} | fields)
 
 
 class TestLogin:

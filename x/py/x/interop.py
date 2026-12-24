@@ -49,100 +49,76 @@ class ArrayOperators:
         return self.__array__().__ge__(other)
 
     def __add__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__add__(other)
-        return result
+        return self.__array__().__add__(other)
 
     def __radd__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__radd__(other)
-        return result
+        return self.__array__().__radd__(other)
 
     def __sub__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__sub__(other)
-        return result
+        return self.__array__().__sub__(other)
 
     def __rsub__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rsub__(other)
-        return result
+        return self.__array__().__rsub__(other)
 
     def __mul__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__mul__(other)
-        return result
+        return self.__array__().__mul__(other)
 
     def __rmul__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rmul__(other)
-        return result
+        return self.__array__().__rmul__(other)
 
     def __truediv__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__truediv__(other)
-        return result
+        return self.__array__().__truediv__(other)
 
     def __rtruediv__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rtruediv__(other)
-        return result
+        return self.__array__().__rtruediv__(other)
 
     def __floordiv__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__floordiv__(other)
-        return result
+        return self.__array__().__floordiv__(other)
 
     def __rfloordiv__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rfloordiv__(other)
-        return result
+        return self.__array__().__rfloordiv__(other)
 
     def __mod__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__mod__(other)
-        return result
+        return self.__array__().__mod__(other)
 
     def __rmod__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rmod__(other)
-        return result
+        return self.__array__().__rmod__(other)
 
     def __pow__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__pow__(other)
-        return result
+        return self.__array__().__pow__(other)
 
     def __rpow__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rpow__(other)
-        return result
+        return self.__array__().__rpow__(other)
 
     def __lshift__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__lshift__(other)
-        return result
+        return self.__array__().__lshift__(other)
 
     def __rlshift__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rlshift__(other)
-        return result
+        return self.__array__().__rlshift__(other)
 
     def __rshift__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rshift__(other)
-        return result
+        return self.__array__().__rshift__(other)
 
     def __rrshift__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rrshift__(other)
-        return result
+        return self.__array__().__rrshift__(other)
 
     def __and__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__and__(other)
-        return result
+        return self.__array__().__and__(other)
 
     def __rand__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rand__(other)
-        return result
+        return self.__array__().__rand__(other)
 
     def __xor__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__xor__(other)
-        return result
+        return self.__array__().__xor__(other)
 
     def __rxor__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__rxor__(other)
-        return result
+        return self.__array__().__rxor__(other)
 
     def __or__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__or__(other)
-        return result
+        return self.__array__().__or__(other)
 
     def __ror__(self, other: npt.ArrayLike) -> np.ndarray:
-        result: np.ndarray = self.__array__().__ror__(other)
-        return result
+        return self.__array__().__ror__(other)
 
     def __divmod__(self, other: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
         quotient, remainder = np.divmod(self.__array__(), other)

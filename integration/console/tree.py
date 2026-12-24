@@ -514,8 +514,9 @@ class Tree:
         """
         parent.evaluate(_SCROLL_TO_TOP_JS)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
-        nested: tuple[list[str], bool] = parent.evaluate(_NESTED_NAMES_JS, prefix)
-        names, complete = nested
+        names: list[str]
+        complete: bool
+        names, complete = parent.evaluate(_NESTED_NAMES_JS, prefix)
         if not complete:
             raise ValueError(
                 f"Items under {parent.get_attribute('id')} do not fit in the tree's "

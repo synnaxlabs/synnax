@@ -508,7 +508,7 @@ def convert_time_units(
 
     if to == TimeSpan.NANOSECOND_UNITS and np.issubdtype(data.dtype, np.integer):
         return data.astype(np.int64) * int(f)
-    converted: np.ndarray = data * f / t
+    converted = data * f / t
     if to == TimeSpan.SECOND_UNITS:
         return converted.astype(np.float64)
     if to == TimeSpan.NANOSECOND_UNITS:

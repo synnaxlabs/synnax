@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
+
 import pytest
 
 from login_check import (
@@ -30,24 +32,8 @@ YEAR = 365 * 24 * HOUR
 RESET = NOW + HOUR
 
 
-def login(
-    name: str,
-    *,
-    agent: str = "claude",
-    expires: int,
-    limited_until: int = 0,
-    broken: bool = False,
-    holders: list[str] | None = None,
-) -> Login:
-    return Login(
-        name=name,
-        arn="a",
-        agent=agent,
-        expires=expires,
-        limited_until=limited_until,
-        broken=broken,
-        holders=holders or [],
-    )
+def login(name: str, **fields: Any) -> Login:
+    return Login(**{"name": name, "arn": "a", "agent": "claude"} | fields)
 
 
 def logins(*found: Login) -> dict[str, Login]:

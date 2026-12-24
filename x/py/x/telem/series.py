@@ -17,7 +17,7 @@ import json
 import operator
 import sys
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from itertools import islice, repeat
 from types import UnionType
@@ -618,8 +618,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         return converted
 
     def to_datetime(self) -> list[datetime]:
-        samples: Iterable[np.integer] = self.__array__()
-        return [pd.Timestamp(t).to_pydatetime() for t in samples]
+        return [pd.Timestamp(t).to_pydatetime() for t in self.__array__()]
 
 
 def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
