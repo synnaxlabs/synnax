@@ -288,9 +288,8 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	var (
 		cs      calcState
 		timeKey uint32
-		groups  = cfg.Module.Dependencies.Groups
+		groups  []stlchannels.Group
 		closers closers
-		budget  runtime.Budget
 	)
 	defer func() {
 		if err != nil {
@@ -298,23 +297,8 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 			err = errors.Join(err, closers.close(ctx))
 		}
 	}()
-	clock := uint32(cfg.Module.Clock)
-	switch {
-	case cfg.TimeKeys == nil || clock == 0:
-		timeKey = clock
-	case cfg.Module.Primary == 0:
-		if err = cfg.TimeKeys.take(clock); err != nil {
-			return nil, err
-		}
-		timeKey = clock
-	default:
-		timeKey = cfg.TimeKeys.next(clock)
-		groups = slices.Clone(groups)
-		for i, g := range groups {
-			if g.Clock == clock {
-				groups[i].Clock = timeKey
-			}
-		}
+	if timeKey, groups, err = takeTimeKey(cfg); err != nil {
+		return nil, err
 	}
 	cs.channel = stlchannels.NewProgramState(
 		cfg.Module.Dependencies.ChannelDigests,
@@ -322,29 +306,10 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	)
 	cs.series = series.NewProgramState()
 	cs.strings = stlstrings.NewProgramState()
-	f, err := newHostFactory(ctx, cs)
+	js := &joinState{}
+	f, budget, err := openFactory(ctx, cfg, cs, js, &closers)
 	if err != nil {
 		return nil, err
-	}
-	js := &joinState{}
-	if len(cfg.Module.JoinInputs) > 0 {
-		var h *stljoin.Host
-		if h, err = newJoinHost(cfg, js); err != nil {
-			return nil, err
-		}
-		f = append(f, h)
-	}
-	if len(cfg.Module.WASM) > 0 {
-		var mod *wasm.Module
-		if mod, budget, err = openGuest(
-			ctx,
-			cfg.Module,
-			cs,
-			&closers,
-		); err != nil {
-			return nil, err
-		}
-		f = append(f, mod)
 	}
 	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
 		return nil, err
@@ -362,6 +327,66 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	c.join = js
 	closers = nil
 	return c, nil
+}
+
+// takeTimeKey returns the key under which the calculator of cfg keeps the time of its
+// clock, and its channel groups with that key in place of the clock. It takes the key
+// from the TimeKeys of cfg, if there are any.
+func takeTimeKey(cfg Config) (uint32, []stlchannels.Group, error) {
+	clock, groups := uint32(cfg.Module.Clock), cfg.Module.Dependencies.Groups
+	if cfg.TimeKeys == nil || clock == 0 {
+		return clock, groups, nil
+	}
+	if cfg.Module.Primary == 0 {
+		if err := cfg.TimeKeys.take(clock); err != nil {
+			return 0, nil, err
+		}
+		return clock, groups, nil
+	}
+	timeKey := cfg.TimeKeys.next(clock)
+	groups = slices.Clone(groups)
+	for i, g := range groups {
+		if g.Clock == clock {
+			groups[i].Clock = timeKey
+		}
+	}
+	return timeKey, groups, nil
+}
+
+// openFactory opens the factory of the nodes of the module of cfg, which run on cs, and
+// adds what the caller must close to closers. js holds the state of the join.
+func openFactory(
+	ctx context.Context,
+	cfg Config,
+	cs calcState,
+	js *joinState,
+	closers *closers,
+) (node.CompoundFactory, runtime.Budget, error) {
+	var budget runtime.Budget
+	f, err := newHostFactory(ctx, cs)
+	if err != nil {
+		return nil, budget, err
+	}
+	if len(cfg.Module.JoinInputs) > 0 {
+		var h *stljoin.Host
+		if h, err = newJoinHost(cfg, js); err != nil {
+			return nil, budget, err
+		}
+		f = append(f, h)
+	}
+	if len(cfg.Module.WASM) > 0 {
+		var mod *wasm.Module
+		if mod, budget, err = openGuest(
+			ctx,
+			cfg.Module,
+			cs,
+			closers,
+		); err != nil {
+			return nil, budget, err
+		}
+		f = append(f, mod)
+	}
+	return f, budget, nil
 }
 
 // newJoinHost returns the host of the join node of cfg.Module, which adds the inputs it
