@@ -180,11 +180,13 @@ Section "MainSection" SEC01
             DetailPrint "Installing Synnax as Windows Service..."
 
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
             ${Else}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
             ${EndIf}
             Pop $0
+            Pop $1
+            DetailPrint "$1"
 
             ${If} $0 == 0
                 DetailPrint "Service installed successfully"
@@ -194,6 +196,8 @@ Section "MainSection" SEC01
                 Pop $0
             ${Else}
                 DetailPrint "Warning: Service installation returned: $0"
+                ; The output says what to do. The details show each line cut off.
+                MessageBox MB_ICONEXCLAMATION "The Synnax service is not installed.$\r$\n$\r$\n$1" /SD IDOK
             ${EndIf}
             ${If} $0 != 0
                 ; The exit code is all that a silent install reports.
