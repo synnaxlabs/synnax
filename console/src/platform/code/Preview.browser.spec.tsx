@@ -7,27 +7,57 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Arc } from "@synnaxlabs/pluto";
 import { act, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { type PropsWithChildren, type ReactElement, useSyncExternalStore } from "react";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Code } from "@/platform/code";
-import { MONACO_TIMEOUT, renderWithConsole } from "@/testutil";
+import { MONACO_TIMEOUT, renderWithConsole, traceResizeLoops } from "@/testutil";
 
 const CODE = Array.from({ length: 30 }, (_, i) => `x${i} := ${i}`).join("\n");
 
-interface BoxProps {
+interface BoxProps extends PropsWithChildren {
   height: string;
   lines?: number;
 }
 
 /** A pane of a fixed height, which the preview shrinks to fit. */
-const Box = ({ height, lines }: BoxProps): ReactElement => (
+const Box = ({ height, lines, children }: BoxProps): ReactElement => (
   <div style={{ display: "flex", flexDirection: "column", height }}>
     <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
+    {children}
   </div>
 );
+
+/**
+ * Keeps its width in a store, as a visualization keeps its region. React renders a
+ * store's change at once, with every other pending update.
+ */
+const createStored = (): (() => ReactElement) => {
+  let width = 0;
+  let notify = (): void => {};
+  const subscribe = (callback: () => void) => {
+    notify = callback;
+    return () => {};
+  };
+  const Stored = (): ReactElement => {
+    const value = useSyncExternalStore(subscribe, () => width);
+    const ref = useResize<HTMLSpanElement>((_, { offsetWidth }) => {
+      width = offsetWidth;
+      notify();
+    });
+    return (
+      <div>
+        <div>
+          <span ref={ref} style={{ display: "block", height: 10 }} data-width={value} />
+        </div>
+      </div>
+    );
+  };
+  return Stored;
+};
 
 const nextFrame = async (): Promise<void> =>
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -56,9 +86,22 @@ describe("Code.Preview", { timeout: MONACO_TIMEOUT }, () => {
   it("should show no line count when the code fits", async () => {
     const { queryByText } = await renderWithMonaco(<Box height="200rem" />);
     await act(async () => {
-      await nextFrame();
-      await nextFrame();
+      for (let i = 0; i < 3; i++) await nextFrame();
     });
     expect(queryByText("30 lines")).toBeNull();
+  });
+
+  it("should not resize the code while the browser reports sizes", async () => {
+    const loops: string[] = [];
+    onTestFinished(traceResizeLoops((report) => loops.push(report)));
+    const Stored = createStored();
+    const { findByText } = await renderWithConsole(
+      <Box height="10rem">
+        <Stored />
+      </Box>,
+    );
+    expect(await findByText("30 lines")).toBeTruthy();
+    await act(nextFrame);
+    expect(loops).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { canvas, value } from "@synnaxlabs/pluto/ether";
+import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -273,9 +274,9 @@ describe("Palette", () => {
           getBySelector(document.body, ".console-code-preview");
           getBySelector(getPlot(), "canvas");
         });
-        // The code counts its lines a frame after its box cuts it.
-        await new Promise((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        // The browser reports the cut in one frame, and the count shows in the next.
+        await act(async () => {
+          for (let i = 0; i < 3; i++) await scheduler.nextFrame();
         });
         const pane = getBySelector<HTMLElement>(
           document.body,
