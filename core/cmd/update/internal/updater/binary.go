@@ -34,7 +34,10 @@ func writeBinary(path string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, r)
+	if _, err = io.Copy(out, r); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = out.Sync()
+	}
 	if err = errors.Combine(err, out.Close()); err != nil {
 		return err
 	}
