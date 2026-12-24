@@ -206,8 +206,8 @@ const Calculated = ({
   if (typedReads != null) primaryQuery = readsQuery(typedReads);
   else if (storedReads.length > 0)
     primaryQuery = { where: { key: { in: storedReads } } };
-  // The form keeps a choice that the expression stops reading, as the next edit can read
-  // it again. Until then the field shows no choice, and the save names none.
+  // The form keeps a choice that the expression stops reading, as the next edit can
+  // read it again. Until then the field shows no choice, and the save names none.
   const primary = Form.useFieldValue(path.primary, { ctx: form });
   const { touched } = Form.useFieldState(path.expression, { ctx: form });
   const primaryPath = Channel.useResult(
