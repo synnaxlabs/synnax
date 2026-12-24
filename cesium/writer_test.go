@@ -2410,8 +2410,7 @@ var _ = Describe("Writer Behavior", func() {
 							}
 						})
 						// writeFirst opens a writer on every channel at 10s, then
-						// writes and
-						// commits one frame.
+						// writes and commits one frame.
 						writeFirst := func(ctx SpecContext) *clockWriters {
 							GinkgoHelper()
 							keys := []cesium.ChannelKey{
