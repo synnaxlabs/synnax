@@ -228,7 +228,7 @@ func (p *placer) advance() error {
 	}
 	if ok && p.stored && (!p.onClock(r) ||
 		r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex()) {
-		ended, err := p.endedBefore(r)
+		ended, err := p.endedBefore(p.cur, r)
 		if err != nil {
 			return err
 		}
@@ -263,20 +263,41 @@ func (p *placer) advance() error {
 // cur, or its writer there fills in old data in front of r. In the first case, its
 // claim on the source moved to the other writer. A bounded writer claims no time after
 // its last commit, so the samples do not wait for it.
-func (p *placer) endedBefore(r state.Ref) (bool, error) {
-	if r.Pointer.First == p.cur.Pointer.Last+1 {
+func (p *placer) endedBefore(cur, r state.Ref) (bool, error) {
+	if r.Pointer.First == cur.Pointer.Last+1 {
 		return true, nil
 	}
 	if !p.onClock(r) {
 		holder, err := p.e.state.HolderClock(
-			p.source, p.cur.Pointer.Last+1, r.Pointer.First-1,
+			p.source, cur.Pointer.Last+1, r.Pointer.First-1,
 		)
 		return holder != p.clock, err
 	}
 	return p.st.EndedOn(p.clock, p.next.DomainIndex(), telem.TimeRange{
-		Start: p.cur.Pointer.Last + 1,
+		Start: cur.Pointer.Last + 1,
 		End:   r.Pointer.First,
 	})
+}
+
+// sourceLeft reports whether the source moved to another clock than the one on which
+// the samples that are ahead wait, so it writes no sample there.
+func (p *placer) sourceLeft() (bool, error) {
+	if p.source == 0 || p.cur.Pointer.Samples == 0 {
+		return false, nil
+	}
+	for cur := p.cur; ; {
+		r, ok, err := p.e.nextPointer(p.source, cur.Pointer.Last+1)
+		if err != nil || !ok {
+			return false, err
+		}
+		if !p.onClock(r) {
+			return p.endedBefore(cur, r)
+		}
+		if r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+			return false, nil
+		}
+		cur = r
+	}
 }
 
 // following returns the visible pointer of the clock that holds next, and otherwise the
@@ -516,10 +537,14 @@ func (p *placer) visible(ctx context.Context) (placed, spans bool, err error) {
 }
 
 // ended returns true when the samples are ahead on a stretch that no writer of the
-// clock can stamp again. Every stamp of that stretch is then visible.
+// clock can stamp again, or that the source left for another clock. Every stamp of that
+// stretch that the samples can take is then visible.
 func (p *placer) ended() (bool, error) {
 	if !p.ahead || p.misplaced {
 		return false, nil
+	}
+	if left, err := p.sourceLeft(); err != nil || left {
+		return left, err
 	}
 	return p.st.Ended(p.next.DomainIndex(), telem.TimeRangeZero)
 }

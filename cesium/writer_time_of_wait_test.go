@@ -341,6 +341,73 @@ var _ = Describe("Samples that wait for a source", func() {
 		expectStored(ctx, 10)
 	})
 
+	Describe("A source that moves to its own clock after many pauses", func() {
+		// start is the last sample of the source before its 64th pause, which moves it.
+		const start int64 = 136
+		BeforeEach(func(ctx SpecContext) {
+			source = openSource(ctx, 10)
+			for s := int64(10); s < start; s += 2 {
+				writeSource(ctx, s, x, y)
+				writeSource(ctx, s+1, y)
+			}
+			writeSource(ctx, start, x, y)
+			// The write of a sample that moves waits until the stamps are durable.
+			Expect(source.Sync(ctx)).To(Succeed())
+			derived = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  types,
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{d}, TimeOf: x}},
+				Start:  telem.TimeStamp(start) * telem.SecondTS,
+			}))
+			writeDerived(ctx, start)
+		})
+
+		DescribeTable(
+			"Should refuse a write once a sample waits on the old clock",
+			func(
+				ctx SpecContext,
+				keys func() []cesium.ChannelKey,
+			) {
+				writeDerived(ctx, start+2)
+				writeSource(ctx, start+1, y)
+				writeSource(ctx, start+2, keys()...)
+				writeSource(ctx, start+4, keys()...)
+				mustCommit(ctx, derived)
+				refuseWrite(ctx)
+				Expect(source.Close(ctx)).To(Succeed())
+				Expect(derived.Close(ctx)).To(MatchError(cesium.ErrSamplesDropped))
+				expectStored(ctx, start)
+			},
+			Entry("that another channel still stamps", func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{x, y}
+			}),
+			Entry("that no channel stamps again", func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{x}
+			}),
+		)
+
+		It("Should store each sample that comes after that of the source", func(
+			ctx SpecContext,
+		) {
+			want := []int64{start}
+			for s := start + 2; s <= start+20; s += 2 {
+				writeSource(ctx, s-1, y)
+				writeSource(ctx, s, x, y)
+				Expect(source.Sync(ctx)).To(Succeed())
+				writeDerived(ctx, s)
+				want = append(want, s)
+			}
+			Expect(source.Close(ctx)).To(Succeed())
+			Expect(derived.Close(ctx)).To(Succeed())
+			got := make([]int64, 0, len(want))
+			for _, s := range MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, d),
+			).Get(d).Series {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			Expect(got).To(Equal(want))
+		})
+	})
+
 	It("Should stream no stamp of another channel from a writer that stores nothing",
 		func(ctx SpecContext) {
 			source = openSource(ctx, 10)
