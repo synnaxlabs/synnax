@@ -12,9 +12,9 @@
 # and its own sources, so a change to any of them runs its tests. YAML resolves an alias
 # only after its anchor, so entries sit in dependency order. A test that needs a running
 # Core also keys on core in ci.yaml rather than here, which keeps the *_build keys free
-# of server dependencies. The tls and windows_installer keys are the exceptions: they
-# list the Core paths that serve TLS and the commands that the installer runs, so other
-# Core changes do not run them.
+# of server dependencies. The tls, macos_installer, and windows_installer keys are the
+# exceptions: they list the Core paths that serve TLS and the commands that an installer
+# runs, so other Core changes do not run them.
 
 actionlint:
   - .github/actionlint.yaml
@@ -601,6 +601,19 @@ runners:
 
 # Of the Core, only the commands that the installer runs. Nightly runs the test on every
 # change.
+macos_installer:
+  - .github/scripts/*macos_installer*
+  - .github/scripts/macos_installer/**
+  - .github/workflows/build.manager.yaml
+  - .github/workflows/test.macos-installer.yaml
+  - core/cmd/service/**
+  - core/cmd/start/**
+  - core/cmd/update/**
+  - core/pkg/installation/**
+  - core/pkg/manager/**
+  - manager/src-tauri/**
+
+# Like macos_installer.
 windows_installer:
   - .github/scripts/EnVar.dll
   - .github/scripts/*windows_installer*
