@@ -18,7 +18,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -87,32 +86,14 @@ func (r *progressRegistry) load(ctx context.Context, t task.Task) error {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return err
 	}
-	p, err := r.track(ctx, t.Key, cfg.Channels)
-	if err != nil {
-		return err
-	}
+	p := r.track(t.Key, cfg.Channels)
 	p.fills.Start(s.Details.Start, fromFills(s.Details.Fills)...)
 	return nil
 }
 
 // track returns the progress of the task with key, which sends channels from now on. It
 // drops the late data of every other channel.
-func (r *progressRegistry) track(
-	ctx context.Context,
-	key task.Key,
-	keys channel.Keys,
-) (*progress, error) {
-	facts, err := channel.IndexFactsOf(ctx, r.cfg.DB, keys)
-	if err != nil {
-		return nil, err
-	}
-	// An index in the config sends nothing.
-	data := lo.Reject(
-		slices.Collect(maps.Keys(facts)),
-		func(k channel.Key, _ int) bool {
-			return facts[k].IsIndex
-		},
-	)
+func (r *progressRegistry) track(key task.Key, keys channel.Keys) *progress {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.tasks[key]
@@ -120,8 +101,8 @@ func (r *progressRegistry) track(
 		p = &progress{cfg: r.cfg, key: key, fills: ingest.NewFills()}
 		r.tasks[key] = p
 	}
-	p.fills.Track(data)
-	return p, nil
+	p.fills.Track(keys)
+	return p
 }
 
 // drop forgets the progress of the task with key.
@@ -259,16 +240,11 @@ type taskProgress struct {
 	samples uint64
 }
 
-// from returns the saved positions of the task. A v0.62 Core kept one position for each
-// index, and in Behind an earlier one for each channel whose values lagged its index.
+// from returns the saved positions of the task.
 func (p *taskProgress) from() ingest.Positions {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	from := fromPositions(p.status.Details.Positions)
-	for _, pos := range p.status.Details.Behind {
-		from[pos.Channel] = pos.Time
-	}
-	return from
+	return fromPositions(p.status.Details.Positions)
 }
 
 // through returns the time the task started to send from, the time before which Sift
@@ -286,7 +262,6 @@ func (p *taskProgress) begin(ctx context.Context, from ingest.Positions) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.status.Details.Positions = toPositions(from)
-	p.status.Details.Behind = []ChannelPosition{}
 	p.sent = slices.Min(slices.Collect(maps.Values(from)))
 	p.write(ctx)
 }

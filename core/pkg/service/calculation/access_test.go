@@ -427,10 +427,9 @@ var _ = Describe("Access", func() {
 			var announce, rename func(func(resource.ID) bool) bool
 			for _, b := range channels.Actions().Of(commit) {
 				check := MustBeOK(lookup(b.Key, b.ID))
-				switch b.Key {
-				case output.Key():
+				if b.Key == output.Key() {
 					announce = check
-				case renamed.Key():
+				} else if b.Key == renamed.Key() {
 					rename = check
 				}
 			}

@@ -108,13 +108,11 @@ var _ = Describe("Stored samples of an input", func() {
 		index := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &index)
 		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Float64T,
-			LocalIndex: index.LocalKey,
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &data)
 		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}

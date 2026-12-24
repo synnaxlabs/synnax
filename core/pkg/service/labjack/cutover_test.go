@@ -722,9 +722,23 @@ var _ = Describe("Cutover", func() {
 			Expect(ok).To(BeTrue())
 			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
 			Expect(ok).To(BeTrue())
-			// The 0.62.1 Core took these keys from its key counter, so creating enough
-			// channels here gives each of them a channel.
-			other := createChannels(ctx, 16)[0]
+			inTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+				for _, key := range []channel.Key{
+					in.Channel, out.CmdChannel, out.StateChannel,
+				} {
+					if err := w.Set(ctx, &channel.Channel{
+						RawKey:   key,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
+						Virtual:  true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			other := createChannels(ctx, 1)[0]
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
 				Count(ctx, node.DB)).To(Equal(3))

@@ -86,6 +86,20 @@ protected:
         this->write_segment(times, this->cluster);
     }
 
+    /// @brief changes one byte of the last frame of the only segment, which is closed.
+    void damage_last_frame() const {
+        const auto key = this->spool->segments().at(0);
+        std::fstream file(
+            this->dir / (std::to_string(key) + ".seg"),
+            std::ios::in | std::ios::out | std::ios::binary
+        );
+        file.seekg(-20, std::ios::end);
+        const auto byte = file.get();
+        file.seekp(-20, std::ios::end);
+        file.put(static_cast<char>(byte ^ 0xFF));
+        ASSERT_TRUE(file.good());
+    }
+
     /// @brief a channel key that the Core does not have, as after a delete.
     static constexpr std::uint32_t DELETED = 0x7FFFFFF0;
 
@@ -1135,13 +1149,7 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
 /// @brief it should set aside a segment that fails its checks.
 TEST_F(DrainerTest, SetsAsideABadSegment) {
     this->write_segment({x::telem::Timestamp::now() - x::telem::HOUR});
-    const auto key = this->spool->segments().at(0);
-    const auto path = this->dir / (std::to_string(key) + ".seg");
-    {
-        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     auto reported = std::make_shared<std::atomic<std::size_t>>(0);
     const Drainer drainer({
         .spool = this->spool,
@@ -1233,15 +1241,7 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
         start + 2 * x::telem::SECOND
     };
     this->write_segment(times);
-    const auto key = this->spool->segments().at(0);
-    {
-        std::fstream file(
-            this->dir / (std::to_string(key) + ".seg"),
-            std::ios::in | std::ios::out | std::ios::binary
-        );
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());

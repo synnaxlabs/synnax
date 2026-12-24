@@ -401,7 +401,7 @@ func (c *Core) begin(stop context.CancelCauseFunc) error {
 //
 // Run returns nil after Stop, or an error that wraps context.Canceled when the stop
 // interrupted the open of a layer or came before the Core committed an update of its
-// data. Run then puts the data back, and the next start updates it again. A second Run
+// data. The next start then puts the data back and updates it again. A second Run
 // returns an error.
 func (c *Core) Run(ctx context.Context) (err error) {
 	// The components open on runCtx, so that Stop ends a slow start. Their lifetimes
@@ -506,8 +506,9 @@ func (b *boot) close(ctx context.Context, err error) error {
 	return errors.Combine(b.lifetimes.Stop(stopCtx), err)
 }
 
-// undo puts back the data when the start ended before it committed an update. A storage
-// layer that did not close stays as it is, and the next start undoes the update.
+// undo ends an update that the start did not commit: it puts back the data after a
+// failure, and leaves that to the next start after a stop. A storage layer that did not
+// close stays as it is, and the next start undoes the update.
 func (b *boot) undo(ctx context.Context, err error) error {
 	if b.update == nil ||
 		!b.lifetimes.Closed("storage") ||

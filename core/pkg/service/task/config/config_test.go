@@ -1317,11 +1317,14 @@ var _ = Describe("With a detach reference", func() {
 			},
 		)
 	}
-	openService := func(ctx SpecContext) *config.Service[arctask.Config, *arctask.Config] {
+	openService := func(
+		ctx SpecContext,
+		cfgs ...config.ServiceConfig[arctask.Config, *arctask.Config],
+	) *config.Service[arctask.Config, *arctask.Config] {
 		GinkgoHelper()
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config, *arctask.Config]{
+			append([]config.ServiceConfig[arctask.Config, *arctask.Config]{{
 				DB:          ldb,
 				Type:        testType,
 				Ladder:      arcversions.ConfigLadder,
@@ -1331,7 +1334,7 @@ var _ = Describe("With a detach reference", func() {
 				References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 					reference(),
 				},
-			},
+			}}, cfgs...)...,
 		))
 	}
 	createTarget := func(ctx SpecContext) target {
@@ -1371,6 +1374,48 @@ var _ = Describe("With a detach reference", func() {
 		It("Should keep a reference whose target exists", func(ctx SpecContext) {
 			t := createTarget(ctx)
 			Expect(normalize(ctx, t.Key)["arc_key"]).To(Equal(t.Key.String()))
+		})
+
+		It("Should drop a reference with no target after the steps that read it", func(
+			ctx SpecContext,
+		) {
+			var read []uuid.UUID
+			svc := openService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					MigrateEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ msgpack.EncodedJSON,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+					ImportEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ string,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+				},
+			)
+			key := uuid.New()
+			older := func() config.Decoded {
+				GinkgoHelper()
+				return MustSucceed(svc.Decode(
+					ctx,
+					arcversions.ConfigLadder.First-1,
+					msgpack.EncodedJSON{"arc_key": key.String()},
+				))
+			}
+			dropped := HaveKeyWithValue("arc_key", uuid.Nil().String())
+			Expect(older().Normalize(ctx, ldb)).To(dropped)
+			Expect(older().Import(ctx, ldb, "Tank farm")).To(dropped)
+			Expect(read).To(HaveExactElements(key, key, key))
 		})
 	})
 

@@ -253,7 +253,11 @@ func (s *Service) checkedRoot(
 	lookups *resolver.Lookups,
 	keys []channel.Key,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
-	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	channels := readOnlyTimes{
+		Resolver:     resolver.NewChecked(s.cfg.Channel, snap, lookups),
+		calculations: s.cfg.Calculation,
+		snap:         snap,
+	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
 		s.cfg.Channel,
@@ -561,9 +565,11 @@ func (s *Service) newReadAccess(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *readAccess {
 	a := &readAccess{read: allowed}
-	a.channels = resolver.NewConsistent(
-		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
-	)
+	a.channels = resolver.NewConsistent(readOnlyTimes{
+		Resolver:     resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
+		calculations: s.cfg.Calculation,
+		snap:         s.cfg.DB,
+	})
 	return a
 }
 
