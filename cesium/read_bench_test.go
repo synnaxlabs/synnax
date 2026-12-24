@@ -392,7 +392,7 @@ func BenchmarkReadTimed(b *testing.B) {
 					data = append(data, ch.Key)
 				}
 			}
-			db := openBenchDB(b, false, cesium.WithFS(mem))
+			db := openBenchDB(b, true, cesium.WithFS(mem))
 			want := oldPieceSamples * len(pieces) * len(chs)
 			b.ReportAllocs()
 			for b.Loop() {
