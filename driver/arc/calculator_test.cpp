@@ -2918,7 +2918,12 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
         for (int i = 0; i < 10; i++)
             EXPECT_FALSE(live(i));
         release.set_value();
-        landed->get_future().wait();
+        if (landed->get_future().wait_for(std::chrono::seconds(30)) !=
+            std::future_status::ready) {
+            ADD_FAILURE() << "the read of the stored samples of B did not land";
+            release_over.set_value();
+            return all;
+        }
         // A sample of B, which no stamp of A reaches, gives JOINED its turn.
         x::telem::Frame late(1);
         add(late, B, B_CLOCK, {8}, {100}, 1);
