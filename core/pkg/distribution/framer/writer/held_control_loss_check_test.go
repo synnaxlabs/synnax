@@ -74,15 +74,15 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 		func(ctx SpecContext, auto, beforeLoss bool, want [][]int64) {
 			c := open(ctx, "source", src, 100, false)
 			DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
-			a := open(ctx, "a", data, 200, auto)
-			b := open(ctx, "b", data, 100, false)
-			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			Expect(
 				c.Write(clockedFrame(c, channel.Keys{src}, 10, 11, 12, 13)),
 			).To(BeTrue())
 			end, authorized := MustSucceed2(c.Commit())
 			Expect(end).To(Equal(13*telem.SecondTS + 1))
 			Expect(authorized).To(BeTrue())
+			a := open(ctx, "a", data, 200, auto)
+			b := open(ctx, "b", data, 100, false)
+			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			Expect(write(a, 1, 2, 3)).To(BeTrue())
 			end, authorized = MustSucceed2(a.Commit())
 			Expect(end).To(Equal(12*telem.SecondTS + 1))
