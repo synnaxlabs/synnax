@@ -46,8 +46,7 @@ type Tool struct {
 	Dir string
 	// Staging is a folder on the same disk as Dir, for the tool before it is in Dir and
 	// for an old one. The Core starts the tool from here with its own rights, so only
-	// an
-	// administrator may change the folder. Every administrator account can change
+	// an administrator may change the folder. Every administrator account can change
 	// /Applications with no password.
 	Staging string
 }
