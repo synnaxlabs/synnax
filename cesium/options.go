@@ -121,34 +121,8 @@ func mergeAndValidateOptions(o *options) error {
 	if o.identityStore == nil {
 		o.identityStore = func(uint64) error { return nil }
 	}
-	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
-	o.logDeleteReserve = override.Numeric(
-		int64(log.DeleteReserve),
-		o.logDeleteReserve,
-	)
-	if o.logDeleteReserve < log.MinDeleteReserve ||
-		o.logDeleteReserve > log.MaxDeleteReserve ||
-		o.logDeleteReserve%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
-				"to %d bytes",
-			o.logDeleteReserve,
-			log.BlockSize,
-			log.MinDeleteReserve,
-			log.MaxDeleteReserve,
-		)
-	}
-	least := log.MinFileSizeAt(o.logDeleteReserve)
-	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
-				"bytes",
-			o.logFileSize,
-			log.BlockSize,
-			least,
-		)
+	if err := mergeLogSizes(o); err != nil {
+		return err
 	}
 	gcCfg := GCConfig{
 		TryInterval: 30 * time.Second,
@@ -180,6 +154,41 @@ func mergeAndValidateOptions(o *options) error {
 	v.Positive("chunk_size", o.chunkSize)
 	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
+}
+
+// mergeLogSizes sets the defaults of the log file size and delete reserve of o, and
+// validates them.
+func mergeLogSizes(o *options) error {
+	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
+	o.logDeleteReserve = override.Numeric(
+		int64(log.DeleteReserve),
+		o.logDeleteReserve,
+	)
+	if o.logDeleteReserve < log.MinDeleteReserve ||
+		o.logDeleteReserve > log.MaxDeleteReserve ||
+		o.logDeleteReserve%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
+				"to %d bytes",
+			o.logDeleteReserve,
+			log.BlockSize,
+			log.MinDeleteReserve,
+			log.MaxDeleteReserve,
+		)
+	}
+	least := log.MinFileSizeAt(o.logDeleteReserve)
+	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
+				"bytes",
+			o.logFileSize,
+			log.BlockSize,
+			least,
+		)
+	}
+	return nil
 }
 
 // WithFS sets the file system that Cesium will use to store data. This defaults to the
