@@ -306,7 +306,8 @@ func (c *change) start(ctx context.Context, to string) error {
 		)
 	}
 	switch {
-	// The old Core needs the same port, so it would not serve either.
+	// The old Core needs the same port. Beside a program on only 127.0.0.1, an old Core
+	// can start, but the clients of this computer then reach that program.
 	case state == storage.UpdateCommitted && errors.Is(startErr, service.ErrPortInUse):
 		c.say(
 			fmt.Sprintf("Updated to Core %s.", to),
