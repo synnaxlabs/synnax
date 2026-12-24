@@ -1,0 +1,108 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package launch_test
+
+import (
+	"bytes"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
+)
+
+var _ = Describe("Restart", func() {
+	var (
+		dir   string
+		g     *gate
+		out   *bytes.Buffer
+		cfg   launch.Config
+		calls []string
+	)
+	stop := func() error {
+		calls = append(calls, "stop")
+		return nil
+	}
+	BeforeEach(func() {
+		dir = GinkgoT().TempDir()
+		g = &gate{start: installation.StartTypeDelayed}
+		out = &bytes.Buffer{}
+		calls = nil
+		cfg = launch.Config{
+			Dir:  dir,
+			Gate: g,
+			Start: func() error {
+				calls = append(calls, "start")
+				return nil
+			},
+			Look: func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressServes, nil
+			},
+			Interval: time.Millisecond,
+		}
+	})
+	// expectNoHold checks that any user can start the Core.
+	expectNoHold := func() {
+		GinkgoHelper()
+		Expect(installation.ReadHold(dir)).To(BeNil())
+		Expect(g.off).To(BeFalse())
+		Expect(g.start).To(Equal(installation.StartTypeDelayed))
+	}
+
+	It("Should stop the Core, then start it", func(ctx SpecContext) {
+		Expect(launch.Restart(ctx, out, stop, cfg)).To(Succeed())
+		Expect(calls).To(Equal([]string{"stop", "start"}))
+		expectNoHold()
+	})
+
+	It("Should not start a Core that did not stop", func(ctx SpecContext) {
+		Expect(launch.Restart(ctx, out, func() error {
+			return errors.New("no answer")
+		}, cfg)).To(MatchError(
+			"the Core did not stop, so it did not start again: no answer",
+		))
+		Expect(calls).To(BeEmpty())
+		expectNoHold()
+	})
+
+	It("Should leave no hold on a Core that does not start again", func(
+		ctx SpecContext,
+	) {
+		cfg.Look = func(*installation.State) (launch.Progress, error) {
+			return launch.ProgressStopped, nil
+		}
+		Expect(launch.Restart(ctx, out, stop, cfg)).
+			To(MatchError(HavePrefix("the Core stopped before it was ready")))
+		Expect(calls).To(Equal([]string{"stop", "start"}))
+		expectNoHold()
+	})
+
+	It("Should change nothing while a hold is on", func(ctx SpecContext) {
+		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).
+			To(MatchError(ContainSubstring(" stopped the Core on ")))
+		Expect(calls).To(BeEmpty())
+		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(g.off).To(BeTrue())
+	})
+
+	It("Should keep a hold that another administrator starts during the stop", func(
+		ctx SpecContext,
+	) {
+		Expect(launch.Restart(ctx, out, func() error {
+			return errors.Combine(stop(), launch.Hold(dir, g))
+		}, cfg)).To(MatchError(ContainSubstring(" stopped the Core on ")))
+		Expect(calls).To(Equal([]string{"stop"}))
+		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(g.off).To(BeTrue())
+	})
+})
