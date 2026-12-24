@@ -831,31 +831,11 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
-	// A failed state also fails each owner, so the check pass only reports its error.
 	g.Go(func() error {
-		if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
-			e.errorHandler(
-				errors.Wrap(err, "the check of the converted segments stopped"),
-			)
-		}
+		e.runCheck(ctx)
 		return nil
 	})
-	var targets []target
-	orphaned := make(chan error, 1)
-	e.exec(func() {
-		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
-			if t, ok := targetOf(key, seg); ok {
-				targets = append(targets, t)
-			}
-		})
-	})
-	if err := <-orphaned; err != nil {
-		e.errorHandler(errors.Mark(errors.Wrap(
-			err,
-			"the orphan pass failed, and the next start runs it again",
-		), ErrCleanFailed))
-	}
-	e.orphanHead = nil
+	targets := e.orphanPass()
 	e.unregister(count)
 	close(e.ready)
 	e.check.start(targets)
@@ -875,6 +855,38 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		)
 	}
 	return e.finish(errors.Join(logErr, stateErr))
+}
+
+// runCheck runs the check pass until ctx is done. A failed state also fails each
+// owner, so the check pass only reports its error.
+func (e *engine) runCheck(ctx context.Context) {
+	if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
+		e.errorHandler(
+			errors.Wrap(err, "the check of the converted segments stopped"),
+		)
+	}
+}
+
+// orphanPass runs the orphan pass on the executor and returns the targets of the
+// check pass. It reports a failed pass to the error handler.
+func (e *engine) orphanPass() []target {
+	var targets []target
+	orphaned := make(chan error, 1)
+	e.exec(func() {
+		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
+			if t, ok := targetOf(key, seg); ok {
+				targets = append(targets, t)
+			}
+		})
+	})
+	if err := <-orphaned; err != nil {
+		e.errorHandler(errors.Mark(errors.Wrap(
+			err,
+			"the orphan pass failed, and the next start runs it again",
+		), ErrCleanFailed))
+	}
+	e.orphanHead = nil
+	return targets
 }
 
 func (e *engine) finish(err error) error {
