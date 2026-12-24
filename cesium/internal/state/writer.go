@@ -1047,23 +1047,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			first = min(first, p.Last+1)
 		}
 		ch := s.core.channels[seg.key]
-		// The claim of an open writer names its holder, so it comes before the stored
-		// data that the writer committed.
-		for _, o := range ch.claims {
-			if o.w != w && !o.pinned && o.reaches(first, last) {
-				if o.cuts {
-					return cutError{released: o.released}
-				}
-				return errors.Wrapf(
-					o.held(seg.key, claimed(first, last), true),
-					"commit of key %d from %d to %d reaches the claim of %s from %d",
-					seg.key,
-					first,
-					last,
-					o.owner(),
-					o.start,
-				)
-			}
+		if err := ch.checkClaims(w, first, last); err != nil {
+			return err
 		}
 		if p, ok := w.pre.overlaps(ch, first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
@@ -1084,25 +1069,60 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if _, written := w.types[clock]; written {
 		return nil
 	}
-	// The pin of the clock keeps a delete from the stamps of the commit only when it
-	// reaches them before the delete claims them.
-	for _, o := range s.core.channels[clock].claims {
-		if o.w == nil && o.reaches(telem.TimeStamp(c.First), last) {
-			if o.cuts {
-				return cutError{released: o.released}
-			}
-			return errors.Wrapf(
-				o.held(clock, claimed(telem.TimeStamp(c.First), last), true),
-				"commit against the stamps of clock %d from %d to %d reaches the "+
-					"claim of a delete from %d",
-				clock,
-				c.First,
-				last,
-				o.start,
-			)
-		}
+	if err := s.core.channels[clock].checkDeleteClaims(c, last); err != nil {
+		return err
 	}
 	return s.checkStamps(w, c)
+}
+
+// checkClaims refuses a commit of w to c from first to last when it reaches the claim
+// of another writer or a delete. The claim of an open writer names its holder, so it
+// comes before the stored data that the writer committed.
+func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
+	for _, o := range c.claims {
+		if o.w == w || o.pinned || !o.reaches(first, last) {
+			continue
+		}
+		if o.cuts {
+			return cutError{released: o.released}
+		}
+		return errors.Wrapf(
+			o.held(c.key, claimed(first, last), true),
+			"commit of key %d from %d to %d reaches the claim of %s from %d",
+			c.key,
+			first,
+			last,
+			o.owner(),
+			o.start,
+		)
+	}
+	return nil
+}
+
+// checkDeleteClaims refuses cm, a commit against the stamps of the clock c that end at
+// last, when it reaches the claim of a delete. The pin of the clock keeps a delete
+// from the stamps of the commit only when it reaches them before the delete claims
+// them.
+func (c *keyEntry) checkDeleteClaims(cm *log.Commit, last telem.TimeStamp) error {
+	first := telem.TimeStamp(cm.First)
+	for _, o := range c.claims {
+		if o.w != nil || !o.reaches(first, last) {
+			continue
+		}
+		if o.cuts {
+			return cutError{released: o.released}
+		}
+		return errors.Wrapf(
+			o.held(c.key, claimed(first, last), true),
+			"commit against the stamps of clock %d from %d to %d reaches the "+
+				"claim of a delete from %d",
+			c.key,
+			cm.First,
+			last,
+			o.start,
+		)
+	}
+	return nil
 }
 
 // checkStamps refuses c, a commit of w against the stored stamps of its clock, unless

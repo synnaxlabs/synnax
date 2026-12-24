@@ -35,32 +35,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	var (
-		internal   []*unary.Iterator
-		cache      = index.NewCache()
-		_, limited = cfg.Reduction.Variant.(telem.LimitReduction)
-		it         = &Iterator{
-			cache:      cache,
-			limited:    limited,
-			chunkSize:  db.chunkSize,
-			chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
-			ins:        db.Instrumentation,
-			guard:      &db.guard,
-			db:         db,
-			deletes:    db.deletes.Load(),
-			bounds:     cfg.Bounds,
-			late: unary.IteratorConfig{
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			},
-		}
-	)
-	if len(cfg.Timed) > 0 {
-		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
-		it.stamps = unary.NewStampCache()
-		it.late.Stamps = it.stamps
-	}
+	var internal []*unary.Iterator
+	it := db.newIterator(cfg)
 	defer func() {
 		if err == nil {
 			return
@@ -85,7 +61,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Bounds:        cfg.Bounds,
 			AutoChunkSize: cfg.AutoChunkSize,
 			Reduction:     cfg.Reduction,
-			Cache:         cache,
+			Cache:         it.cache,
 			Timed:         it.timed.Contains(key),
 			Stamps:        it.stamps,
 		}
@@ -111,6 +87,34 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	it.internal = internal
 	return it, nil
+}
+
+// newIterator returns an iterator over cfg that holds no channel yet.
+func (db *DB) newIterator(cfg IteratorConfig) *Iterator {
+	cache := index.NewCache()
+	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
+	it := &Iterator{
+		cache:      cache,
+		limited:    limited,
+		chunkSize:  db.chunkSize,
+		chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
+		ins:        db.Instrumentation,
+		guard:      &db.guard,
+		db:         db,
+		deletes:    db.deletes.Load(),
+		bounds:     cfg.Bounds,
+		late: unary.IteratorConfig{
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		},
+	}
+	if len(cfg.Timed) > 0 {
+		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
+		it.stamps = unary.NewStampCache()
+		it.late.Stamps = it.stamps
+	}
+	return it
 }
 
 // validateTimed returns an error that wraps validate.ErrValidation for the first timed
