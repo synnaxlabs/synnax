@@ -92,12 +92,12 @@ const (
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
 // server table, under device.TypedKey of its key. Its credentials become secrets, the
 // read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. The query of its location goes to the health check of the server and to each
-// request of its tasks. It must run after the ICD migrations, as it reads read fields
-// from ICDs and writes requests to them. A device whose properties do not decode, whose
-// location does not parse, or whose server is invalid is dropped. A device that already
-// has a server is skipped. Every HTTP device leaves legacy, and a task config whose
-// server did not move loses its server.
+// status. The query of its location becomes its API key, or goes to its health check
+// and to each request of its tasks. It must run after the ICD migrations, as it reads
+// read fields from ICDs and writes requests to them. A device whose properties do not
+// decode, whose location does not parse, or whose server is invalid is dropped. A
+// device that already has a server is skipped. Every HTTP device leaves legacy, and a
+// task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",

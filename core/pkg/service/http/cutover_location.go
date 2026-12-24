@@ -127,9 +127,8 @@ func parameterAt(q xhttp.QueryParam, _ int) string { return q.Parameter }
 
 // takeAPIKey makes the only parameter of the query of l the API key of a, which keeps
 // its value a secret. It does nothing when a holds an auth, or when a request of icds
-// or
-// the health check holds the name of the parameter, as the Driver would send the key in
-// its place. It returns a note on the change.
+// or the health check holds the name of the parameter, as the Driver would send the key
+// in its place. It returns a note on the change.
 func (l *location) takeAPIKey(
 	a *legacyAuth,
 	icds map[icd.Key]icd.ICD,
