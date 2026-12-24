@@ -133,6 +133,11 @@ _COPIED_IDS = [
     "request too large",
     "request too large for http 413",
 ]
+_COPIERS: list[Callable[[Exception], object]] = [
+    lambda e: pickle.loads(pickle.dumps(e)),
+    copy.copy,
+    copy.deepcopy,
+]
 
 
 def _raise(exc: Exception) -> None:
@@ -147,11 +152,7 @@ def _same(got: object, want: Exception) -> None:
 
 @pytest.mark.parametrize("exc", _COPIED, ids=_COPIED_IDS)
 class TestCopy:
-    @pytest.mark.parametrize(
-        "copied",
-        [lambda e: pickle.loads(pickle.dumps(e)), copy.copy, copy.deepcopy],
-        ids=["pickle", "copy", "deepcopy"],
-    )
+    @pytest.mark.parametrize("copied", _COPIERS, ids=["pickle", "copy", "deepcopy"])
     def test_copy(self, exc: Exception, copied: Callable[[Exception], object]) -> None:
         """Should copy the exception with its type, message, and fields."""
         _same(copied(exc), exc)
