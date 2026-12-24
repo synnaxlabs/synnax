@@ -39,6 +39,13 @@ class TestDependabot:
         assert (path / "pnpm-lock.yaml").is_file()
         assert not (path / "package-lock.json").exists()
 
+    @pytest.mark.parametrize("directory", npm_directories())
+    def test_should_keep_each_npm_directory_out_of_the_github_folder(
+        self, directory: str
+    ) -> None:
+        # GitHub refuses a Dependabot pull request that changes an npm file there.
+        assert not directory.startswith("/.github/")
+
     def test_should_skip_the_copyright_check_for_every_pnpm_lockfile(self) -> None:
         # pnpm drops comments when it rewrites a lockfile, so a header cannot stay.
         ignored = (ROOT / ".copyrightignore").read_text().splitlines()
