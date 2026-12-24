@@ -573,7 +573,7 @@ func storedTimes(ctx context.Context, key channel.Key) []telem.TimeStamp {
 		fr := it.Value()
 		for i, k := range fr.RawKeys() {
 			if k == key && !fr.ShouldExcludeRaw(i) {
-				s := MustBeOk(fr.Time(i))
+				s := MustBeOK(fr.Time(i))
 				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
 			}
 		}
