@@ -63,7 +63,7 @@ const Content = (): ReactElement => {
     <Toolbar.Content>
       <Toolbar.Header>
         <Toolbar.Title>
-          <Icon.Visualizations />
+          <Icon.Visualization />
           Visualizations
         </Toolbar.Title>
         <Actions />
@@ -83,7 +83,7 @@ const Content = (): ReactElement => {
 export const TOOLBAR: Nav.Toolbar = {
   // Windows store the open toolbar and custom shortcuts by this key.
   key: "project",
-  icon: <Icon.Visualizations />,
+  icon: <Icon.Visualization />,
   content: <Content />,
   tooltip: "Visualizations",
   name: "visualizations",

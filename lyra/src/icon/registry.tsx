@@ -402,8 +402,8 @@ export const Analyze = wrapSVGIcon(FaBezierCurve, "analyze");
 export const Concepts = wrapSVGIcon(BsLightbulbFill, "concepts");
 export const Visualize = wrapSVGIcon(MdAreaChart, "visualize");
 // A dot chart: four columns of dots, 2, 4, 1, and 3 high.
-export const Visualizations = createFromPath(
-  "visualizations",
+export const Visualization = createFromPath(
+  "visualization",
   "M2.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM2.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,4.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM12.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0z",
 );
 export const Panel = wrapSVGIcon(HiSquare2Stack, "panel");
@@ -795,7 +795,7 @@ const icons = {
   UsageData,
   Concepts,
   Visualize,
-  Visualizations,
+  Visualization,
   Panel,
   LinePlot,
   Expand,
