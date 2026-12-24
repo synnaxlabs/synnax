@@ -896,16 +896,7 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		clash := &pathClashError{Path: path}
-		switch {
-		case param != nil:
-			clash.Parameter = n.Head
-		case variable != nil:
-			clash.Variable = strings.TrimSuffix(path, "."+tail)
-		default:
-			clash.Module = n.Head
-		}
-		return nil, codes.PathClash.Mark(clash)
+		return nil, codes.PathClash.Mark(newPathClashError(n, param, variable, tail))
 	case member != nil:
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
@@ -929,6 +920,26 @@ func (s *Symbol) resolvePath(
 		keyword: keyword,
 		before:  n.Before,
 	})
+}
+
+// newPathClashError returns the error of n, a name of both a channel and a member of
+// param, of variable at tail, or of a module when both are nil.
+func newPathClashError(
+	n parser.Name,
+	param,
+	variable *Symbol,
+	tail string,
+) *pathClashError {
+	clash := &pathClashError{Path: n.String()}
+	switch {
+	case param != nil:
+		clash.Parameter = n.Head
+	case variable != nil:
+		clash.Variable = strings.TrimSuffix(clash.Path, "."+tail)
+	default:
+		clash.Module = n.Head
+	}
+	return clash
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
