@@ -96,7 +96,9 @@ var _ = Describe("Cutover", func() {
 	createLegacy := func(ctx context.Context, d legacy.Device) legacy.Device {
 		GinkgoHelper()
 		d.Rack = rackKey
-		d.Location = "Dev1"
+		if d.Location == "" {
+			d.Location = "Dev1"
+		}
 		if d.Model == "" {
 			d.Model = "NI 9205"
 		}
@@ -329,6 +331,103 @@ var _ = Describe("Cutover", func() {
 		})
 		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").Hardware).To(BeNil())
 	})
+
+	Describe("A device that the Python client of v0.62.1 made", func() {
+		// The Python class ni.Device stores the identifier and no other property.
+		const key = "730b296f-6561-4ba3-a109-451490996fe6"
+		create := func(ctx context.Context, key legacy.Key, name string) {
+			GinkgoHelper()
+			createLegacy(ctx, legacy.Device{
+				Key:        key,
+				Name:       name,
+				Make:       "NI",
+				Model:      "PXIe-6368",
+				Location:   "PXI1Slot2",
+				Properties: msgpack.EncodedJSON{"identifier": "Dev1"},
+			})
+		}
+
+		It("Should move with its location as the alias that tasks open", func(
+			ctx SpecContext,
+		) {
+			create(ctx, key, "NI card")
+			d := retrieveDevice(ctx, openNI(ctx), key)
+			Expect(d.Name).To(Equal("NI card"))
+			Expect(d.Model).To(Equal("PXIe-6368"))
+			Expect(d.Rack).To(Equal(rackKey))
+			Expect(d.Alias).To(Equal("PXI1Slot2"))
+			Expect(d.Identifier).To(HaveValue(Equal("Dev1")))
+			Expect(d.Serial).To(HaveValue(Equal(key)))
+			Expect(d.ResourceName).To(Equal(key))
+		})
+
+		It("Should keep each of two devices at one location", func(ctx SpecContext) {
+			const second = "2f1f7a4e-6d3c-4f0b-9b43-3f1f1c1f8a10"
+			create(ctx, key, "First")
+			create(ctx, second, "Second")
+			svc := openNI(ctx)
+			Expect(retrieveDevice(ctx, svc, key).Name).To(Equal("First"))
+			Expect(retrieveDevice(ctx, svc, second).Name).To(Equal("Second"))
+		})
+	})
+
+	It("Should name simulated hardware with no resource name by its key", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "SimDev1",
+			Name:       "Simulated",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"is_simulated": true},
+		})
+		d := retrieveDevice(ctx, openNI(ctx), "SimDev1")
+		Expect(d.Serial).To(BeNil())
+		Expect(d.ResourceName).To(Equal("SimDev1"))
+	})
+
+	It("Should move a chassis with no resource name", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01C0FFEE",
+			Name:       "Chassis",
+			Make:       "NI",
+			Model:      "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{"is_chassis": true},
+		})
+		var c chassis.Chassis
+		Expect(openNI(ctx).Chassis.NewRetrieve().
+			Where(chassis.MatchKeys(legacy.TypedKey("01C0FFEE"))).
+			Entry(&c).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(c.Serial).To(Equal("01C0FFEE"))
+		Expect(c.ResourceName).To(Equal("01C0FFEE"))
+	})
+
+	DescribeTable(
+		"Should keep each of two simulated records with one resource name",
+		func(ctx SpecContext, isChassis bool) {
+			for _, key := range []legacy.Key{"SimA", "SimB"} {
+				createLegacy(ctx, legacy.Device{
+					Key:  key,
+					Name: key,
+					Make: "NI",
+					Properties: msgpack.EncodedJSON{
+						"is_simulated":  true,
+						"is_chassis":    isChassis,
+						"resource_name": "Sim",
+					},
+				})
+			}
+			svc := openNI(ctx)
+			if isChassis {
+				Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(Equal(2))
+				return
+			}
+			Expect(retrieveDevice(ctx, svc, "SimA").Name).To(Equal("SimA"))
+			Expect(retrieveDevice(ctx, svc, "SimB").Name).To(Equal("SimB"))
+		},
+		Entry("devices", false),
+		Entry("chassis", true),
+	)
 
 	It("Should give a simulated device no serial", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
@@ -644,7 +743,6 @@ var _ = Describe("Cutover", func() {
 			"resource_name": "Dev1",
 			"analogInput":   map[string]any{"channels": "none"},
 		}),
-		Entry("no resource name", msgpack.EncodedJSON{}),
 		Entry("a port that is not a number", msgpack.EncodedJSON{
 			"resource_name": "Dev1",
 			"counterInput":  map[string]any{"channels": map[string]any{"ctr": 1}},
@@ -876,11 +974,14 @@ var _ = Describe("Cutover", func() {
 		ctx SpecContext,
 	) {
 		createLegacy(ctx, legacy.Device{
-			Key:        "01C0FFEE",
-			Name:       "Chassis",
-			Make:       "NI",
-			Model:      "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{"is_chassis": true},
+			Key:   "01C0FFEE",
+			Name:  "Chassis",
+			Make:  "NI",
+			Model: "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{
+				"is_chassis":  true,
+				"analogInput": "none",
+			},
 		})
 		parent := "01C0FFEE"
 		createLegacy(ctx, legacy.Device{
