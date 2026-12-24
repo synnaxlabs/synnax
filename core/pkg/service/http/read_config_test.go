@@ -867,11 +867,11 @@ var _ = Describe("Read config", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				mode := createChannel(ctx, telem.StringT, idx)
-				ep := responseEndpoint(ctx, "/a", channel.Channel{}, mode)
-				ep["response_headers"] = append(
-					ep["response_headers"].([]any),
+				ep := responseEndpoint(ctx, "/a", channel.Channel{})
+				ep["response_headers"] = []any{
+					map[string]any{"name": "X-Mode", "channel": mode.Key()},
 					map[string]any{"name": ""},
-				)
+				}
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{ep},
 				}))
