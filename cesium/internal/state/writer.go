@@ -549,6 +549,10 @@ func (c *core) liveIntent(keys []uint32) error {
 // commits are all durable, and whose last stamp is before the start of w, with the
 // clock, data type, and version of w. It takes the segment whose last pointer ends the
 // stretch that the clock keeps, so w can go on with that stretch, or else the first.
+//
+// When w does not write its clock, its commits can go on with a stretch of another
+// writer, and then cover the time since the last pointer of the segment. So the key
+// must store nothing between that pointer and the start.
 func (s *State) takeOver(w *Writer) {
 	for key, t := range w.types {
 		if _, ok := w.unclaimed[key]; !ok {
@@ -562,12 +566,14 @@ func (s *State) takeOver(w *Writer) {
 func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStamp) {
 	kept := s.core.stretches[w.cfg.Clock]
 	end := telem.NewAlignment(kept.Number, kept.Next)
+	_, clocked := w.types[w.cfg.Clock]
 	var taken *segEntry
 	for _, seg := range s.core.channels[key].segs {
 		if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
 			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version ||
 			!seg.dur.created || seg.dur.length != seg.vis.Length ||
-			!endsBefore(seg.vis, start) {
+			!endsBefore(seg.vis, start) ||
+			(!clocked && s.core.channels[key].storesAfter(seg.vis, start)) {
 			continue
 		}
 		if taken == nil {
@@ -594,6 +600,18 @@ func endsAt(seg Segment, a telem.Alignment) bool {
 func endsBefore(seg Segment, at telem.TimeStamp) bool {
 	p, ok := seg.Pointers.Last()
 	return !ok || p.Last < at
+}
+
+// storesAfter returns true when c can store a sample after the last stamp of seg, which
+// is before at, and before at. Parts give only the newest stamp of c, so it also
+// returns true when they hold a sample at or after at.
+func (c *keyEntry) storesAfter(seg Segment, at telem.TimeStamp) bool {
+	p, ok := seg.Pointers.Last()
+	if !ok {
+		return false
+	}
+	i := after(c.order, at-1)
+	return c.partedLast > p.Last || (i > 0 && c.visible(c.order[i-1]).Last > p.Last)
 }
 
 // Held returns the open segment that w holds for key, and false when it holds none. It

@@ -58,6 +58,9 @@ func (s *State) moveClock(
 		seg.holder = nil
 	}
 	clear(w.held)
+	// w can store on the new clock and then come back to the old one, so no later
+	// segment goes on with the last pointer of a sealed one.
+	clear(w.last)
 	if pin, ok := w.claims[w.cfg.Clock]; ok {
 		ch := s.core.channels[w.cfg.Clock]
 		ch.claims = slices.DeleteFunc(
