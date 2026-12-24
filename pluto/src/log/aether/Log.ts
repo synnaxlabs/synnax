@@ -396,7 +396,7 @@ export class Log
     this.reanchor();
     this.findMatch();
     // A page that kept no lines under the filter waits for a scroll to read on, unless
-    // the view still seeks its time.
+    // the view still seeks its time or its matches do not fill it.
     this.loadNearEdges(
       this.seeking == null && this.internal.telem.wrapped.stalled === true,
     );

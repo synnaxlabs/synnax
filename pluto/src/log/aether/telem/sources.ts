@@ -650,8 +650,9 @@ export class StreamMultiChannelLog
         meta.oldest = { time: time.valueOf(), alignment };
       }
       meta.exhausted = !full && !missed && own.length === samples.length;
-      // A full page of samples the entries hold, or a page whose read missed the time
-      // of samples, reads more next time, up to maxEntries.
+      // The next page grows up to largest after a full page the filter dropped. It grows
+      // up to maxEntries after a full page of samples the entries hold, or a page whose
+      // read missed the time of samples.
       if (dropped && full && own.length < samples.length)
         meta.pageSize = Math.max(OLDER_PAGE_SIZE, own.length);
       else if (dropped && full) meta.pageSize = Math.min(meta.pageSize * 2, largest);
@@ -668,8 +669,8 @@ export class StreamMultiChannelLog
     this.observer.notify();
   }
 
-  // A page whose lines the filter all dropped stalls the reads until a scroll asks for
-  // more.
+  // A page whose lines the filter all dropped stalls the reads. A scroll, or a view its
+  // matches do not fill, asks for more.
   private stallUnless(read: number, kept: number): void {
     this.stalled = read > 0 && kept === 0;
   }
