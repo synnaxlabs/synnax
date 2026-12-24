@@ -87,7 +87,7 @@ var _ = Describe("time.of", func() {
 		)
 	}
 	body := func(mod compiler.Module) string {
-		fn := MustBeOk(mod.Functions.Find("calculation"))
+		fn := MustBeOK(mod.Functions.Find("calculation"))
 		return fn.Body.Raw
 	}
 
@@ -204,7 +204,7 @@ var _ = Describe("time.of", func() {
 			return ch.Key()
 		})).To(Equal([]channel.Key{a.Key(), b.Key(), a.Key()}))
 		Expect(mod.JoinTimes).To(Equal(set.New(1, 2)))
-		n := MustBeOk(lo.Find(mod.Nodes, func(n ir.Node) bool {
+		n := MustBeOK(lo.Find(mod.Nodes, func(n ir.Node) bool {
 			return n.Type == stljoin.Type
 		}))
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))

@@ -46,6 +46,10 @@ const MAX_TEXT_INSET = 5;
 
 const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
 
+const missingZ = z.enum(["samples", "numbers"]);
+
+export type Missing = z.infer<typeof missingZ>;
+
 const valueState = staleness.stateZ.extend({
   ...fade.stateZ.shape,
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
@@ -91,6 +95,9 @@ const valueState = staleness.stateZ.extend({
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
+  // missing reports why the sparkline has no line after its read: the channel has no
+  // samples, or it has only NaN.
+  missing: missingZ.optional(),
 });
 
 type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
@@ -161,6 +168,8 @@ interface Layout extends render.BoxedLayout {
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
+  /** Why the sparkline has no line. Undefined while it has one, or is absent. */
+  missing?: Missing;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -281,6 +290,11 @@ export class Value
 
   get box(): box.Box {
     return this.state.box;
+  }
+
+  private get missing(): Missing | undefined {
+    if (!this.internal.sparkline?.empty) return undefined;
+    return this.state.received ? "numbers" : "samples";
   }
 
   private get fontHeight(): number {
@@ -468,6 +482,7 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
+      missing: this.missing,
     };
   }
 
@@ -548,12 +563,14 @@ export class Value
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     if (this.internal.fade.easing) this.internal.requestRender("tool");
-    const { width, groupWidth } = layout;
-    if (width === this.state.width && groupWidth === this.state.groupWidth) return;
-    this.setState((p) => ({ ...p, width, groupWidth }));
+    const { width, groupWidth, missing } = layout;
+    const { state } = this;
+    if (
+      width === state.width &&
+      groupWidth === state.groupWidth &&
+      missing === state.missing
+    )
+      return;
+    this.setState((p) => ({ ...p, width, groupWidth, missing }));
   }
 }
-
-export const REGISTRY: aether.ComponentRegistry = {
-  [Value.TYPE]: Value,
-};

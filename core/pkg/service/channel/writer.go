@@ -112,10 +112,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if err = w.checkGroup(ctx, prev, next); err != nil {
+	if err := w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	if err = validateDescription(next); err != nil {
@@ -464,7 +464,7 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored); err != nil {
+	if err := checkCreatedNames(channels, stored); err != nil {
 		return err
 	}
 	if err = validateLeasedVirtual(channels, stored); err != nil {

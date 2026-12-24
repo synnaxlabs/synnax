@@ -356,7 +356,8 @@ struct ForwarderConfig {
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
     /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, held_wait, and the time between live overlaps.
+    /// of paced writes, held_wait, the slices of a replay, and the time between live
+    /// overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -2497,6 +2498,10 @@ class Forwarder {
     /// backlog writer waits, so a replay on the live writer does not hold back newer
     /// frames. It also yields and sets regroup at a frame whose dropped channels are
     /// not backlog_dropped.
+    /// @param writer sits at a commit, since a commit reports each write that the Core
+    /// refused since the last one, and the replay counts only its own frames.
+    /// @param deadline the time on clock after which it yields with SPILL_YIELD at the
+    /// next commit.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
@@ -2506,11 +2511,6 @@ class Forwarder {
         const bool ordered = false
     ) {
         this->end_spill(run);
-        // A commit reports each write that the Core refused since the last commit, so
-        // this one keeps refused live writes out of the count of replayed frames.
-        if (const auto c_err = writer.commit();
-            c_err && !c_err.matches(x::errors::UNAUTHORIZED))
-            return c_err;
         while (!run.keys.empty()) {
             if (this->expired()) {
                 this->share(run);
@@ -2527,7 +2527,7 @@ class Forwarder {
             size_t unconfirmed = 0;
             size_t frames = 0;
             std::vector<Sent> sent;
-            auto committed_at = std::chrono::steady_clock::now();
+            auto committed_at = this->clock();
             // Commits the frames before offset at, so the marks of the segment can
             // move past them. Returns the error that ends the replay, if any.
             const auto confirm = [&](const std::uint64_t at) -> x::errors::Error {
@@ -2559,7 +2559,7 @@ class Forwarder {
                 unconfirmed = 0;
                 frames = 0;
                 sent.clear();
-                committed_at = std::chrono::steady_clock::now();
+                committed_at = this->clock();
                 if (const auto o_err = reader->commit(at)) {
                     LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                                  << " failed to store the read offset of spill segment "
@@ -2671,12 +2671,14 @@ class Forwarder {
                     sent.push_back(sent_of(*fr, reader->offset()));
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    const auto now = std::chrono::steady_clock::now();
+                    const auto now = this->clock();
                     if (!marked && !alone && frames < this->commit_frames &&
                         now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
-                const auto c_err = commit_stored(writer);
+                // The end of a segment with no frame since the last commit has nothing
+                // to confirm.
+                const auto c_err = frames > 0 ? commit_stored(writer) : x::errors::NIL;
                 if (c_err) {
                     if (c_err.matches(HELD)) {
                         this->held_frames = std::max<size_t>(frames, 1);
@@ -2711,7 +2713,7 @@ class Forwarder {
                 unconfirmed = 0;
                 frames = 0;
                 sent.clear();
-                committed_at = std::chrono::steady_clock::now();
+                committed_at = this->clock();
                 if (fr) {
                     if (const auto o_err = reader->commit()) {
                         LOG(WARNING)
@@ -2725,7 +2727,7 @@ class Forwarder {
                         // none after one that it took.
                         if (marked && !c_err) reader->clear_sent();
                     }
-                    if (std::chrono::steady_clock::now() >= deadline) {
+                    if (this->clock() >= deadline) {
                         reader.reset();
                         return SPILL_YIELD;
                     }
@@ -2735,6 +2737,12 @@ class Forwarder {
                 reader.reset();
                 if (const auto rm_err = this->spool->remove(key))
                     this->hand_off_sent(key, end, rm_err);
+                // The commit can pass the deadline on a slow link, and one more frame
+                // would then cost one more commit.
+                if (run.keys.size() > 1 && this->clock() >= deadline) {
+                    run.keys.pop_front();
+                    return SPILL_YIELD;
+                }
                 break;
             }
             run.keys.pop_front();
@@ -3143,7 +3151,7 @@ class Forwarder {
         auto err = this->replay(
             *this->backlog_writer,
             *this->backlog,
-            now + this->backlog_slice,
+            this->clock() + this->backlog_slice,
             this->held_expired,
             true
         );

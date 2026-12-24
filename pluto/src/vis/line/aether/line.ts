@@ -206,7 +206,7 @@ export class GLProgram extends render.GLProgram {
   private readonly vao: WebGLVertexArrayObject;
   private bridgeBuffer?: WebGLBuffer;
 
-  constructor(ctx: render.Context, vertShader: string, fragShader: string) {
+  constructor(ctx: render.GLContext, vertShader: string, fragShader: string) {
     super(ctx, vertShader, fragShader);
     const { gl, buffers } = ctx;
     const vao = gl.createVertexArray();
@@ -330,7 +330,7 @@ interface Programs {
   float32: GLProgram;
 }
 
-const compile = (ctx: render.Context): Programs => ({
+const compile = (ctx: render.GLContext): Programs => ({
   uint8Hybrid: new GLProgram(ctx, HYBRID_VERT_SHADER, FRAG_SHADER),
   float32: new GLProgram(ctx, F32_VERT_SHADER, FRAG_SHADER),
 });
@@ -339,10 +339,10 @@ export class Context {
   private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
     "pluto-line-gl-program",
   );
-  readonly renderCtx: render.Context;
+  readonly renderCtx: render.GLContext;
   private programs: Programs;
 
-  private constructor(renderCtx: render.Context) {
+  private constructor(renderCtx: render.GLContext) {
     this.renderCtx = renderCtx;
     this.programs = compile(renderCtx);
     renderCtx.onRestore(() => {
@@ -355,7 +355,7 @@ export class Context {
     return this.programs.float32;
   }
 
-  static create(ctx: aether.Context, renderCtx: render.Context): Context {
+  static create(ctx: aether.Context, renderCtx: render.GLContext): Context {
     const line = new Context(renderCtx);
     ctx.set(Context.CONTEXT_KEY, line);
     return line;

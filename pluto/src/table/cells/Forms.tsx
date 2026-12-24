@@ -18,7 +18,6 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { LinePlot } from "@/lineplot";
 import { Notation } from "@/notation";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -154,10 +153,6 @@ const SparklineForm = () => {
   );
 };
 
-const NUMERIC_QUERY: Channel.ListQuery = {
-  where: { not: { dataType: { in: LinePlot.UNPLOTTABLE_DATA_TYPES } } },
-};
-
 const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
   const { length } = Form.useFieldValue(path.sparkline.channels);
   const full = length >= Value.MAX_SPARKLINE_CHANNELS;
@@ -175,7 +170,7 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
           onChange={(keys: channel.Key[]) =>
             onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
           }
-          query={NUMERIC_QUERY}
+          query={Value.SPARKLINE_CHANNEL_QUERY}
         />
       )}
     </Form.Field>

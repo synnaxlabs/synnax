@@ -614,7 +614,7 @@ func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 // their keys.
 func createData(ctx context.Context, host testutil.Node, names ...string) channel.Keys {
 	GinkgoHelper()
-	return channel.KeysFromChannels(MustSucceed(host.CreateChannels(
+	return testutil.ChannelKeys(MustSucceed(host.CreateChannels(
 		ctx,
 		lo.Map(names, func(name string, _ int) channel.Channel {
 			return channel.Channel{Name: name, DataType: telem.Int64T}

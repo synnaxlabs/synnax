@@ -25,6 +25,7 @@ import { theming } from "@/theming/aether";
 import { extent, position } from "@/vis/bandStrip/aether/extent";
 import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
+import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = fade.stateZ.extend({
   // box is the track that the fill grows along.
@@ -44,7 +45,6 @@ export const stateZ = fade.stateZ.extend({
 
 // The least part of the track that the fill covers in a band, so its color shows.
 const MIN_FILL = 0.04;
-const STALE_OPACITY = 0.4;
 /** The strength of the fill in the second half of a flash. */
 export const FLASH_OPACITY = 0.25;
 
@@ -153,7 +153,7 @@ export class BandStrip
     const { gray } = theme.colors;
     const fill =
       match == null || color.opacity(match.color) === 0 ? gray.l9 : match.color;
-    if (this.state.stale) return weaken(fill, gray.l1, STALE_OPACITY);
+    if (this.state.stale) return weaken(fill, gray.l1, staleness.OPACITY);
     if (this.flashes(match) && clock.value().data % 2 === 1)
       return weaken(fill, gray.l1, FLASH_OPACITY);
     return fill;
