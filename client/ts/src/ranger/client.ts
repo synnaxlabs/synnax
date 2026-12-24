@@ -620,14 +620,16 @@ export class Client extends query.Retriever<
   }
 
   private async fetchKV(query: Key): Promise<kv.Pair[]> {
-    const pairs = await this.createKVClient(query).list();
-    const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
-      range: query,
-      key,
-      value,
-    }));
-    result.forEach((p) => this.kvPairs.set(kv.createPairKey(p), p));
-    return result;
+    return await this.kvPairs.track(async (since) => {
+      const pairs = await this.createKVClient(query).list();
+      const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
+        range: query,
+        key,
+        value,
+      }));
+      result.forEach((p) => this.kvPairs.ingest(kv.createPairKey(p), p, { since }));
+      return result;
+    });
   }
 
   getKV(range: Key): kv.Client {
