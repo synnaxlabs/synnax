@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -46,7 +45,7 @@ var _ = Describe("ChannelMigration", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			for i := range old {
 				old[i].Virtual = true
-				old[i].Leaseholder = node.KeyFree
+				old[i].RawKey = channel.FreeKey
 				if err := channels.NewWriter(tx).Declare(ctx, &old[i]); err != nil {
 					return err
 				}

@@ -72,18 +72,18 @@ var _ = Describe("Range metadata upgrade", func() {
 		keys := make(map[string]channel.Key, len(renames))
 		for from, next := range renames {
 			ch := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-				Name:        from,
-				Leaseholder: node.KeyFree,
-				DataType:    dataTypes[from],
-				Virtual:     true,
+				Name:     from,
+				RawKey:   distchannel.FreeKey,
+				DataType: dataTypes[from],
+				Virtual:  true,
 			}}))[0]
 			keys[next] = ch.Key()
 			Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
 				Set(ctx, &channelv0.Channel{
 					Name:        ch.Name,
-					Leaseholder: ch.Leaseholder,
+					Leaseholder: node.KeyFree,
 					DataType:    ch.DataType,
-					LocalKey:    ch.LocalKey,
+					LocalKey:    ch.Key().LocalKey(),
 					Virtual:     true,
 				})).To(Succeed())
 			id := resource.ID{Type: resource.TypeChannel, Key: ch.Key().String()}

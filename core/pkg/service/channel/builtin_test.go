@@ -517,7 +517,6 @@ var _ = Describe("Built-in channels", func() {
 			held := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			create(ctx, &held)
 			next := UniqueChannelName()
