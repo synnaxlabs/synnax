@@ -1897,7 +1897,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					var frames []framer.Frame
 					for iter.Next(iterator.AutoSpan) {
-						frames = append(frames, iter.Value().ShallowCopy())
+						fr := iter.Value()
+						frames = append(frames, frame.Alloc(fr.Count()).Extend(fr))
 					}
 					Expect(iter.Close()).To(Succeed())
 					return frame.Merge(frames)
