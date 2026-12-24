@@ -65,10 +65,11 @@ func (s *session) writeShared(
 }
 
 // endLostTurn ends the domain of the clock of c when another session took a turn on a
-// channel of st that times the channels of a time_of writer. The samples that the
+// channel of c that times the channels of a time_of writer. The samples that the
 // time_of writer wrote for that turn wait on the next stamps of the domain. With no
-// end, they would land on the stamps of st, which come later. The end commits the
-// samples of the group, as a move of its keys does.
+// end, they would land on the stamps of st, which come later, also when the session
+// lacks that channel and st holds only the others. The end commits the samples of the
+// group, as a move of its keys does.
 func (s *session) endLostTurn(
 	ctx context.Context,
 	c *clockWriter,

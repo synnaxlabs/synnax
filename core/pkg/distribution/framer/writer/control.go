@@ -61,12 +61,34 @@ type controlled struct {
 	gates int
 	// followers counts the groups that take the stamps of the channel.
 	followers atomic.Int64
-	// turns counts the turns of sessions on the channel: each move of the channel to
-	// another writer, and each write of a session that only streams while the channel
-	// has followers.
+	// turns counts the turns of sessions on the channel while it has followers: each
+	// move of the channel to another writer, and each lose.
 	turns atomic.Uint64
+	// lost counts the turns whose samples streamed and are not stored.
+	lost atomic.Uint64
+	// source is the channel whose stamps the last session that stored the channel took,
+	// or nil when it wrote the stamps itself.
+	source atomic.Pointer[controlled]
+	// left holds, for each clock that a session wrote the channel on and closed, the
+	// turns that the session had seen. The next session on the clock can go on in its
+	// domain, so it starts from them. The mu of controls guards it.
+	left map[cesium.ChannelKey]uint64
 	// entry is the entry of the group whose first channel this is, or nil.
 	entry *groupEntry
+}
+
+// lose counts a turn that streamed samples of the channel and did not store them, while
+// the channel has followers. A follower counts the samples of the channel, so it cannot
+// find the time of a later value. The values that already wait do so on the clock of
+// the channel, which the session of its source writes, so that is a turn there too.
+func (c *controlled) lose() {
+	if c.followers.Load() == 0 {
+		return
+	}
+	c.lost.Add(1)
+	for ctl := c; ctl != nil; ctl = ctl.source.Load() {
+		ctl.turns.Add(1)
+	}
 }
 
 // groupEntry returns the entry of the group whose first channel is ch, creating it with
@@ -128,8 +150,11 @@ type group struct {
 	// source is the channel whose stamps time the group, or nil for a group that writes
 	// the stamps of the clock that storage picked for it.
 	source *channel.Channel
-	// followed is the controller of source, or nil with no source.
+	// followed is the controller of source, or nil with no source, and lost its count
+	// at
+	// the open.
 	followed *controlled
+	lost     uint64
 	// w is the writer that stores the group, and clock the clock that names the group
 	// in w. w is nil until the open ends, and for a session that only streams. The mu
 	// of controls guards both.

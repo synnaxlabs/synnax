@@ -215,37 +215,74 @@ type clockWriter struct {
 	// types holds the data type of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
 	// watched holds the controller of each key of member, in their order, and seen its
-	// turns at the last write of the key. Both are empty for a session with no gates.
+	// turns at the last write of the group. ended is true from the end of the domain
+	// for a turn on the key until the session writes the key. All are empty for a
+	// session with no gates.
 	watched []*controlled
 	seen    []uint64
+	ended   []bool
 }
 
-// watchTurns starts to watch the turns of each key of the group from now on.
-func (c *clockWriter) watchTurns(g *gates) {
+// watchTurns starts to watch the turns of each key of the group, from those that the
+// last session on its clock had seen.
+func (cs *controls) watchTurns(c *clockWriter, g *gates) {
 	if c.skipLacked == nil {
 		return
 	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
 	for _, key := range c.member.keys {
 		ctl := g.controlled[channel.Key(key)]
-		c.watched, c.seen = append(c.watched, ctl), append(c.seen, ctl.turns.Load())
+		c.watched, c.seen = append(c.watched, ctl), append(c.seen, ctl.left[c.clock])
+		if c.shares {
+			ctl.source.Store(c.group.followed)
+		}
+	}
+	c.ended = make([]bool, len(c.watched))
+}
+
+// leaveTurns records the turns that the session of c has seen, for the next session on
+// its clock.
+func (cs *controls) leaveTurns(c *clockWriter) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for i, ctl := range c.watched {
+		if c.seen[i] == 0 {
+			continue
+		}
+		if ctl.left == nil {
+			ctl.left = make(map[cesium.ChannelKey]uint64)
+		}
+		ctl.left[c.clock] = c.seen[i]
 	}
 }
 
-// takeTurn counts a turn of the session on key i of the group.
-func (c *clockWriter) takeTurn(i int) { c.seen[i] = c.watched[i].turns.Add(1) }
+// takeTurn counts a move of key i of the group to the session, while key i has
+// followers.
+func (c *clockWriter) takeTurn(i int) {
+	if c.watched[i].followers.Load() > 0 {
+		c.seen[i] = c.watched[i].turns.Add(1)
+	}
+}
 
-// lostTurn reports whether another session took a turn, since the last write of the
-// session, on a channel that fr holds and that has followers. It counts fr as the next
-// write of each channel that the session has control of.
+// lostTurn reports whether the domain of the group must end before the write of fr: a
+// channel with followers lost a turn to another session since the last write of the
+// group, or the session lacks it and fr stamps others of the group. While the session
+// writes none of that channel after an end, the domain holds none of its samples, so it
+// needs no other end until its next sample, which starts a domain of its own.
 func (c *clockWriter) lostTurn(fr cesium.Frame) bool {
-	lost := false
+	lost, refused := false, c.lackedAtRead(c.clock)
 	for i, ctl := range c.watched {
-		turns, key := ctl.turns.Load(), c.member.keys[i]
-		if turns == c.seen[i] || c.lackedAtRead(key) || !holdsSamples(fr, key) {
-			continue
-		}
+		key := c.member.keys[i]
+		turns, lacked := ctl.turns.Load(), c.lackedAtRead(key)
+		turned := turns != c.seen[i] || (lacked && !refused)
 		c.seen[i] = turns
-		lost = lost || ctl.followers.Load() > 0
+		if turned && !c.ended[i] && ctl.followers.Load() > 0 {
+			lost, c.ended[i] = true, true
+		}
+		if c.ended[i] && !lacked && holdsSamples(fr, key) {
+			lost, c.ended[i] = true, false
+		}
 	}
 	return lost
 }
@@ -302,7 +339,7 @@ func (c *clockWriter) readWrite(
 
 // Write writes fr through the own writer of the group. It reads control and waits as
 // readWrite does. A session with gates and an own writer only streams, so the write
-// takes a turn on each channel with followers that it streams.
+// loses the samples of each channel with followers that it streams.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
@@ -319,7 +356,7 @@ func (c *clockWriter) Write(
 	}
 	for i, ctl := range c.watched {
 		if ctl.followers.Load() > 0 && holdsSamples(written, c.member.keys[i]) {
-			c.takeTurn(i)
+			ctl.lose()
 		}
 	}
 	return written, refused, nil

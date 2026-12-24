@@ -73,6 +73,9 @@ type logWriter struct {
 	// stopped with an error, which every later Commit and Close return.
 	stamps *placer
 	failed error
+	// passed is true once a sample of a writer with a source has no time, because the
+	// source went on without a sample there. No later write lands then.
+	passed bool
 	// early holds the bytes of the writes of a stored writer that came before its first
 	// sample had a place, until the clock stamps start. lost holds an ErrSamplesDropped
 	// for each key whose samples a commit asked to store and w dropped, which Close
@@ -2459,6 +2462,7 @@ func (w *logWriter) commitAsked(ctx context.Context) error {
 // room until then. It counts them for the report at Close. A key that skip held keeps
 // its samples for its next commit, since some of them can lie on stamps.
 func (w *logWriter) dropFinal() {
+	w.passed = w.stamps.source != 0
 	for _, lk := range w.batch {
 		if lk.w != nil {
 			lk.w.PutBack()

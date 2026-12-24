@@ -194,6 +194,26 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 	return ended
 }
 
+// Uncommitted returns each channel with samples that no commit stored, which a Close
+// drops. For a writer that stores nothing, that is each channel that it wrote. It does
+// not name the samples that Close reports with an error.
+func (w *Writer) Uncommitted() []ChannelKey {
+	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	var keys []ChannelKey
+	for _, g := range w.groups {
+		for _, lk := range g.keys {
+			// A writer of data keeps the samples before its first place in no range.
+			unplaced := g.unstored || (g.stamps != nil && g.stamps.unplaced > 0)
+			if len(lk.ranges) > 0 || (unplaced && lk.frame > 0) {
+				keys = append(keys, lk.ch.Key)
+			}
+		}
+	}
+	return keys
+}
+
 // SyncDue returns a channel that receives a value when the writer holds work that only
 // a Sync releases: a sealed segment, or log records that fill an entry.
 // It holds one value at most, and a Sync after a receive releases all of the work.
@@ -362,7 +382,7 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
-		if err := g.refuseEarly(ctx, fr); errors.Is(err, ErrSamplesDropped) {
+		if err := g.refuse(ctx, fr); errors.Is(err, ErrSamplesDropped) {
 			return err
 		} else if err != nil {
 			return w.fail(err)
@@ -373,6 +393,10 @@ func (w *Writer) prepareGroups(
 			return err
 		} else if err != nil {
 			return w.fail(err)
+		}
+		// The commit of a move can drop samples.
+		if g.passed {
+			return g.refusePassed(fr)
 		}
 	}
 	return nil

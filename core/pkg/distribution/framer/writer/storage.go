@@ -170,6 +170,7 @@ func (s *Service) clockWriters(
 				s.controls.releaseGroups(ws)
 				return nil, err
 			}
+			c.group.lost = c.group.followed.lost.Load()
 		}
 		s.controls.joinGroup(c.group, c.member.keys)
 		if gated {

@@ -59,7 +59,7 @@ class _Case(OutageCase):
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake Driver is a POSIX script")
 class TestCheckSpoolDelivered:
     @staticmethod
-    def case(tmp_path: Path, script: str) -> OutageCase:
+    def case(tmp_path: Path, script: str, stop_timeout: float = 30) -> OutageCase:
         """Returns a case whose Driver is a shell script."""
         binary = tmp_path / "synnax-driver"
         binary.write_text(f"#!/bin/sh\n{script}\n")
@@ -69,7 +69,7 @@ class TestCheckSpoolDelivered:
             binary=binary,
             connection=SynnaxConnection(port=9300, username="admin", password="pw"),
             log_path=tmp_path / "driver.log",
-            stop_timeout=1,
+            stop_timeout=stop_timeout,
         )
         return case
 
@@ -79,15 +79,20 @@ class TestCheckSpoolDelivered:
             ("exit 3", "exited with code 3"),
             ("read line; exit 3", "exited with code 3"),
             ("read line; kill -ABRT $$", "exited with code -6"),
-            ("exec sleep 60", "did not stop in time"),
             (f"read line; echo '{LOSS}'", "reported spooled frames as lost"),
         ],
-        ids=["crashed", "failed at stop", "aborted at stop", "killed", "lost"],
+        ids=["crashed", "failed at stop", "aborted at stop", "lost"],
     )
     def test_fails(self, tmp_path: Path, script: str, failure: str) -> None:
-        """Should fail on a crash, a kill, or a reported loss."""
+        """Should fail on a crash or a reported loss."""
         with pytest.raises(RuntimeError, match=failure):
             self.case(tmp_path, script).check_spool_delivered()
+
+    def test_killed(self, tmp_path: Path) -> None:
+        """Should fail on a Driver that ignores the stop."""
+        case = self.case(tmp_path, "exec sleep 60", stop_timeout=1)
+        with pytest.raises(RuntimeError, match="did not stop in time"):
+            case.check_spool_delivered()
 
     def test_passes(self, tmp_path: Path) -> None:
         """Should accept a clean stop with no loss."""

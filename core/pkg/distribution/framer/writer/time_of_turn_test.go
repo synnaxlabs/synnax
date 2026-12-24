@@ -10,6 +10,8 @@
 package writer_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -18,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -138,7 +141,7 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		Entry("a writer that stores", writer.ModePersistStream),
 	)
 
-	It("Should go on at the next stored sample when no sample waits", func(
+	It("Should refuse each write after a session streamed samples of the source", func(
 		ctx SpecContext,
 	) {
 		openSource(ctx)
@@ -147,12 +150,110 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		live := openLive(ctx, writer.ModeStreamOnly)
 		Expect(writeSource(live, 11)).To(BeTrue())
 		Expect(live.Close()).To(Succeed())
-		for _, second := range []int64{12, 13} {
-			Expect(writeSource(source, second)).To(BeTrue())
-			writeTimed(second)
+		Expect(writeSource(source, 12)).To(BeTrue())
+		for range 2 {
+			Expect(timed.Write(frame.NewUnary(
+				channel.Key(derived), telem.NewSeriesV[int64](12),
+			))).Error().To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring("Open a new writer")),
+			))
 		}
+		Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+		expectStored(ctx, derived, 10)
+	})
+
+	It("Should go on after a session that stored its samples of the source", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		openTimed(ctx)
+		writeTimed(10)
+		live := openLive(ctx, writer.ModePersistStream)
+		Expect(writeSource(live, 11)).To(BeTrue())
+		Expect(live.Close()).To(Succeed())
+		Expect(writeSource(source, 12)).To(BeTrue())
+		writeTimed(11, 12)
 		Expect(timed.Close()).To(Succeed())
-		expectStored(ctx, derived, 10, 12, 13)
+		expectStored(ctx, derived, 10, 11, 12)
+	})
+
+	DescribeTable(
+		"Should store no value of a sample that the source lost at its close",
+		func(ctx SpecContext, ahead bool) {
+			openSource(ctx)
+			Expect(source.Close()).To(Succeed())
+			cfg := controlConfig("lossy", 200, channel.Key(data))
+			cfg.Start, cfg.EnableAutoCommit = 11*telem.SecondTS, new(false)
+			lossy := MustSucceed(db.svc.Open(ctx, cfg))
+			openTimed(ctx)
+			writeTimed(10)
+			Expect(writeSource(lossy, 11)).To(BeTrue())
+			if ahead {
+				writeTimed(11)
+			}
+			Expect(lossy.Close()).To(Succeed())
+			cfg.Start, cfg.EnableAutoCommit = 12*telem.SecondTS, new(true)
+			next := MustOpen(db.svc.Open(ctx, cfg))
+			Expect(writeSource(next, 12)).To(BeTrue())
+			if ahead {
+				Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			} else {
+				Expect(timed.Write(frame.NewUnary(
+					channel.Key(derived), telem.NewSeriesV[int64](11),
+				))).Error().To(MatchError(cesium.ErrSamplesDropped))
+				Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			}
+			expectStored(ctx, derived, 10)
+			expectStored(ctx, data, 10, 12)
+		},
+		Entry("a value written before the close", true),
+		Entry("a value written after the close", false),
+	)
+
+	It("Should refuse a value of a sample that a failed close took back", func(
+		ctx SpecContext,
+	) {
+		faulty := WrapFaultyFS(fs.NewMem())
+		db = newTestDBOn(ctx, faulty, newTestRelay(100))
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.Close(ctx)).To(MatchError(ErrFault))
+		})
+		StartRun(db.Run, MatchError(ErrFault))
+		data = db.createStored(ctx, telem.Int64T)
+		derived = db.createStored(ctx, telem.Int64T)
+		openSource(ctx)
+		Expect(source.Close()).To(Succeed())
+		cfg := controlConfig("failing", 200, channel.Key(data))
+		cfg.Start, cfg.EnableAutoCommit = 11*telem.SecondTS, new(true)
+		cfg.AutoIndexPersistInterval = telem.Hour
+		failing := MustSucceed(db.svc.Open(ctx, cfg))
+		openTimed(ctx)
+		writeTimed(10)
+		Expect(writeSource(failing, 11)).To(BeTrue())
+		faulty.SetOptions(WithFailSync())
+		Expect(failing.Close()).To(MatchError(ErrFault))
+		Expect(timed.Write(frame.NewUnary(
+			channel.Key(derived), telem.NewSeriesV[int64](11),
+		))).Error().To(MatchError(cesium.ErrSamplesDropped))
+		Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+	})
+
+	It("Should go on after a close of a source that committed its samples", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		Expect(source.Close()).To(Succeed())
+		cfg := controlConfig("committed", 200, channel.Key(data))
+		cfg.Start, cfg.EnableAutoCommit = 11*telem.SecondTS, new(false)
+		committed := MustSucceed(db.svc.Open(ctx, cfg))
+		openTimed(ctx)
+		Expect(writeSource(committed, 11)).To(BeTrue())
+		MustSucceed2(committed.Commit())
+		Expect(committed.Close()).To(Succeed())
+		writeTimed(10, 11)
+		Expect(timed.Close()).To(Succeed())
+		expectStored(ctx, derived, 10, 11)
 	})
 
 	It(
@@ -182,9 +283,44 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 			Expect(live.Close()).To(Succeed())
 			Expect(writePair(13)).To(BeTrue())
 			Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
-			expectStored(ctx, derived, 10, 11, 12)
+			expectStored(ctx, derived, 10, 11)
 			expectStored(ctx, data, 10, 11, 13)
 			expectStored(ctx, other, 10, 11, 12, 13)
+		},
+	)
+
+	It(
+		"Should drop the samples ahead of a source that lacks its channel for a write",
+		func(ctx SpecContext) {
+			other := db.createStored(ctx, telem.Int64T)
+			cfg := controlConfig("pair", 200, channel.Key(data), channel.Key(other))
+			cfg.EnableAutoCommit = new(true)
+			pair := MustOpen(db.svc.Open(ctx, cfg))
+			write := func(second int64, keys ...cesium.ChannelKey) bool {
+				GinkgoHelper()
+				series := make([]telem.Series, len(keys))
+				for i := range keys {
+					series[i] = telem.NewSeriesV(second)
+				}
+				return MustSucceed(pair.Write(timedFrame(
+					pair,
+					[]telem.TimeStamp{telem.TimeStamp(second)},
+					channel.KeysFromUint32(keys),
+					series...,
+				)))
+			}
+			Expect(write(10, data, other)).To(BeTrue())
+			openTimed(ctx)
+			writeTimed(10, 13)
+			// The holder has control of the source, and writes nothing.
+			live := openLive(ctx, writer.ModePersistStream)
+			Expect(write(11, data, other)).To(BeFalse())
+			Expect(live.Close()).To(Succeed())
+			Expect(write(13, data, other)).To(BeTrue())
+			Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			expectStored(ctx, data, 10, 13)
+			expectStored(ctx, other, 10, 11, 13)
+			expectStored(ctx, derived, 10)
 		},
 	)
 
@@ -205,6 +341,39 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		expectStored(ctx, derived, 10, 11, 12, 13)
 	})
 
+	It("Should drop the samples ahead of a source that is a time_of channel too", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		openTimed(ctx)
+		writeTimed(10)
+		second := db.createStored(ctx, telem.Int64T)
+		cfg := controlConfig("second", 200, channel.Key(second))
+		cfg.TimeOf, cfg.EnableAutoCommit = channel.Key(derived), new(true)
+		w := MustSucceed(db.svc.Open(ctx, cfg))
+		for _, v := range []int64{10, 11} {
+			Expect(w.Write(frame.NewUnary(
+				channel.Key(second), telem.NewSeriesV(v),
+			))).To(BeTrue())
+		}
+		cfg = controlConfig("live", 250, channel.Key(derived))
+		cfg.Mode = writer.ModeStreamOnly
+		live := MustSucceed(db.svc.Open(ctx, cfg))
+		Expect(live.Write(timedFrame(
+			live,
+			[]telem.TimeStamp{11},
+			channel.Keys{channel.Key(derived)},
+			telem.NewSeriesV[int64](11),
+		))).To(BeTrue())
+		Expect(live.Close()).To(Succeed())
+		Expect(writeSource(source, 12)).To(BeTrue())
+		writeTimed(12)
+		Expect(w.Close()).To(MatchError(cesium.ErrSamplesDropped))
+		expectStored(ctx, second, 10)
+		Expect(timed.Close()).To(Succeed())
+		expectStored(ctx, derived, 10, 12)
+	})
+
 	It("Should store samples ahead of a source that lost a turn before the open", func(
 		ctx SpecContext,
 	) {
@@ -219,6 +388,100 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		Expect(timed.Close()).To(Succeed())
 		expectStored(ctx, derived, 10, 12, 13)
 	})
+
+	It("Should drop the samples ahead of a writer that gives the source back", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		live := DeferClose(openLive(ctx, writer.ModePersistStream))
+		setAuthority := func(auth control.Authority) {
+			GinkgoHelper()
+			Expect(live.SetAuthority(writer.Config{
+				Authorities: []control.Authority{auth},
+			})).To(Succeed())
+		}
+		Expect(writeSource(live, 11)).To(BeTrue())
+		openTimed(ctx)
+		writeTimed(10, 11, 12)
+		setAuthority(100)
+		Expect(writeSource(source, 12)).To(BeTrue())
+		setAuthority(250)
+		Expect(writeSource(live, 13)).To(BeTrue())
+		Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+		expectStored(ctx, derived, 10, 11)
+		expectStored(ctx, data, 10, 11, 12, 13)
+	})
+
+	DescribeTable(
+		"Should drop the samples ahead of a source that restarts after another writer",
+		func(ctx SpecContext, before bool, mode writer.Mode, stored ...int64) {
+			cfg := controlConfig("source", 200, channel.Key(data))
+			cfg.EnableAutoCommit = new(true)
+			first := MustSucceed(db.svc.Open(ctx, cfg))
+			for _, second := range []int64{10, 20, 30} {
+				Expect(writeSource(first, second)).To(BeTrue())
+			}
+			if before {
+				openTimed(ctx)
+			}
+			Expect(first.Close()).To(Succeed())
+			if !before {
+				openTimed(ctx)
+			}
+			writeTimed(10, 20, 30, 40)
+			other := controlConfig("other", 200, channel.Key(data))
+			other.Start, other.Mode = 40*telem.SecondTS, mode
+			other.EnableAutoCommit = new(true)
+			live := MustSucceed(db.svc.Open(ctx, other))
+			Expect(writeSource(live, 40)).To(BeTrue())
+			Expect(live.Close()).To(Succeed())
+			if slices.Contains(stored, 42) {
+				other.Start, other.Mode = 42*telem.SecondTS, writer.ModePersistStream
+				live = MustSucceed(db.svc.Open(ctx, other))
+				Expect(writeSource(live, 42)).To(BeTrue())
+				Expect(live.Close()).To(Succeed())
+			}
+			// The start is less than 1.5 steps after 30, so the source goes on in its
+			// domain unless something ends it.
+			cfg.Start = 44 * telem.SecondTS
+			again := MustOpen(db.svc.Open(ctx, cfg))
+			Expect(writeSource(again, 44)).To(BeTrue())
+			err := timed.Close()
+			expectStored(ctx, data, stored...)
+			values := db.values(ctx, telem.TimeRangeMax, derived)
+			for i, at := range db.stamps(ctx, derived) {
+				Expect(at).To(Equal(telem.TimeStamp(values[i]) * telem.SecondTS))
+			}
+			if len(values) < 4 {
+				Expect(err).To(MatchError(cesium.ErrSamplesDropped))
+			}
+		},
+		Entry(
+			"that only streams", true, writer.ModeStreamOnly,
+			int64(10), int64(20), int64(30), int64(44),
+		),
+		Entry(
+			"that only streams, with an open after the close", false,
+			writer.ModeStreamOnly, int64(10), int64(20), int64(30), int64(44),
+		),
+		Entry(
+			"that stores", true, writer.ModePersistStream,
+			int64(10), int64(20), int64(30), int64(40), int64(44),
+		),
+		Entry(
+			"that stores, with an open after the close", false,
+			writer.ModePersistStream,
+			int64(10), int64(20), int64(30), int64(40), int64(44),
+		),
+		Entry(
+			"that only streams, before one that stores", true, writer.ModeStreamOnly,
+			int64(10), int64(20), int64(30), int64(42), int64(44),
+		),
+		Entry(
+			"that only persists", true, writer.ModePersistOnly,
+			int64(10), int64(20), int64(30), int64(40), int64(44),
+		),
+	)
 
 	DescribeTable(
 		"Should keep the domain of a source whose time_of writer closed before the turn",

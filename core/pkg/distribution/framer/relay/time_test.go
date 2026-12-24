@@ -350,6 +350,70 @@ var _ = Describe("Time", func() {
 			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
 			Expect(read(ctx)).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should never send a waiting value with a time at which source has no sample",
+			func(ctx SpecContext, turn string) {
+				third := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+					{Name: "time_third", DataType: telem.Float32T},
+				}))[0].Key()
+				source = other
+				_, res := stream(relay.StreamerConfig{Keys: channel.Keys{source, data}})
+				sw = openSync(ctx, writer.Config{
+					Keys:             channel.Keys{source, third},
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{200},
+					EnableAutoCommit: new(true),
+				})
+				write(sw, telem.NewSeriesSecondsTSV(10), source, third)
+				if turn == "before" {
+					write(sw, telem.NewSeriesSecondsTSV(11), third)
+				}
+				dw = openSync(ctx, writer.Config{
+					Keys:             channel.Keys{data},
+					TimeOf:           source,
+					Start:            10 * telem.SecondTS,
+					EnableAutoCommit: new(true),
+				})
+				writeValues(10, 13)
+				if turn == "lacks" {
+					holder := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:           channel.Keys{source},
+						Start:          11 * telem.SecondTS,
+						ControlSubject: control.Subject{Key: "holder", Name: "holder"},
+					}))
+					Expect(sw.Write(frame.NewMulti(
+						channel.Keys{sw.Clocks[source], source, third},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(11),
+							telem.NewSeriesV[float32](11),
+							telem.NewSeriesV[float32](11),
+						},
+					))).To(BeFalse())
+					Expect(holder.Close()).To(Succeed())
+				}
+				write(sw, telem.NewSeriesSecondsTSV(13), source, third)
+				Expect(dw.Close()).To(MatchError(cesium.ErrSamplesDropped))
+				Expect(sw.Close()).To(Succeed())
+				mark(ctx)
+				sent, stamps := sentUntilMark(res)
+				times := make(map[telem.Alignment]telem.TimeStamp)
+				for _, s := range stamps {
+					for i, v := range s.Unmarshal[telem.TimeStamp]() {
+						times[s.Alignment.AddSamples(uint32(i))] = v
+					}
+				}
+				for _, s := range sent {
+					for i, v := range s.Unmarshal[float32]() {
+						if at, ok := times[s.Alignment.AddSamples(uint32(i))]; ok {
+							Expect(at).To(Equal(telem.TimeStamp(v) * telem.SecondTS))
+						}
+					}
+				}
+			},
+			Entry("after a write that lacks it", "lacks"),
+			Entry("after such a write before the open", "before"),
+		)
 	})
 
 	DescribeTable(

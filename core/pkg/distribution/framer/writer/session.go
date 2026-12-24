@@ -128,7 +128,7 @@ func (s *Service) newSession(
 		for _, key := range c.member.keys {
 			route[key] = c
 		}
-		c.watchTurns(g)
+		s.controls.watchTurns(c, g)
 	}
 	ses := &session{
 		ws:              ws,
@@ -193,7 +193,9 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
 	var err error
 	if s.w != nil {
+		uncommitted := s.w.Uncommitted()
 		err = s.controls.closeShared(ctx, s.ws, s.w)
+		s.leaveTurns(uncommitted, err != nil)
 	}
 	transfers := s.gates.release()
 	unlock()
@@ -214,6 +216,36 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 		return err
 	}
 	return cause
+}
+
+// leaveTurns records the turns that the closed session has seen. It then counts a lost
+// turn on each channel of uncommitted, whose samples streamed and dropped at the close,
+// and on every channel when the close failed, since that can take back samples. The
+// caller holds the entries' locks, so no other session wrote the channels yet.
+func (s *session) leaveTurns(uncommitted []cesium.ChannelKey, failed bool) {
+	for _, c := range s.ws {
+		s.controls.leaveTurns(c)
+		for i, ctl := range c.watched {
+			if failed || slices.Contains(uncommitted, c.member.keys[i]) {
+				ctl.lose()
+			}
+		}
+	}
+}
+
+// checkSource returns an error that wraps cesium.ErrSamplesDropped when a session
+// streamed samples of the time_of source since the open and did not store them.
+func (s *session) checkSource() error {
+	for _, c := range s.ws {
+		if g := c.group; g.followed != nil && g.followed.lost.Load() != g.lost {
+			return channel.Error{Key: s.timeOf, Err: errors.Wrap(
+				cesium.ErrSamplesDropped,
+				"another writer wrote samples of this channel and did not store them, "+
+					"so the times of later samples are not known. Open a new writer",
+			)}
+		}
+	}
+	return nil
 }
 
 // reportDropped passes each cesium.ErrSamplesDropped member of err to onDropped, in
@@ -287,10 +319,15 @@ func (s *session) exec(
 // stored, and a commit that fails relays nothing. The samples of a write stay marked
 // until its relay, and a write of another session that takes their channel waits for
 // that relay. A refusal for no control is not an error: write returns authorized false.
+// The write of a time_of writer fails once a session streamed samples of its source and
+// did not store them.
 func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
 ) (authorized bool, err error) {
+	if err = s.checkSource(); err != nil {
+		return false, err
+	}
 	defer s.gates.end()
 	defer s.endRelay()
 	fr, leased := s.split(fr)
