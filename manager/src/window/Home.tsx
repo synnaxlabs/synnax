@@ -267,6 +267,7 @@ const Notes = (): ReactElement | null => {
   );
 };
 
+// It stands below the groups that scroll, so a long error never hides it.
 const Help = (): ReactElement => (
   <Group>
     <Flex.Box x gap="small" justify="center">
@@ -316,8 +317,8 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         )}
         {condition !== "failed" && <Facts />}
         <Notes />
-        <Help />
       </Groups>
+      <Help />
     </>
   );
 };

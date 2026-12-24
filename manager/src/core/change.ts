@@ -18,7 +18,7 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
 ]);
-/** What a person can ask of the Core: a change, or a copy of its log or a support file. */
+/** What a person can ask of the Core: a change, its log, or a support file. */
 export type Change = z.infer<typeof changeZ>;
 
 /** What a person asked for last. */

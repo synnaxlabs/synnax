@@ -19,7 +19,7 @@ import { pretend, pretendSnapshot } from "@/native/testutil";
 import { Window } from "@/window";
 
 const renderWindow = async (snapshot: Core.Snapshot) => {
-  await page.viewport(420, 540);
+  await page.viewport(420, 580);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot)}>
       <Window />
@@ -121,6 +121,7 @@ describe("Window", () => {
     expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
     expect(isInView(text)).toBe(true);
     expect(isInView(getByRole("button", { name: "Try again" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Log/ }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {
