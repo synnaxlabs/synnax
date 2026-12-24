@@ -116,17 +116,16 @@ var _ = Describe("Check: a Sync beside a move to another clock", func() {
 		close(resume)
 		var syncErr error
 		Eventually(synced).Should(Receive(&syncErr))
-		closeErr := w.Close(ctx)
-		Expect(source.Close(ctx)).To(Succeed())
-		Expect(DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).Get(a))).To(
-			Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data),
-			"moved from clock %d to clock %d, the Sync returned: %v",
+		Expect(syncErr).ToNot(
+			HaveOccurred(),
+			"moved from clock %d to clock %d",
 			idx,
 			later.Clocks()[0],
-			syncErr,
 		)
-		Expect(syncErr).ToNot(HaveOccurred())
-		Expect(closeErr).ToNot(HaveOccurred())
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(source.Close(ctx)).To(Succeed())
+		Expect(DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).Get(a))).
+			To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 	},
 		Entry("before a Sync starts to wait for the stamps", true),
 		Entry("while a Sync waits for the stamps", false),
