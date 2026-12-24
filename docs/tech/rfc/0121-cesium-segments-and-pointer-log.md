@@ -414,9 +414,9 @@ The unfinished last block has no trailer. Its checksum is `tail_crc`: the runnin
 the block, stored in the log with each commit. A writer continues from that value.
 
 - **Limits**: A segment seals at 2^30 sample bytes, at 7 days between its first and last
-  stamp, at 4,096 pointers (all config defaults), before 2^32 samples, on a change of
-  type or clock key, after an unclean stop, and after a failed sync. Files are not
-  preallocated: the file length is never data.
+  stamp, at 4,096 pointers (all config defaults; version 4 can pass them, as below),
+  before 2^32 samples, on a change of type or clock key, after an unclean stop, and
+  after a failed sync. Files are not preallocated: the file length is never data.
 - **Write**: `WriteAt` at the end, split at block ends, with the trailer of a full block
   in the same append. A failed write or a refused commit puts the length and the running
   CRC back to the last commit.
@@ -435,6 +435,25 @@ the block, stored in the log with each commit. A writer continues from that valu
   sync sets the mark before it releases the lock, so the next sync of the file returns
   the same error, also when the disk reports the failure to one handle only, and a write
   never waits for a sync. The directory sync of a new segment takes the same lock.
+
+**Version 4, samples with keyframes**: The version of each segment of a type with
+keyframes, today `video` alone (RFC 0098 §4.2). A keyframe is a sample that a reader can
+decode with no earlier one. It is version 1 with a 20-byte trailer:
+
+| Offset | Size | Type          | Meaning                                                                                            |
+| ------ | ---- | ------------- | -------------------------------------------------------------------------------------------------- |
+| 65,536 | 8    | `uint32` each | `first_pos` and `first_off`, as in the variable trailer                                            |
+| 65,544 | 4    | `uint32`      | `last_key`: stream offset of the last keyframe that starts in or before the block, or `0xFFFFFFFF` |
+| 65,548 | 4    | `uint32`      | `crc` of the block                                                                                 |
+| 65,552 | 4    | `uint32`      | `tcrc` of the 16 bytes before it. Place offset: the file offset of the trailer                     |
+
+The writer reads the keyframe flag of each sample, so a rewrite sets `last_key` again. A
+writer that continues a segment takes it from the last trailer and the last block. A
+segment starts at a keyframe where it can: once a commit takes one to a limit of bytes,
+time, or pointers, the next one starts at the next keyframe that a write brings. When
+that keyframe follows samples of the same commit, the commit takes effect in two steps,
+up to the keyframe and then the rest, in one log entry. With no keyframe, the segment
+seals at twice the limit.
 
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
 clock segment when the result is at most half the size. The encoding refuses a repeated
@@ -1005,7 +1024,7 @@ The writer reads the end of its channel and goes on after it.
     the listing waits for the pass. In the root it keeps what the switch keeps: the live
     head, the older head, each log from the older generation on, each part that either
     head names, the next log, and every `.damaged` and `.undone` file. The pass then
-    cuts version 1 and version 2 segments to their lengths, and no other.
+    cuts each segment to its length, but no version 0 segment.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
     so a switch that cannot run does not keep the database closed. It asks only while

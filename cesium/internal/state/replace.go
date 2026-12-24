@@ -33,14 +33,17 @@ type candidacy struct {
 }
 
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// no part holds its record, it has the format version of new segments, the entry of its
+// no part holds its record, it has the version of new segments of its type, the entry
+// of its
 // Replace fits in the entry limit, and it has a candidacy. It takes s out of them when
 // not. It reads only durable records and the parts of the last head, so replay and the
 // owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
 	delete(c.candidates, s.vis.ID)
 	if c.threshold <= 0 || !s.dur.sealed || s.vis.Part != 0 ||
-		s.vis.Version != c.version || s.dur.pointers.Len() > c.pointers {
+		s.vis.Version != c.version(
+			s.vis.DataType,
+		) || s.dur.pointers.Len() > c.pointers {
 		return
 	}
 	n, length := live(s), int64(s.dur.length)

@@ -943,6 +943,52 @@ var _ = Describe("Repair", func() {
 		Expect(got).To(Equal(want))
 	})
 
+	DescribeTable("Should rebuild a lost commit of video", func(
+		ctx SpecContext,
+		lost int,
+		want int64,
+	) {
+		video := GenerateChannelKey()
+		chs := []cesium.ChannelKey{idx, video}
+		var frames []videoFrame
+		session(ctx, func(db *cesium.DB) {
+			dataTypes[idx], dataTypes[video] = telem.TimestampT, telem.VideoT
+			batches := make([]cesium.Frame, 4)
+			for i := range batches {
+				batch := make([]videoFrame, 5)
+				seconds := make([]telem.TimeStamp, len(batch))
+				for j := range batch {
+					n := len(frames) + j
+					batch[j] = videoFrame{n: n, key: n%7 == 0}
+					seconds[j] = telem.TimeStamp(10 + n)
+				}
+				frames = append(frames, batch...)
+				batches[i] = telem.MultiFrame(chs, []telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					{DataType: telem.VideoT, Data: encodeVideo(20_000, batch...)},
+				})
+			}
+			commitFrames(ctx, db, chs, 10*telem.SecondTS, batches...)
+		})
+		breakCommits(lost)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Unrecovered).To(BeEmpty())
+		Expect(rep.Skipped).To(BeEmpty())
+		Expect(rep.Rebuilt).To(HaveExactElements(
+			HaveField("Samples", want), HaveField("Samples", want),
+		))
+		var got []videoFrame
+		for _, s := range readKeys(ctx, video).Get(video).Series {
+			more, _ := decodeVideo(s.Data)
+			got = append(got, more...)
+		}
+		Expect(got).To(Equal(frames))
+		Expect(videoFiles(fs, video)).To(Equal([][]videoFrame{frames}))
+	},
+		Entry("with its Create", 0, int64(5)),
+		Entry("between two others", 1, int64(5)),
+	)
+
 	It("Should cut a rebuilt range again for a later delete whose cut names its lost "+
 		"alignment", func(ctx SpecContext) {
 		session(ctx, func(db *cesium.DB) {
