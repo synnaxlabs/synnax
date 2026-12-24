@@ -155,6 +155,22 @@ var _ = Describe("NameErrors", func() {
 		)))
 	})
 
+	It("Should name a data channel and then its clock for a failed read of its stamps",
+		func(ctx SpecContext) {
+			err := cesium.ChannelError{
+				Key: uint32(other.Key()),
+				Err: cesium.ChannelError{
+					Key: uint32(ch.Key()),
+					Err: errors.New("has no stamps for the samples in the range"),
+				},
+			}
+			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+				"channel %q: channel %q: has no stamps for the samples in the range",
+				other.Name,
+				ch.Name,
+			)))
+		})
+
 	It("Should name each channel of a Cesium channel error inside a distribution one",
 		func(ctx SpecContext) {
 			err := distchannel.Error{Key: other.Key(), Err: channelErr(ch.Key())}
