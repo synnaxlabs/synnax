@@ -311,6 +311,7 @@ var _ = Describe("Cutover", func() {
 					ContainSubstring("`timeout_ms` 90000 is now 60000"),
 					ContainSubstring("`retries` 300 is now 10"),
 					ContainSubstring("`max_registers` 0 is now 1"),
+					ContainSubstring("`max_gap` 70000 is now 125"),
 					ContainSubstring("`delay_ms` -1 is now 0"),
 				)),
 			)))

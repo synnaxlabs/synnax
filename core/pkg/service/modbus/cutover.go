@@ -30,7 +30,6 @@ import (
 const (
 	legacyMake  = "modbus"
 	defaultPort = 502
-	maxGap      = 125
 )
 
 // legacyConnection is a frozen copy of the connection properties of a Modbus device in
@@ -191,6 +190,7 @@ func clampLimits(p *legacyProperties) []string {
 	clamp("timeout_ms", &p.Connection.TimeoutMs, 1, 60_000)
 	clamp("retries", &p.Connection.Retries, 0, 10)
 	clamp("max_registers", &p.Requests.MaxRegisters, 1, 125)
+	clamp("max_gap", &p.Requests.MaxGap, 0, 125)
 	clamp("delay_ms", &p.Requests.DelayMs, 0, 5_000)
 	return changes
 }
@@ -202,7 +202,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 	next := server.Server{Key: device.TypedKey(d.Key), Rack: d.Rack, Name: d.Name}
 	next.RequestPolicy.SetDefaults()
 	next.RequestPolicy.MaxReadRegisters = uint16(r.MaxRegisters)
-	next.RequestPolicy.MaxGap = uint16(min(max(r.MaxGap, 0), maxGap))
+	next.RequestPolicy.MaxGap = uint16(r.MaxGap)
 	next.RequestPolicy.WriteFunction = server.WriteFunction(r.WriteCodes)
 	next.RequestPolicy.MaskWriteSupported = r.MaskWriteSupported
 	next.RequestPolicy.Delay = telem.TimeSpan(r.DelayMs) * telem.Millisecond
