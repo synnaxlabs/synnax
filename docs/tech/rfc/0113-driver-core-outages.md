@@ -86,8 +86,10 @@ thread. The live writer streams new frames at once, so they never wait behind th
 outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
 of `backlog_slice` (50 ms by default) between sends of the live writer. A slice ends at
 the first commit past its time, so it holds back live frames for about its time and one
-round trip. The first slice also waits for the open of its writer. Replayed frames do
-not reach Core streamers. A Core error on either writer closes both.
+round trip. The live frames that queue during a commit of the live writer go before the
+next slice, so they do not wait for both. The first slice also waits for the open of its
+writer. Replayed frames do not reach Core streamers. A Core error on either writer
+closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens with no start, so it claims no
@@ -115,13 +117,14 @@ not reach Core streamers. A Core error on either writer closes both.
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
-  by default. The live writer commits once `commit_interval` (1 s) passes after a send,
-  or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
-  Driver keeps up to 1 MB of the confirmed frames for the task thread to reuse, which
-  holds a commit of frames of up to 64 KB, and frees the rest. Large frames, which a
-  commit stops for a round trip, commit at most once per 16 frames. The queue size does
-  not count the frames that wait for a commit, so a writer also commits its 512 KB once
-  the frames that all tasks hold this way reach a 16th of the queue size.
+  by default. The live writer commits once `commit_interval` (1 s) passes and it has
+  sent the frames it took from its queue, or once 1,024 frames, or 512 KB in at least 16
+  frames, wait since its last commit. The Driver keeps up to 1 MB of the confirmed
+  frames for the task thread to reuse, which holds a commit of frames of up to 64 KB,
+  and frees the rest. Large frames, which a commit stops for a round trip, commit at
+  most once per 16 frames. The queue size does not count the frames that wait for a
+  commit, so a writer also commits its 512 KB once the frames that all tasks hold this
+  way reach a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client
