@@ -1718,6 +1718,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				},
 				Unlist: unlistStreamed(l.Sift.Stream),
 			}),
+			newGraphMigration(l.Arc, l.Task, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err

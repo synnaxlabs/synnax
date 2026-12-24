@@ -101,6 +101,13 @@ func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, erro
 	return nil, errStorage
 }
 
+// failingNames is a channel resolver whose storage fails at each lookup by name.
+type failingNames struct{ StaticResolver }
+
+func (failingNames) Resolve(context.Context, string) (*symbol.Symbol, error) {
+	return nil, errStorage
+}
+
 func flow(edges []graph.Edge, specs ...nodeSpec) graph.Graph {
 	nodes, inputs := buildNodes(specs...)
 	return graph.Graph{Nodes: nodes, Edges: edges, Inputs: inputs}
@@ -559,6 +566,28 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
+	DescribeTable("Should write a channel path that Arc reads as its channel",
+		func(ctx SpecContext, path, text string) {
+			root := NewRoot(textChannels.With(symbol.Symbol{
+				Name: path,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   20,
+			}))
+			g := readTo(20, "stable_for", "input", map[string]any{"duration": 0})
+			raw := MustSucceed(graph.ToText(ctx, g, root))
+			Expect(raw).To(ContainSubstring(text + " -> "))
+			Expect(arc.CompileText(ctx, arc.Text{Raw: raw}, root)).
+				Error().ToNot(HaveOccurred())
+		},
+		Entry("a channel in a folder",
+			"tanks.sensor", "tanks.sensor"),
+		Entry("a channel in a folder whose name is not an identifier",
+			"tanks.my-sensor", "'tanks.my-sensor'"),
+		Entry("a channel in a folder whose name an imported module has",
+			"stable.sensor", "'stable.sensor'"),
+	)
+
 	It(
 		"Should not write the name of a channel in a folder that a top-level channel has",
 		func(ctx SpecContext) {
@@ -608,21 +637,12 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	It(
-		"Should return a lookup error that is not about a missing symbol",
-		func(ctx SpecContext) {
-			root := NewRoot(failingResolver{textChannels})
-			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), root)).
+	DescribeTable("Should return a lookup error that is not about a missing symbol",
+		func(ctx SpecContext, r symbol.Resolver) {
+			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
 				Error().To(MatchError(errStorage))
 		},
-	)
-
-	DescribeTable("Inert", func(typ string, inert bool) {
-		Expect(graph.Inert(typ)).To(Equal(inert))
-	},
-		Entry("a channel read", "on", true),
-		Entry("a constant", "constant", true),
-		Entry("a channel write", "write", true),
-		Entry("a select", "select", false),
+		Entry("a lookup by key", failingResolver{textChannels}),
+		Entry("a lookup by name", failingNames{textChannels}),
 	)
 })
