@@ -91,6 +91,42 @@ Function ServiceOptionsPageLeave
     ${NSD_GetText} $DataDirText $DataDir
 FunctionEnd
 
+; Stops and removes the Synnax service, if there is one, and deletes the Core. A macro,
+; because the uninstaller cannot call a function of the installer.
+!macro RemoveCore
+    DetailPrint "Stopping the Synnax service..."
+    ; A Core that did not stop keeps its file in use, so the delete below fails.
+    nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service stop'
+    Pop $0
+
+    DetailPrint "Removing the Synnax service..."
+    nsExec::ExecToLog 'sc delete SynnaxCore'
+    Pop $0
+    ; 1060: there is no service. 1072: Windows already removes it.
+    ${If} $0 != 0
+    ${AndIf} $0 != 1060
+    ${AndIf} $0 != 1072
+        MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
+        Abort
+    ${EndIf}
+
+    ; Windows can hold the file for a moment after its last process exits.
+    DetailPrint "Removing the Synnax Core..."
+    StrCpy $0 0
+    ${Do}
+        Delete "$INSTDIR\synnax-server.exe"
+        ${IfNot} ${FileExists} "$INSTDIR\synnax-server.exe"
+            ${ExitDo}
+        ${EndIf}
+        ${If} $0 >= 30000
+            MessageBox MB_ICONSTOP "$INSTDIR\synnax-server.exe is in use. Close the programs that use it, then try again." /SD IDOK
+            Abort
+        ${EndIf}
+        Sleep 250
+        IntOp $0 $0 + 250
+    ${Loop}
+!macroend
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
@@ -136,15 +172,7 @@ Section "MainSection" SEC01
             SetErrorLevel 2
         ${EndIf}
     ${Else}
-        DetailPrint "Checking for existing service..."
-        nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
-        Pop $0
-        ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-        Sleep 10000
-        nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
-        Pop $0
-
-        Delete "$INSTDIR\synnax-server.exe"
+        !insertmacro RemoveCore
 
         SetOutPath "$INSTDIR"
         File /oname=synnax-server.exe "synnax-server.exe"
@@ -207,15 +235,7 @@ Section "MainSection" SEC01
 SectionEnd
 
 Section "Uninstall"
-    DetailPrint "Stopping Synnax service..."
-    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
-    Pop $0
-    ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-    Sleep 10000
-
-    DetailPrint "Uninstalling Synnax service..."
-    nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
-    Pop $0
+    !insertmacro RemoveCore
 
     DetailPrint "Removing $INSTDIR from system PATH..."
     EnVar::SetHKLM
@@ -225,7 +245,6 @@ Section "Uninstall"
     DetailPrint "Note: $INSTDIR was not in system PATH, nothing to remove."
     DetailPrint "EnVar::DeleteValue (system PATH) returned: $0"
 
-    Delete "$INSTDIR\synnax-server.exe"
     Delete "$INSTDIR\synnax-server.exe.old"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
