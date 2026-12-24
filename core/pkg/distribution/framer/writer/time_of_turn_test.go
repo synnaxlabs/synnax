@@ -53,6 +53,13 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		cfg.Mode, cfg.EnableAutoCommit = mode, new(true)
 		return MustSucceed(db.svc.Open(ctx, cfg))
 	}
+	openSource := func(ctx SpecContext) {
+		GinkgoHelper()
+		cfg := controlConfig("source", 200, channel.Key(data))
+		cfg.EnableAutoCommit = new(true)
+		source = MustOpen(db.svc.Open(ctx, cfg))
+		Expect(writeSource(source, 10)).To(BeTrue())
+	}
 	openTimed := func(ctx SpecContext) {
 		GinkgoHelper()
 		cfg := controlConfig("timed", 200, channel.Key(derived))
@@ -72,15 +79,12 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		db = openTestDB(ctx, fs.NewMem())
 		data = db.createStored(ctx, telem.Int64T)
 		derived = db.createStored(ctx, telem.Int64T)
-		cfg := controlConfig("source", 200, channel.Key(data))
-		cfg.EnableAutoCommit = new(true)
-		source = MustOpen(db.svc.Open(ctx, cfg))
-		Expect(writeSource(source, 10)).To(BeTrue())
 	})
 
 	DescribeTable(
 		"Should drop the samples that wait for a sample that the source did not write",
 		func(ctx SpecContext, mode writer.Mode, refused bool, stored ...int64) {
+			openSource(ctx)
 			openTimed(ctx)
 			writeTimed(10, 11, 12)
 			Expect(writeSource(source, 11)).To(BeTrue())
@@ -118,6 +122,7 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 	DescribeTable(
 		"Should store the samples ahead of the source when the other writer wrote none",
 		func(ctx SpecContext, mode writer.Mode) {
+			openSource(ctx)
 			openTimed(ctx)
 			writeTimed(10, 11, 12)
 			Expect(writeSource(source, 11)).To(BeTrue())
@@ -135,6 +140,7 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 	It("Should go on at the next stored sample when no sample waits", func(
 		ctx SpecContext,
 	) {
+		openSource(ctx)
 		openTimed(ctx)
 		writeTimed(10)
 		live := openLive(ctx, writer.ModeStreamOnly)
@@ -151,6 +157,7 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 	It("Should keep the domain of a source that no writer takes the times of", func(
 		ctx SpecContext,
 	) {
+		openSource(ctx)
 		live := openLive(ctx, writer.ModeStreamOnly)
 		Expect(writeSource(live, 11)).To(BeTrue())
 		Expect(live.Close()).To(Succeed())
