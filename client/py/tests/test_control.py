@@ -753,6 +753,17 @@ class TestWaitOnCurrentState:
         assert results == [False, True]
         assert not overlapped
 
+    def test_empty_series_keeps_held_value(
+        self, client: sy.Synnax, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should keep the held value and keep streaming when a writer sends an empty
+        series.
+        """
+        with client.open_writer(channels=[channel.key], name="Empty") as w:
+            w.write({channel.key: np.array([], dtype=np.float64)})
+            w.write({channel.key: np.array([2.0], dtype=np.float64)})
+        assert held.wait_until(lambda c: c[channel.key] == 2, timeout=HANDSHAKE_TIMEOUT)
+
     def test_remains_true_for_ignores_held_value(
         self, held: Controller, channel: sy.Channel
     ) -> None:
