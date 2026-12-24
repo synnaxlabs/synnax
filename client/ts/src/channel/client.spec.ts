@@ -25,6 +25,7 @@ import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/index";
+import type { node } from "@/node";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -77,12 +78,18 @@ interface StreamedClientParams {
   /** Settles before the Core answers a dispatch. */
   answered?: Promise<void>;
   retrieve?: (q: channel.RetrieveRequest) => Promise<channel.Payload[]>;
+  /** Channels that a retrieve by key returns beside the cached ones. */
+  stored?: channel.Payload[];
+  /** The node that the client is connected to, or null before it knows. */
+  host?: node.Key | null;
 }
 
 const createStreamedClient = async ({
   added = [],
   answered,
   retrieve,
+  stored = [],
+  host = 1,
 }: StreamedClientParams = {}) => {
   const dispatchKeys: string[] = [];
   const usesRetrieves: channel.Key[][] = [];
@@ -109,7 +116,7 @@ const createStreamedClient = async ({
           const used = [RENAMED, OTHER, SENTINEL].filter((p) => keys.includes(p.key));
           return resSchema.parse({ channels: used.map((p) => ({ ...p, uses: [] })) });
         }
-        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL] });
+        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL, ...stored] });
       }
       if (target === "/channel/dispatch") {
         dispatchKeys.push(channel.dispatchReqZ.parse(req).dispatchKey);
@@ -160,6 +167,7 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
+    node: () => host ?? undefined,
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -1324,14 +1332,30 @@ describe("channel.Client", () => {
 
   describe("a channel another client creates", () => {
     it.each([
-      ["a node", 3],
-      ["no node", 4095],
-    ])("should lease the channel to %s as its key encodes", async (_, leaseholder) => {
-      const { stream, channels } = await createStreamedClient();
-      const key = channel.keyZ.parse(leaseholder * 2 ** 20 + 7);
+      ["the node of the client", 3, 2],
+      ["no node when its key is free", 4095, 4095],
+    ])("should lease the channel to %s", async (_, prefix, leaseholder) => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      const key = channel.keyZ.parse(prefix * 2 ** 20 + 7);
       stream.push(createdFrame(1, { ...CREATED, key }));
       await expect.poll(() => channels.store.get(key)?.name).toEqual("created");
       expect(channels.store.get(key)?.leaseholder).toEqual(leaseholder);
+    });
+
+    it("should read the channel from the Core before the client knows its node", async () => {
+      const { stream, channels } = await createStreamedClient({
+        host: null,
+        stored: [{ ...RENAMED, key: CREATED_KEY, name: "created", leaseholder: 2 }],
+      });
+      stream.push(createdFrame(1));
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.leaseholder).toEqual(2);
+    });
+
+    it("should keep the leaseholder of a cached channel", async () => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      stream.push(createdFrame(1, { ...CREATED, key: RENAMED.key }));
+      await expect.poll(() => channels.store.get(RENAMED.key)?.name).toEqual("created");
+      expect(channels.store.get(RENAMED.key)?.leaseholder).toEqual(RENAMED.leaseholder);
     });
 
     it.each([

@@ -12,17 +12,24 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { type Action, rename, type Stored } from "@/channel/actions";
-import { type Payload, payloadZ } from "@/channel/types.gen";
+import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { group } from "@/group";
+import type { node } from "@/node";
 
-// The Core stores neither the leaseholder nor the concurrency. A key holds its
-// leaseholder above 20 bits, and every virtual channel is shared.
-const fromStored = (stored: Stored): Payload =>
+// The leaseholder of a free channel, which its key holds above 20 bits. Those bits of
+// any other key name no node.
+const FREE: node.Key = 4095;
+
+const isFree = (key: Key): boolean => key >>> 20 === FREE;
+
+// The Core stores neither the leaseholder nor the concurrency. Every virtual channel is
+// shared.
+const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
   zod.parse(
     payloadZ,
     {
       ...stored,
-      leaseholder: stored.key >>> 20,
+      leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
         : control.Concurrency.exclusive,
@@ -30,9 +37,21 @@ const fromStored = (stored: Stored): Payload =>
     { label: "created channel" },
   );
 
-/** @returns the channel that a create action carries, or undefined otherwise. */
-export const createOf = (action: Action): Payload | undefined =>
-  action.type === "create" ? fromStored(action.create.channel) : undefined;
+/**
+ * @param host - The node that the client is connected to, which leases every channel
+ * that is not free.
+ * @returns the channel that a create action carries, or undefined for another action or
+ * when the channel needs a host that is not known yet.
+ */
+export const createOf = (
+  action: Action,
+  host: node.Key | undefined,
+): Payload | undefined => {
+  if (action.type !== "create") return undefined;
+  const { channel } = action.create;
+  const leaseholder = isFree(channel.key) ? FREE : host;
+  return leaseholder == null ? undefined : fromStored(channel, leaseholder);
+};
 
 const documentZ = z.object({
   dataType: payloadZ.shape.dataType,
@@ -50,8 +69,9 @@ const documentZ = z.object({
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {
   switch (action.type) {
     case "create": {
-      const { calculated, calculation } = state;
-      const result = actions.replace(state, fromStored(action.create.channel));
+      const { calculated, calculation, leaseholder } = state;
+      const created = fromStored(action.create.channel, leaseholder);
+      const result = actions.replace(state, created);
       // A create holds no calculation field, so the cached ones stay.
       Object.assign(state, { calculated, calculation });
       return result;

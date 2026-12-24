@@ -71,6 +71,7 @@ import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { binding } from "@/inspector/binding";
+import type { node } from "@/node";
 import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
@@ -328,6 +329,8 @@ export interface ClientConfig {
   batch: batch.Client;
   /** The groups, whose folders the path of each channel passes. */
   groups: group.Client;
+  /** Returns the node that the client is connected to, or undefined until it knows. */
+  node: () => node.Key | undefined;
 }
 
 /**
@@ -380,7 +383,9 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
+        action.type === "create" ||
+        action.type === "rename" ||
+        actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
@@ -393,7 +398,7 @@ export class Client extends query.Retriever<
         };
       },
       createOf: (action) => {
-        const created = createOf(action);
+        const created = createOf(action, cfg.node());
         return created == null ? undefined : sugar(created);
       },
     });
