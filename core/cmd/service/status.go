@@ -83,7 +83,7 @@ func (i *StatusInfo) readFiles(dir string) (err error) {
 	if i.Core == nil || i.ProcessID == 0 {
 		return nil
 	}
-	live := false
+	var live bool
 	if live, i.CoreError = i.Core.Live(); !live || i.Core.Process != i.ProcessID {
 		i.Core = nil
 	}

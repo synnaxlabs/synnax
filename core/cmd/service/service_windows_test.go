@@ -190,7 +190,9 @@ var _ = Describe("WriteConfig", func() {
 			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
 			Expect(os.ReadFile(filepath.Clean(configPath))).
 				To(ContainSubstring("listen: localhost:9090"))
-			Expect(os.ReadFile(filepath.Join(dir+"-old", "config.yaml"))).
+			Expect(
+				os.ReadFile(filepath.Clean(filepath.Join(dir+"-old", "config.yaml"))),
+			).
 				To(BeEquivalentTo(content))
 		})
 

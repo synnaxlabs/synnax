@@ -44,6 +44,7 @@ func runStatus(c *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	c.SetOut(c.OutOrStdout()) // The print methods of Cobra default to stderr.
 	FormatStatus(c, info)
 	return nil
 }

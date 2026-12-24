@@ -203,11 +203,10 @@ func (s *Service) OpenWriter(
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
-// retrieve returns what a stop of the Core interrupts now, and updates starts.
-func (s *Service) retrieve(
+// retrieveTasks returns all tasks, and the resource IDs of the running ones.
+func (s *Service) retrieveTasks(
 	ctx context.Context,
-	starts *taskStarts,
-) ([]installation.Activity, error) {
+) ([]task.Task, set.Set[resource.ID], error) {
 	var (
 		tasks    []task.Task
 		statuses []task.Status
@@ -225,13 +224,25 @@ func (s *Service) retrieve(
 			Entries(&statuses).
 			Exec(ctx, snap)
 	}); errors.Skip(err, query.ErrNotFound) != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	running := make(set.Set[resource.ID])
 	for _, st := range statuses {
 		if st.Details.Running && st.Owner != nil {
 			running.Add(*st.Owner)
 		}
+	}
+	return tasks, running, nil
+}
+
+// retrieve returns what a stop of the Core interrupts now, and updates starts.
+func (s *Service) retrieve(
+	ctx context.Context,
+	starts *taskStarts,
+) ([]installation.Activity, error) {
+	tasks, running, err := s.retrieveTasks(ctx)
+	if err != nil {
+		return nil, err
 	}
 	started := starts.update(running, s.now())
 	activities := make([]installation.Activity, 0, len(running))

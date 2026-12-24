@@ -228,7 +228,7 @@ var _ = Describe("Service", func() {
 		// waits until Windows starts the Core again.
 		expectRestart := func(ctx SpecContext) {
 			GinkgoHelper()
-			held := MustSucceed(net.Listen("tcp", "[::]:0"))
+			held := MustSucceed(net.ListenTCP("tcp", nil))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			writeConfig(fmt.Sprintf(

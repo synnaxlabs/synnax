@@ -224,7 +224,15 @@ func (h Host) start(label string) error {
 	if loaded {
 		return h.launchctl("kickstart", target(label))
 	}
-	return h.launchctl("bootstrap", domain, h.jobPath(label))
+	err = h.launchctl("bootstrap", domain, h.jobPath(label))
+	if err == nil {
+		return nil
+	}
+	// launchd refuses a job that another start loaded after the check.
+	if loaded, loadedErr := h.loaded(label); loadedErr != nil || !loaded {
+		return errors.Combine(err, loadedErr)
+	}
+	return nil
 }
 
 // Stop stops the Core and waits until it exits. It does nothing when the Core does not
@@ -301,6 +309,11 @@ func (h Host) Off() (bool, error) {
 // StartType implements launch.Gate. An installed service always starts with the
 // computer.
 func (h Host) StartType() (installation.StartType, error) {
+	if installed, err := h.Installed(); err != nil {
+		return "", err
+	} else if !installed {
+		return "", errNotInstalled
+	}
 	return installation.StartTypeAutomatic, nil
 }
 

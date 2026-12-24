@@ -31,7 +31,8 @@ func TestMacOS(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
-// makes a stop return before the job ends, and the file "stuck" makes it never end.
+// makes a stop return before the job ends, and the file "stuck" makes it never end. The
+// file "raced" makes another start load a job just before the one of the spec.
 const launchctlScript = `#!/bin/sh
 state='%s'
 label=${2#system/}
@@ -47,6 +48,8 @@ bootstrap)
     label=$(basename "$3" .plist)
     if [ -f "$state/$label.disabled" ]; then echo "Service is disabled"; exit 5; fi
     [ -f "$3" ] || { echo "No such file"; exit 5; }
+    if [ -f "$state/raced" ]; then touch "$state/$label.loaded"; fi
+    if [ -f "$state/$label.loaded" ]; then echo "Input/output error"; exit 5; fi
     touch "$state/$label.loaded" ;;
 bootout)
     if [ -f "$state/stuck" ]; then exit 36; fi

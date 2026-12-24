@@ -37,12 +37,11 @@ and can update it when three conditions hold (§6). That reverses RFC 0102 decis
 - **Windows**: An installer exists, but after it, every step is a command: the state,
   the reason of a failed start, an update, and the first password, which sits in a file
   that only an administrator can open.
-- **macOS**: The Core has no installer, and no `synnax service` command
-  (`core/cmd/service_other.go`).
+- **macOS**: The Core has no installer, and in 0.62 no `synnax service` command.
 - **A stopped Core is silent**: The Console shows that it cannot connect. It cannot show
   why, because the Core that knows is not there.
 - **No encryption**: The Windows installer starts every Core with `--insecure`
-  (`.github/scripts/windows_installer.nsi:127`).
+  (`.github/scripts/windows_installer.nsi`).
 
 The design meets four bars: from download to a licensed, logged-in Core in under 5
 minutes with no terminal; the reason of a stop within 30 seconds; recording that never
@@ -215,9 +214,8 @@ On Linux, systemd restarts a Core that exits with an error, except for exit code
 because the service lacks the failure flag for a stop that is not a crash. The Windows
 service gets that flag, and two changes that it needs:
 
-- `Execute` reports the stop twice today, first with exit code 0
-  (`core/cmd/service/service_windows.go:327`), which can hide the error from Windows. It
-  must report once, with the real code.
+- In 0.62, `Execute` reports the stop twice, first with exit code 0, which can hide the
+  error from Windows. It must report once, with the real code.
 - For codes 65 and 78 it reports a clean stop and puts the cause in `core.json`, so
   Windows does not try again and again.
 
