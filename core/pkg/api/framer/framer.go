@@ -804,6 +804,9 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
+	// Unsaved is true in the reply to a commit when a write since the last commit
+	// streamed and was not saved, since the disk was full.
+	Unsaved bool `json:"unsaved,omitempty"`
 	// Clocks holds, in the reply to the open command only, the clocks that storage
 	// picked for the writer. A write holds the time of its stored channels under a
 	// clock. For a writer with TimeGroups, Clocks holds the clock of each group, in the
@@ -937,6 +940,7 @@ func (s *Service) translateWriterResponse(
 		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 		Late:       res.Late,
+		Unsaved:    res.Unsaved,
 	}, true, nil
 }
 

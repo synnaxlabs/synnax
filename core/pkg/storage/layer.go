@@ -117,8 +117,8 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
-	// Clock is the clock that the time-series engine reads the time from. It also times
-	// the messages of a conversion and an undo.
+	// Clock is the clock that the time-series engine and the watch of the free space
+	// read the time from. It also times the messages of a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -177,6 +177,13 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
+	// DiskReserve is the free space of the disk of the time-series engine at which
+	// saving stops. It starts again at 1.25 times the reserve. Zero never stops saving
+	// and never reports a disk that fills.
+	//
+	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
+	// InMemory true never stops saving.
+	DiskReserve *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be
 	// negative.
@@ -184,13 +191,13 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to 500 ms. Zero means the default.
 	GorpWaitWarning time.Duration
 	// ErrorHandler gets each error that the time-series engine survives and no call
-	// returns. It must not block.
+	// returns, a DiskFullError, and a DiskLowError. It must not block.
 	//
-	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
 	ErrorHandler func(error)
 	// ClearHandler gets the marker of each kind of fault of ErrorHandler that cleared,
 	// such as cesium.ErrCheckpointFailed, which it also gets at the first checkpoint of
-	// each open. It must not block.
+	// each open, ErrDiskFull, or ErrDiskLow. It must not block.
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
@@ -237,6 +244,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.UpdateBackupDisabled,
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
+	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
@@ -264,6 +272,11 @@ func (cfg LayerConfig) Validate() error {
 	)
 	v.Ternary("permissions", cfg.Perm == 0, "insufficient permission bits on directory")
 	v.Ternary("gorp_wait_warning", cfg.GorpWaitWarning < 0, "must not be negative")
+	v.Ternary(
+		"disk_reserve",
+		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
+		"must not be negative",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -305,6 +318,8 @@ type Layer struct {
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
+	// disk is nil when nothing watches the free space.
+	disk *disk
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -444,19 +459,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
+	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
 	return l, nil
 }
 
-// Run runs the time-series engine and the Gorp DB until ctx ends or one of them fails,
-// then waits for both to stop and returns the first error. Writes to the engine, its
-// streamers, and the opening of Gorp tables with indexes or references need Run to
-// run. Call Run once.
+// Run runs the time-series engine, the Gorp DB, and the watch of the free space until
+// ctx ends or one of them fails, then waits for all to stop and returns the first
+// error. Writes to the engine, its streamers, and the opening of Gorp tables with
+// indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
+	if s.disk != nil {
+		g.Go(func() error { return s.disk.run(ctx) })
+	}
 	return g.Wait()
 }
+
+// DiskFull reports whether the disk has no room for telemetry. The first reading comes
+// in OpenLayer, and the later ones while Run runs. It never blocks and is safe for
+// concurrent use.
+func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller

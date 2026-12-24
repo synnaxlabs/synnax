@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -104,6 +105,13 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// diskFull is ServiceConfig.DiskFull.
+	diskFull func() bool
+	// openLive opens the own writer of each handle of a session with a shared writer.
+	// The writes of the session go to them, and store nothing, while the disk is full.
+	// live is true when the running write went to them.
+	openLive func(context.Context) error
+	live     bool
 	// relayed closes once the running write relays. It is nil until the write stores
 	// samples through a group member, and marked holds those members.
 	relayed *chan struct{}
@@ -153,6 +161,10 @@ func (s *Service) newSession(
 		skipsLate:       *cfg.SkipsLate,
 		sync:            *cfg.Sync,
 	}
+	live := cfg
+	live.Mode = ModeStreamOnly
+	ses.diskFull = s.cfg.DiskFull
+	ses.openLive = func(ctx context.Context) error { return s.openOwn(ctx, live, ws) }
 	if cfg.Mode.stream() {
 		ses.commands = s.controls.openCommands(ws)
 	}
@@ -277,6 +289,7 @@ func (s *session) write(
 	if err != nil {
 		return false, s.fail(err)
 	}
+	s.unsaved = s.unsaved || (s.live && !st.Empty())
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each group waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {
@@ -311,8 +324,11 @@ func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
+	if err := s.checkDisk(ctx); err != nil {
+		return st, false, err
+	}
 	write := s.writeClock
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		write = s.writeShared
 	}
 	clear(s.pieces)
@@ -338,6 +354,31 @@ func (s *session) writeClocks(
 		refused = refused || clockRefused
 	}
 	return s.clocks.join(st), refused, nil
+}
+
+// checkDisk sets live for the running write. It returns storage.ErrDiskFull when the
+// disk is full and the session cannot go on without storage. The first write that finds
+// the disk full ends the domains of the session, so a later writer can fill the time
+// that was not saved.
+func (s *session) checkDisk(ctx context.Context) error {
+	if s.mode == ModeStreamOnly {
+		return nil
+	}
+	full := s.diskFull()
+	if full && (!s.mode.stream() || s.timeOf != 0) {
+		return storage.ErrDiskFull
+	}
+	if !full || s.live {
+		s.live = full
+		return nil
+	}
+	if err := s.openLive(ctx); err != nil {
+		return err
+	}
+	// The session controlled each uncommitted sample when it wrote it, so none is held.
+	_, err := s.w.EndDomain(ctx, nil)
+	s.live = err == nil
+	return err
 }
 
 // writeFitting writes in, the series of one group, with write. When a sample of in is
@@ -451,6 +492,15 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	if s.w != nil {
+		// The own writers hold the samples that the session streamed on a full disk.
+		for _, w := range s.ws {
+			if w.own == nil {
+				continue
+			}
+			if _, _, err := w.Commit(ctx, s.lacks); err != nil {
+				return 0, false, s.fail(err)
+			}
+		}
 		return s.commitShared(ctx)
 	}
 	var (
@@ -478,7 +528,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // so a transfer after the write does not refuse samples that the write was let to
 // store. It returns true when the commit skipped a channel. It does not sync.
 func (s *session) commitWrite(ctx context.Context) (bool, error) {
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		s.readLockEntries()
 		_, refused, err := s.w.Commit(ctx, s.skipLacked)
 		s.readUnlockEntries()
