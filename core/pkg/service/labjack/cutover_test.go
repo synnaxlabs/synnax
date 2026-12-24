@@ -382,25 +382,110 @@ var _ = Describe("Cutover", func() {
 		Entry("T8", "LJM_dtT8", device.ModelT8),
 	)
 
-	Describe("A channel on several ports", func() {
-		var logs *observer.ObservedLogs
+	var logs *observer.ObservedLogs
 
-		openObserved := func(ctx context.Context) *labjack.Service {
-			GinkgoHelper()
-			var core zapcore.Core
-			core, logs = observer.New(zapcore.WarnLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
-			return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:              node.DB,
-				Status:          stat,
-				Legacy:          devices,
-				Channel:         channels,
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-			}))
+	openObserved := func(ctx context.Context) *labjack.Service {
+		GinkgoHelper()
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:              node.DB,
+			Status:          stat,
+			Legacy:          devices,
+			Channel:         channels,
+			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+		}))
+	}
+
+	// putRead stores a config in the shape a 0.62 Core stored, which the cutover reads
+	// before the config migrations lift it. A 0.62 Core had already lifted its read
+	// configs to v3, so putRead records that migration.
+	putRead := func(ctx context.Context, cfg labjackv3.ReadConfig) {
+		GinkgoHelper()
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         node.DB,
+			Namespace:  types.Name[*labjackv3.ReadConfig](),
+			Migrations: []gorp.Migration{labjackv3.ReadMigration},
+		})).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[uuid.UUID, *labjackv3.ReadConfig]().Entry(&cfg).
+				Exec(ctx, tx)
+		})
+	}
+
+	Describe("A stored read config", func() {
+		const serial = "470010001"
+
+		analog := func(rng float64) labjackv3.ReadChannel {
+			return labjackv3.ReadChannel{Variant: labjackv3.AnalogReadChannel{
+				BaseReadChannel: labjackv3.BaseReadChannel{Key: "ai", Port: "AIN0"},
+				Range:           rng,
+				Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			}}
 		}
 
+		// open stores a read config with chs on the device under serial, opens the
+		// service, and returns the config that it then holds.
+		open := func(
+			ctx context.Context,
+			chs ...labjackv3.ReadChannel,
+		) labjack.ReadConfig {
+			GinkgoHelper()
+			key := uuid.New()
+			putRead(ctx, labjackv3.ReadConfig{Key: key, Device: serial, Channels: chs})
+			openObserved(ctx)
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			return got
+		}
+
+		It("Should fit the model of the device that the cutover moves", func(
+			ctx SpecContext,
+		) {
+			createLegacy(ctx, legacy.Device{Key: serial, Model: "LJM_dtT8"})
+			got := open(ctx, analog(10))
+			Expect(got.Device).To(HaveValue(Equal(legacy.TypedKey(serial))))
+			Expect(got.Channels).To(ConsistOf(
+				HaveField("Variant", HaveField("Range", BeNumerically("==", 11))),
+			))
+		})
+
+		It("Should fit a T7 when the device is missing", func(ctx SpecContext) {
+			got := open(ctx, analog(0.5))
+			Expect(got.Device).To(BeNil())
+			Expect(got.Channels).To(ConsistOf(
+				HaveField("Variant", HaveField("Range", BeNumerically("==", 1))),
+			))
+		})
+
+		It("Should drop a thermocouple channel on a T4 with a warning", func(
+			ctx SpecContext,
+		) {
+			createLegacy(ctx, legacy.Device{Key: serial, Model: "LJM_dtT4"})
+			got := open(ctx, labjackv3.ReadChannel{
+				Variant: labjackv3.ThermocoupleReadChannel{
+					BaseReadChannel: labjackv3.BaseReadChannel{Key: "tc", Port: "AIN4"},
+					Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+				},
+			}, analog(10))
+			Expect(got.Channels).To(ConsistOf(
+				HaveField("Variant", HaveField("Key", "ai")),
+			))
+			Expect(logs.FilterMessageSnippet("fit the model of its device").
+				FilterField(zap.Stringer("config", got.Key)).
+				FilterField(zap.String("channel", "tc")).
+				Len()).To(Equal(1))
+		})
+	})
+
+	Describe("A channel on several ports", func() {
 		dropped := func(port string) int {
 			return logs.FilterMessageSnippet("repeats the channel of another port").
 				FilterField(zap.String("port", port)).
@@ -500,22 +585,7 @@ var _ = Describe("Cutover", func() {
 			}
 		}
 
-		// putRead and putWrite store configs in the shape a 0.62 Core stored, which the
-		// cutover reads before the config migrations lift them. A 0.62 Core had already
-		// lifted its read configs to v3, so putRead records that migration.
-		putRead := func(ctx context.Context, cfg labjackv3.ReadConfig) {
-			GinkgoHelper()
-			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-				DB:         node.DB,
-				Namespace:  types.Name[*labjackv3.ReadConfig](),
-				Migrations: []gorp.Migration{labjackv3.ReadMigration},
-			})).To(Succeed())
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[uuid.UUID, *labjackv3.ReadConfig]().Entry(&cfg).
-					Exec(ctx, tx)
-			})
-		}
-
+		// putWrite stores a config in the shape a 0.62 Core stored, as putRead does.
 		putWrite := func(ctx context.Context, cfg labjackv3.WriteConfig) {
 			GinkgoHelper()
 			inTx(ctx, func(tx gorp.Tx) error {
@@ -652,9 +722,23 @@ var _ = Describe("Cutover", func() {
 			Expect(ok).To(BeTrue())
 			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
 			Expect(ok).To(BeTrue())
-			// The 0.62.1 Core took these keys from its key counter, so creating enough
-			// channels here gives each of them a channel.
-			other := createChannels(ctx, 16)[0]
+			inTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+				for _, key := range []channel.Key{
+					in.Channel, out.CmdChannel, out.StateChannel,
+				} {
+					if err := w.Set(ctx, &channel.Channel{
+						RawKey:   key,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
+						Virtual:  true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			other := createChannels(ctx, 1)[0]
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
 				Count(ctx, node.DB)).To(Equal(3))

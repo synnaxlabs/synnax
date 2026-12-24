@@ -10,9 +10,12 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <map>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -122,6 +125,90 @@ TEST(StreamerTests, CalculationHasTheTimeOfItsInput) {
     }
     ASSERT_GE(calculated, 3);
     ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should give each sample of two writers on the times of one source once and
+/// with its time, when one writer is behind the other, so a time comes twice.
+TEST(StreamerTests, GivesEachSampleItsTimeWhenATimeComesTwice) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    const auto source = create_stored_channel(client);
+    const auto ahead = create_stored_channel(client);
+    const auto behind = create_stored_channel(client);
+    // Each value is the number of seconds from start to its stamp.
+    const std::vector<float> values{0, 1, 2, 3};
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(values.size());
+    for (const auto value: values)
+        stamps.push_back(start + x::telem::SECOND * static_cast<std::int64_t>(value));
+    auto stored = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({source.key}, start, "source"))
+    );
+    x::telem::Frame samples(source.key, x::telem::Series(values));
+    samples.emplace_time(0, x::telem::Series(stamps));
+    ASSERT_NIL(stored.write(samples));
+    ASSERT_NIL_P(stored.commit());
+    ASSERT_NIL(stored.close());
+    auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
+        StreamerConfig{
+            .channels = {ahead.key, behind.key},
+        }
+    ));
+    const auto open = [&](const channel::Key key, const std::string &subject) {
+        auto cfg = absolute_writer_config({key}, start, subject);
+        cfg.time_of = source.key;
+        return ASSERT_NIL_P(client.telem.open_writer(cfg));
+    };
+    auto first = open(ahead.key, "ahead"), second = open(behind.key, "behind");
+    auto got = std::async(std::launch::async, [&] {
+        std::map<channel::Key, std::vector<float>> given;
+        for (size_t count = 0; count < 2 * values.size();) {
+            const auto frame = ASSERT_NIL_P(streamer.read());
+            if (frame.empty()) break;
+            for (const auto &[key, series]: frame) {
+                const auto at = series.alignment.uint64();
+                const auto *time = [&]() -> const x::telem::Series * {
+                    for (const auto &[_, t]: *frame.times)
+                        if (const auto from = t.alignment.uint64();
+                            t.clock == series.clock && from <= at &&
+                            at + series.size() <= from + t.size())
+                            return &t;
+                    return nullptr;
+                }();
+                EXPECT_NE(time, nullptr) << "channel " << key << " at " << at;
+                for (size_t i = 0; i < series.size(); i++) {
+                    const auto value = series.at<float>(static_cast<int>(i));
+                    given[key].push_back(value);
+                    if (time == nullptr) continue;
+                    const auto offset = at - time->alignment.uint64() + i;
+                    EXPECT_EQ(
+                        time->at<x::telem::Timestamp>(static_cast<int>(offset)),
+                        stamps[static_cast<size_t>(value)]
+                    );
+                }
+                count += series.size();
+            }
+        }
+        return given;
+    });
+    ASSERT_NIL(first.write(x::telem::Frame(ahead.key, x::telem::Series(values))));
+    for (const auto value: values)
+        ASSERT_NIL(second.write(
+            x::telem::Frame(behind.key, x::telem::Series(std::vector<float>{value}))
+        ));
+    if (got.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
+        streamer.close_send();
+    const auto given = got.get();
+    EXPECT_EQ(
+        given,
+        (std::map<channel::Key, std::vector<float>>{
+            {ahead.key, values},
+            {behind.key, values},
+        })
+    );
+    ASSERT_NIL(first.close());
+    ASSERT_NIL(second.close());
     ASSERT_NIL(streamer.close());
 }
 

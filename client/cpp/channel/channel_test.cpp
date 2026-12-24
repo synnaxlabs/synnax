@@ -30,18 +30,7 @@ TEST(TestChannel, testCreate) {
     ASSERT_FALSE(channel.key == 0);
 }
 
-/// @brief it should return a validation error when a create asks for an index channel.
-TEST(TestChannel, testCreateRefusesAnIndex) {
-    const auto client = new_test_client();
-    Channel ch{
-        .name = make_unique_channel_name("validation"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_OCCURRED_AS(client.channels.create(ch), x::errors::VALIDATION);
-}
-
-/// @brief it should create a stored channel with no index from a name and a data type.
+/// @brief it should create a stored channel from a name and a data type.
 TEST(TestChannel, testCreateStoredByDefault) {
     const auto client = new_test_client();
     const auto created = ASSERT_NIL_P(
@@ -49,8 +38,6 @@ TEST(TestChannel, testCreateStoredByDefault) {
     );
     const auto channel = ASSERT_NIL_P(client.channels.retrieve(created.key));
     ASSERT_FALSE(channel.is_virtual);
-    ASSERT_FALSE(channel.is_index);
-    ASSERT_EQ(channel.index, 0);
 }
 
 template<typename C, typename T>
@@ -122,9 +109,7 @@ TEST(TestChannel, testRetrieve) {
     ASSERT_EQ(channel.key, retrieved.key);
     ASSERT_EQ(channel.data_type, retrieved.data_type);
     ASSERT_EQ(channel.is_virtual, retrieved.is_virtual);
-    ASSERT_EQ(channel.is_index, retrieved.is_index);
     ASSERT_EQ(channel.leaseholder, retrieved.leaseholder);
-    ASSERT_EQ(channel.index, retrieved.index);
 }
 
 /// @brief it should return a query error when the channel cannot be found.
@@ -144,10 +129,8 @@ TEST(TestChannel, testRetrieveByName) {
     ASSERT_EQ(channel.name, retrieved.name);
     ASSERT_EQ(channel.key, retrieved.key);
     ASSERT_EQ(channel.data_type, retrieved.data_type);
-    ASSERT_EQ(channel.is_index, retrieved.is_index);
     ASSERT_EQ(channel.is_virtual, retrieved.is_virtual);
     ASSERT_EQ(channel.leaseholder, retrieved.leaseholder);
-    ASSERT_EQ(channel.index, retrieved.index);
 }
 
 /// @brief it should return the Core's error when no channel is at a path.
@@ -222,9 +205,7 @@ TEST(TestChannel, testRetrieveMany) {
                 ASSERT_EQ(channel.key, r.key);
                 ASSERT_EQ(channel.data_type, r.data_type);
                 ASSERT_EQ(channel.is_virtual, r.is_virtual);
-                ASSERT_EQ(channel.is_index, r.is_index);
                 ASSERT_EQ(channel.leaseholder, r.leaseholder);
-                ASSERT_EQ(channel.index, r.index);
             }
         }
         ASSERT_TRUE(found);

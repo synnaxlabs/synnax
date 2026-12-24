@@ -25,7 +25,6 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	distnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -214,11 +213,11 @@ func createIndexedPair(
 ) (index, data channel.Channel) {
 	GinkgoHelper()
 	index = channel.Channel{
-		Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+		Name: name + "_time", DataType: telem.TimestampT,
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &index)
 	data = channel.Channel{
-		Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+		Name: name, DataType: telem.Float32T,
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &data)
 	return index, data
@@ -2067,10 +2066,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					ctx SpecContext,
 				) {
 					orphan := &channel.Channel{
-						Name:        "orphan_output",
-						DataType:    telem.Float32T,
-						Virtual:     true,
-						Leaseholder: distnode.KeyFree,
+						Name:     "orphan_output",
+						DataType: telem.Float32T,
+						Virtual:  true,
+						RawKey:   channel.FreeKey,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, orphan)
 					Expect(iteratorSvc.Open(ctx, iterator.Config{

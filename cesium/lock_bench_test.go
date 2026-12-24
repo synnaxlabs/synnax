@@ -10,11 +10,15 @@
 package cesium_test
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // BenchmarkOpenWriter opens and closes a writer on an index and a data channel.
@@ -73,6 +77,84 @@ func BenchmarkOpenWriterTakeover(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// BenchmarkOpenWriterStamps opens a writer of 1,000 keys on a picked clock, writes and
+// commits one sample of each, and closes it. The first key holds timestamps and once
+// stored its own stamps. With recorded, SetRecordedClocks names it. With parts, a part
+// holds the older records of the keys. It reports the time of the open alone as
+// open-ns/op.
+func BenchmarkOpenWriterStamps(b *testing.B) {
+	for _, parts := range []bool{false, true} {
+		for _, recorded := range []bool{false, true} {
+			b.Run(
+				fmt.Sprintf("parts=%t/recorded=%t", parts, recorded),
+				func(b *testing.B) { benchmarkOpenWriterStamps(b, parts, recorded) },
+			)
+		}
+	}
+}
+
+func benchmarkOpenWriterStamps(b *testing.B, parts, recorded bool) {
+	b.Helper()
+	ctx, fs, lease := b.Context(), xfs.NewMem(), &clockLease{}
+	clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	db, stop := runPartsDB(
+		b, ctx, fs, clock, 64*telem.Kilobyte, cesium.WithClockKeys(lease.take),
+	)
+	defer stop()
+	indexed, own := partsKeys(1, 999), partsKeys(5000, 1)
+	writePartsStretch(b, ctx, db, indexed, 0, 10)
+	writePartsStretch(b, ctx, db, own, 0, 10)
+	if parts {
+		for i := range 2 {
+			clock.Advance(25 * time.Hour)
+			waitFor(b, fs, fmt.Sprintf("%016x.head", i+2))
+		}
+	}
+	if recorded {
+		db.SetRecordedClocks(own[:1])
+	} else {
+		db.SetRecordedClocks(nil)
+	}
+	keys := append([]cesium.ChannelKey{own[0]}, indexed[1:]...)
+	cfg := cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: keys}},
+		Types:  partsTypes(keys),
+		Start:  20 * telem.SecondTS,
+	}
+	var opens time.Duration
+	write := func() {
+		start := time.Now()
+		w, err := db.OpenWriter(ctx, cfg)
+		opens += time.Since(start)
+		if err != nil {
+			b.Fatal(err)
+		}
+		stop := serveSyncDue(b, w)
+		stamps := telem.NewSeriesV(cfg.Start)
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, stamps, stamps)
+		for range keys[1:] {
+			series = append(series, telem.NewSeriesV(int64(1)))
+		}
+		writeAndCommit(b, w, telem.MultiFrame(
+			append([]cesium.ChannelKey{w.Clocks()[0]}, keys...), series,
+		))
+		if err = w.Close(ctx); err != nil {
+			b.Fatal(err)
+		}
+		stop()
+		cfg.Start += telem.TimeStamp(telem.Millisecond)
+	}
+	// The first writer moves the keys to the picked clock.
+	write()
+	opens = 0
+	b.ReportAllocs()
+	for b.Loop() {
+		write()
+	}
+	b.ReportMetric(float64(opens.Nanoseconds())/float64(b.N), "open-ns/op")
 }
 
 // BenchmarkDeleteTimeRange deletes a frame of samples from an index and a data

@@ -82,6 +82,10 @@ for frame in streamer:
         latest = frame["temperature"][-1]
 ```
 
+When a writer uses [`time_of`](/reference/client/write-data#python-time-of), the time of
+a sample can come in a later frame. Until then, `frame.time("temperature")` raises
+`NotFoundError`. To get the time, join the frames with `frame.append(later_frame)`.
+
   </Fragment>
 
   <Fragment slot="typescript">

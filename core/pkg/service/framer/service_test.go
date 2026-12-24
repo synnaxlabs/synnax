@@ -336,6 +336,67 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Clock groups", func() {
+		var a, b, empty channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			for _, ch := range []*channel.Channel{&a, &b, &empty} {
+				*ch = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, ch)
+				})).To(Succeed())
+			}
+			// a and b start on one clock, and a goes on alone on a new one.
+			store := func(start telem.TimeStamp, chs ...channel.Channel) {
+				GinkgoHelper()
+				keys := make(channel.Keys, len(chs))
+				for i, ch := range chs {
+					keys[i] = ch.Key()
+				}
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Start:          start,
+					Keys:           keys,
+					ControlSubject: testSubject,
+				}))
+				series := make([]telem.Series, len(chs)+1)
+				series[0] = telem.NewSeriesV(start)
+				for i := range chs {
+					series[i+1] = telem.NewSeriesV[float32](1)
+				}
+				Expect(w.Write(frame.NewMulti(
+					append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
+					series,
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			store(10*telem.SecondTS, a, b)
+			hold := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Start:          20 * telem.SecondTS,
+				Keys:           channel.Keys{b.Key()},
+				ControlSubject: testSubject,
+			}))
+			store(20*telem.SecondTS, a)
+			Expect(hold.Close()).To(Succeed())
+		})
+
+		It("Should group channels by the clocks of a time range",
+			func(ctx SpecContext) {
+				keys := channel.Keys{a.Key(), empty.Key(), b.Key()}
+				Expect(framerSvc.ClockGroups(ctx, keys, telem.NewRangeSeconds(10, 11))).
+					To(Equal([]channel.Keys{{a.Key(), b.Key()}, {empty.Key()}}))
+			})
+
+		It("Should group channels by the clock of their newest sample",
+			func(ctx SpecContext) {
+				keys := channel.Keys{a.Key(), empty.Key(), b.Key()}
+				Expect(framerSvc.LatestClockGroups(ctx, keys)).To(Equal(
+					[]channel.Keys{{a.Key()}, {b.Key()}, {empty.Key()}},
+				))
+			})
+	})
+
 	Describe("NewStreamer", func() {
 		It("Should stream live writes to resolved channels", func(ctx SpecContext) {
 			ch := channel.Channel{

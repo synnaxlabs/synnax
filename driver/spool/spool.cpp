@@ -885,21 +885,126 @@ group_channel(const x::telem::Frame &fr, const std::uint32_t group) {
     return variable;
 }
 
-std::vector<ChannelTime> frame_times(const x::telem::Frame &fr) {
-    std::vector<ChannelTime> out;
-    if (fr.times == nullptr || fr.groups == nullptr) return out;
-    std::unordered_map<std::uint32_t, x::telem::Timestamp> times;
-    for (const auto &t: *fr.times)
-        if (!t.series.empty())
-            times.emplace(t.group, x::telem::Timestamp(t.series.at<std::int64_t>(0)));
-    out.reserve(fr.size());
-    for (std::size_t i = 0; i < fr.size(); i++)
-        if (const auto it = times.find(fr.groups->at(i)); it != times.end())
-            out.push_back({.channel = fr.channels->at(i), .time = it->second});
+namespace {
+/// @returns the samples of series from from to to.
+x::telem::Series
+slice(const x::telem::Series &series, const std::size_t from, const std::size_t to) {
+    if (from == 0 && to >= series.size()) return series.shallow_copy();
+    const auto &type = series.data_type();
+    if (type.is_variable()) {
+        const auto all = series.strings();
+        const auto end = std::min(to, all.size());
+        return x::telem::Series(
+            std::vector<std::string>(
+                all.begin() + static_cast<std::ptrdiff_t>(std::min(from, end)),
+                all.begin() + static_cast<std::ptrdiff_t>(end)
+            ),
+            type
+        );
+    }
+    const auto end = std::min(to, series.size());
+    const auto begin = std::min(from, end);
+    x::telem::Series out(type, end - begin);
+    out.write(
+        reinterpret_cast<const std::uint8_t *>(series.data()) + begin * type.density(),
+        end - begin
+    );
     return out;
 }
 
-std::pair<std::vector<bool>, x::errors::Error> held_frames(
+/// @brief the series of a frame in one time group on which the Core stores the same
+/// times.
+struct AlikeSeries {
+    std::uint32_t group = x::telem::NO_GROUP;
+    /// @brief the position of the stored times in the lists of HeldTimes.
+    std::size_t list = 0;
+    const x::telem::Series *time = nullptr;
+    std::vector<std::uint32_t> channels;
+    std::vector<std::size_t> positions;
+
+    [[nodiscard]] x::telem::Timestamp time_at(const std::size_t i) const {
+        return x::telem::Timestamp(this->time->at<std::int64_t>(static_cast<int>(i)));
+    }
+
+    /// @returns the samples from from to to of the series in fr, the frame that holds
+    /// them, with their times.
+    [[nodiscard]] x::telem::Frame samples(
+        const x::telem::Frame &fr,
+        const std::size_t from,
+        const std::size_t to
+    ) const {
+        x::telem::Frame out(this->positions.size());
+        for (const auto p: this->positions)
+            out.emplace(fr.channels->at(p), slice(fr.series->at(p), from, to));
+        out.groups = std::make_unique<std::vector<std::uint32_t>>(
+            this->positions.size(),
+            this->group
+        );
+        out.emplace_time(this->group, slice(*this->time, from, to));
+        return out;
+    }
+};
+
+/// @returns the series of fr that have a time, with those of one time group and one
+/// list together.
+/// @param list_of the position of the list of each channel.
+std::vector<AlikeSeries> alike_series(
+    const x::telem::Frame &fr,
+    const std::unordered_map<std::uint32_t, std::size_t> &list_of
+) {
+    std::map<std::pair<std::uint32_t, std::size_t>, AlikeSeries> alike;
+    for (std::size_t i = 0; fr.groups != nullptr && i < fr.size(); i++) {
+        const auto group = fr.groups->at(i);
+        const auto *time = fr.time(group);
+        if (time == nullptr || time->empty() || fr.series->at(i).empty()) continue;
+        const auto key = fr.channels->at(i);
+        const auto list = list_of.at(key);
+        auto &series = alike[{group, list}];
+        series.group = group;
+        series.list = list;
+        series.time = time;
+        series.channels.push_back(key);
+        series.positions.push_back(i);
+    }
+    std::vector<AlikeSeries> out;
+    out.reserve(alike.size());
+    for (auto &[_, series]: alike) {
+        std::ranges::sort(series.channels);
+        out.push_back(std::move(series));
+    }
+    return out;
+}
+}
+
+std::vector<ChannelTime> frame_times(const x::telem::Frame &fr) {
+    std::vector<ChannelTime> out;
+    if (fr.times == nullptr || fr.groups == nullptr) return out;
+    std::unordered_map<std::uint32_t, x::telem::TimeRange> times;
+    for (const auto &t: *fr.times)
+        if (!t.series.empty())
+            times.emplace(
+                t.group,
+                x::telem::TimeRange(
+                    x::telem::Timestamp(t.series.at<std::int64_t>(0)),
+                    x::telem::Timestamp(t.series.at<std::int64_t>(-1))
+                )
+            );
+    out.reserve(fr.size());
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (const auto it = times.find(fr.groups->at(i)); it != times.end())
+            out.push_back({
+                .channel = fr.channels->at(i),
+                .first = it->second.start,
+                .last = it->second.end,
+            });
+    return out;
+}
+
+bool MissingRun::writes(const std::uint32_t channel) const {
+    return std::ranges::binary_search(this->channels, channel);
+}
+
+std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
     const std::vector<std::vector<ChannelTime>> &frames,
     const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
         std::uint32_t channel,
@@ -908,28 +1013,121 @@ std::pair<std::vector<bool>, x::errors::Error> held_frames(
 ) {
     std::map<std::uint32_t, x::telem::TimeRange> bounds;
     for (const auto &times: frames)
-        for (const auto &[channel, t]: times) {
-            const x::telem::TimeRange span{t, t + x::telem::TimeSpan(1)};
-            const auto [it, added] = bounds.try_emplace(channel, span);
+        for (const auto &t: times) {
+            const x::telem::TimeRange span{t.first, t.last + x::telem::TimeSpan(1)};
+            const auto [it, added] = bounds.try_emplace(t.channel, span);
             if (added) continue;
             it->second.start = std::min(it->second.start, span.start);
             it->second.end = std::max(it->second.end, span.end);
         }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+    HeldTimes out;
     for (const auto &[channel, range]: bounds) {
         auto [found, err] = read(channel, range);
-        if (err) return {{}, err};
-        stored[channel] = std::move(found);
+        if (err) return {HeldTimes(), err};
+        const auto same = std::ranges::find(out.lists, found);
+        out.list_of[channel] = static_cast<std::size_t>(same - out.lists.begin());
+        if (same == out.lists.end()) out.lists.push_back(std::move(found));
     }
-    std::vector<bool> held;
-    held.reserve(frames.size());
-    for (const auto &times: frames)
-        held.push_back(
-            !times.empty() && std::ranges::all_of(times, [&](const ChannelTime &t) {
-                return std::ranges::binary_search(stored.at(t.channel), t.time);
-            })
-        );
-    return {std::move(held), x::errors::NIL};
+    return {std::move(out), x::errors::NIL};
+}
+
+HeldPart HeldTimes::part(const std::vector<ChannelTime> &times) const {
+    bool all = !times.empty();
+    bool some = false;
+    for (const auto &t: times) {
+        const auto &held = this->lists[this->list_of.at(t.channel)];
+        const auto first = std::ranges::lower_bound(held, t.first);
+        some = some || (first != held.end() && *first <= t.last);
+        all = all && first != held.end() && *first == t.first &&
+              std::ranges::binary_search(held, t.last);
+    }
+    if (all) return HeldPart::ALL;
+    return some ? HeldPart::SOME : HeldPart::NONE;
+}
+
+std::vector<MissingRun> HeldTimes::missing(
+    const std::vector<x::telem::Frame> &frames,
+    const std::size_t from,
+    const std::size_t to
+) const {
+    // The last run of each channel, and the number of stored samples before it.
+    struct Last {
+        std::size_t run = 0;
+        std::size_t before = 0;
+        bool operator==(const Last &) const = default;
+    };
+    std::unordered_map<std::uint32_t, Last> last;
+    std::vector<MissingRun> runs;
+    const auto add = [&](const std::vector<std::uint32_t> &channels,
+                         const std::size_t before,
+                         MissingRun::Part part) {
+        const auto it = last.find(channels.front());
+        // A run that is not the last one of each channel would put its samples out of
+        // order.
+        const bool joins = it != last.end() && it->second.before == before &&
+                           runs[it->second.run].channels == channels &&
+                           std::ranges::all_of(channels, [&](const auto channel) {
+                               return last.at(channel) == it->second;
+                           });
+        if (joins) {
+            runs[it->second.run].parts.push_back(std::move(part));
+            return;
+        }
+        for (const auto channel: channels)
+            last[channel] = {.run = runs.size(), .before = before};
+        auto &run = runs.emplace_back(MissingRun{.channels = channels, .parts = {}});
+        run.parts.push_back(std::move(part));
+    };
+    for (std::size_t f = from; f < to; f++)
+        for (const auto &series: alike_series(frames[f], this->list_of)) {
+            const auto &held = this->lists[series.list];
+            const auto count = series.time->size();
+            for (std::size_t i = 0; i < count;) {
+                const auto start = series.time_at(i);
+                const auto next = std::ranges::lower_bound(held, start);
+                if (next != held.end() && *next == start) {
+                    i++;
+                    continue;
+                }
+                auto end = i + 1;
+                while (end < count &&
+                       (next == held.end() || series.time_at(end) < *next))
+                    end++;
+                add(series.channels,
+                    static_cast<std::size_t>(next - held.begin()),
+                    {.frame = f,
+                     .start = start,
+                     .samples = series.samples(frames[f], i, end)});
+                i = end;
+            }
+        }
+    return runs;
+}
+
+std::pair<std::set<std::size_t>, x::errors::Error> write_missing(
+    std::vector<MissingRun> runs,
+    const std::function<std::pair<bool, x::errors::Error>(
+        const MissingRun &run,
+        std::span<MissingRun::Part> parts
+    )> &write
+) {
+    std::set<std::size_t> lost;
+    for (auto &run: runs) {
+        const std::span<MissingRun::Part> parts(run.parts);
+        const auto [stored, err] = write(run, parts);
+        if (err) return {{}, err};
+        if (stored) continue;
+        for (std::size_t i = 0; i < parts.size(); i++) {
+            // A run of one part is the write that the Core refused.
+            if (parts.size() > 1) {
+                const auto [alone, a_err] = write(run, parts.subspan(i, 1));
+                if (a_err) return {{}, a_err};
+                if (alone) continue;
+            }
+            lost.insert(parts[i].frame);
+        }
+    }
+    return {std::move(lost), x::errors::NIL};
 }
 
 std::pair<std::uint64_t, x::errors::Error>
