@@ -50,11 +50,7 @@ class TableLifecycle(ConsoleCase):
         """Create test channels for value cell telemetry."""
         self.data_name = f"table_test_data_{self.suffix}"
 
-        create_channel(
-            self.client,
-            self.data_name,
-            data_type=sy.DataType.FLOAT32,
-        )
+        create_channel(self.client, self.data_name)
 
     def run(self) -> None:
         """Run all table lifecycle tests."""
