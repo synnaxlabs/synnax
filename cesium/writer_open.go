@@ -83,11 +83,11 @@ var errSourceDeleted = errors.Wrap(
 	"the source of the group was deleted",
 )
 
-// errTimeOfHandoff is the error of a Takeover that would move a key into or out of a
+// errTimeOfTakeover is the error of a Takeover that would move a key into or out of a
 // group that has TimeOf. The Takeover moves nothing.
-var errTimeOfHandoff = errors.Wrap(
+var errTimeOfTakeover = errors.Wrap(
 	errors.ErrUnsupported,
-	"a handoff moves no key into or out of a group with a source",
+	"a takeover moves no key into or out of a group with a source",
 )
 
 // WriterConfig sets the configuration used to open a new writer on the DB.

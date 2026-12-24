@@ -412,7 +412,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			w, next *cesium.Writer,
 		) error {
 			err := db.Takeover(ctx, w, next, keys[1])
-			if !xerrors.Is(err, cesium.ErrHandoffRefused) {
+			if !xerrors.Is(err, cesium.ErrTakeoverRefused) {
 				// Only the text of err goes in, so the match fails.
 				text := "no error"
 				if err != nil {
@@ -538,7 +538,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults.segmentSyncs.Store(true)
 		Expect(db.Takeover(ctx, w, next, data)).To(SatisfyAll(
 			Satisfy(func(err error) bool {
-				return xerrors.Is(err, cesium.ErrHandoffRefused)
+				return xerrors.Is(err, cesium.ErrTakeoverRefused)
 			}),
 			MatchError(errSyncFault),
 		))
@@ -672,7 +672,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			faults.segmentSyncs.Store(true)
 			Expect(db.Takeover(ctx, w, next, keys[1])).Error().To(SatisfyAll(
 				MatchError(errSyncFault),
-				beMarked(cesium.ErrHandoffRefused),
+				beMarked(cesium.ErrTakeoverRefused),
 			))
 			faults.segmentSyncs.Store(false)
 			Expect(w.Close(ctx)).To(MatchError(errSyncFault))

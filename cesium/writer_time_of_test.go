@@ -1404,14 +1404,14 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0].Alignment).To(Equal(source.Alignment))
 	})
 
-	// refused matches the refusal of a handoff of a, with source src.
+	// refused matches the refusal of a takeover of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
 			MatchError(errors.ErrUnsupported),
 			MatchError(ContainSubstring(
-				"a handoff moves no key into or out of a group with a source",
+				"a takeover moves no key into or out of a group with a source",
 			)),
-			Not(MatchError(cesium.ErrHandoffRefused)),
+			Not(MatchError(cesium.ErrTakeoverRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),
 		)
