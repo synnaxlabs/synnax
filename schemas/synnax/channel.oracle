@@ -196,20 +196,24 @@ APIChannel struct {
             is true if this channel does not store data in the database but can still be
             used for streaming purposes.
         """
+        @pb number 7
     }
     builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
+        @pb number 8
     }
     concurrency control.Concurrency = control.ConcurrencyExclusive {
         @doc value """
             sets the policy for concurrent writes to the channel's data. Only virtual
             channels can have a policy of shared concurrency.
         """
+        @pb number 9
     }
     group       group.Key?          {
         @cpp omit
         @doc value "is the group the channel sits in, if any."
+        @pb number 10
     }
     uses        Use[]?              {
         @cpp omit
@@ -219,6 +223,7 @@ APIChannel struct {
             shows as its task.
         """
         @include
+        @pb number 11
         @pb omit
     }
     path        string?             {
@@ -228,9 +233,11 @@ APIChannel struct {
             the caller can retrieve every folder on it.
         """
         @include
+        @pb number 12
     }
     description string = "" {
         @doc value           "is free text that says what the channel holds."
+        @pb number           13
         @validate max_length 1024
     }
     calculated  bool = false {
@@ -239,6 +246,7 @@ APIChannel struct {
             is true if a calculation writes the channel, whether or not the caller can
             retrieve the calculation.
         """
+        @pb number 14
     }
     calculation uuid?               {
         @cpp omit
@@ -246,6 +254,7 @@ APIChannel struct {
             is the key of the calculation that writes the channel. It is set only when
             the caller can retrieve the calculation.
         """
+        @pb number 15
         @py omit
     }
 
@@ -259,6 +268,7 @@ APIChannel struct {
     @go name       "Channel"
     @go output     "core/pkg/api/channel"
     @pb name       "Channel"
+    @pb reserved   5 6
     @py name       "Payload"
     @resource type "channel"
     @ts name       "Payload"

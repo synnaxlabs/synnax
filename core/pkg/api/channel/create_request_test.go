@@ -62,6 +62,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 		}
 	}
 	decode := func(codec http.Codec, entries ...any) apichannel.CreateRequest {
+		GinkgoHelper()
 		body := MustSucceed(codec.Encode(map[string]any{
 			"channels":                entries,
 			"retrieve_if_name_exists": true,
