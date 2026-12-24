@@ -209,7 +209,7 @@ jobs:
 
       # Playwright's list of packages for Firefox and Chromium covers the old ones too.
       - name: Install the packages that the browsers need
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           .github/scripts/apt_install.sh --playwright \
             pnpm --filter @synnaxlabs/client exec playwright install-deps \
