@@ -105,7 +105,12 @@ var _ = Describe("Timer", Serial, func() {
 			for range 20 {
 				start := timer.Now()
 				Expect(s.Reset(span)).To(Succeed())
-				Eventually(s.C).WithTimeout(time.Second).Should(Receive())
+				// The default poll of 10 ms outlasts span, so it would hide an early
+				// fire.
+				Eventually(s.C).
+					WithTimeout(time.Second).
+					WithPolling(10 * time.Microsecond).
+					Should(Receive())
 				Expect(timer.Now() - start).To(BeNumerically(">=", span))
 			}
 		},
