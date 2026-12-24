@@ -65,9 +65,9 @@ func newGraphMigration(arcs *arc.Service, statuses *status.Service) gorp.Migrati
 // keptGraphStatus returns the warning for the Arc with name, which stays a graph for
 // reason.
 func keptGraphStatus(name string, reason error) status.Status[any] {
-	next := "The Arc goes on as it is, but the Console can no longer edit it. To " +
-		"change it, create an Arc, write the program as text, then stop this Arc and " +
-		"start the new one."
+	next := "The Arc does what it did before the upgrade, but the Console can no " +
+		"longer edit it. To change it, create an Arc, write the program as text, then " +
+		"stop this Arc and start the new one."
 	if errors.Is(reason, arc.ErrGraphCompile) {
 		next = "The Arc does not compile, so it does not start. To use it, create an " +
 			"Arc and write the program as text."

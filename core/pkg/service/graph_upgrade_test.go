@@ -182,7 +182,7 @@ var _ = Describe("Graph upgrade", func() {
 					HaveField("Message", "Kept as a graph"),
 					HaveField("Description", SatisfyAll(
 						ContainSubstring("edges feed 2 params of node ge"),
-						ContainSubstring("The Arc goes on as it is"),
+						ContainSubstring("The Arc does what it did before the upgrade"),
 						ContainSubstring("write the program as text"),
 						HaveSuffix("export it: the file lists its nodes and connections."),
 					)),

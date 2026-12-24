@@ -26,15 +26,24 @@ import (
 
 var errRead = errors.New("read failed")
 
-// unreadableTx fails each read.
-type unreadableTx struct{ gorp.Tx }
-
-func (unreadableTx) Get([]byte, ...any) ([]byte, io.Closer, error) {
-	return nil, nil, errRead
+// unreadableTx fails each read after the first left reads.
+type unreadableTx struct {
+	gorp.Tx
+	left int
 }
 
-func (unreadableTx) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
-	return nil, errRead
+func (t *unreadableTx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if t.left--; t.left < 0 {
+		return nil, nil, errRead
+	}
+	return t.Tx.Get(key, opts...)
+}
+
+func (t *unreadableTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if t.left--; t.left < 0 {
+		return nil, errRead
+	}
+	return t.Tx.OpenIterator(opts)
 }
 
 // heldGraph returns an Arc that holds g.
@@ -201,10 +210,10 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
 	})
 
-	It("Should keep the graph and return the error when storage fails",
+	It("Should keep the graph and return the error when any of its reads fails",
 		func(ctx SpecContext) {
 			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
-			a := heldGraph(graph.Graph{
+			g := graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
 				Edges: graph.Edges{{
 					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
@@ -215,10 +224,25 @@ var _ = Describe("ConvertGraph", func() {
 					"a": {"type": "on", "channel": float64(ch.Key())},
 					"b": {"type": "write", "channel": float64(ch.Key())},
 				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.ConvertGraph(ctx, unreadableTx{Tx: tx}, &a)
-			})).To(MatchError(errRead))
-			Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
+			}
+			convertAfter := func(a *arc.Arc, reads int) (left int, err error) {
+				err = db.WithTx(ctx, func(tx gorp.Tx) error {
+					failing := &unreadableTx{Tx: tx, left: reads}
+					defer func() { left = failing.left }()
+					return svc.ConvertGraph(ctx, failing, a)
+				})
+				return left, err
+			}
+			a := heldGraph(g)
+			const enough = 1000
+			reads := enough - MustSucceed(convertAfter(&a, enough))
+			Expect(rawOf(a)).ToNot(BeEmpty())
+			Expect(reads).To(BeNumerically(">", 0))
+			for n := range reads {
+				a = heldGraph(g)
+				_, err := convertAfter(&a, n)
+				Expect(err).To(MatchError(errRead), "read %d of %d", n+1, reads)
+				Expect(a).To(Equal(heldGraph(g)))
+			}
 		})
 })

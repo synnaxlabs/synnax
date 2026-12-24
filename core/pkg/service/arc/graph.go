@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
 
 // ErrGraphCompile is returned by ConvertGraph for a graph that does not compile.
@@ -28,34 +29,36 @@ var ErrGraphCompile = errors.Wrap(graph.ErrNoText, "the graph does not compile")
 // ConvertGraph writes the graph source of a as text that runs as the graph did, with
 // the channels of tx. It does not change an Arc that holds text, or one whose graph no
 // text replaces. For the latter it returns an error that wraps graph.ErrNoText and says
-// why: the graph or its text does not compile, or the graph has no text form.
+// why: the graph or its text does not compile, or the graph has no text form. It returns
+// a failed read of tx as it is.
 func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	b := a.Base()
 	src, ok := b.Source.Variant.(GraphSource)
 	if !ok {
 		return nil
 	}
-	newRoot := func() *symbol.Symbol {
-		return symbol.NewRoot(
-			pathResolver{
-				Resolver: resolver.New(s.cfg.Channel, tx),
-				channels: s.cfg.Channel,
-				snap:     tx,
-			},
-			standardSymbols(),
-		)
+	r := &pathResolver{
+		Resolver: resolver.New(s.cfg.Channel, tx),
+		channels: s.cfg.Channel,
+		snap:     tx,
 	}
+	newRoot := func() *symbol.Symbol { return symbol.NewRoot(r, standardSymbols()) }
 	raw, textErr := graph.ToText(ctx, src.Graph, newRoot())
-	if textErr != nil && !errors.Is(textErr, graph.ErrNoText) {
-		return textErr
+	_, graphErr := arc.CompileGraph(ctx, src.Graph, newRoot())
+	if r.err != nil {
+		return r.err
 	}
-	if _, err := arc.CompileGraph(ctx, src.Graph, newRoot()); err != nil {
-		return errors.Wrap(ErrGraphCompile, err.Error())
+	if graphErr != nil {
+		return errors.Wrap(ErrGraphCompile, graphErr.Error())
 	}
 	if textErr != nil {
 		return textErr
 	}
-	if _, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot()); err != nil {
+	_, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
+	if r.err != nil {
+		return r.err
+	}
+	if err != nil {
 		return errors.Wrapf(graph.ErrNoText, "its text does not compile: %s", err.Error())
 	}
 	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(raw)}}}
@@ -69,9 +72,20 @@ type pathResolver struct {
 	symbol.Resolver
 	channels *channel.Service
 	snap     gorp.Snapshot
+	// err is the first failed read of snap. A compile reports one only as the text of a
+	// diagnostic.
+	err error
 }
 
-func (r pathResolver) ResolveKey(
+func (r *pathResolver) Resolve(
+	ctx context.Context,
+	name string,
+) (*symbol.Symbol, error) {
+	sym, err := r.Resolver.Resolve(ctx, name)
+	return sym, r.keep(err)
+}
+
+func (r *pathResolver) ResolveKey(
 	ctx context.Context,
 	key uint32,
 ) (*symbol.Symbol, error) {
@@ -80,11 +94,19 @@ func (r pathResolver) ResolveKey(
 		Where(channel.MatchKeys(channel.Key(key))).
 		Entry(&ch).
 		Exec(ctx, r.snap); err != nil {
-		return nil, err
+		return nil, r.keep(err)
 	}
 	paths, err := channel.Paths(ctx, r.snap, []channel.Channel{ch})
 	if err != nil {
-		return nil, err
+		return nil, r.keep(err)
 	}
 	return r.Resolve(ctx, channel.PathTexts(paths)[0])
+}
+
+// keep returns err, and keeps it when it is the first failed read.
+func (r *pathResolver) keep(err error) error {
+	if r.err == nil && errors.Skip(err, query.ErrNotFound) != nil {
+		r.err = err
+	}
+	return err
 }
