@@ -30,35 +30,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	ethercatversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	httpversions "github.com/synnaxlabs/synnax/pkg/service/http/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
-	labjackversions "github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
-	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
-	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
-	modbusversions "github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
-	mqttversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions"
-	niversions "github.com/synnaxlabs/synnax/pkg/service/ni/versions"
-	opcuaversions "github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -173,6 +161,51 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	file := func(name string) imex.Envelope {
 		GinkgoHelper()
 		return LoadEnvelope(released(name))
+	}
+	// decode returns the envelope of text.
+	decode := func(text []byte) (env imex.Envelope) {
+		GinkgoHelper()
+		Expect(json.Unmarshal(text, &env)).To(Succeed())
+		return env
+	}
+	// commandFile returns the file of the write task name, with feed_time in place of
+	// the channel key command.
+	commandFile := func(name, command string) imex.Envelope {
+		GinkgoHelper()
+		text := string(MustSucceed(os.ReadFile(filepath.Clean(filepath.Join(
+			"task", "testdata", "released", "v0.59.2", name+".json",
+		)))))
+		Expect(strings.Count(text, command)).To(Equal(1))
+		return decode([]byte(strings.Replace(
+			text, command, channels["feed_time"].Key().String(), 1,
+		)))
+	}
+	// httpFile returns the file of an HTTP task that sends feed_time.
+	httpFile := func() imex.Envelope {
+		GinkgoHelper()
+		return decode(fmt.Appendf(nil, `{
+			"type": "http_write", "version": 4, "name": "http sends an index",
+			"auto_start": false, "endpoints": [{
+				"key": "a", "disabled": false, "method": "POST", "path": "/t",
+				"headers": [], "query_params": [], "fields": [], "channel": {
+					"pointer": "/t", "json_type": "number", "channel": %d, "name": "",
+					"data_type": "timestamp", "time_format": "unix_ms",
+					"enum_values": []
+				}
+			}]
+		}`, channels["feed_time"].Key()))
+	}
+	// edgeFile returns the file of a Sparkplug edge task that sends feed_time.
+	edgeFile := func() imex.Envelope {
+		GinkgoHelper()
+		return decode(fmt.Appendf(nil, `{
+			"type": "mqtt_sparkplug_edge", "version": 2, "name": "edge",
+			"auto_start": false, "device": "", "group": "stand", "edge_node": "one",
+			"authority": 1, "tags": [{
+				"key": "a", "disabled": false, "name": "time", "channel": %d,
+				"tag_type": "date_time", "command_channel": 0
+			}]
+		}`, channels["feed_time"].Key()))
 	}
 	// importWith imports env as the import route does for a person with allows.
 	importWith := func(
@@ -318,25 +351,6 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			)),
 		)))
 	})
-
-	DescribeTable("Should take no file that this version exports for a v0.62 file",
-		func(today, last imex.Version) {
-			Expect(today).To(BeNumerically(">", last))
-		},
-		Entry("of a line plot", lineplotversions.Latest, imex.Version(10)),
-		Entry("of a log", logversions.Latest, imex.Version(5)),
-		Entry("of a schematic", schematicversions.Latest, imex.Version(13)),
-		Entry("of a table", tableversions.Latest, imex.Version(6)),
-		Entry("of an Arc of each kind", arcversions.Latest, imex.Version(4)),
-		Entry("of an EtherCAT task", ethercatversions.Latest, imex.Version(3)),
-		Entry("of an HTTP task", httpversions.Latest, imex.Version(4)),
-		Entry("of a Kafka task", kafkaversions.Latest, imex.Version(0)),
-		Entry("of a LabJack task", labjackversions.Latest, imex.Version(3)),
-		Entry("of a Modbus task", modbusversions.Latest, imex.Version(3)),
-		Entry("of an MQTT or a Sparkplug task", mqttversions.Latest, imex.Version(2)),
-		Entry("of an NI task", niversions.Latest, imex.Version(3)),
-		Entry("of an OPC UA task", opcuaversions.Latest, imex.Version(2)),
-	)
 
 	It("Should create no channel for a plot that has the index on its X axis", func(
 		ctx SpecContext,
@@ -568,18 +582,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	})
 
 	It("Should move the channel that an HTTP task sends", func(ctx SpecContext) {
-		var env imex.Envelope
-		Expect(json.Unmarshal(fmt.Appendf(nil, `{
-			"type": "http_write", "version": 4, "name": "http sends an index",
-			"auto_start": false, "endpoints": [{
-				"key": "a", "disabled": false, "method": "POST", "path": "/t",
-				"headers": [], "query_params": [], "fields": [], "channel": {
-					"pointer": "/t", "json_type": "number", "channel": %d, "name": "",
-					"data_type": "timestamp", "time_format": "unix_ms",
-					"enum_values": []
-				}
-			}]
-		}`, channels["feed_time"].Key()), &env)).To(Succeed())
+		env := httpFile()
 		id := importFile(ctx, env, allowAll)
 		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
 		Expect(warnings(ctx)).To(BeEmpty())
@@ -590,15 +593,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 
 	DescribeTable("Should move the command channel of a task that writes to a device",
 		func(ctx SpecContext, name, command string) {
-			text := string(MustSucceed(os.ReadFile(filepath.Clean(filepath.Join(
-				"task", "testdata", "released", "v0.59.2", name+".json",
-			)))))
-			Expect(strings.Count(text, command)).To(Equal(1))
-			var env imex.Envelope
-			Expect(json.Unmarshal([]byte(strings.Replace(
-				text, command, channels["feed_time"].Key().String(), 1,
-			)), &env)).To(Succeed())
-			id := importFile(ctx, env, allowAll)
+			id := importFile(ctx, commandFile(name, command), allowAll)
 			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
 			Expect(warnings(ctx)).To(BeEmpty())
 		},
@@ -613,16 +608,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	It("Should move the channel that a tag of a Sparkplug edge task sends", func(
 		ctx SpecContext,
 	) {
-		var env imex.Envelope
-		Expect(json.Unmarshal(fmt.Appendf(nil, `{
-			"type": "mqtt_sparkplug_edge", "version": 2, "name": "edge",
-			"auto_start": false, "device": "", "group": "stand", "edge_node": "one",
-			"authority": 1, "tags": [{
-				"key": "a", "disabled": false, "name": "time", "channel": %d,
-				"tag_type": "date_time", "command_channel": 0
-			}]
-		}`, channels["feed_time"].Key()), &env)).To(Succeed())
-		id := importFile(ctx, env, allowAll)
+		id := importFile(ctx, edgeFile(), allowAll)
 		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
 		Expect(warnings(ctx)).To(BeEmpty())
 	})
@@ -665,12 +651,100 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		))))
 	})
 
-	It("Should move no link of a file of this version", func(ctx SpecContext) {
+	DescribeTable("Should move no link of a file that this version exports",
+		func(ctx SpecContext, old func() imex.Envelope) {
+			id := importFile(ctx, old(), allowAll)
+			Expect(linksOf(ctx, id)).To(ContainElement("read feed_time"))
+			var made channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchPaths("feed_time")).
+				Entry(&made).
+				Exec(ctx, n.DB)).To(Succeed())
+			env := decode([]byte(strings.ReplaceAll(
+				string(MustSucceed(json.Marshal(
+					MustSucceed(l.ImEx.Export(ctx, n.DB, id)),
+				))),
+				made.Key().String(),
+				channels["feed_time"].Key().String(),
+			)))
+			before := pathsOf(ctx)
+			id = importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).ToNot(ContainElement("read feed_time"))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+		Entry("of a line plot", func() imex.Envelope {
+			return file("lineplot_index_against_itself")
+		}),
+		Entry("of a log", func() imex.Envelope { return file("log_index_log") }),
+		Entry("of a schematic", func() imex.Envelope {
+			return file("schematic_index_schematic")
+		}),
+		Entry("of a table", func() imex.Envelope { return file("table_index_table") }),
+		Entry("of a Kafka task", func() imex.Envelope {
+			return file("task_kafka_sends_an_index")
+		}),
+		Entry("of an MQTT task", func() imex.Envelope {
+			return file("task_mqtt_sends_an_index")
+		}),
+		Entry("of a Sparkplug edge task", edgeFile),
+		Entry("of an HTTP task", httpFile),
+		Entry("of an EtherCAT task", func() imex.Envelope {
+			return commandFile("ethercat_write", "9110")
+		}),
+		Entry("of a LabJack task", func() imex.Envelope {
+			return commandFile("labjack_write", "7110")
+		}),
+		Entry("of a Modbus task", func() imex.Envelope {
+			return commandFile("modbus_write", "8110")
+		}),
+		Entry("of an NI analog output task", func() imex.Envelope {
+			return commandFile("ni_analog_write", "2010")
+		}),
+		Entry("of an NI digital output task", func() imex.Envelope {
+			return commandFile("ni_digital_write", "4010")
+		}),
+		Entry("of an OPC UA task", func() imex.Envelope {
+			return commandFile("opc_write", "6110")
+		}),
+	)
+
+	It("Should drop the link with a warning when the Core refuses the channel", func(
+		ctx SpecContext,
+	) {
 		before := pathsOf(ctx)
-		env := file("log_index_log")
-		env.Version++
-		importFile(ctx, env, allowAll)
+		refusal := errors.Wrap(validate.ErrValidation, "name is taken")
+		var id resource.ID
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			id, err = importWith(
+				ctx, fullTx{Tx: tx, err: refusal}, file("log_index_log"), allowAll,
+			)
+			return err
+		})).To(Succeed())
+		// The link index takes no change of a wrapped transaction, so read the record.
+		Expect(string(MustSucceed(json.Marshal(
+			MustSucceed(l.ImEx.Export(ctx, n.DB, id)),
+		)))).To(SatisfyAll(
+			ContainSubstring(channels["feed_a"].Key().String()),
+			Not(ContainSubstring(channels["feed_time"].Key().String())),
+		))
 		Expect(pathsOf(ctx)).To(Equal(before))
+		Expect(warnings(ctx)).To(ContainElement(HaveField("Description", SatisfyAll(
+			ContainSubstring("the time channel `feed_time`"),
+			HaveSuffix("could not create the channel of its times: "+refusal.Error()),
+		))))
+	})
+
+	It("Should fail the import when storage cannot take the channel", func(
+		ctx SpecContext,
+	) {
+		full := errors.New("no space left")
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := importWith(
+				ctx, fullTx{Tx: tx, err: full}, file("log_index_log"), allowAll,
+			)
+			return err
+		})).To(MatchError(full))
 		Expect(warnings(ctx)).To(BeEmpty())
 	})
 
