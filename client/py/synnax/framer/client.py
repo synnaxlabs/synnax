@@ -182,7 +182,8 @@ class Client:
         :param time_of: A stored channel that already holds a sample at the time of each
         sample of the writer. Use it to add results to stored data. A write still gives
         the time of each sample, as frame.time(channel) returns it, and fails when
-        time_of has no stored sample at one of them.
+        time_of has no stored sample at one of them. While the disk of the Core is full,
+        a write fails with a DiskFullError.
         :raises ValidationError: If channels or time_groups names "time", which holds
         the time of a write. Open the writer on the key of a channel named "time".
         """
@@ -421,6 +422,8 @@ class Client:
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
+        :raises DiskFullError: If the disk of the Core is full. Write the samples again
+        later.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
         if time is not None:

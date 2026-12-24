@@ -823,7 +823,7 @@ describe("Answers", () => {
       const stop = answers.onChange(qA, (result) => {
         if (result !== undefined) seen.push(result);
       });
-      await vi.waitFor(() => expect(seen).toContain(1));
+      await expect.poll(() => seen).toContain(1);
       expect(seen).not.toContain(0);
       expect(fetch).toHaveBeenCalledTimes(1);
       stop();
@@ -841,7 +841,7 @@ describe("Answers", () => {
         if (result !== undefined) seen.push(result);
       });
       table.set(rec("a", 0));
-      await vi.waitFor(() => expect(seen).toContain(1));
+      await expect.poll(() => seen).toContain(1);
       expect(seen).not.toContain(0);
       stop();
     });

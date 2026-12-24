@@ -177,6 +177,7 @@ CommitResult CommitResult::from_proto(const grpc::framer::WriterResponse &res) {
     return CommitResult{
         .end = x::telem::Timestamp(res.end()),
         .authorized = !res.unauthorized(),
+        .unsaved = res.unsaved(),
     };
 }
 

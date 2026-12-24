@@ -217,6 +217,11 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := statuses.NewWriter(tx)
+			ended := !cleared || gone.Contains(diskFullKey)
+			shown, err := trackDiskFull(ctx, tx, w, pending, ended)
+			if err != nil {
+				return err
+			}
 			if !cleared {
 				if err := clearStale(ctx, tx, w, pending); err != nil {
 					return err
@@ -228,6 +233,9 @@ func (r *Reporter) Run(ctx context.Context) error {
 				}
 			}
 			for _, st := range pending {
+				if shown && st.Key == diskFullKey {
+					continue
+				}
 				if err := w.Set(ctx, &st); err != nil {
 					return err
 				}
@@ -307,6 +315,15 @@ func build(err error) status.Status[any] {
 		return st
 	}
 	switch {
+	case errors.Is(err, storage.ErrDiskFull):
+		st.Key, st.Message = diskFullKey, "Data is not being saved"
+		st.Description = diskFullDescription
+		if full, ok := errors.AsType[storage.DiskFullError](err); ok {
+			st.Time = full.Since
+		}
+	case errors.Is(err, storage.ErrDiskLow):
+		st.Key, st.Variant = diskLowKey, status.VariantWarning
+		st.Message, st.Description = "Disk almost full", diskLowDescription(err)
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
 	case errors.Is(err, cesium.ErrCleanFailed):
@@ -426,6 +443,8 @@ func isCondition(key string) bool {
 		key == deletesKey ||
 		key == convertedKey ||
 		key == movedAsideKey ||
+		key == diskFullKey ||
+		key == diskLowKey ||
 		strings.HasPrefix(key, metadataKey+"/")
 }
 

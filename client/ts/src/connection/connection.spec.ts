@@ -2335,7 +2335,7 @@ describe("replays", () => {
     const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
     const client = createClient(core.unary);
     await client.connect();
-    await vi.waitFor(() => expect(core.hashes.length).toBeGreaterThan(2));
+    await expect.poll(() => core.hashes.length).toBeGreaterThan(2);
     expect(core.hashes[0]).toBe("");
     expect(core.hashes.slice(1).every((h) => h === "aaaaaaaaaaaaaaaa")).toBe(true);
     expect(client.replays("/label/retrieve")).toBe(true);
@@ -2347,7 +2347,7 @@ describe("replays", () => {
     const client = createClient(core.unary);
     await client.connect();
     core.set("bbbbbbbbbbbbbbbb", [DELETE]);
-    await vi.waitFor(() => expect(client.replays("/label/delete")).toBe(true));
+    await expect.poll(() => client.replays("/label/delete")).toBe(true);
     expect(client.replays("/label/retrieve")).toBe(false);
     await client.close();
   });
@@ -2358,7 +2358,7 @@ describe("replays", () => {
     await client.connect();
     expect(client.replays("/label/retrieve")).toBe(true);
     core.set(null, [RETRIEVE]);
-    await vi.waitFor(() => expect(client.replays("/label/retrieve")).toBe(false));
+    await expect.poll(() => client.replays("/label/retrieve")).toBe(false);
     await client.close();
   });
 
