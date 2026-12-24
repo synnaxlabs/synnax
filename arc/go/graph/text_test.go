@@ -190,7 +190,9 @@ var _ = Describe("ToText", func() {
 			),
 			"ok -> select() -> { true: armed, true: alarm }\n",
 		),
-		Entry("an operator that one edge feeds",
+		// The Driver has no node for a comparison, so it starts neither the graph nor a
+		// call. It starts an expression such as sensor > 10.5.
+		Entry("a comparison that one edge feeds, as a call and not as an expression",
 			flow(
 				[]graph.Edge{
 					edge("a", "output", "b", "a"),
@@ -203,12 +205,6 @@ var _ = Describe("ToText", func() {
 				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
 			),
 			"sensor -> gt(b=10.5) -> select() -> armed\n",
-		),
-		// The Driver has no node for a comparison, so it starts neither the graph nor a
-		// call. It starts an expression such as sensor >= 3.
-		Entry("a comparison as a call and not as an expression",
-			sensorTo("ge", "a", map[string]any{"b": 3}),
-			"sensor -> ge(b=3) -> valve\n",
 		),
 		Entry("a float param too large for an integer literal",
 			flow(

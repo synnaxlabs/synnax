@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -210,6 +211,65 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(err).To(MatchError(ContainSubstring("edges feed 2 params of node ge")))
 		Expect(err).ToNot(MatchError(arc.ErrGraphCompile))
 		Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
+	})
+
+	// functionGraph returns a graph that compares the output of a function with body
+	// and the channel ch.
+	functionGraph := func(body string, ch channel.Channel) graph.Graph {
+		edge := func(from, to, param string) graph.Edge {
+			return graph.Edge{
+				Key:    from,
+				Source: ir.Handle{Node: from, Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: to, Param: param},
+				Kind:   ir.EdgeKindContinuous,
+			}
+		}
+		return graph.Graph{
+			Functions: ir.Functions{{
+				Key: "f",
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.F32()},
+				},
+				Body: ir.Body{Raw: body},
+			}},
+			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}, {Key: "ge"}, {Key: "s"}},
+			Edges: graph.Edges{
+				edge("a", "ge", ir.LHSInputParam), edge("b", "ge", ir.RHSInputParam),
+				edge("ge", "s", ir.DefaultInputParam),
+			},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a":  {"type": "f"},
+				"b":  {"type": "on", "channel": float64(ch.Key())},
+				"ge": {"type": "ge"},
+				"s": {
+					"type": "status.set", "key_or_name": "alarm", "variant": "error",
+					"message": "Pressure high",
+				},
+			},
+		}
+	}
+
+	It("Should not change the functions of a graph that compiles", func(
+		ctx SpecContext,
+	) {
+		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+		body := "{ return " + ch.Name + " }"
+		a := heldGraph(functionGraph(body, ch))
+		err := convert(ctx, &a)
+		Expect(err).To(MatchError(ContainSubstring("edges feed 2 params of node ge")))
+		Expect(err).ToNot(MatchError(arc.ErrGraphCompile))
+		Expect(a).To(Equal(heldGraph(functionGraph(body, ch))))
+	})
+
+	It("Should name no channel that the graph does not use", func(ctx SpecContext) {
+		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+		other := createIn(ctx, "", channeltestutil.UniqueChannelName())
+		typo := other.Name[:len(other.Name)-1]
+		a := heldGraph(functionGraph("{ return "+typo+" }", ch))
+		Expect(convert(ctx, &a)).To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: "+typo),
+			Not(ContainSubstring(other.Name)),
+		)))
 	})
 
 	It("Should not change a graph whose text does not compile", func(
