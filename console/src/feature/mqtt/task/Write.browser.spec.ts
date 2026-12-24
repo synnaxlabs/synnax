@@ -2148,6 +2148,51 @@ describe("MQTT Write form", () => {
   describe("picking targets in the add targets dialog", () => {
     const NODES = [{ group: "plant", edgeNode: "line1", devices: ["ovenA"] }];
 
+    // A listen of plant/pump/set whose messages had /setpoint or /rpm and /mode.
+    const listen = (setpoints: number, rpms: number) => ({
+      topic: "plant/pump/set",
+      payload: '{"rpm": 5, "mode": "auto"}',
+      shapes: [
+        {
+          fields: [
+            {
+              pointer: "/setpoint",
+              type: "number",
+              kind: "float",
+              sample: "1",
+              enumLabels: [],
+              optional: false,
+            },
+          ],
+          present: "/setpoint",
+          count: setpoints,
+        },
+        {
+          fields: [
+            {
+              pointer: "/rpm",
+              type: "number",
+              kind: "float",
+              sample: "5",
+              enumLabels: [],
+              optional: false,
+            },
+            {
+              pointer: "/mode",
+              type: "string",
+              kind: "string",
+              sample: '"auto"',
+              enumLabels: [],
+              optional: false,
+            },
+          ],
+          present: "/rpm",
+          count: rpms,
+        },
+      ],
+      retained: true,
+    });
+
     // Opens the dialog over a broker whose scan task answers the edge nodes, then the
     // tags of the first.
     const openOnTags = async (reply: { tags?: object[]; message?: string }) => {
@@ -2329,49 +2374,7 @@ describe("MQTT Write form", () => {
     });
 
     it("should infer the format of a topic from the shape that the most messages had, and mark it", async () => {
-      const topic = {
-        topic: "plant/pump/set",
-        payload: '{"rpm": 5, "mode": "auto"}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/setpoint",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/setpoint",
-            count: 1,
-          },
-          {
-            fields: [
-              {
-                pointer: "/rpm",
-                type: "number",
-                kind: "float",
-                sample: "5",
-                enumLabels: [],
-                optional: false,
-              },
-              {
-                pointer: "/mode",
-                type: "string",
-                kind: "string",
-                sample: '"auto"',
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/rpm",
-            count: 3,
-          },
-        ],
-        retained: true,
-      };
+      const topic = listen(1, 3);
       const { dev, draft } = await renderWrite();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();
@@ -2392,49 +2395,6 @@ describe("MQTT Write form", () => {
     });
 
     it("should infer the format of a picked topic from the last listen", async () => {
-      const listen = (setpoints: number, rpms: number) => ({
-        topic: "plant/pump/set",
-        payload: '{"rpm": 5, "mode": "auto"}',
-        shapes: [
-          {
-            fields: [
-              {
-                pointer: "/setpoint",
-                type: "number",
-                kind: "float",
-                sample: "1",
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/setpoint",
-            count: setpoints,
-          },
-          {
-            fields: [
-              {
-                pointer: "/rpm",
-                type: "number",
-                kind: "float",
-                sample: "5",
-                enumLabels: [],
-                optional: false,
-              },
-              {
-                pointer: "/mode",
-                type: "string",
-                kind: "string",
-                sample: '"auto"',
-                enumLabels: [],
-                optional: false,
-              },
-            ],
-            present: "/rpm",
-            count: rpms,
-          },
-        ],
-        retained: true,
-      });
       const { dev, draft } = await renderWrite();
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();

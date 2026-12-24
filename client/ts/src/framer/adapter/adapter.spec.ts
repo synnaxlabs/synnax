@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeSeries, DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeSeries,
+  DataType,
+  id,
+  MultiSeries,
+  Series,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -440,6 +447,11 @@ describe("writes to a json channel", () => {
 
     it("should write the samples of a series", async () => {
       expect(await samples(new Series([SAMPLE, {}]))).toEqual([SAMPLE, {}]);
+    });
+
+    it("should write the samples of each part of a MultiSeries", async () => {
+      const parts = new MultiSeries([new Series([SAMPLE]), new Series([{}, SAMPLE])]);
+      expect(await samples(parts)).toEqual([SAMPLE, {}, SAMPLE]);
     });
 
     it("should refuse a frame", async () => {

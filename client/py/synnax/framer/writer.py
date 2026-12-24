@@ -361,8 +361,8 @@ class Writer:
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
-        In each format, "time" holds the time of the samples. A writer that opened with
-        arrival_timed or time_of takes its time from there, and its writes hold none.
+        In each format, "time" holds the time of the samples. A write of a writer that
+        opened with arrival_timed holds none.
 
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:

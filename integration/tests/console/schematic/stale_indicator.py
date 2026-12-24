@@ -17,6 +17,7 @@ from console.schematic import (
     Setpoint,
     Symbol,
 )
+from framework.utils import create_channels
 from x import random_name
 
 # The default stale timeout is 5 s, and the sweep reports a transition up to 1 s late.
@@ -33,23 +34,15 @@ class StaleIndicator(ConsoleCase):
     def run(self) -> None:
         client = self.client
         suffix = random_name()
-        light_ch = client.channels.create(
-            name=f"stale_light_{suffix}", data_type=sy.DataType.UINT8
-        )
-        state_ch = client.channels.create(
-            name=f"stale_state_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-        )
-        value_ch = client.channels.create(
-            name=f"stale_value_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-        )
-        command_ch = client.channels.create(
-            name=f"stale_cmd_{suffix}", data_type=sy.DataType.FLOAT64
-        )
-        setpoint_ch = client.channels.create(
-            name=f"stale_sp_cmd_{suffix}",
-            data_type=sy.DataType.FLOAT64,
+        light_ch, state_ch, value_ch, command_ch, setpoint_ch = create_channels(
+            client,
+            [
+                (f"stale_light_{suffix}", sy.DataType.UINT8),
+                (f"stale_state_{suffix}", sy.DataType.FLOAT64),
+                (f"stale_value_{suffix}", sy.DataType.FLOAT64),
+                (f"stale_cmd_{suffix}", sy.DataType.FLOAT64),
+                (f"stale_sp_cmd_{suffix}", sy.DataType.FLOAT64),
+            ],
         )
         states = self.create_enumeration(f"stale_states_{suffix}", ["Open", "Closed"])
 

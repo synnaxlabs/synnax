@@ -495,13 +495,15 @@ func (c converter) convert(
 	}
 	var kept []change
 	for i, ch := range conv.changes {
-		for _, st := range slices.Concat(ch.others, []site{ch.site}) {
-			if p := plans[st.key]; !good[i] && ch.reads {
-				conv.stop(st, p, nil)
-			} else if ch.reads {
-				res.Reads = append(res.Reads, Read{
-					Site: s.at(st), Channel: p.channel, Source: p.source,
-				})
+		if ch.reads {
+			for _, st := range slices.Concat(ch.others, []site{ch.site}) {
+				if p := plans[st.key]; good[i] {
+					res.Reads = append(res.Reads, Read{
+						Site: s.at(st), Channel: p.channel, Source: p.source,
+					})
+				} else {
+					conv.stop(st, p, nil)
+				}
 			}
 		}
 		if good[i] {
@@ -778,16 +780,16 @@ func (c converter) good(
 	if err != nil {
 		return nil, err
 	}
-	for i := range changes {
-		if good[i] = all; all {
-			continue
+	if all {
+		for i := range good {
+			good[i] = true
 		}
+		return good, nil
+	}
+	for i := range changes {
 		if good[i], err = clean(changes[i : i+1]); err != nil {
 			return nil, err
 		}
-	}
-	if all {
-		return good, nil
 	}
 	kept := lo.Filter(changes, func(_ change, i int) bool { return good[i] })
 	if all, err = clean(kept); err != nil {

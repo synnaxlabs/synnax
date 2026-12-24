@@ -146,7 +146,32 @@ import.
 
 When a `.json` file names a channel by its key, the Console opens a dialog before the
 import. The dialog lists each such channel with the channel that the key links to on
-this Core. Check **Remove** on a channel to import without it. The import leaves out
-each key that names no channel on this Core, but a task keeps an empty slot for it. A
-task keeps each linked channel, so edit the task after the import. A `.zip` project file
-imports with no dialog, so check each channel after you import such a file.
+this Core. Check **Remove** on a channel to import without it. The dialog also lists
+each key that names no channel on this Core. The import leaves it out, but a task keeps
+an empty slot for it. For the key of an index channel, see
+[files that use an index channel](#files-that-use-an-index-channel). A task keeps each
+linked channel, so edit the task after the import. A `.zip` project file imports with no
+dialog, so check each channel after you import such a file.
+
+### Files that use an index channel
+
+A file from Synnax 0.62 or older can use an index channel. The
+[upgrade removed those channels](/reference/channels#time), and it changed what used
+them. On the Core that you upgraded, an import changes the file in the same way. A
+status tells you when a part of the file needs your work:
+
+- **An Arc automation writes an index channel and a data channel that it timed** -> the
+  automation does not start until you remove the line that writes the index channel. The
+  status names the line.
+- **An Arc automation writes only the index channel** -> the automation writes to a
+  `timestamp` channel whose name ends in `_extra`. The import creates that channel if
+  you do not have it.
+- **An Arc automation reads a name that channels in several folders have** -> the import
+  keeps the name. Write the path of the channel in its place.
+- **An HTTP or OPC UA read task uses more than one index channel for one read** -> a
+  read now gives one time. The import leaves out the HTTP fields with a different time,
+  and disables such OPC UA channels. Create a second task for them.
+
+If this Core never had the index channel, the import leaves it out, as it does each key
+that names no channel, and no status tells you. An Arc automation keeps the name
+instead, and a status gives each such name with the first line that uses it.

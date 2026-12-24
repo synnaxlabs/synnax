@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { table } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas } from "@/testutil/internal";
+import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
 const ROWS = 10;
@@ -56,16 +57,8 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
     hide: () =>
       m.stack.driver.update(path, table.Table.TYPE, { region: REGION, visible: false }),
     remove: () => m.stack.driver.delete(path),
-    // A WebGL restore rebuilds the 2D canvases, which wipes them.
-    restore: () => {
-      m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
-      m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-    },
   };
 };
-
-const countGlyphs = (calls: { op: string }[]): number =>
-  calls.filter((c) => c.op === "drawImage").length;
 
 const writesTo = (calls: { op: string; args: unknown[] }[], prop: string): unknown[] =>
   calls.filter((c) => c.op === `set:${prop}`).map((c) => c.args[0]);
@@ -100,7 +93,7 @@ describe("table render counts", () => {
       upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
     });
     // Each value is one glyph, which the text atlas copies onto the canvas.
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(1);
   });
 
   it("should draw every cell when the table scrolls", () => {
@@ -116,7 +109,7 @@ describe("table render counts", () => {
     expect(requests[KEY].passes).toEqual({
       upper2d: { renders: 1, cpu: expect.any(Number), text: CELLS },
     });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
   it("should write the text style that every cell shares once for each draw", () => {
@@ -124,7 +117,7 @@ describe("table render counts", () => {
     scrollOneRow(m);
     m.frame();
     const { calls } = m.recorder.upper2d;
-    expect(countGlyphs(calls)).toBe(CELLS);
+    expect(canvasTest.countGlyphs(calls)).toBe(CELLS);
     TEXT_STYLE.forEach((prop) => expect(writesTo(calls, prop)).toHaveLength(1));
   });
 
@@ -154,7 +147,7 @@ describe("table render counts", () => {
     m.frame();
     const { requests } = m.stats();
     expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
   it("should ask for no render when the 2D canvases restore while hidden", () => {
@@ -184,7 +177,7 @@ describe("table render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
   it("should draw no frame and ask for none while nothing changes", () => {

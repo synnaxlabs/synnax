@@ -208,7 +208,6 @@ func (db *DB) takeover(
 	} else if err != nil {
 		return errors.Mark(from.fail(err), ErrTakeoverRefused)
 	}
-	old.dropUnstamped(moved)
 	moving := make([]ChannelKey, len(moved))
 	for i, lk := range moved {
 		moving[i] = lk.ch.Key
@@ -243,49 +242,24 @@ func (db *DB) takeover(
 }
 
 // placeAfter makes the next sample of w, a writer of data against the stored stamps of
-// its clock, go on after the newest stored sample of moved, the keys that a claim of
-// free keys gave it, when w would place that sample at or before it. The claims of
-// moved start after that sample, so a place at or before it overlaps it at the commit.
+// its clock with no source, go on after the newest stored sample of moved, the keys
+// that a claim of free keys gave it, when w would place that sample at or before it.
+// The claims of moved start after that sample, so a place at or before it overlaps it
+// at the commit.
 func (w *logWriter) placeAfter(moved []*logKey) {
 	p := w.stamps
-	if p == nil || p.stopped {
+	if p == nil || p.source != 0 {
 		return
 	}
-	var (
-		last  state.Pointer
-		found bool
-	)
 	for _, lk := range moved {
 		ch := w.e.state.Channel(lk.ch.Key)
 		if ch == nil {
 			continue
 		}
 		r, ok := ch.At(ch.SearchLE(telem.TimeStampMax))
-		if ok && r.Segment.Clock == w.clock && (!found || r.Pointer.Last > last.Last) {
-			last, found = r.Pointer, true
+		if last := r.Pointer; ok && r.Segment.Clock == w.clock && last.Last > p.last {
+			p.next, p.last = last.Alignment.AddSamples(last.Samples), last.Last
 		}
-	}
-	if !found || !p.placesBy(last) {
-		return
-	}
-	// rejoin finds the pointer of the clock that holds the stamp of the last sample at
-	// the next place call, as for samples that went ahead of the visible stamps.
-	p.started, p.ahead = true, true
-	p.next, p.from = last.Alignment.AddSamples(last.Samples), last.First
-}
-
-// placesBy reports whether p places its next sample at or before the last sample of
-// last, a stored pointer of a key on the clock of p. The stretches of a clock do not
-// overlap in time, so a next sample in another stretch than last comes before it when
-// the first stamp of the pointer of the clock that holds it does.
-func (p *placer) placesBy(last state.Pointer) bool {
-	switch {
-	case !p.started:
-		return p.start <= last.Last
-	case p.next.DomainIndex() == last.Alignment.DomainIndex():
-		return p.next < last.Alignment.AddSamples(last.Samples)
-	default:
-		return p.from <= last.Last
 	}
 }
 
