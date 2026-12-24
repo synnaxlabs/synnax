@@ -12,3 +12,4 @@ export * from "@/platform/vis/commands";
 export * from "@/platform/vis/ContextMenu";
 export * from "@/platform/vis/Controls";
 export * from "@/platform/vis/GPUBoundary";
+export * from "@/platform/vis/MoveToProject";

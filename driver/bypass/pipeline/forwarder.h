@@ -278,8 +278,9 @@ struct ForwarderConfig {
     /// or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
     /// @brief the shortest time between two commits of a spill replay. Each commit
-    /// syncs the read offset to the disk. The live writer also commits at most this
-    /// long after a send, so the Core confirms the frames it took.
+    /// syncs the read offset to the disk. The live writer also commits once this long
+    /// passes and it has sent the frames it took from the queue, so the Core confirms
+    /// them.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
     /// @brief the most frames between two commits of a spill replay or of the live
     /// writer. After a lost Core writer, the Core can hold the frames since the last
@@ -1443,15 +1444,18 @@ class Forwarder {
     /// @brief commits writer once commit_interval passes since the last commit, or once
     /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
     /// confirms that it took the ops that the live writer sent.
-    x::errors::Error confirm_due(::driver::pipeline::Writer &writer) {
+    /// @param more true while batch holds ops to send. commit_interval then waits for
+    /// them, since each op after the commit would wait a round trip for it.
+    x::errors::Error
+    confirm_due(::driver::pipeline::Writer &writer, const bool more = false) {
         if (this->unconfirmed.empty()) return x::errors::NIL;
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
              (frames < MIN_UNCONFIRMED_FRAMES &&
               this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
-            std::chrono::steady_clock::now() - this->confirmed_at <
-                this->commit_interval)
+            (more || std::chrono::steady_clock::now() - this->confirmed_at <
+                         this->commit_interval))
             return x::errors::NIL;
         // A writer that lacks control of a channel still gets the reply of the Core.
         if (const auto err = writer.commit();
@@ -3474,7 +3478,8 @@ class Forwarder {
             if (replay) this->confirm();
             this->report();
             if (!replay) {
-                if (const auto err = this->confirm_due(writer)) return err;
+                if (const auto err = this->confirm_due(writer, !this->batch.empty()))
+                    return err;
             }
         }
         return x::errors::NIL;
@@ -3694,8 +3699,15 @@ class Forwarder {
                 this->cv.notify_one();
             });
             x::errors::Error op_err;
+            // A live commit and a slice each hold back live frames for a round trip, so
+            // the frames queued during the commit go before the next slice. That slice
+            // then runs even after another commit, so the backlog always moves.
+            bool live_first = false;
+            auto confirmed = this->confirmed_at;
             while (!op_err) {
-                op_err = this->step_backlog();
+                live_first = !live_first && this->confirmed_at != confirmed;
+                confirmed = this->confirmed_at;
+                if (!live_first) op_err = this->step_backlog();
                 if (op_err) break;
                 const auto until = this->take_deadline();
                 if (this->take(until ? &*until : nullptr)) {

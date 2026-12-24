@@ -38,17 +38,19 @@ var configKeysIfSet = set.New(cmdstart.FlagFIPS, cmdstart.FlagDiskReserve)
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
 // and disk-reserve only when a flag, an environment variable, or a config file sets
 // them. If a config file already exists, it is preserved to avoid overwriting
-// user-customized settings during reinstallation.
+// user-customized settings during reinstallation. On Windows, only SYSTEM, the local
+// Administrators group, and the user of this process can open the folder of path after
+// WriteConfig, also when the file exists.
 func WriteConfig(path string) error {
+	if err := makeConfigDir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	exists, err := xos.FileExists(path)
 	if err != nil {
 		return err
 	}
 	if exists {
 		return nil
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
 	}
 
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each

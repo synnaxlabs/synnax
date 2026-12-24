@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -453,9 +454,10 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
-	// holdWrite holds the first write to fs until release is called or the spec ends.
-	// The returned channel closes once that write is held.
-	holdWrite := func(fs *FaultyFS) (<-chan struct{}, func()) {
+	// holdWrite holds the first write of samples of key until release is called or the
+	// spec ends. The returned channel closes once that write is held. Other writes
+	// pass, since Cesium also writes its log after a writer opens.
+	holdWrite := func(key channel.Key) (<-chan struct{}, func()) {
 		GinkgoHelper()
 		var (
 			writing = make(chan struct{})
@@ -468,8 +470,13 @@ var _ = Describe("Read task", func() {
 			})
 			release = sync.OnceFunc(func() { close(resume) })
 		)
-		fs.SetOptions(WithBeforeWrite(hold))
-		DeferCleanup(func() { fs.SetOptions() })
+		faultyFS.SetOptions(WithBeforeWrite(func(name string) {
+			if strings.HasPrefix(name, key.String()+"/") &&
+				strings.HasSuffix(name, ".seg") {
+				hold()
+			}
+		}))
+		DeferCleanup(func() { faultyFS.SetOptions() })
 		DeferCleanup(release)
 		return writing, release
 	}
@@ -487,7 +494,7 @@ var _ = Describe("Read task", func() {
 				Group:  group,
 			})
 			start(ctx, dt, t)
-			writing, release := holdWrite(faultyFS)
+			writing, release := holdWrite(data.Key())
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 2.5})
 			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
 			stopped := make(chan error, 1)
