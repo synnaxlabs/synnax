@@ -243,13 +243,16 @@ const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
 
 /**
  * @returns the native side of a page in a browser, which has no Core. The address picks
- * what to show: `scene` or `condition`, `question`, and `platform`.
+ * what to show: `scene` or `condition`, `question`, `platform`, and `filevault`.
  */
 export const pretendPage = (params: URLSearchParams): Bridge => {
   const scene = SCENES[params.get("scene") ?? ""];
   const { data: condition } = Core.conditionZ.safeParse(params.get("condition"));
   const { data: question } = Core.questionZ.safeParse(params.get("question"));
-  const snapshot = scene?.() ?? pretendSnapshot(condition);
+  const snapshot = {
+    ...(scene?.() ?? pretendSnapshot(condition)),
+    ...(params.has("filevault") && { fileVault: true }),
+  };
   const windows = params.get("platform") === "windows";
   return pretend(windows ? toWindows(snapshot) : snapshot, {
     platform: windows ? "windows" : "macos",

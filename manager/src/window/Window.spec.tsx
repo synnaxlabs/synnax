@@ -72,23 +72,38 @@ const buttonNames = (): string[] =>
     .map(({ textContent }) => textContent.trim())
     .filter((name) => name.length > 0);
 
-const SEARCH = ["Check for updates", "Update from a file…"];
+const MORE = "More ways to update";
 
 describe("Window", () => {
   describe("state", () => {
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop", "Open Console", ...SEARCH]],
+      ["running", ["Restart", "Stop", "Open Console"]],
       ["starting", []],
       ["stopping", []],
       ["updating", []],
       ["held", ["Start Core"]],
-      ["stopped", ["Start Core", ...SEARCH]],
-      ["crashed", ["Start Core", ...SEARCH]],
-      ["failed", ["Use another port", "Try again", ...SEARCH]],
+      ["stopped", ["Start Core"]],
+      ["crashed", ["Start Core"]],
+      ["failed", ["Use another port", "Try again"]],
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
       expect(buttonNames()).toEqual(names);
+    });
+
+    it.each<[Core.Condition, boolean]>([
+      ["running", true],
+      ["starting", false],
+      ["stopping", false],
+      ["updating", false],
+      ["held", false],
+      ["stopped", true],
+      ["crashed", true],
+      ["failed", true],
+      ["unknown", false],
+    ])("should offer more ways to update when it is %s: %s", (condition, offers) => {
+      renderWindow(pretendSnapshot(condition));
+      expect(screen.queryByRole("button", { name: MORE }) != null).toBe(offers);
     });
 
     it("should show what records, the address, the version, and the data folder", () => {
@@ -296,9 +311,7 @@ describe("Window", () => {
     });
 
     it("should let the native side ask about a file, and never see its path", () => {
-      const { change, chooseFile, ask, setCore } = renderWindow(pretendSnapshot());
-      fireEvent.click(button("Update from a file…"));
-      expect(chooseFile).toHaveBeenCalledOnce();
+      const { change, ask, setCore } = renderWindow(pretendSnapshot());
       setCore(pretendSnapshot("running", { snapshot: { file: "core.exe" } }));
       ask("update_file");
       expect(screen.getByText("core.exe")).toBeTruthy();
@@ -316,7 +329,7 @@ describe("Window", () => {
       );
       expect(screen.getByText("Getting 0.64.0")).toBeTruthy();
       expect(screen.queryByText("Update to 0.64.0")).toBeNull();
-      expect(screen.queryByText("Update from a file…")).toBeNull();
+      expect(screen.queryByRole("button", { name: MORE })).toBeNull();
       const update = { ...download, to: undefined };
       setCore(pretendSnapshot("running", { snapshot: { update } }));
       expect(screen.getByText("Checking the file")).toBeTruthy();
@@ -360,14 +373,10 @@ describe("Window", () => {
     });
 
     it("should say what a check that the person asked for finds", () => {
-      const { checkRelease, setCore } = renderWindow(pretendSnapshot());
+      const { setCore } = renderWindow(pretendSnapshot());
       const check = (snapshot: Partial<Core.Snapshot>): void =>
         setCore({ ...pretendSnapshot(), ...snapshot });
-      fireEvent.click(button("Check for updates"));
-      expect(checkRelease).toHaveBeenCalledOnce();
       check({ check: "checking" });
-      fireEvent.click(button("Check for updates"));
-      expect(checkRelease).toHaveBeenCalledOnce();
       expect(screen.getByText("Checking…")).toBeTruthy();
       check({ check: "done" });
       expect(screen.getByText("Up to date")).toBeTruthy();

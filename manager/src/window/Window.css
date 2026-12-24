@@ -86,10 +86,10 @@
     border-top: var(--pluto-border);
 }
 
-/* A line cut in half shows that more follow. */
+/* At its smallest, a line cut in half shows that more follow. */
 .manager-window__group--scrolls {
     flex-shrink: 1;
-    min-height: 17rem;
+    min-height: 7.5rem;
     overflow-y: auto;
 }
 

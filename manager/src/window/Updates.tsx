@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
@@ -101,37 +103,69 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
   return null;
 };
 
-const describeCheck = ({ check, latest }: Core.Snapshot): string => {
-  if (check === "checking") return "Checking…";
-  return check === "done" && latest == null ? "Up to date" : "Updates";
-};
-
-const Search = (): ReactElement => {
-  const { checkRelease, chooseFile } = Native.useBridge();
-  const core = Native.useCore();
+const Check = (): ReactElement | null => {
+  const { check, latest } = Native.useCore();
+  if (check === "checking")
+    return (
+      <Text.Text level="small" color={9} status="loading">
+        <Status.Indicator variant="loading" />
+        Checking…
+      </Text.Text>
+    );
+  if (check !== "done" || latest != null) return null;
   return (
-    <>
-      <Line label={describeCheck(core)}>
-        <Button.Button
-          size="tiny"
-          disabled={core.check === "checking"}
-          onClick={checkRelease}
-        >
-          Check for updates
-        </Button.Button>
-        <Button.Button size="tiny" disabled={Core.isWaiting(core)} onClick={chooseFile}>
-          Update from a file…
-        </Button.Button>
-      </Line>
-      {core.check === "failed" && (
-        <Text.Text level="small" status="warning" overflow="wrap">
-          Can't reach docs.synnaxlabs.com. Check the internet connection, or update from
-          a file.
-        </Text.Text>
-      )}
-    </>
+    <Text.Text level="small" color={9}>
+      Up to date
+    </Text.Text>
   );
 };
+
+const MoreMenu = (): ReactElement => {
+  const { checkRelease, chooseFile } = Native.useBridge();
+  const core = Native.useCore();
+  const { close } = Dialog.useContext();
+  return (
+    <Menu.Menu
+      onChange={{
+        check: () => {
+          close();
+          checkRelease();
+        },
+        file: () => {
+          close();
+          chooseFile();
+        },
+      }}
+    >
+      <Menu.Item itemKey="check" disabled={core.check === "checking"}>
+        <Icon.Refresh />
+        Check for updates
+      </Menu.Item>
+      <Menu.Item itemKey="file" disabled={Core.isWaiting(core)}>
+        <Icon.File />
+        Update from a file…
+      </Menu.Item>
+    </Menu.Menu>
+  );
+};
+
+const More = (): ReactElement => (
+  <Dialog.Frame>
+    <Dialog.Trigger
+      hideCaret
+      variant="text"
+      size="tiny"
+      textColor={8}
+      tooltip="More ways to update"
+      aria-label="More ways to update"
+    >
+      <Icon.KebabMenu />
+    </Dialog.Trigger>
+    <Menu.Dialog>
+      <MoreMenu />
+    </Menu.Dialog>
+  </Dialog.Frame>
+);
 
 /** The version of the Core, and each way to change it. */
 export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
@@ -143,9 +177,16 @@ export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
         <Text.Text level="small" color={10}>
           {core.state?.version}
         </Text.Text>
+        <Check />
         <Offer onAsk={onAsk} />
+        {Core.canUpdate(core) && <More />}
       </Line>
-      {Core.canUpdate(core) && <Search />}
+      {core.check === "failed" && (
+        <Text.Text level="small" status="warning" overflow="wrap">
+          Can't reach docs.synnaxlabs.com. Check the internet connection, or update from
+          a file.
+        </Text.Text>
+      )}
     </>
   );
 };
