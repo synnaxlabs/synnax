@@ -164,7 +164,7 @@ func openLevelProgram(
 	outputs := set.New(slices.Collect(maps.Keys(p.writes()))...)
 	digests := make([]channels.Digest, len(names))
 	for i, sym := range names {
-		dt := MustBeOk(sym.Type.Unwrap().ToTelem())
+		dt := MustBeOK(sym.Type.Unwrap().ToTelem())
 		p.types[channel.Key(sym.ID)] = dt
 		digests[i] = channels.Digest{
 			Key: uint32(sym.ID), Name: sym.Name, DataType: dt, Virtual: true,

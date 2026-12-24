@@ -266,7 +266,7 @@ var _ = Describe("Repair", func() {
 			}
 			Expect(f.Close()).To(Succeed())
 			// A log that no switch took yet is short or holds only zeros.
-			if MustBeOk(log.HeaderDB(b)) == 0 {
+			if MustBeOK(log.HeaderDB(b)) == 0 {
 				return false
 			}
 			// The switch writes the head after the log, so a read can find it short.
@@ -339,7 +339,7 @@ var _ = Describe("Repair", func() {
 	// logDB returns the identity of the database in the header of log 1.
 	logDB := func() uint64 {
 		GinkgoHelper()
-		return MustBeOk(log.HeaderDB(MustSucceed(xfs.ReadFile(fs, log.Name(1)))))
+		return MustBeOK(log.HeaderDB(MustSucceed(xfs.ReadFile(fs, log.Name(1)))))
 	}
 	// write commits each batch of seconds of both channels as its own commit in its own
 	// frame.
@@ -6463,7 +6463,7 @@ var _ = Describe("Repair", func() {
 		switchAfter := func(g uint64, records ...log.Record) {
 			GinkgoHelper()
 			b := MustSucceed(xfs.ReadFile(fs, log.Name(g)))
-			db := MustBeOk(log.HeaderDB(b))
+			db := MustBeOK(log.HeaderDB(b))
 			h := MustSucceed(log.DecodeHeader(b, db, g, 0))
 			end, next, prev := uint64(log.FramesStart), h.Sequence, h.CRC()
 			for off := end; off+log.FrameHeaderSize <= uint64(len(b)); off += 8 {

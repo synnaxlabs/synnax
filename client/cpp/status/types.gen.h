@@ -56,6 +56,7 @@ constexpr const char *VARIANT_LOADING = "loading";
 constexpr const char *VARIANT_DISABLED = "disabled";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
+constexpr const char *ORDER_FIELD_TIME = "time";
 
 using Key = std::string;
 
@@ -112,6 +113,9 @@ struct Cursor {
     /// @brief name is the name of the status at the position, when the order sorts by
     /// it.
     std::optional<std::string> name;
+    /// @brief time is the time of the status at the position, when the order sorts by
+    /// it.
+    std::optional<::x::telem::Timestamp> time;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -31,7 +31,7 @@ var _ = Describe("Functions", func() {
 
 	Describe("Find", func() {
 		It("Should find existing function by key", func() {
-			fn := MustBeOk(fns.Find("multiply"))
+			fn := MustBeOK(fns.Find("multiply"))
 			Expect(fn.Key).To(Equal("multiply"))
 		})
 

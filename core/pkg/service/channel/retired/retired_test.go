@@ -1534,7 +1534,7 @@ var _ = Describe("Channel", func() {
 	DescribeTable("Source",
 		func(users []retired.User, reads []channel.Key, want channel.Key) {
 			c := retired.Channel{Users: users}
-			Expect(MustBeOk(c.Source(set.New(reads...))).Key).To(Equal(want))
+			Expect(MustBeOK(c.Source(set.New(reads...))).Key).To(Equal(want))
 		},
 		Entry("the lowest key that the program reads",
 			[]retired.User{{Key: 3}, {Key: 2}, {Key: 1, Last: 9}},

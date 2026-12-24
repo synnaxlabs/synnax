@@ -1592,8 +1592,8 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
 }
 
 /// @brief it should give samples that come after their stamps those stamps when older
-/// stamps came again or a result repeated some of them, and report a channel whose
-/// samples came once their stamps passed.
+/// stamps came again, a result repeated some of them, or they are of an earlier
+/// stretch, and report a channel whose samples came once their stamps passed.
 TEST(WaitTest, HoldsTheLastStampsOfAClockWhenOthersComeAgain) {
     struct Case {
         std::string name;
@@ -1602,6 +1602,8 @@ TEST(WaitTest, HoldsTheLastStampsOfAClockWhenOthersComeAgain) {
         std::vector<std::int64_t> want;
     };
     const auto first = stamps_at(0, {1, 2, 3}), second = stamps_at(3, {4, 5, 6});
+    const auto stretch_1 = ::x::telem::Alignment(1, 0).uint64();
+    const auto stretch_2 = ::x::telem::Alignment(2, 0).uint64();
     for (const auto &[name, frames, samples, want]: std::vector<Case>{
              {"older stamps came again",
               {{second}, {first}},
@@ -1619,6 +1621,10 @@ TEST(WaitTest, HoldsTheLastStampsOfAClockWhenOthersComeAgain) {
               {{stamps_at(5, {6})}, {second}},
               samples_at(3, {4, 5, 6}),
               {4, 5, 6}},
+             {"stamps of an earlier stretch came",
+              {{stamps_at(stretch_2, {4, 5, 6})}, {stamps_at(stretch_1, {7, 8, 9})}},
+              samples_at(stretch_1, {7, 8, 9}),
+              {7, 8, 9}},
              {"the stamps of the samples passed",
               {{second}, {first}},
               samples_at(2, {3, 4}),

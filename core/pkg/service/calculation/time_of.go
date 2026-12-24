@@ -54,7 +54,7 @@ func (s *Service) TimesOf(
 		return nil, err
 	}
 	var readers []Calculation
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchReads(source)).
 		Entries(&readers).
 		Exec(ctx, snap); err != nil {

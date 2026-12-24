@@ -22,6 +22,7 @@ import type { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = z.object({
   /** The average of the channel, which the line draws. */
@@ -66,7 +67,6 @@ const BAND_OPACITY = 0.22;
 const BAND_BLEED = 3;
 const LINE_WIDTH = 1.25;
 const DOT_RADIUS = 2;
-const STALE_OPACITY = 0.4;
 
 /** What the host of a sparkline gives it to lay out. */
 export interface LayoutProps {
@@ -224,6 +224,12 @@ class Reader {
   private stops: destructor.Destructor[] = [];
   // held serves while a source loads, so a line never mixes points of two requests.
   private held: Point[] = [];
+  private loaded = false;
+
+  /** True once a read ended and found no samples. */
+  get empty(): boolean {
+    return this.loaded && this.held.length === 0;
+  }
 
   update(
     ctx: aether.Context,
@@ -235,7 +241,10 @@ class Reader {
     const prev = this.average;
     this.average = telem.useSource(ctx, average, prev);
     // A new source serves another channel, so the points held are not its own.
-    if (this.average !== prev) this.held = [];
+    if (this.average !== prev) {
+      this.held = [];
+      this.loaded = false;
+    }
     this.stops.push(this.average.onChange(onChange));
     if (extremes == null) {
       this.extremes?.cleanup?.();
@@ -254,6 +263,8 @@ class Reader {
     if (average.status.variant === "loading") return this.held;
     if (extremes?.status.variant === "loading") return this.held;
     this.held = this.merge(average, extremes);
+    // A source with no Core to read from succeeds too, but gives no times.
+    this.loaded = average.status.variant === "success" && average.time != null;
     return this.held;
   }
 
@@ -350,6 +361,11 @@ export class Sparkline {
     });
   }
 
+  /** True once the read of the channel ended and found no samples. */
+  get empty(): boolean {
+    return this.line.empty;
+  }
+
   cleanup(): void {
     this.line.cleanup();
     this.others.forEach((r) => r.cleanup());
@@ -424,7 +440,7 @@ export class Sparkline {
   ): void {
     const { styles, state } = this;
     if (styles == null || state == null) return;
-    canvas.globalAlpha = stale ? opacity * STALE_OPACITY : opacity;
+    canvas.globalAlpha = stale ? opacity * staleness.OPACITY : opacity;
     const [left, width] = [box.left(plot), box.width(plot)];
     bands.forEach(({ top, bottom, fill, blend }) => {
       if (blend == null) canvas.fillStyle = fill;

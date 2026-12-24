@@ -329,7 +329,7 @@ var _ = Describe("Read failure", func() {
 			Name:     "failure",
 			DataType: telem.Int64T,
 		}}))
-		keys := channel.KeysFromChannels(channels)
+		keys := testutil.ChannelKeys(channels)
 		writeClocked(
 			ctx,
 			host,
@@ -474,7 +474,7 @@ func openScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		keys:     keys,
 		dist:     dist,

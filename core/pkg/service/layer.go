@@ -621,7 +621,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
-				l.Panel.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1685,6 +1684,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
+			l.Group.ProjectFolderDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
@@ -2337,7 +2337,7 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 			}
 			w := svc.NewWriter(tx)
 			for _, k := range keys {
-				if err = w.Delete(ctx, k, false); err != nil {
+				if err := w.Delete(ctx, k, false); err != nil {
 					return err
 				}
 			}

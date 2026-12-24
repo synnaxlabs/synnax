@@ -22,6 +22,7 @@ import { Channel } from "@/channel";
 import { Log } from "@/log";
 import { log } from "@/log/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Stands in for the worker-side log and keeps each state the Log sends it.
 const createRecorder = () => {
@@ -65,6 +66,7 @@ describe("Log", () => {
     const Synnax = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: recorder.registry,
+      renderContext: canvasTest.record(),
     });
     wrapper = ({ children }) => (
       <Synnax>

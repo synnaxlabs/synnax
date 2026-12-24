@@ -22,6 +22,7 @@ import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Video } from "@/video";
 import { streamVideo, video as aetherVideo } from "@/video/aether";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Stands in for the worker-side view and keeps each state that main sends it.
 const createRecorder = () => {
@@ -74,6 +75,7 @@ describe("Video", () => {
     const Synnax = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: recorder.registry,
+      renderContext: canvasTest.record(),
     });
     wrapper = ({ children }) => (
       <Synnax>
@@ -90,8 +92,6 @@ describe("Video", () => {
     await renderThemed(
       <Wrapper>
         <Suspense>
-          {/* Stands in for the canvas that the region is relative to. */}
-          <canvas className="pluto-canvas--lower2d" />
           <DragSource channelKey={dragged} />
           <Video.Suspended videoKey={key}>
             <Video.Video {...props} />

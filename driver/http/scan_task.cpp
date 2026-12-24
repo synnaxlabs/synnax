@@ -19,6 +19,7 @@
 
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/pointer.h"
 
 #include "driver/codec/json.h"
 #include "driver/common/status.h"
@@ -64,6 +65,11 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
         [](const auto &r) -> const std::string & { return r.pointer; },
         *expected
     );
+    const auto [parsed, err] = x::json::Pointer::parse(pointer);
+    if (err) return "The health check cannot read the response: " + err.data() + ".";
+    x::json::json::json_pointer ptr;
+    for (const auto &token: parsed.tokens)
+        ptr.push_back(token);
     const auto value = expected_value(*expected);
     x::json::json body;
     try {
@@ -71,7 +77,6 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     } catch (const x::json::json::parse_error &e) {
         return "The response body is not valid JSON: " + std::string(e.what()) + ".";
     }
-    const auto ptr = x::json::json::json_pointer(pointer);
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {
         // contains throws when an array index token overflows size_t.
