@@ -27,10 +27,9 @@ const quarantineKVPrefix = "sy_device_quarantine/"
 
 // DropMigration returns the migration that deletes every device left in the legacy
 // device table, with the statuses they own, and reports each one as Drop does. It also
-// removes each policy object that names one
-// legacy device, and each device copy that an earlier build staged under
-// sy_device_quarantine/. It must run after every migration that moves legacy devices
-// and after PolicyMigration.
+// removes each policy object that names one legacy device, and each device copy that an
+// earlier build staged under sy_device_quarantine/. It must run after every migration
+// that moves legacy devices and after PolicyMigration.
 func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 	return migrate.New(
 		"v63_drop_legacy_devices",

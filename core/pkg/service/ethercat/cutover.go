@@ -112,10 +112,9 @@ const noNetwork = "none"
 // legacyMigration moves each EtherCAT slave of the legacy device table into the slave
 // table, under device.TypedKey of its key. The slaves of each rack and network go under
 // one new master, in bus order. The slaves of a rack whose network is not the name of
-// an
-// interface go under one master on noNetwork, with a report. Each moved slave keeps its
-// status. A slave whose properties do not decode or that is invalid is dropped, and so
-// is each slave of an invalid master. Every EtherCAT slave leaves the legacy table.
+// an interface go under one master on noNetwork, with a report. Each moved slave keeps
+// its status. A slave whose properties do not decode or that is invalid is dropped, and
+// so is each slave of an invalid master. Every EtherCAT slave leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",

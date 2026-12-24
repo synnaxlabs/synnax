@@ -445,12 +445,6 @@ var _ = Describe("DeviceMigration", func() {
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
-		Entry("user info beside an API key", "me:pw@10.0.0.5", map[string]any{
-			"version": 1,
-			"auth": map[string]any{
-				"type": "api_key", "send_as": "header", "header": "X-Key", "key": "k",
-			},
-		}),
 		Entry("a bad port", "10.0.0.5:99999", map[string]any{}),
 		Entry("undecodable properties", "10.0.0.5", map[string]any{
 			"timeout_ms": "fast",
@@ -487,6 +481,49 @@ var _ = Describe("DeviceMigration", func() {
 			"auth": map[string]any{
 				"type": "basic", "username": "you", "password": "pw",
 			},
+		}),
+	)
+
+	DescribeTable("Should keep the API key of a server over the parts of its location",
+		func(ctx SpecContext, props map[string]any) {
+			dev := create(ctx, "http", "me:hunter2@10.0.0.5?key=hunter3&area=1", props)
+			dev.Name = uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+			})).To(Succeed())
+			run(ctx)
+			s := MustSucceed(retrieve(ctx, dev))
+			k, ok := s.Auth.Variant.(auth.APIKeyQueryParamAuth)
+			Expect(ok).To(BeTrue())
+			Expect(k.Parameter).To(Equal("key"))
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])).
+				To(Equal("own"))
+			Expect(s.HealthCheck.QueryParams).
+				To(Equal([]xhttp.QueryParam{{Parameter: "area", Value: "1"}}))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Changed the host in the upgrade"),
+				HaveField("Description", And(
+					ContainSubstring(
+						"the user name and the password of the host are left",
+					),
+					ContainSubstring("The API key has the name `key`"),
+					Not(ContainSubstring("hunter")),
+				)),
+			)))
+		},
+		Entry("in the v1 shape", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type": "api_key", "send_as": "query_param",
+				"parameter": "key", "key": "own",
+			},
+		}),
+		Entry("in the v0 shape", map[string]any{
+			"query_params": map[string]any{"key": "own"},
 		}),
 	)
 

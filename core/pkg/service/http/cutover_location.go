@@ -20,8 +20,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
@@ -36,18 +34,41 @@ type location struct {
 	login *url.Userinfo
 }
 
-// addLogin makes the user info of l the basic auth of a, unless a sends an
-// Authorization header, which v0.62.1 sent in place of it.
-func (l location) addLogin(a *legacyAuth) error {
-	if l.login == nil || a.Type == "bearer" || a.Type == "basic" {
-		return nil
+// mergeAuth makes the user info of l the basic auth of a server with no auth. A bearer
+// or basic auth takes its place, as in v0.62.1. It takes out of l what an API key
+// replaces, and returns a note for each part.
+func (l *location) mergeAuth(a *legacyAuth) []string {
+	var notes []string
+	switch a.Type {
+	case "", "none":
+		if l.login != nil {
+			password, _ := l.login.Password()
+			*a = legacyAuth{
+				Type:     "basic",
+				Username: l.login.Username(),
+				Password: password,
+			}
+		}
+	case "api_key":
+		if l.login != nil {
+			notes = append(notes, "The server sends its API key, so the user name and "+
+				"the password of the host are left out.")
+		}
+		if a.SendAs != "query_param" {
+			break
+		}
+		query := lo.Reject(l.query, func(q xhttp.QueryParam, _ int) bool {
+			return q.Parameter == a.Parameter
+		})
+		if len(query) < len(l.query) {
+			notes = append(notes, fmt.Sprintf(
+				"The API key has the name `%s`, so that parameter of the host is left out.",
+				a.Parameter,
+			))
+		}
+		l.query = query
 	}
-	if a.Type == "api_key" {
-		return errors.New("location has user info beside an API key")
-	}
-	password, _ := l.login.Password()
-	*a = legacyAuth{Type: "basic", Username: l.login.Username(), Password: password}
-	return nil
+	return notes
 }
 
 // parseQuery returns the parameters of the raw query of a URL that have a name, in
@@ -71,9 +92,8 @@ func parseQuery(raw string) []xhttp.QueryParam {
 	return out
 }
 
-// addQuery returns params with a query parameter for the first one of each name of
-// query
-// that params lacks. It adds to kept the names of query that params holds.
+// addQuery returns params with the first parameter of each name of query that params
+// lacks. It adds to kept each name that params holds.
 func addQuery(
 	params []icd.HTTPParameter,
 	query []xhttp.QueryParam,
@@ -103,22 +123,58 @@ func addQuery(
 
 func parameterOf(q xhttp.QueryParam) string { return q.Parameter }
 
-// moveQuery adds query to each request of the tasks of the server under key, reads the
-// bindings of the server again, and reports the move. A request keeps its own value of
-// a parameter.
-func (m *move) moveQuery(
-	ctx context.Context,
-	key server.Key,
-	query []xhttp.QueryParam,
-) error {
-	if len(query) == 0 {
+func parameterAt(q xhttp.QueryParam, _ int) string { return q.Parameter }
+
+// takeAPIKey makes the only parameter of the query of l the API key of a, which keeps
+// its value a secret. It does nothing when a holds an auth, or when a request of icds
+// or
+// the health check holds the name of the parameter, as the Driver would send the key in
+// its place. It returns a note on the change.
+func (l *location) takeAPIKey(
+	a *legacyAuth,
+	icds map[icd.Key]icd.ICD,
+	checked []xhttp.QueryParam,
+) []string {
+	if len(l.query) != 1 || l.query[0].Value == "" ||
+		(a.Type != "" && a.Type != "none") {
 		return nil
 	}
+	q := l.query[0]
+	kept := make(set.Set[string])
+	for _, ic := range icds {
+		for _, msg := range ic.Messages {
+			if msg.HTTP != nil {
+				addQuery(msg.HTTP.Parameters, l.query, kept)
+			}
+		}
+	}
+	if len(kept) > 0 || slices.Contains(lo.Map(checked, parameterAt), q.Parameter) {
+		return nil
+	}
+	*a = legacyAuth{
+		Type:      "api_key",
+		SendAs:    "query_param",
+		Parameter: q.Parameter,
+		Key:       q.Value,
+	}
+	l.query = nil
+	return []string{fmt.Sprintf(
+		"The parameter `%s` of the host is now the API key of the server.", q.Parameter,
+	)}
+}
+
+// serverICDs returns the ICDs of the tasks of the server under key. The upgrade gives
+// each ICD to one task, or to the tasks split from it, which use the same server, so no
+// other server sends their requests.
+func (m *move) serverICDs(
+	ctx context.Context,
+	key server.Key,
+) (map[icd.Key]icd.ICD, error) {
 	reads, writes, err := taskConfigs(ctx, m.tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	icds, err := m.svc.taskICDs(
+	return m.svc.taskICDs(
 		ctx,
 		m.tx,
 		lo.Filter(reads, func(c ReadConfig, _ int) bool {
@@ -128,8 +184,17 @@ func (m *move) moveQuery(
 			return lo.FromPtr(c.Device) == key
 		}),
 	)
-	if err != nil {
-		return err
+}
+
+// moveQuery adds query to each request of icds, and reads the bindings of the servers
+// again. It returns notes on the move.
+func (m *move) moveQuery(
+	ctx context.Context,
+	icds map[icd.Key]icd.ICD,
+	query []xhttp.QueryParam,
+) ([]string, error) {
+	if len(query) == 0 {
+		return nil, nil
 	}
 	var notes []string
 	w := m.svc.cfg.ICD.NewWriter(m.tx)
@@ -143,7 +208,7 @@ func (m *move) moveQuery(
 				Path:  []string{"messages", msg.Key.String(), "http", "parameters"},
 				Value: addQuery(msg.HTTP.Parameters, query, kept),
 			})); err != nil {
-				return err
+				return nil, err
 			}
 			path, _, _ := strings.Cut(msg.HTTP.Path, "?")
 			for name := range kept {
@@ -153,30 +218,18 @@ func (m *move) moveQuery(
 			}
 		}
 	}
-	if m.bindings, err = m.svc.taskBindings(ctx, m.tx); err != nil {
-		return err
-	}
-	return m.reportQuery(ctx, query, notes)
-}
-
-// reportQuery reports that query moved to each request, with notes on some requests.
-func (m *move) reportQuery(
-	ctx context.Context,
-	query []xhttp.QueryParam,
-	notes []string,
-) error {
 	for _, q := range lo.FindDuplicatesBy(query, parameterOf) {
 		notes = append(notes, fmt.Sprintf(
 			"The host repeated `%s`, and only its first value stays.", q.Parameter,
 		))
 	}
 	slices.Sort(notes)
-	return device.Report(
-		ctx, m.tx, m.svc.cfg.Status, m.d,
-		"Moved the query of the host in the upgrade",
-		strings.Join(append([]string{
-			"A host holds no query now, so each request of the tasks of this server and " +
-				"its health check hold the parameters. Add them to each new request.",
-		}, notes...), " "),
-	)
+	var err error
+	m.bindings, err = m.svc.taskBindings(ctx, m.tx)
+	return append([]string{
+		"A host holds no query now, so each request of the tasks of this server and " +
+			"its health check hold the parameters. Add them to each new request. Their " +
+			"values stand in the ICDs of the tasks as plain text, and go out with each " +
+			"export of an ICD.",
+	}, notes...), err
 }

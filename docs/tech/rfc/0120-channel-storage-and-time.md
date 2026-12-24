@@ -1234,9 +1234,10 @@ field of its typed device in a new schema version:
    table has no field for a part of it. A missing NI resource name becomes the device
    key. An EtherCAT slave with no usable network goes under a master named `No network`,
    on the interface `none`, which no scan finds. An MQTT broker moves without a client
-   certificate that the Core cannot read, and keeps its server trust. The query of an
-   HTTP host moves to each request of its tasks and to its health check, and a request
-   keeps its own value of a parameter. A Modbus limit out of its range takes the nearest
+   certificate that the Core cannot read, and keeps its server trust. One parameter in
+   the query of an HTTP host becomes the API key of a server with no auth. Any other
+   query moves to each request of its tasks and to its health check, and a request keeps
+   its own value of a parameter. A Modbus limit out of its range takes the nearest
    value. Every other device is dropped, as decision 9 says, and there is still no
    quarantine. Each change and each drop also raises a warning status with no owner, so
    the log is not the only record. No status holds a property that can be a password.

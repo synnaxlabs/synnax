@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -338,7 +339,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 				To(Succeed())
 			return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
 				return s.Description, s.Name == dev.Name &&
-					s.Message == "Moved the query of the host in the upgrade"
+					s.Message == "Changed the host in the upgrade"
 			})
 		}
 
@@ -374,8 +375,48 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Expect(s.Reads[0].Request.Query).To(ConsistOf(append(
 				[]xhttp.QueryParam{{Parameter: "unit", Value: "c"}}, host...,
 			)))
-			Expect(report(ctx)).To(HaveExactElements(Not(ContainSubstring("hunter2"))))
+			Expect(report(ctx)).To(HaveExactElements(And(
+				ContainSubstring("go out with each export of an ICD"),
+				Not(ContainSubstring("hunter2")),
+			)))
 		})
+
+		It("Should make one parameter the API key of the server", func(
+			ctx SpecContext,
+		) {
+			at(ctx, "10.0.0.5?token=hunter2")
+			store(ctx, []http.ReadEndpoint{read("/status", bind(1, value.Key()))}, nil)
+			s := move(ctx)
+			k, ok := s.Auth.Variant.(auth.APIKeyQueryParamAuth)
+			Expect(ok).To(BeTrue())
+			Expect(k.Parameter).To(Equal("token"))
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])).
+				To(Equal("hunter2"))
+			Expect(params(ctx)).To(Equal([][]xhttp.QueryParam{{{Parameter: "unit"}}}))
+			Expect(s.HealthCheck.QueryParams).To(BeEmpty())
+			Expect(report(ctx)).To(HaveExactElements(And(
+				ContainSubstring("`token` of the host is now the API key"),
+				Not(ContainSubstring("hunter2")),
+			)))
+		})
+
+		DescribeTable(
+			"Should make no API key of a parameter that a request holds",
+			func(ctx SpecContext, location string, disabled bool, props map[string]any) {
+				dev.Properties = props
+				at(ctx, location)
+				ep := read("/status")
+				ep.Disabled = disabled
+				store(ctx, []http.ReadEndpoint{ep}, nil)
+				Expect(move(ctx).Auth.Variant).To(Equal(auth.NoneAuth{}))
+			},
+			Entry("in an endpoint with no binding", "10.0.0.5?unit=k", false, nil),
+			Entry("in a disabled endpoint", "10.0.0.5?unit=k", true, nil),
+			Entry("in the health check", "10.0.0.5?full=2", false, map[string]any{
+				"version": 1, "health_check": map[string]any{"path": "/health?full=1"},
+			}),
+			Entry("with no value", "10.0.0.5?flag", false, nil),
+		)
 
 		It("Should keep the value of a request that sets the same parameter", func(
 			ctx SpecContext,

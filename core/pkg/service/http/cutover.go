@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -94,10 +95,9 @@ const (
 // status. The query of its location goes to the health check of the server and to each
 // request of its tasks. It must run after the ICD migrations, as it reads read fields
 // from ICDs and writes requests to them. A device whose properties do not decode, whose
-// location does not parse, whose location has user info beside an API key, or whose
-// server is invalid is dropped. A device that already has a server is skipped. Every
-// HTTP device leaves legacy, and a task config whose server did not move loses its
-// server.
+// location does not parse, or whose server is invalid is dropped. A device that already
+// has a server is skipped. Every HTTP device leaves legacy, and a task config whose
+// server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -168,12 +168,13 @@ func (m *move) run(ctx context.Context) error {
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	loc, err := parseLocation(m.d.Location)
-	if err == nil {
-		err = loc.addLogin(&p.Auth)
-	}
 	if err != nil {
 		return m.dropDevice(ctx, err)
 	}
+	if p.Version == 0 {
+		p.Auth = m.v0Auth(p)
+	}
+	notes := loc.mergeAuth(&p.Auth)
 	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
 	next.Timeout = defaultLegacyTimeout
@@ -189,9 +190,17 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
-	own := lo.Map(next.HealthCheck.QueryParams, func(q xhttp.QueryParam, _ int) string {
-		return q.Parameter
-	})
+	var icds map[icd.Key]icd.ICD
+	if len(loc.query) > 0 {
+		if icds, err = m.serverICDs(ctx, key); err != nil {
+			return err
+		}
+	}
+	notes = append(
+		notes,
+		loc.takeAPIKey(&p.Auth, icds, next.HealthCheck.QueryParams)...,
+	)
+	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
 	for _, q := range lo.UniqBy(loc.query, parameterOf) {
 		if !slices.Contains(own, q.Parameter) {
 			next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
@@ -202,7 +211,7 @@ func (m *move) run(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
-	if next.Auth, err = m.auth(ctx, p); err == nil {
+	if next.Auth, err = m.auth(ctx, p.Auth); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
 	if err != nil {
@@ -215,8 +224,17 @@ func (m *move) run(ctx context.Context) error {
 		}
 		return m.dropDevice(ctx, err)
 	}
-	if err = m.moveQuery(ctx, key, loc.query); err != nil {
+	moved, err := m.moveQuery(ctx, icds, loc.query)
+	if err != nil {
 		return err
+	}
+	if notes = append(notes, moved...); len(notes) > 0 {
+		if err := device.Report(
+			ctx, m.tx, m.svc.cfg.Status, m.d,
+			"Changed the host in the upgrade", strings.Join(notes, " "),
+		); err != nil {
+			return err
+		}
 	}
 	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
@@ -318,11 +336,7 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
-	a := p.Auth
-	if p.Version == 0 {
-		a = m.v0Auth(p)
-	}
+func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 	var (
 		v   auth.AuthVariant
 		err error
