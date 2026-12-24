@@ -291,7 +291,7 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 			Files:    map[uint16][]byte{1: times.Data},
 		}, oldlayout.Key{
 			Channel:  old(2, 1, telem.Uint8T),
-			Counter:  uint16(len(files)),
+			Counter:  uint32(len(files)),
 			Pointers: pointers,
 			Files:    files,
 		})).To(Succeed())
