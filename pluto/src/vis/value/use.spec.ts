@@ -11,11 +11,12 @@ import { box } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { aetherTest, renderHook } from "@/testutil";
+import { renderHook } from "@/testutil";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-const STALE = aetherTest.createStale(value.Value.TYPE, value.Value.z);
+const STALE = stalenessTest.createRegistry(value.Value.TYPE, value.Value.z);
 
 describe("Value.use", () => {
   it("should return the staleness the worker reports", async () => {

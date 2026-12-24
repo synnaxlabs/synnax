@@ -11,11 +11,12 @@ import { box } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { aetherTest, renderHook } from "@/testutil";
+import { renderHook } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
 
-const STALE = aetherTest.createStale(gauge.Gauge.TYPE, gauge.Gauge.z);
+const STALE = stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z);
 
 describe("Gauge.use", () => {
   it("should render once for each prop change", () => {

@@ -38,22 +38,3 @@ export const createRecorder = <S extends z.ZodType<record.Unknown>>(
   }
   return { registry: { [type]: Recorder }, states, last: () => states.at(-1) };
 };
-
-/**
- * Returns a registry of a Leaf that stands in for the worker component of the type and
- * reports its source as stale.
- */
-export const createStale = <S extends z.ZodType<record.Unknown & { stale: boolean }>>(
-  type: string,
-  schema: S,
-): aether.ComponentRegistry => {
-  class Stale extends aether.Leaf<S> {
-    static readonly TYPE = type;
-    override schema = schema;
-
-    override afterUpdate(): void {
-      if (!this.state.stale) this.setState((s) => ({ ...s, stale: true }));
-    }
-  }
-  return { [type]: Stale };
-};
