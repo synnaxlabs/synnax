@@ -69,15 +69,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	stat := testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 	)
-	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-	rackSvc := testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  stat,
-		DriverRole: testutil.MustSucceed(
-			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-		),
-	}))
+	rackSvc := openRacks(ctx, node, stat)
 	channelSvc := testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -123,6 +115,24 @@ func OpenSignals(ctx context.Context) *Signals {
 		Framer:   framerSvc,
 		Provider: provider,
 	}
+}
+
+// openRacks opens the rack service of node, with a role for its Drivers.
+func openRacks(
+	ctx context.Context,
+	node disttestutil.Node,
+	stat *status.Service,
+) *rack.Service {
+	ginkgo.GinkgoHelper()
+	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
+	return testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  stat,
+		DriverRole: testutil.MustSucceed(
+			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+		),
+	}))
 }
 
 // Run starts the Provider and returns once it writes.

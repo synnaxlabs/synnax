@@ -253,6 +253,38 @@ func Outlines() []string {
 	return []string{"outline_box", "outline_can", "outline_cabinet"}
 }
 
+// statics holds the names of the symbols with no states.
+var statics = []string{
+	"bell_nozzle", "bellows", "blind_flange", "cap", "drain", "filter", "flange",
+	"flow_straightener", "heater_element", "instrument_tap", "iso_cap", "iso_filter",
+	"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
+	"spray_nozzle", "thermowell", "union",
+	"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
+	"heat_exchanger_general", "heat_exchanger_m", "heat_exchanger_straight_tube",
+	"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
+	"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
+	"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
+	"heat_exchanger_ambient_vaporizer", "immersion_coil",
+	"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
+	"flame_arrestor_explosion", "flame_arrestor_fire_res",
+	"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
+	"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
+	"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
+	"mass_flow_controller", "cross_junction",
+	"t_junction", "olet_tee", "block_tee",
+	"injector", "composite_bottle", "steel_bottle", "vent_stack",
+	"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
+	"utility_source", "transformer", "bus", "ground",
+}
+
+// pumps holds the names of the symbols with the states of a pump and a rate.
+var pumps = []string{
+	"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
+	"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
+	"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
+	"turbo_compressor",
+}
+
 // Builtins returns the symbols that the Core ships, by name, with their states and
 // commands. Pluto holds their drawings.
 func Builtins() []Builtin {
@@ -263,39 +295,13 @@ func Builtins() []Builtin {
 		switches          = family{enumeration.SwitchKey, "Turn off", "Turn on"}
 		out               []Builtin
 	)
-	for _, name := range []string{
-		"bell_nozzle", "bellows", "blind_flange", "cap", "drain", "filter", "flange",
-		"flow_straightener", "heater_element", "instrument_tap", "iso_cap", "iso_filter",
-		"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
-		"spray_nozzle", "thermowell", "union",
-		"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
-		"heat_exchanger_general", "heat_exchanger_m", "heat_exchanger_straight_tube",
-		"heat_exchanger_floating_head", "heat_exchanger_kettle", "heat_exchanger_plate",
-		"heat_exchanger_plate_fin", "heat_exchanger_spiral", "heat_exchanger_coil",
-		"heat_exchanger_jacketed", "heat_exchanger_pipe_in_pipe",
-		"heat_exchanger_ambient_vaporizer", "immersion_coil",
-		"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
-		"flame_arrestor_explosion", "flame_arrestor_fire_res",
-		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
-		"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
-		"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
-		"mass_flow_controller", "cross_junction",
-		"t_junction", "olet_tee", "block_tee",
-		"injector", "composite_bottle", "steel_bottle", "vent_stack",
-		"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
-		"utility_source", "transformer", "bus", "ground",
-	} {
+	for _, name := range statics {
 		out = append(out, static(name))
 	}
 	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
-	for _, name := range []string{
-		"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
-		"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
-		"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
-		"turbo_compressor",
-	} {
+	for _, name := range pumps {
 		b := toggle(name, pump)
 		b.States = append(b.States, BuiltinNumber("rate", "Rate"))
 		out = append(out, b)

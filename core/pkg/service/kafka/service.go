@@ -181,23 +181,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             WriteTaskType,
-			Ladder:           versions.WriteConfigLadder,
-			Migrations:       []gorp.Migration{v1.WriteMigration},
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     hashedTables(),
-			ResolveEntry:     s.writes.resolve,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, writeServiceConfig(cfg, s.writes),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -217,6 +201,31 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// writes resolves.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	writes writeResolver,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v1.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   writes.hash,
+		CheckReferences:  writes.checkReferences,
+		DetachReferences: writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     writes.resolve,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
 }
 
 // readServiceConfig returns the config of the read task config service, which resolves

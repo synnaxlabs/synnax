@@ -179,65 +179,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_read",
-			Rates:           readRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			Migrations: append(
-				slices.Clip(readMigrations),
-				gorp.DanglingMigration(danglingServers),
-				readSamplesMigration,
-			),
-			SetEntryKey: (*ReadConfig).SetKey,
-			PatchEntry:  (*ReadConfig).Patch,
-			HashEntry:   (*ReadConfig).HashContent,
-			HashReferences: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				c *ReadConfig,
-				h *content.Hash,
-			) error {
-				return s.Servers.Hash(ctx, snap, h, c.Device)
-			},
-			HashedTables:  server.HashedTables(),
-			UpgradeEntry:  fitRead,
-			ValidateEntry: validateReadConfig,
-		},
+		ctx, readServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_write",
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			Legacy:          &legacy.Write,
-			Migrations: append(
-				slices.Clip(writeMigrations),
-				gorp.DanglingMigration(danglingServers),
-			),
-			SetEntryKey: (*WriteConfig).SetKey,
-			PatchEntry:  (*WriteConfig).Patch,
-			HashEntry:   (*WriteConfig).HashContent,
-			HashReferences: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				c *WriteConfig,
-				h *content.Hash,
-			) error {
-				return s.Servers.Hash(ctx, snap, h, c.Device)
-			},
-			HashedTables:  server.HashedTables(),
-			ValidateEntry: validateWriteConfig,
-		},
+		ctx, writeServiceConfig(cfg, s.Servers),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -259,6 +206,77 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// readServiceConfig returns the config of the store of read tasks, whose devices
+// servers holds.
+func readServiceConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:              cfg.DB,
+		References:      readConfigReferences(),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "modbus_read",
+		Rates:           readRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ReadConfigLadder,
+		Legacy:          &legacy.Read,
+		Migrations: append(
+			slices.Clip(readMigrations),
+			gorp.DanglingMigration(danglingServers),
+			readSamplesMigration,
+		),
+		SetEntryKey: (*ReadConfig).SetKey,
+		PatchEntry:  (*ReadConfig).Patch,
+		HashEntry:   (*ReadConfig).HashContent,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *ReadConfig,
+			h *content.Hash,
+		) error {
+			return servers.Hash(ctx, snap, h, c.Device)
+		},
+		HashedTables:  server.HashedTables(),
+		UpgradeEntry:  fitRead,
+		ValidateEntry: validateReadConfig,
+	}
+}
+
+// writeServiceConfig returns the config of the store of write tasks, whose devices
+// servers holds.
+func writeServiceConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		References:      writeConfigReferences(),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "modbus_write",
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.WriteConfigLadder,
+		Legacy:          &legacy.Write,
+		Migrations: append(
+			slices.Clip(writeMigrations),
+			gorp.DanglingMigration(danglingServers),
+		),
+		SetEntryKey: (*WriteConfig).SetKey,
+		PatchEntry:  (*WriteConfig).Patch,
+		HashEntry:   (*WriteConfig).HashContent,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *WriteConfig,
+			h *content.Hash,
+		) error {
+			return servers.Hash(ctx, snap, h, c.Device)
+		},
+		HashedTables:  server.HashedTables(),
+		ValidateEntry: validateWriteConfig,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

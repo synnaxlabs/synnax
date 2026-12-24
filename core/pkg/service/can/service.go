@@ -136,31 +136,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			return nil, err
 		}
 	}
-	c := checker{icds: cfg.ICD, buses: s.Buses}
 	if s.Service, err = bus.OpenService(
 		ctx,
-		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			Channels:        icd.ReadChannels(cfg.Channel),
-			ICD:             cfg.ICD,
-			Make:            deviceMake,
-			ReadLadder:      versions.ReadConfigLadder,
-			WriteLadder:     versions.WriteConfigLadder,
-			ReadReferences:  readConfigReferences(),
-			WriteReferences: writeConfigReferences(),
-			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-			ReadDevice:      func(c *ReadConfig) *canbus.Key { return c.Device },
-			WriteDevice:     func(c *WriteConfig) *canbus.Key { return c.Device },
-			HashDevice:      s.Buses.Hash,
-			DeviceTables:    canbus.HashedTables(),
-			CheckRead:       c.read,
-			CheckWrite:      c.write,
-			CheckReadStart:  c.readStart,
-			CheckWriteStart: c.writeStart,
-			Unframed:        true,
-			Instrumentation: cfg.Instrumentation,
-		},
+		busConfig(cfg, s.Buses),
 	); !ok(
 		err,
 		s.Service,
@@ -181,6 +159,36 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// busConfig returns the config of the bus service of cfg, whose tasks use buses.
+func busConfig(
+	cfg ServiceConfig,
+	buses *canbus.Service,
+) bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig] {
+	c := checker{icds: cfg.ICD, buses: buses}
+	return bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		Channels:        icd.ReadChannels(cfg.Channel),
+		ICD:             cfg.ICD,
+		Make:            deviceMake,
+		ReadLadder:      versions.ReadConfigLadder,
+		WriteLadder:     versions.WriteConfigLadder,
+		ReadReferences:  readConfigReferences(),
+		WriteReferences: writeConfigReferences(),
+		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+		ReadDevice:      func(c *ReadConfig) *canbus.Key { return c.Device },
+		WriteDevice:     func(c *WriteConfig) *canbus.Key { return c.Device },
+		HashDevice:      buses.Hash,
+		DeviceTables:    canbus.HashedTables(),
+		CheckRead:       c.read,
+		CheckWrite:      c.write,
+		CheckReadStart:  c.readStart,
+		CheckWriteStart: c.writeStart,
+		Unframed:        true,
+		Instrumentation: cfg.Instrumentation,
+	}
 }
 
 // Stores returns the config stores the service owns, for registry assembly.

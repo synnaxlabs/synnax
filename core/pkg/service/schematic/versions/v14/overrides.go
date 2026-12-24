@@ -106,12 +106,7 @@ func (o *overrides) node(
 		// A symbol with no commands draws only value 0.
 		states = states[:1]
 	}
-	var state symbol.EnumerationState
-	if len(src.Data.States) > 0 {
-		if s, ok := src.Data.States[0].Variant.(symbol.EnumerationState); ok {
-			state = s
-		}
-	}
+	state := enumerationState(src.Data)
 	if state.Enumeration != nil && !o.retrievable(
 		enumeration.Enumeration{Key: *state.Enumeration}.ResourceID(),
 	) {
@@ -153,6 +148,16 @@ func (o *overrides) node(
 	}
 	cfg.States[0].Enumeration = &e.Key
 	return cfg, nil
+}
+
+// enumerationState returns the first state of data when an enumeration gives it, or the
+// zero state.
+func enumerationState(data symbol.Data) symbol.EnumerationState {
+	if len(data.States) == 0 {
+		return symbol.EnumerationState{}
+	}
+	state, _ := data.States[0].Variant.(symbol.EnumerationState)
+	return state
 }
 
 // nodeEntries returns the entries of the stored enumeration of state, with

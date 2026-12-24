@@ -568,27 +568,7 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 			if ctx.Err() != nil {
 				return
 			}
-			d.cfg.L.Error("failed to configure task",
-				zap.Stringer("task", tsk),
-				zap.Error(err),
-			)
-			// Factories answer their own failures. Neither of these reaches one:
-			// an unhandled type never gets to a factory, and a factory that ran
-			// out of time has no live context to write with.
-			switch {
-			case errors.Is(err, ErrTaskNotHandled):
-				d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
-					"No integration on this Core runs '%s' tasks. Move the task to a "+
-						"Driver that has the integration. %s",
-					tsk.Type, err,
-				))
-			case errors.Is(err, context.DeadlineExceeded):
-				ConfigReporter{
-					DB:              d.cfg.DB,
-					Status:          d.cfg.Status,
-					Instrumentation: d.cfg.Instrumentation,
-				}.Report(ctx, tsk, cmd.Key, err)
-			}
+			d.reportConfigureFailure(ctx, tsk, cmd, err)
 			return
 		}
 		d.mu.RLock()
@@ -599,6 +579,37 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 		}
 	}
 	d.exec(ctx, inst.task, cmd)
+}
+
+// reportConfigureFailure logs err, the failure to configure tsk for cmd, and answers
+// cmd when no factory did.
+func (d *Driver) reportConfigureFailure(
+	ctx context.Context,
+	tsk task.Task,
+	cmd task.Command,
+	err error,
+) {
+	d.cfg.L.Error("failed to configure task",
+		zap.Stringer("task", tsk),
+		zap.Error(err),
+	)
+	// Factories answer their own failures. Neither of these reaches one:
+	// an unhandled type never gets to a factory, and a factory that ran
+	// out of time has no live context to write with.
+	switch {
+	case errors.Is(err, ErrTaskNotHandled):
+		d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
+			"No integration on this Core runs '%s' tasks. Move the task to a "+
+				"Driver that has the integration. %s",
+			tsk.Type, err,
+		))
+	case errors.Is(err, context.DeadlineExceeded):
+		ConfigReporter{
+			DB:              d.cfg.DB,
+			Status:          d.cfg.Status,
+			Instrumentation: d.cfg.Instrumentation,
+		}.Report(ctx, tsk, cmd.Key, err)
+	}
 }
 
 // startRun hands t, the task of key, to RunTasks, and returns its started Run. When ctx

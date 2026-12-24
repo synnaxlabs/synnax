@@ -186,23 +186,7 @@ func (f *tableFeed[K, E]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 				deleteCheck = f.cfg.DeleteChecks(c)
 				deleteChecks = make(map[string]check)
 			}
-			check, ok := deleteCheck(ch.Key)
-			if !ok {
-				f.L.DPanic("a delete has no check", zap.String("channel", f.del.Name))
-				continue
-			}
-			if f.del.DataType.IsVariable() {
-				key, n := telem.UnmarshalVariableSample(sample)
-				if n != len(sample) {
-					f.L.DPanic(
-						"a delete is not one sample",
-						zap.String("channel", f.del.Name),
-					)
-					continue
-				}
-				sample = key
-			}
-			deleteChecks[string(sample)] = check
+			f.addDeleteCheck(deleteChecks, deleteCheck, ch.Key, sample)
 			continue
 		}
 		if f.set == nil {
@@ -244,6 +228,29 @@ func (f *tableFeed[K, E]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 		fr = fr.Append(f.del.Key(), deletes)
 	}
 	return fr
+}
+
+// addDeleteCheck adds to checks the check of the delete of key, whose sample is sample.
+func (f *tableFeed[K, E]) addDeleteCheck(
+	checks map[string]check,
+	checkOf func(K) (check, bool),
+	key K,
+	sample []byte,
+) {
+	check, ok := checkOf(key)
+	if !ok {
+		f.L.DPanic("a delete has no check", zap.String("channel", f.del.Name))
+		return
+	}
+	if f.del.DataType.IsVariable() {
+		value, n := telem.UnmarshalVariableSample(sample)
+		if n != len(sample) {
+			f.L.DPanic("a delete is not one sample", zap.String("channel", f.del.Name))
+			return
+		}
+		sample = value
+	}
+	checks[string(sample)] = check
 }
 
 func (f *tableFeed[K, E]) records() map[channel.Key]Record {

@@ -145,36 +145,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_read",
-			Rates:           readRates,
-			Migrations: slices.Concat(readMigrations(), []gorp.Migration{
-				v3.ReadMigration,
-				gorp.DanglingMigration(danglingServers),
-				readSamplesMigration,
-			}),
-			LegacyVersion:  legacy.LastVersion,
-			Ladder:         versions.ReadConfigLadder,
-			Legacy:         &legacy.Read,
-			SetEntryKey:    (*ReadConfig).SetKey,
-			PatchEntry:     (*ReadConfig).Patch,
-			HashEntry:      (*ReadConfig).HashContent,
-			UpgradeEntry:   fitRead,
-			MigrateEntry:   restoreTimeEntry,
-			ReconcileEntry: reconcileTime,
-			ImportEntry: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				name string,
-				c *ReadConfig,
-			) error {
-				return importTimes(ctx, cfg.Status, tx, name, c)
-			},
-			ValidateEntry: validateReadConfig,
-		},
+		ctx, readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
@@ -215,6 +186,42 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// readServiceConfig returns the config of the store of read tasks.
+func readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:              cfg.DB,
+		References:      readConfigReferences(),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "opc_read",
+		Rates:           readRates,
+		Migrations: slices.Concat(readMigrations(), []gorp.Migration{
+			v3.ReadMigration,
+			gorp.DanglingMigration(danglingServers),
+			readSamplesMigration,
+		}),
+		LegacyVersion:  legacy.LastVersion,
+		Ladder:         versions.ReadConfigLadder,
+		Legacy:         &legacy.Read,
+		SetEntryKey:    (*ReadConfig).SetKey,
+		PatchEntry:     (*ReadConfig).Patch,
+		HashEntry:      (*ReadConfig).HashContent,
+		UpgradeEntry:   fitRead,
+		MigrateEntry:   restoreTimeEntry,
+		ReconcileEntry: reconcileTime,
+		ImportEntry: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			name string,
+			c *ReadConfig,
+		) error {
+			return importTimes(ctx, cfg.Status, tx, name, c)
+		},
+		ValidateEntry: validateReadConfig,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe
