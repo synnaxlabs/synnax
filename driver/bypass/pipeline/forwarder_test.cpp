@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -245,7 +246,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             if (this->factory.disk_full) {
                 if (this->bounded) {
                     this->factory.disk_full_writes++;
-                    return synnax::errors::DISK_FULL;
+                    if (--this->factory.disk_full_left == 0)
+                        this->factory.disk_full = false;
+                    this->close_err = synnax::errors::DISK_FULL;
+                    return this->close_err;
                 }
                 this->unstored = true;
                 this->factory.streamed.push_back(value);
@@ -378,6 +382,8 @@ public:
     std::atomic<size_t> streamed_count = 0;
     /// @brief the writes that failed for disk_full.
     std::atomic<size_t> disk_full_writes = 0;
+    /// @brief the writes that fail for disk_full before the disk has room again.
+    std::atomic<size_t> disk_full_left = std::numeric_limits<size_t>::max();
     /// @brief makes each commit of a synnax::framer::PersistOnly writer fail as a
     /// commit into a time range that another writer holds.
     std::atomic<bool> held_range = false;
@@ -3301,6 +3307,73 @@ TEST_F(ForwarderSpoolTest, KeepsAnOutageWhileTheDiskOfTheCoreIsFull) {
     ASSERT_EQ(server->streamed_values(), (std::vector<float>{3, 4}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should wait longer after each try to store an outage on a full disk.
+TEST_F(ForwarderSpoolTest, WaitsLongerAfterEachTryOnAFullDisk) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = this->budget,
+         .breaker =
+             {.base_interval = x::telem::MILLISECOND,
+              .scale = 1e9f,
+              .max_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_AWAITED_SAME(this->budget->used(), 0);
+    server->disk_full = true;
+    server->allow(100000);
+    server->restore();
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
+    // The backlog writer gets a turn before each live frame.
+    for (size_t i = 1; i <= 5; i++) {
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+        ASSERT_AWAITED_SAME(server->streamed_count.load(), i);
+    }
+    ASSERT_EQ(server->disk_full_writes.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_FALSE(this->spool->segments().empty());
+}
+
+/// @brief it should wait the base interval again on a full disk once the Core stored
+/// an outage in between.
+TEST_F(ForwarderSpoolTest, WaitsTheBaseIntervalAgainOnceTheDiskHadRoom) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = this->budget,
+         .breaker =
+             {.base_interval = x::telem::MILLISECOND,
+              .scale = 1e9f,
+              .max_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    server->allow(100000);
+    for (size_t i = 0; i < 2; i++) {
+        server->lose();
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+        ASSERT_AWAITED_SAME(this->budget->used(), 0);
+        server->disk_full_left = 1;
+        server->disk_full = true;
+        server->restore();
+        ASSERT_TRUE(forwarder.retry());
+        ASSERT_AWAITED_SAME(server->persisted_values().size(), i + 1);
+        ASSERT_EQ(server->disk_full_writes.load(), i + 1);
+    }
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should keep the frames of a spill that the Core streams and does not

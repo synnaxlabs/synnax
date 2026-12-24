@@ -514,6 +514,9 @@ class Forwarder {
     std::unique_ptr<::driver::pipeline::Writer> backlog_writer;
     /// @brief the time of the next try of the backlog writer.
     std::chrono::steady_clock::time_point backlog_at;
+    /// @brief the tries of the backlog writer in succession that found the disk of the
+    /// Core full.
+    size_t full_tries = 0;
     /// @brief when another writer began to hold the time range of the backlog, or
     /// none while no writer holds it.
     std::optional<std::chrono::steady_clock::time_point> held_since;
@@ -2917,7 +2920,9 @@ class Forwarder {
     /// @brief closes the backlog writer, which sits at a commit between slices.
     void close_backlog() {
         if (this->backlog_writer == nullptr) return;
-        if (const auto err = this->backlog_writer->close())
+        // The close repeats the error of a refused write, which backlog_failed logs.
+        const auto err = this->backlog_writer->close();
+        if (err && !err.matches(synnax::errors::DISK_FULL))
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its backlog writer: " << err;
         this->backlog_writer = nullptr;
@@ -3122,9 +3127,18 @@ class Forwarder {
             this->backlog_at = now;
             return x::errors::NIL;
         }
-        // The live writer goes on while the disk of the Core is full.
-        if (err.matches(SPILL_UNREAD) || err.matches(synnax::errors::DISK_FULL)) {
+        if (err.matches(SPILL_UNREAD)) {
             this->backlog_at = now + this->backoff.base_interval.chrono();
+            return x::errors::NIL;
+        }
+        // The live writer goes on while the disk of the Core is full.
+        if (err.matches(synnax::errors::DISK_FULL)) {
+            this->full_tries++;
+            const auto interval = this->backoff.interval(this->full_tries);
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " backlog retry " << this->full_tries << " in "
+                         << interval.seconds() << " s: " << err;
+            this->backlog_at = now + interval.chrono();
             return x::errors::NIL;
         }
         // A lost Core ends the live writer too, and both open again after the backoff.
@@ -3167,6 +3181,7 @@ class Forwarder {
             this->backlog_at = now;
         }
         if (!err || err.matches(SPILL_YIELD)) {
+            this->full_tries = 0;
             // Frames before the held range commit too, so only a commit after a drop
             // is past it.
             if (!this->held_expired || this->held_dropped) this->end_hold();
