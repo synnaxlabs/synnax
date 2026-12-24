@@ -1,0 +1,200 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package setup finishes the first setup of an installed Core: it replaces the password
+// that the Core made at its first start with one that a person chose.
+package setup
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+
+	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// maxPassword is the most bytes of a password. It keeps a program from filling the
+// memory.
+const maxPassword = 1024
+
+// ReadPassword reads the new password from r, up to its end. It drops one line break at
+// the end, which most programs add. It returns a validation error for more than 1024
+// bytes. No error of this package names a password.
+func ReadPassword(r io.Reader) (string, error) {
+	// One more byte tells a password that is too long, and two hold the line break.
+	b, err := io.ReadAll(io.LimitReader(r, maxPassword+3))
+	if err != nil {
+		return "", errors.Wrap(err, "failed to read the password")
+	}
+	password := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	if len(password) > maxPassword {
+		return "", errors.Mark(
+			errors.Newf("Choose a password with at most %d bytes.", maxPassword),
+			validate.ErrValidation,
+		)
+	}
+	return password, nil
+}
+
+// Config is the installed Core that Finish sets up.
+type Config struct {
+	// StateDir is the state folder of the service.
+	//
+	// [REQUIRED]
+	StateDir string
+	// DataDir is the data folder of the Core. It holds the file with the password that
+	// the Core made.
+	//
+	// [REQUIRED]
+	DataDir string
+	// Username is the username of the root user.
+	//
+	// [REQUIRED]
+	Username string
+	// TrustAnchorsPEM returns the certificates that prove a Core with TLS, besides the
+	// ones that the operating system trusts.
+	//
+	// [REQUIRED]
+	TrustAnchorsPEM func() ([]byte, error)
+}
+
+// Finish replaces the password that the Core made with the one that ask returns. It
+// calls ask only when a password is left to replace. It logs in to the Core with the
+// old
+// password, sets the new one through the API, and deletes the file with the old one.
+//
+// A Finish that stops after it set the password leaves the file. The next Finish with
+// the same password deletes it. When someone set another password first, Finish changes
+// nothing and returns an error that says so.
+func Finish(
+	ctx context.Context,
+	cfg Config,
+	ask func() (string, error),
+) (err error) {
+	// Nobody but an administrator can write to the folder, and the root keeps a link in
+	// it from leading out of it.
+	data, err := os.OpenRoot(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, data.Close()) }()
+	made, err := data.ReadFile(start.RootPasswordFilename)
+	if errors.Is(err, fs.ErrNotExist) {
+		return errDone(cfg.Username)
+	}
+	if err != nil {
+		return err
+	}
+	c, err := connect(cfg)
+	if err != nil {
+		return err
+	}
+	defer c.http.CloseIdleConnections()
+	password, err := ask()
+	if err != nil {
+		return err
+	}
+	if password == string(made) {
+		return errors.Mark(
+			errors.New("Choose a password that is not the one that the Core made."),
+			validate.ErrValidation,
+		)
+	}
+	open, err := c.replace(ctx, cfg.Username, string(made), password)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		// An earlier Finish can have stopped before it deleted the file.
+		open, err = c.logIn(ctx, cfg.Username, password)
+	}
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		return errDone(cfg.Username)
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Combine(
+		errors.Wrap(
+			data.Remove(start.RootPasswordFilename),
+			"set the password, but failed to delete the file with the old one",
+		),
+		errors.Wrap(
+			c.logOut(ctx, open),
+			"set the password, but failed to log out",
+		),
+	)
+}
+
+func errDone(username string) error {
+	return errors.Newf(
+		"The user %s has a password already. Log in to the Console with it.",
+		username,
+	)
+}
+
+// serving returns the first address of the Core that runs now.
+func serving(dir string) (installation.Address, error) {
+	state, err := installation.ReadState(dir)
+	if err != nil {
+		return installation.Address{}, err
+	}
+	live := false
+	if state != nil {
+		if live, err = state.Live(); err != nil {
+			return installation.Address{}, err
+		}
+	}
+	if !live || state.Phase != installation.PhaseRunning || len(state.Addresses) == 0 {
+		return installation.Address{}, errors.New(
+			"The Core does not run. Start it with `synnax service start`, then set " +
+				"the password.",
+		)
+	}
+	return state.Addresses[0], nil
+}
+
+// Prompt asks for the new password of username at the terminal, twice. read reads one
+// line and does not show it.
+func Prompt(
+	w io.Writer,
+	username string,
+	read func() ([]byte, error),
+) (string, error) {
+	ask := func(label string) (string, error) {
+		if _, err := fmt.Fprint(w, label); err != nil {
+			return "", err
+		}
+		line, err := read()
+		if err != nil {
+			return "", errors.Wrap(err, "failed to read the password")
+		}
+		_, err = fmt.Fprintln(w)
+		return string(line), err
+	}
+	first, err := ask(fmt.Sprintf("New password for the user %s: ", username))
+	if err != nil {
+		return "", err
+	}
+	second, err := ask("The same password again: ")
+	if err != nil {
+		return "", err
+	}
+	if first != second {
+		return "", errors.Mark(
+			errors.New("The two passwords are not the same. Try again."),
+			validate.ErrValidation,
+		)
+	}
+	return ReadPassword(strings.NewReader(first))
+}
