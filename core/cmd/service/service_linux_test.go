@@ -154,8 +154,8 @@ log-file-max-size: 50
 		})
 	})
 
-	It("Should start and stop the service", func() {
-		Expect(service.Start()).To(Succeed())
+	It("Should start and stop the service", func(ctx SpecContext) {
+		Expect(service.Launch(ctx, GinkgoWriter)).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
 	})

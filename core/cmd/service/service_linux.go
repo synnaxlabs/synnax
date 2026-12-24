@@ -226,19 +226,19 @@ func uninstall() error {
 	return err
 }
 
-// Start starts the Core service.
-func Start() error {
+// start starts the Core service.
+func start() error {
 	_, err := run("systemctl", "start", name)
 	return err
 }
 
 // startAndWait starts the Core service. It does not wait until the Core serves, because
 // systemd cannot tell.
-func startAndWait(context.Context, io.Writer) error { return Start() }
+func startAndWait(context.Context, io.Writer) error { return start() }
 
 // Launch starts the Core service after a change of it. It does not wait until the Core
 // serves, because systemd cannot tell.
-func Launch(context.Context, io.Writer) error { return Start() }
+func Launch(context.Context, io.Writer) error { return start() }
 
 // StateDir returns an empty path, because the Core service of Linux has no state
 // folder.

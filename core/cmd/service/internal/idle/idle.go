@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package session
+// Package idle starts an update that waits once the Core records nothing.
+package idle
 
 import (
 	"context"
@@ -20,17 +21,17 @@ import (
 )
 
 const (
-	// IdleTime is how long a stop of the Core must interrupt nothing before the Core
+	// idleTime is how long a stop of the Core must interrupt nothing before the Core
 	// starts an update that waits.
-	IdleTime     = 30 * time.Second
-	idleInterval = 5 * time.Second
+	idleTime = 30 * time.Second
+	interval = 5 * time.Second
 	// retryInterval gives the updater time to stop the Core. The updater can also find
 	// that something records again, and then the update waits on.
 	retryInterval = time.Minute
 )
 
-// IdleConfig is the configuration of ResumeWhenIdle. Each field is required.
-type IdleConfig struct {
+// Config is the configuration of Watch. Each field is required.
+type Config struct {
 	alamos.Instrumentation
 	// StateDir is the state folder, which shows an update that waits.
 	StateDir string
@@ -43,10 +44,10 @@ type IdleConfig struct {
 	Clock xtime.Clock
 }
 
-// ResumeWhenIdle starts an update that waits each time the Core is idle for IdleTime.
-// It returns when ctx is done.
-func ResumeWhenIdle(ctx context.Context, cfg IdleConfig) {
-	wait := idleInterval
+// Watch starts an update that waits each time the Core is idle for 30 seconds. It
+// returns when ctx is done.
+func Watch(ctx context.Context, cfg Config) {
+	wait := interval
 	for {
 		due := make(chan struct{})
 		timer := cfg.Clock.RunAt(cfg.Clock.Now().Add(wait), func() { close(due) })
@@ -56,8 +57,8 @@ func ResumeWhenIdle(ctx context.Context, cfg IdleConfig) {
 			return
 		case <-due:
 		}
-		wait = idleInterval
-		if cfg.Idle() < IdleTime {
+		wait = interval
+		if cfg.Idle() < idleTime {
 			continue
 		}
 		update, err := installation.ReadUpdate(cfg.StateDir)

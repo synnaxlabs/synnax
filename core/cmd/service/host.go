@@ -152,7 +152,7 @@ func launchConfig() launch.Config {
 	return launch.Config{
 		Dir:   StateDir(),
 		Gate:  core(),
-		Start: Start,
+		Start: start,
 		Look:  core().Look(),
 	}
 }

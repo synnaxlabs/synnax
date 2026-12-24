@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package session_test
+package idle_test
 
 import (
 	"context"
@@ -17,33 +17,36 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var _ = Describe("ResumeWhenIdle", func() {
+// idleTime is how long the Core must record nothing.
+const idleTime = 30 * time.Second
+
+var _ = Describe("Watch", func() {
 	var (
 		dir     string
 		clock   *timetestutil.Clock
-		idle    time.Duration
+		idleFor time.Duration
 		resumes int
 		failure error
 	)
 	BeforeEach(func(ctx SpecContext) {
 		dir = filepath.Join(GinkgoT().TempDir(), "state")
 		clock = timetestutil.NewClock(time.Unix(1766500000, 0))
-		idle, resumes, failure = session.IdleTime, 0, nil
+		idleFor, resumes, failure = idleTime, 0, nil
 		watchCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 		done := make(chan struct{})
 		// The watch reads the variables only between an Advance of the clock and its
 		// next timer, so look needs no lock.
 		go func() {
 			defer close(done)
-			session.ResumeWhenIdle(watchCtx, session.IdleConfig{
+			idle.Watch(watchCtx, idle.Config{
 				StateDir: dir,
-				Idle:     func() time.Duration { return idle },
+				Idle:     func() time.Duration { return idleFor },
 				Resume:   func(context.Context) error { resumes++; return failure },
 				Clock:    clock,
 			})
@@ -88,10 +91,10 @@ var _ = Describe("ResumeWhenIdle", func() {
 
 	It("Should wait until the Core is idle for long enough", func() {
 		write(installation.UpdatePhaseWaiting)
-		idle = session.IdleTime - 1
+		idleFor = idleTime - 1
 		Expect(look()).To(Equal(5 * time.Second))
 		Expect(resumes).To(BeZero())
-		idle++
+		idleFor++
 		look()
 		Expect(resumes).To(Equal(1))
 	})

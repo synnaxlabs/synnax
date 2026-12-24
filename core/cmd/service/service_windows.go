@@ -347,8 +347,8 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves.
-func Start() error { return core().Start() }
+// start starts the Core service. It returns at the launch, before the Core serves.
+func start() error { return core().Start() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running.

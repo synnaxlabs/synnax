@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -44,7 +45,7 @@ type Config struct {
 	// GoBack returns how this computer can undo the last update of the data in a
 	// folder, or nil when it cannot. Its error is a warning in the log.
 	GoBack func(ctx context.Context, data string) (*installation.GoBack, error)
-	// Resume starts the update that waits, as IdleConfig.Resume does.
+	// Resume starts the update that waits, as idle.Config.Resume does.
 	Resume func(context.Context) error
 }
 
@@ -190,8 +191,8 @@ func run(
 	}
 }
 
-// resumeWhenIdle calls ResumeWhenIdle in the background. The caller must call the
-// result to end it.
+// resumeWhenIdle calls idle.Watch in the background. The caller must call the result to
+// end it.
 func resumeWhenIdle(
 	ctx context.Context,
 	cfg Config,
@@ -202,7 +203,7 @@ func resumeWhenIdle(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ResumeWhenIdle(ctx, IdleConfig{
+		idle.Watch(ctx, idle.Config{
 			Instrumentation: ins,
 			StateDir:        cfg.StateDir,
 			Idle:            reporter.Idle,

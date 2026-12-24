@@ -181,9 +181,9 @@ func uninstall(ctx context.Context, _ io.Writer) error {
 	return errors.Combine(tool().Remove(ctx), err)
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves. For
+// start starts the Core service. It returns at the launch, before the Core serves. For
 // a user other than root, the control job of the service does it.
-func Start() error {
+func start() error {
 	if os.Geteuid() != 0 {
 		return core().RequestStart()
 	}
