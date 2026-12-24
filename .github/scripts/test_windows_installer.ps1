@@ -278,7 +278,7 @@ Test-Check "An install brings WebView2 to a computer that has none" {
     Assert (-not (Get-WebView2)) "this check could not remove WebView2 $version"
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
-    Assert (Get-WebView2) "the installer did not install WebView2"
+    Assert ($null -ne (Get-WebView2)) "the installer did not install WebView2"
 }
 
 Test-Check "A silent install of the same version keeps the Core running" {
@@ -473,18 +473,23 @@ Test-Check "An update from the last stable release that fails puts that Core bac
     Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
     $cluster = (Wait-Core $stableVersion).cluster_key
 
-    # Another program takes the port between the two Cores, until the update fails.
-    $taker = Start-Job -ArgumentList $port, "$data\UPDATE_FAILED" {
-        param($port, $failed)
-        $listener = [Net.Sockets.TcpListener]::Create($port)
-        $listener.ExclusiveAddressUse = $true
-        while ($true) {
-            try { $listener.Start(); break } catch { Start-Sleep -Milliseconds 20 }
-        }
+    # The new Core reads this file after it starts the update of the data and before it
+    # commits it. The lock ends when the update fails, so the old Core can read it.
+    $holder = Start-Job -ArgumentList "$data\secrets.key", "$data\UPDATE_FAILED" {
+        param($key, $failed)
+        $file = [IO.File]::Open($key, "Open", "Read", "None")
+        "locked"
         while (-not (Test-Path $failed)) { Start-Sleep -Milliseconds 50 }
-        $listener.Stop()
+        $file.Close()
     }
-    try { $code = Install-Core $New } finally { $taker | Remove-Job -Force }
+    try {
+        while (-not (Receive-Job $holder)) {
+            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
+            Start-Sleep -Milliseconds 50
+        }
+        $code = Install-Core $New
+    } finally { $holder | Remove-Job -Force }
+    Assert (Test-Path "$data\UPDATE_FAILED") "the update of the data did not fail"
     Assert ($code -ne 0) "an update that failed exited with 0"
     Assert ((Wait-Core $stableVersion).cluster_key -eq $cluster) `
         "Core $stableVersion does not open its data again"
