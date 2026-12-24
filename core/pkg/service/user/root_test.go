@@ -321,11 +321,11 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		ctx SpecContext,
 	) {
 		before := createUser(ctx, "Delta", false)
-		after := provision(ctx, "delta", "synnax-password")
+		after := provision(ctx, "delta", "first-password-1")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
-		MustSucceed(logIn(ctx, "delta", "synnax-password"))
+		MustSucceed(logIn(ctx, "delta", "first-password-1"))
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "synnax-password")
