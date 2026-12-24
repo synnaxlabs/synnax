@@ -647,7 +647,7 @@ var _ = Describe(
 				"testdata", "released", "v0.62.1", "log_index_log.json",
 			))), &body)).To(Succeed())
 			value := body["channels"].([]any)[0].(map[string]any)
-			value["channel"] = gone
+			value["channel"] = uint32(gone)
 			body["channels"] = []any{value}
 			var env imex.Envelope
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &env)).To(Succeed())
