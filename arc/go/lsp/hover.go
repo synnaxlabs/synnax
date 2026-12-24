@@ -104,12 +104,7 @@ func (s *Server) Hover(
 	if operator != "" {
 		contents := s.getOperatorHoverContents(operator)
 		if contents != "" {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: contents,
-				},
-			}, nil
+			return markdownHover(contents), nil
 		}
 	}
 
@@ -117,12 +112,7 @@ func (s *Server) Hover(
 		if param == nil {
 			return nil, nil
 		}
-		return &protocol.Hover{
-			Contents: &protocol.MarkupContent{
-				Kind:  protocol.MarkupKindMarkdown,
-				Value: s.symbolHover(param, ""),
-			},
-		}, nil
+		return markdownHover(s.symbolHover(param, "")), nil
 	}
 
 	word := d.getWordAtPosition(params.Position)
@@ -135,9 +125,34 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
+	contents := s.wordHover(ctx, d, params.Position, displayContent, word)
+	if contents == "" {
+		return nil, nil
+	}
+	return markdownHover(contents), nil
+}
+
+// markdownHover returns the hover that shows contents, which is Markdown.
+func markdownHover(contents string) *protocol.Hover {
+	return &protocol.Hover{
+		Contents: &protocol.MarkupContent{
+			Kind:  protocol.MarkupKindMarkdown,
+			Value: contents,
+		},
+	}
+}
+
+// wordHover returns the hover contents of word, the word at position of d in content,
+// or "" when it names nothing known.
+func (s *Server) wordHover(
+	ctx context.Context,
+	d *document,
+	position protocol.Position,
+	content, word string,
+) string {
 	qualifiedWord := lsp.GetQualifiedPrefixWordAtPosition(
-		displayContent,
-		params.Position,
+		content,
+		position,
 		d.wordChars,
 	)
 	var contents string
@@ -150,25 +165,15 @@ func (s *Server) Hover(
 	if contents == "" {
 		var scopeAtCursor *symbol.Symbol
 		if d.IR.Symbols != nil {
-			scopeAtCursor = d.findScopeAtPosition(params.Position)
+			scopeAtCursor = d.findScopeAtPosition(position)
 		} else {
 			scopeAtCursor = s.cfg.NewRoot()
 		}
 		contents = s.getUserSymbolHover(
-			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(position),
 		)
 	}
-
-	if contents == "" {
-		return nil, nil
-	}
-
-	return &protocol.Hover{
-		Contents: &protocol.MarkupContent{
-			Kind:  protocol.MarkupKindMarkdown,
-			Value: contents,
-		},
-	}, nil
+	return contents
 }
 
 var operators = []string{
