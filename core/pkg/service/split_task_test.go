@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
@@ -44,7 +43,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap/zapcore"
 )
 
 // timedReadConfig returns the v0.62 HTTP read config of two endpoints. The first has
@@ -385,19 +383,16 @@ var _ = Describe("Split of a task with two times", func() {
 		return env
 	}
 
-	DescribeTable("Should import a task and log its warning for a person who may "+
-		"create no status",
+	DescribeTable("Should store the warning of a task that a person imports",
 		func(
 			ctx SpecContext,
 			file func(context.Context, *service.Layer) imex.Envelope,
 			typ, name, message string,
 		) {
-			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
-			layer := MustOpenContext(svclayer.Open(
-				ctx, node, service.LayerConfig{Instrumentation: ins},
-			))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			records := []resource.ID{
 				{Type: resource.TypeTask},
+				{Type: resource.TypeStatus},
 				{Type: resource.TypeICD},
 				{Type: resource.TypeEnumeration},
 			}
@@ -411,10 +406,8 @@ var _ = Describe("Split of a task with two times", func() {
 				},
 			)
 			Expect(retrieveTasks(ctx, node, layer, typ)).To(HaveKey(name))
-			Expect(retrieveWarnings(ctx, node, layer, message)).To(BeEmpty())
-			Expect(logs.FilterMessage(message).All()).To(HaveExactElements(
-				HaveField("ContextMap()", HaveKeyWithValue("name", name)),
-			))
+			Expect(retrieveWarnings(ctx, node, layer, message)).
+				To(HaveExactElements(HaveField("Name", name)))
 		},
 		Entry("over HTTP", func(context.Context, *service.Layer) imex.Envelope {
 			return weatherFile()
