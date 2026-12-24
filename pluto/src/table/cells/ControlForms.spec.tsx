@@ -9,7 +9,7 @@
 
 import { type channel, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,6 +21,8 @@ import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 type Variant = "button" | "switch" | "setpoint" | "select";
 
 const VARIANTS: Variant[] = ["button", "switch", "setpoint", "select"];
+
+const path = deep.path<table.ButtonCellConfig>();
 
 const client = createTestClient();
 
@@ -93,7 +95,7 @@ describe("control cell forms", () => {
         commandChannel: ch.key,
       });
       fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
-      await waitFor(() => expect(value("commandChannel")).toBe(0));
+      await waitFor(() => expect(value(path.commandChannel)).toBe(0));
     },
   );
 });

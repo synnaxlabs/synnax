@@ -213,7 +213,7 @@ describe("table/Toolbar", () => {
           lastSelected: "r0-wide",
         }),
     });
-    await screen.findByText("Selection");
+    await screen.findByText("Colors");
     fireEvent.click(screen.getByLabelText("Change cell type"));
     fireEvent.click(await screen.findByText("Setpoint"));
     const { minWidth } = Table.Cell.REGISTRY.setpoint;

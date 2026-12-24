@@ -53,7 +53,7 @@ export const createControl = (): TestControl => {
   const returns: channel.Key[][] = [];
   let held: Held[] = [];
   let publish = (): void => {};
-  let controller: Partial<z.input<typeof control.controllerStateZ>> = {};
+  let controller: Partial<z.infer<typeof control.controllerStateZ>> = {};
   let publishController = (): void => {};
 
   class Controller

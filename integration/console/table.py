@@ -54,6 +54,43 @@ class Table(ConsolePage):
         self.layout.click_btn("Channel")
         self.layout.select_from_dropdown(channel_name)
 
+    def set_cell_control(
+        self, variant: str, *, command: str, state: str, row: int = 0, col: int = 0
+    ) -> None:
+        """Set a cell to a control that commands one channel and shows another.
+
+        :param variant: The type of the control, such as "Switch"
+        :param command: Name of the channel that the control writes
+        :param state: Name of the channel that reports the state
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        """
+        self._select_cell(row, col)
+        self.set_toolbar_variant(variant)
+        self.page.get_by_role("tab", name="Control", exact=True).click()
+        for section, name in (("Command", command), ("State", state)):
+            button = self.layout.form_section(section).locator("button").first
+            button.click()
+            self.layout.select_from_dropdown(name)
+            expect(button).to_contain_text(name)
+
+    def get_cell_switch(self, *, row: int = 0, col: int = 0) -> Locator:
+        """Get the switch of a switch cell."""
+        return self._get_cell(row, col).get_by_role("checkbox")
+
+    def choose_command(self, name: str) -> None:
+        """Pick a command from the menu that a switch with no known state opens."""
+        commands = self.page.get_by_role("dialog", name="Commands")
+        commands.get_by_role("menuitem", name=name, exact=True).click()
+
+    def get_own_control_icon(self, *, row: int = 0, col: int = 0) -> Locator:
+        """Get the icon of a cell that this Console has control of. A click returns
+        control.
+        """
+        return self._get_cell(row, col).get_by_role(
+            "button", name=re.compile("^You have control")
+        )
+
     def get_cell_channel(self, row: int = 0, col: int = 0) -> str:
         """Get the channel name displayed in a cell.
 
