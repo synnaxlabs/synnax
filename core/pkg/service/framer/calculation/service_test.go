@@ -2635,8 +2635,8 @@ var _ = Describe("Calculation", Ordered, func() {
 							db *gorp.DB,
 							cfgs ...compiler.Config,
 						) (compiler.Module, error) {
-							switch cfgs[0].Channel.Key() {
-							case dependent.Key():
+							key := cfgs[0].Channel.Key()
+							if key == dependent.Key() {
 								calcs, err := calcSvc.Outputs(
 									compileCtx,
 									db,
@@ -2654,12 +2654,12 @@ var _ = Describe("Calculation", Ordered, func() {
 										"compile failed",
 									)
 								}
-							case output.Key():
-								if cfgs[0].Calculation.Expression == tripled {
-									select {
-									case recreated <- struct{}{}:
-									default:
-									}
+							}
+							if key == output.Key() &&
+								cfgs[0].Calculation.Expression == tripled {
+								select {
+								case recreated <- struct{}{}:
+								default:
 								}
 							}
 							return compiler.Compile(compileCtx, db, cfgs...)

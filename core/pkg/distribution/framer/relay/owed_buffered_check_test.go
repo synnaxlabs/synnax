@@ -94,7 +94,8 @@ var _ = Describe("Check: the owed stamps of buffered frames", func() {
 				for i := range uint32(s.Len()) {
 					if key == owedData {
 						samples = append(samples, s.Alignment.AddSamples(i))
-					} else if key == owedClock {
+					}
+					if key == owedClock {
 						stamps = append(stamps, s.Alignment.AddSamples(i))
 					}
 				}
