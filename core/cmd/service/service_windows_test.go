@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
@@ -234,7 +235,9 @@ var _ = Describe("WriteConfig", func() {
 })
 
 var _ = Describe("The answer flag", func() {
-	const id = "00112233445566778899aabbccddeeff"
+	// The processes of the suite share the names of pipes, so each spec has its own ID.
+	var id string
+	BeforeEach(func() { id = strings.ReplaceAll(uuid.NewString(), "-", "") })
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
