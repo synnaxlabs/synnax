@@ -13,8 +13,10 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -318,12 +320,12 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
     );
 }
 
-std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
+std::vector<std::vector<ChannelTime>> Drainer::times_of(
     const Header &header,
     const std::vector<x::telem::Frame> &frames,
     const std::size_t from,
     const std::size_t to
-) const {
+) {
     // The Core has no data on the channels that prune removed from header.
     const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
     std::vector<std::vector<ChannelTime>> times;
@@ -334,7 +336,14 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
             return !kept.contains(t.channel);
         });
     }
-    return held_frames(
+    return times;
+}
+
+std::pair<HeldTimes, x::errors::Error> Drainer::held_times(
+    const Header &header,
+    const std::vector<std::vector<ChannelTime>> &times
+) const {
+    return HeldTimes::read(
         times,
         [this, types = types_of(header)](
             const std::uint32_t channel,
@@ -347,6 +356,41 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
                 bounds,
                 this->canceler
             );
+        }
+    );
+}
+
+std::pair<std::set<std::size_t>, x::errors::Error> Drainer::flush_missing(
+    const Header &header,
+    const Reader &reader,
+    std::vector<x::telem::Frame> &frames,
+    std::vector<std::uint64_t> &removed,
+    const std::size_t from,
+    const std::size_t to,
+    const HeldTimes &held
+) const {
+    for (std::size_t i = from; i < to; i++)
+        removed[i] += keep_channels(header, reader, frames[i]);
+    return write_missing(
+        held.missing(frames, from, to),
+        [&](const MissingRun &run, const std::span<MissingRun::Part> parts)
+            -> std::pair<bool, x::errors::Error> {
+            auto part = subset(header, [&run](const std::uint32_t key) {
+                return !run.writes(key);
+            });
+            auto [writer, err] = this->open(part, parts.front().start);
+            if (!err) {
+                const auto map = group_map(reader.header, part);
+                for (auto &[frame, start, samples]: parts) {
+                    removed[frame] += keep_channels(part, reader, samples);
+                    err = writer.write(remap(samples, map));
+                    if (err) break;
+                }
+                if (!err) err = writer.commit().second;
+                if (const auto close_err = writer.close(); !err) err = close_err;
+            }
+            if (err && retries(err)) return {false, err};
+            return {!err, x::errors::NIL};
         }
     );
 }
@@ -376,8 +420,7 @@ x::errors::Error Drainer::flush_each(
     Reader &reader,
     std::vector<std::uint64_t> &removed,
     const std::size_t from,
-    const std::size_t to,
-    const std::vector<bool> *stored
+    const std::size_t to
 ) {
     for (std::size_t i = from; i < to; i++) {
         auto &fr = frames[i];
@@ -409,21 +452,25 @@ x::errors::Error Drainer::flush_each(
             this->count(&Losses::frames, 1);
         else if (err) {
             if (retries(err)) return err;
-            // A live writer sent the frame before a Core error, so the Core holds it.
-            delivered = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
-            if (!delivered && err.matches(x::errors::OVERLAP)) {
-                if (stored != nullptr)
-                    delivered = stored->at(i);
-                else {
-                    const auto [held, read_err] = this->stored_frames(
+            if (err.matches(x::errors::OVERLAP)) {
+                const auto times = times_of(header, frames, i, i + 1);
+                auto [held, held_err] = this->held_times(header, times);
+                std::set<std::size_t> lost{i};
+                // A frame with no time gives no samples to send again.
+                if (!held_err && !times.front().empty())
+                    std::tie(lost, held_err) = this->flush_missing(
                         header,
+                        reader,
                         frames,
+                        removed,
                         i,
-                        i + 1
+                        i + 1,
+                        held
                     );
-                    if (read_err && retries(read_err)) return read_err;
-                    delivered = !read_err && held.front();
-                }
+                if (held_err && retries(held_err)) return held_err;
+                // A live writer sent the frame before a Core error, so the Core holds
+                // what it refuses.
+                delivered = lost.empty() || reader.sent(ends[i]);
             }
             if (!delivered) {
                 LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
@@ -461,38 +508,53 @@ x::errors::Error Drainer::flush_refused(
                 reader,
                 removed,
                 0,
-                size,
-                nullptr
+                size
             ))
             return each_err;
         frames.clear();
         return x::errors::NIL;
     };
     if (!err.matches(x::errors::OVERLAP)) return each();
-    auto read = this->stored_frames(header, frames, 0, size);
-    if (read.second) {
-        if (retries(read.second)) return read.second;
-        return each();
-    }
-    const auto stored = std::move(read.first);
-    const auto skipped = [&](const std::size_t i) {
-        return frames[i].empty() || stored[i];
+    const auto times = times_of(header, frames, 0, size);
+    const auto [held, held_err] = this->held_times(header, times);
+    // The frames that the Core refuses again are read again, one at a time.
+    if (held_err) return each();
+    std::vector<HeldPart> parts;
+    parts.reserve(size);
+    for (const auto &at: times)
+        parts.push_back(held.part(at));
+    const auto in_part = [&](const std::size_t i) {
+        return frames[i].empty() || parts[i] != HeldPart::NONE;
     };
     for (std::size_t i = 0; i < size;) {
         std::size_t j = i;
-        if (skipped(i)) {
-            // The Core stores these frames, so they need no writer.
-            std::uint64_t done = 0;
-            for (; j < size && skipped(j); j++) {
-                removed[j] += keep_channels(header, reader, frames[j]);
-                done += removed[j];
-            }
+        if (in_part(i)) {
+            while (j < size && in_part(j))
+                j++;
+            const auto [lost, missing_err] = this->flush_missing(
+                header,
+                reader,
+                frames,
+                removed,
+                i,
+                j,
+                held
+            );
+            if (missing_err) return missing_err;
             if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
+            std::uint64_t done = 0;
+            for (std::size_t k = i; k < j; k++)
+                if (!lost.contains(k)) done += removed[k];
             this->count(&Losses::deleted_samples, done);
+            if (!lost.empty()) {
+                LOG(WARNING) << "[spool.drainer] the Core refused samples of "
+                             << lost.size() << " frames of " << header.subject.name;
+                this->count(&Losses::frames, lost.size());
+            }
             i = j;
             continue;
         }
-        while (j < size && !stored[j])
+        while (j < size && parts[j] == HeldPart::NONE)
             j++;
         const auto start = first_timestamp(frames[i]);
         x::errors::Error write_err;
@@ -533,8 +595,7 @@ x::errors::Error Drainer::flush_refused(
                     reader,
                     removed,
                     i,
-                    j,
-                    &stored
+                    j
                 ))
                 return each_err;
         }
@@ -576,8 +637,7 @@ x::errors::Error Drainer::flush(
                     reader,
                     removed,
                     0,
-                    size,
-                    nullptr
+                    size
                 ))
                 return each_err;
             frames.clear();
