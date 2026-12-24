@@ -285,6 +285,27 @@ var pumps = []string{
 	"turbo_compressor",
 }
 
+// machines holds the names of the symbols, other than the pumps, with the states of a
+// pump and no rate.
+var machines = []string{
+	"agitator", "cross_beam_agitator",
+	"flat_blade_agitator", "helical_agitator", "paddle_agitator",
+	"propeller_agitator", "rotary_mixer", "anchor_agitator",
+	"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",
+	"turbopump", "axial_fan",
+	"electric_machine", "dynamometer", "chiller", "temperature_bath",
+	"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
+	"cold_head", "heat_exchanger_air_cooled",
+}
+
+// switched holds the names of the symbols with the states of a switch and commands.
+var switched = []string{
+	"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
+	"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
+	"temperature_stage", "heat_switch", "dilution_unit", "contactor",
+	"circuit_breaker", "circuit_breaker_drawout", "iso_thruster",
+}
+
 // Builtins returns the symbols that the Core ships, by name, with their states and
 // commands. Pluto holds their drawings.
 func Builtins() []Builtin {
@@ -318,22 +339,8 @@ func Builtins() []Builtin {
 		{normallyOpenValve, []string{
 			"normally_open_solenoid_valve", "iso_normally_open_solenoid_valve",
 		}},
-		{pump, append([]string{
-			"agitator", "cross_beam_agitator",
-			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
-			"propeller_agitator", "rotary_mixer", "anchor_agitator",
-			"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",
-			"turbopump", "axial_fan",
-			"electric_machine", "dynamometer", "chiller", "temperature_bath",
-			"environmental_chamber", "cryopump", "ion_pump", "leak_detector",
-			"cold_head", "heat_exchanger_air_cooled",
-		}, isoMachines...)},
-		{switches, []string{
-			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
-			"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
-			"temperature_stage", "heat_switch", "dilution_unit", "contactor",
-			"circuit_breaker", "circuit_breaker_drawout", "iso_thruster",
-		}},
+		{pump, slices.Concat(machines, isoMachines)},
+		{switches, switched},
 	} {
 		for _, name := range group.names {
 			out = append(out, toggle(name, group.family))

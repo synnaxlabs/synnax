@@ -150,21 +150,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_write",
-			Migrations: []gorp.Migration{
-				v3.WriteMigration,
-				gorp.DanglingMigration(danglingServers),
-			},
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.WriteConfigLadder,
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
-		},
+		ctx, writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -186,6 +172,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// writeServiceConfig returns the config of the store of write tasks.
+func writeServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		References:      writeConfigReferences(),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "opc_write",
+		Migrations: []gorp.Migration{
+			v3.WriteMigration,
+			gorp.DanglingMigration(danglingServers),
+		},
+		LegacyVersion: legacy.LastVersion,
+		Ladder:        versions.WriteConfigLadder,
+		SetEntryKey:   (*WriteConfig).SetKey,
+		PatchEntry:    (*WriteConfig).Patch,
+		HashEntry:     (*WriteConfig).HashContent,
+	}
 }
 
 // readServiceConfig returns the config of the store of read tasks.
