@@ -531,20 +531,11 @@ class TestSessions:
         assert not proxied_client.connectivity._thread.is_alive()
 
     def test_close_when_logout_times_out(
-        self, login_info: tuple[str, int, str, str], proxy: Proxy
+        self, proxied_client: sy.Synnax, proxy: Proxy
     ) -> None:
         """Should close without error when logout gets no response in time."""
-        _, _, username, password = login_info
-        client = sy.Synnax(
-            host=proxy.host,
-            port=proxy.port,
-            username=username,
-            password=password,
-            read_timeout=0.5,
-            insecure=True,
-        )
         assert proxy.blackhole() > 0
-        client.close()
+        proxied_client.close()
 
 
 @pytest.mark.auth
