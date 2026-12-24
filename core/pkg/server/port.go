@@ -61,6 +61,9 @@ func listen(
 	bind func(ctx context.Context, network, address string) (net.Listener, error),
 	l Listener,
 ) (net.Listener, error) {
+	if err := l.checkIPv6Loopback(ctx, bind); err != nil {
+		return nil, err
+	}
 	answered, dialErr := l.answered(ctx)
 	lis, err := bind(ctx, "tcp", l.bindAddress())
 	if err == nil {
@@ -71,15 +74,44 @@ func listen(
 	} else if !isPortInUse(err) {
 		return nil, errors.Combine(err, dialErr)
 	}
-	program, found, holderErr := portHolder(*l.Address.Port)
-	if !found && canBeReserved(err) {
-		return nil, errors.Combine(err, holderErr)
+	return nil, l.portInUse(errors.Combine(err, dialErr))
+}
+
+// portInUse returns the *PortInUseError of a port that l cannot use because of cause.
+// It returns cause when the system keeps the port for itself, so no program holds it.
+func (l Listener) portInUse(cause error) error {
+	program, found, err := portHolder(*l.Address.Port)
+	if !found && canBeReserved(cause) {
+		return errors.Combine(cause, err)
 	}
-	return nil, &PortInUseError{
+	return &PortInUseError{
 		Port:    *l.Address.Port,
 		Program: program,
-		cause:   errors.Combine(errors.Combine(err, dialErr), holderErr),
+		cause:   errors.Combine(cause, err),
 	}
+}
+
+// checkIPv6Loopback returns a *PortInUseError when another program holds the port of l
+// on the IPv6 loopback interface, and l binds that interface too. It ignores any other
+// failure, because l then serves IPv4 only.
+//
+// Call it before the Core binds the port, or the program that it finds is the Core.
+func (l Listener) checkIPv6Loopback(
+	ctx context.Context,
+	bind func(ctx context.Context, network, address string) (net.Listener, error),
+) error {
+	if !l.bindsIPv6Loopback() || *l.Address.Port == 0 {
+		return nil
+	}
+	lis, err := bind(ctx, "tcp", ipv6LoopbackAddress(int(*l.Address.Port)))
+	if err == nil {
+		return lis.Close()
+	}
+	var inUse *PortInUseError
+	if isPortInUse(err) && errors.As(l.portInUse(err), &inUse) {
+		return inUse
+	}
+	return nil
 }
 
 func isLoopbackHost(host string) bool {
