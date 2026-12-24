@@ -180,6 +180,9 @@ type CreateRequest struct {
 	// Channels is a template for the Channels to create.
 	Channels             []Channel `json:"channels"`
 	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
+	// refused is the validation error for the first channel whose body was an index or
+	// named one. A decode sets it, and Create returns it.
+	refused error
 }
 
 // CreateResponse is the response returned after a set of channels have
@@ -233,6 +236,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
+	if req.refused != nil {
+		return CreateResponse{}, req.refused
+	}
 	stored, err := s.translateBackward(req.Channels)
 	if err != nil {
 		return CreateResponse{}, err
