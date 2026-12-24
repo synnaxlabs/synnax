@@ -12,6 +12,7 @@
 package service_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/testutil"
@@ -27,6 +29,30 @@ import (
 )
 
 const adminsSID = "S-1-5-32-544"
+
+var _ = Describe("The status command", func() {
+	It("Should go on when it cannot read the state of the Core", func() {
+		GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+		dir := installation.StateDir()
+		testutil.MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+			Dir:     dir,
+			Version: "0.64.0",
+		})).Close(nil)
+		Expect(os.WriteFile(
+			filepath.Join(dir, "core.json"),
+			[]byte(`{"phase": "paused"}`),
+			0o600,
+		)).To(Succeed())
+		Expect(installation.ReadState(dir)).Error().
+			To(MatchError(ContainSubstring("invalid phase")))
+		cmd := service.NewCmd()
+		out := new(bytes.Buffer)
+		cmd.SetOut(out)
+		cmd.SetArgs([]string{"status"})
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(out.String()).To(ContainSubstring("Configuration:\n"))
+	})
+})
 
 var _ = Describe("WriteConfig", func() {
 	var (

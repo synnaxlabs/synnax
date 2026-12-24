@@ -257,11 +257,11 @@ func (h Host) running() (bool, error) {
 	if loaded, err := h.loaded(coreLabel); err != nil || loaded {
 		return loaded, err
 	}
-	state, err := installation.ReadState(h.StateDir())
-	if err != nil || state == nil {
-		return false, err
+	if state, err := installation.ReadState(h.StateDir()); err == nil && state != nil {
+		return state.Live()
 	}
-	return state.Live()
+	// launchd has no job, and no state names a process that still exits.
+	return false, nil
 }
 
 // Look returns a function for launch.Config.Look. It reads the progress from the state

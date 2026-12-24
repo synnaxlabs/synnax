@@ -13,6 +13,9 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -150,6 +153,47 @@ var _ = Describe("Launch", func() {
 		cfg.Quiet = 10 * time.Millisecond
 		Expect(launch.Launch(ctx, out, cfg)).
 			To(MatchError(ContainSubstring("shows no progress for 10ms")))
+	})
+
+	Describe("A state that this version cannot read", func() {
+		BeforeEach(func() {
+			open().Close(nil)
+			path := filepath.Join(dir, "core.json")
+			state := string(MustSucceed(os.ReadFile(filepath.Clean(path))))
+			state = strings.Replace(state, `"stopped"`, `"paused"`, 1)
+			Expect(os.WriteFile(path, []byte(state), 0o644)).To(Succeed())
+		})
+
+		It("Should not stop the start", func(ctx SpecContext) {
+			seen := false
+			cfg.Look = func(state *installation.State) (launch.Progress, error) {
+				if state == nil && !seen {
+					seen = true
+					open().Running([]installation.Address{})
+				}
+				return look(state)
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+			Expect(seen).To(BeTrue())
+		})
+
+		It("Should be in the error of a start with no progress", func(ctx SpecContext) {
+			cfg.Quiet = 10 * time.Millisecond
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the start of the Core shows no progress for 10ms. Run "),
+				ContainSubstring("failed to read core.json"),
+			)))
+		})
+
+		It("Should be in the error of a Core that stopped", func(ctx SpecContext) {
+			cfg.Look = func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressStopped, nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the Core stopped before it was ready. Run "),
+				ContainSubstring("failed to read core.json"),
+			)))
+		})
 	})
 
 	It("Should wait for a start that goes on", func(ctx SpecContext) {

@@ -224,6 +224,20 @@ var _ = Describe("Host", func() {
 			Expect(host.Stop()).To(MatchError("the Core did not stop within 5ms"))
 		})
 
+		It("Should stop a Core whose state this version cannot read", func() {
+			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Start()).To(Succeed())
+			Expect(os.Mkdir(host.StateDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(host.StateDir(), "core.json"),
+				[]byte(`{"phase": "paused"}`),
+				0o644,
+			)).To(Succeed())
+			Expect(installation.ReadState(host.StateDir())).Error().
+				To(MatchError(ContainSubstring("invalid phase")))
+			Expect(host.Stop()).To(Succeed())
+		})
+
 		It("Should return the text of an error from launchctl", func() {
 			Expect(host.Install(core)).To(Succeed())
 			Expect(host.TurnOff()).To(Succeed())

@@ -93,6 +93,20 @@ var _ = Describe("FormatStatus", func() {
 		))
 	})
 
+	It("Should say that it cannot read the state, and show the rest", func() {
+		Expect(format(service.StatusInfo{
+			Installed:  true,
+			State:      "Running",
+			ProcessID:  42,
+			CoreError:  errors.New("failed to read core.json: phase: invalid phase"),
+			ConfigPath: "config.yaml",
+		})).To(And(
+			ContainSubstring("Status:  Running (PID: 42)\n"),
+			ContainSubstring("Details: Not available: failed to read core.json: "),
+			ContainSubstring("Config file:  config.yaml\n"),
+		))
+	})
+
 	It("Should say when nothing records", func() {
 		Expect(format(service.StatusInfo{
 			Installed: true,
