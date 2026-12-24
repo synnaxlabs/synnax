@@ -85,11 +85,11 @@ class Registry:
             self._channels
         ) as streamer:
             async for frame in streamer:
-                updated = state.update(frame)
+                state.update(frame)
                 latest = Latest(state)
                 for h in self._handlers:
                     if (
-                        not h.channels.isdisjoint(updated)
+                        any(key in frame and len(frame[key]) > 0 for key in h.channels)
                         and h.channels.issubset(state.value)
                         and h.filter(latest)
                     ):

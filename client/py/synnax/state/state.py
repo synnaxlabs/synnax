@@ -41,18 +41,10 @@ class State:
         self._retriever = retriever
         self.value = {}
 
-    def update(self, frame: Frame) -> set[channel.Key]:
-        """Keeps the series of each channel in frame that holds samples.
-
-        :returns: The keys of the channels that the state updated.
-        """
-        updated: set[channel.Key] = set()
+    def update(self, frame: Frame) -> None:
         for ch in frame.channels:
             if len(series := frame[ch]) > 0:
-                key = self._key(ch) if isinstance(ch, str) else ch
-                self.value[key] = series
-                updated.add(key)
-        return updated
+                self.value[self._key(ch) if isinstance(ch, str) else ch] = series
 
     def __getitem__(self, ch: channel.Key | str) -> MultiSeries:
         return self.value[self._key(ch) if isinstance(ch, str) else ch]
