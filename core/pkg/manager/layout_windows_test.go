@@ -22,6 +22,7 @@ var _ = DescribeTable("InVersion",
 		Expect(manager.InVersion(version)).To(Equal(has))
 	},
 	Entry("the last version without the tool", "0.62.1", false),
+	Entry("a candidate of the first version with the tool", "0.63.0-rc.1", true),
 	Entry("the first version with the tool", "0.63.0", true),
 	Entry("a later version", "0.63.1", true),
 	Entry("a development build", "0.0.0-dev", true),
