@@ -786,6 +786,21 @@ func (r *beginDeleteRequest) run(s *State) {
 		r.d.done <- errMissing
 		return
 	}
+	r.claim(s, entries, clocks, pres, users, ends, free)
+	r.d.done <- nil
+}
+
+// claim claims the keys of the delete in entries and the stamps of clocks that it
+// frees, puts back the preloads pres and the records of users, and sets the ends and
+// claims of the delete.
+func (r *beginDeleteRequest) claim(
+	s *State,
+	entries, clocks []*keyEntry,
+	pres []*Preload,
+	users map[uint32][]Segment,
+	ends []Ends,
+	free []Free,
+) {
 	for i, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if pres[i] != nil {
@@ -813,7 +828,6 @@ func (r *beginDeleteRequest) run(s *State) {
 		})
 	}
 	r.d.Ends, r.d.Free, r.d.claimed = ends, free, entries
-	r.d.done <- nil
 }
 
 // refuse answers the begin and returns true when the claim of another writer or delete,
