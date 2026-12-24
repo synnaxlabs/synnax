@@ -10,7 +10,11 @@
 package device
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/v2"
+	"fmt"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -21,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -34,9 +39,50 @@ var typedKeyNamespace = uuid.MustParse("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
 // the same typed key in every integration.
 func TypedKey(key Key) uuid.UUID { return xuuid.NewV5(typedKeyNamespace, key) }
 
+// Decode decodes the properties of d into p. It returns an error that wraps
+// validate.ErrValidation when they do not decode. The error holds no value of them, as
+// one can be a password.
+func Decode[P any](d Device, p *P) error {
+	b, err := json.Marshal(d.Properties)
+	if err == nil {
+		err = json.Unmarshal(b, p)
+	}
+	if err != nil {
+		return validate.Errorf("properties do not decode")
+	}
+	return nil
+}
+
+// Report writes a warning status with the name of d. The status has no owner, so it
+// stays when d leaves the legacy table. A caller must not put a property of d that can
+// be a password into message or description.
+func Report(
+	ctx context.Context,
+	tx gorp.Tx,
+	statuses *status.Service,
+	d Device,
+	message, description string,
+) error {
+	return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+		Name:        cmp.Or(d.Name, d.Key),
+		Variant:     status.VariantWarning,
+		Message:     message,
+		Description: description,
+		Time:        telem.Now(),
+	})
+}
+
 // Drop logs a warning with reason that d cannot move to its typed table and is
-// dropped. It leaves d in place.
-func Drop(ins alamos.Instrumentation, d Device, reason string) {
+// dropped, and reports it. It leaves d in place. The report has the limit that Report
+// sets on its texts.
+func Drop(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	statuses *status.Service,
+	d Device,
+	reason string,
+) error {
 	ins.L.Warn(
 		"dropped a legacy device that cannot move to its typed table",
 		zap.String("key", d.Key),
@@ -44,6 +90,12 @@ func Drop(ins alamos.Instrumentation, d Device, reason string) {
 		zap.String("make", d.Make),
 		zap.String("reason", reason),
 	)
+	return Report(ctx, tx, statuses, d, "Removed device in the upgrade", fmt.Sprintf(
+		"The upgrade could not move this `%s` device: %s. Add the device again, and "+
+			"select it in its tasks. A backup from before the upgrade still holds it.",
+		d.Make,
+		strings.ReplaceAll(reason, "\n", "; "),
+	))
 }
 
 // CarryStatus copies the variant, message, description, and time of the status of the

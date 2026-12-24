@@ -104,11 +104,18 @@ type network struct {
 	name string
 }
 
+// noNetwork is the interface of the master that holds the slaves of a rack with no
+// usable network name. No adapter has this name, so no scan finds the master, and a
+// task on it fails to start.
+const noNetwork = "none"
+
 // legacyMigration moves each EtherCAT slave of the legacy device table into the slave
 // table, under device.TypedKey of its key. The slaves of each rack and network go under
-// one new master, in bus order. Each moved slave keeps its status. A slave whose
-// properties do not decode or that is invalid is dropped, and so is each slave of
-// an invalid master. Every EtherCAT slave leaves the legacy table.
+// one new master, in bus order. The slaves of a rack whose network is not the name of
+// an
+// interface go under one master on noNetwork, with a report. Each moved slave keeps its
+// status. A slave whose properties do not decode or that is invalid is dropped, and so
+// is each slave of an invalid master. Every EtherCAT slave leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
@@ -130,19 +137,19 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			networks := make(map[network][]legacyRow)
 			for _, d := range devices {
 				var r legacyRow
-				b, err := json.Marshal(d.Properties)
-				if err == nil {
-					err = json.Unmarshal(b, &r.props)
-				}
-				if err != nil {
-					reason := errors.Wrap(err, "properties do not decode").Error()
-					if err := m.drop(ctx, d, reason); err != nil {
+				if err := device.Decode(d, &r.props); err != nil {
+					if err = m.drop(ctx, d, err.Error()); err != nil {
 						return err
 					}
 					continue
 				}
 				r.Device = d
 				n := network{rack: d.Rack, name: r.props.Network}
+				if (master.Master{
+					Rack: n.rack, Name: n.name, Interface: n.name,
+				}).Validate() != nil {
+					n.name = noNetwork
+				}
 				networks[n] = append(networks[n], r)
 			}
 			for n, rows := range networks {
@@ -164,7 +171,9 @@ type move struct {
 
 // drop drops d and deletes it from the legacy table.
 func (m move) drop(ctx context.Context, d device.Device, reason string) error {
-	device.Drop(m.ins, d, reason)
+	if err := device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason); err != nil {
+		return err
+	}
 	return m.cfg.Legacy.Delete(ctx, m.tx, d.Key)
 }
 
@@ -185,8 +194,11 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 		Name:      n.name,
 		Interface: n.name,
 	}
+	if n.name == noNetwork {
+		mst.Name = "No network"
+	}
 	for _, r := range rows {
-		if r.props.NetworkName != "" {
+		if n.name != noNetwork && r.props.NetworkName != "" {
 			mst.Name, mst.NetworkName = r.props.NetworkName, r.props.NetworkName
 			break
 		}
@@ -213,8 +225,14 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 		if err != nil {
 			return err
 		}
-		if moved {
-			keys = append(keys, device.TypedKey(r.Key))
+		if !moved {
+			continue
+		}
+		keys = append(keys, device.TypedKey(r.Key))
+		if n.name == noNetwork {
+			if err := m.reportNoNetwork(ctx, r); err != nil {
+				return err
+			}
 		}
 	}
 	return m.svc.Masters.NewWriter(m.tx).Apply(
@@ -224,6 +242,20 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			Path:  []string{"slaves"},
 			Value: keys,
 		})),
+	)
+}
+
+// reportNoNetwork reports that r has no network interface, and how its tasks get one.
+func (m move) reportNoNetwork(ctx context.Context, r legacyRow) error {
+	next := "Then select the found device in each task, because this one has no " +
+		"serial number to match."
+	if r.props.Serial > 0 && r.props.VendorID != 0 && r.props.ProductCode != 0 {
+		next = "The device then moves to its network by itself."
+	}
+	return device.Report(
+		ctx, m.tx, m.cfg.Status, r.Device, "No network interface",
+		"A task cannot use this EtherCAT device until it is on a network. Connect it, "+
+			"and let the Driver scan. "+next,
 	)
 }
 

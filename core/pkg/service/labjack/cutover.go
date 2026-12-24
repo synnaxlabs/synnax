@@ -11,7 +11,6 @@ package labjack
 
 import (
 	"context"
-	"encoding/json/v2"
 	"regexp"
 	"slices"
 	"strconv"
@@ -159,8 +158,7 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		legacy.Drop(ins, d, err.Error())
-		return nil
+		return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
 	}
 	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
@@ -198,8 +196,7 @@ func (s *Service) move(
 	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			legacy.Drop(ins, d, err.Error())
-			return nil
+			return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
 		}
 		return err
 	}
@@ -273,12 +270,8 @@ func mux80[P ~string](channels map[P]channel.Key) bool {
 // identifier that a 0.62 Core would refuse is cleared.
 func typedDevice(d legacy.Device) (device.Device, error) {
 	var p legacyProperties
-	b, err := json.Marshal(d.Properties)
-	if err != nil {
+	if err := legacy.Decode(d, &p); err != nil {
 		return device.Device{}, err
-	}
-	if err = json.Unmarshal(b, &p); err != nil {
-		return device.Device{}, errors.Wrap(err, "properties do not decode")
 	}
 	serial, err := strconv.ParseUint(d.Key, 10, 32)
 	if err != nil {

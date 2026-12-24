@@ -21,14 +21,13 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/patch"
-	"go.uber.org/zap"
 )
 
 const quarantineKVPrefix = "sy_device_quarantine/"
 
 // DropMigration returns the migration that deletes every device left in the legacy
-// device table, with the statuses they own. It logs a warning with the key, name, and
-// make of each device it deletes. It also removes each policy object that names one
+// device table, with the statuses they own, and reports each one as Drop does. It also
+// removes each policy object that names one
 // legacy device, and each device copy that an earlier build staged under
 // sy_device_quarantine/. It must run after every migration that moves legacy devices
 // and after PolicyMigration.
@@ -44,12 +43,11 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 			keys := make([]Key, 0, len(rows))
 			for _, d := range rows {
 				keys = append(keys, d.Key)
-				ins.L.Warn(
-					"dropped a legacy device that has no typed table",
-					zap.String("key", d.Key),
-					zap.String("name", d.Name),
-					zap.String("make", d.Make),
-				)
+				if err := Drop(
+					ctx, tx, ins, s.status, d, "this version has no table for its make",
+				); err != nil {
+					return err
+				}
 			}
 			if len(keys) > 0 {
 				if err := s.Delete(ctx, tx, keys...); err != nil {

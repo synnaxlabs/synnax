@@ -119,15 +119,13 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	var p legacyProperties
-	if err = m.d.Properties.Unmarshal(&p); err != nil {
-		m.dropDevice(errors.Wrap(err, "properties do not decode"))
-		return nil
+	if err = device.Decode(m.d, &p); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := cluster.Cluster{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
 	}
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
 		return err
@@ -154,15 +152,16 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); dErr != nil {
 			return dErr
 		}
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
 	}
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
 }
 
-func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+}
 
 // parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
 // address with or without brackets and no port is a host with no port.
@@ -178,7 +177,7 @@ func parseBrokers(brokers []string) ([]net.Address, error) {
 		} else if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
 			port, err := strconv.ParseUint(p, 10, 16)
 			if err != nil || port == 0 {
-				return nil, errors.Newf("broker %q has a bad port", b)
+				return nil, errors.New("a broker has a bad port")
 			}
 			addr = net.Address{
 				Host: strings.Trim(host, "[]"),
@@ -237,9 +236,7 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 			return cluster.ScramSha512Auth{Credentials: c}
 		}
 	default:
-		return cluster.Auth{}, errors.Wrapf(
-			validate.ErrValidation, "unknown SASL mechanism %q", s.Mechanism,
-		)
+		return cluster.Auth{}, validate.Errorf("the SASL mechanism is unknown")
 	}
 	if s.Username == "" || s.Password == "" {
 		m.ins.L.Warn(

@@ -11,7 +11,6 @@ package http
 
 import (
 	"context"
-	"encoding/json/v2"
 	"maps"
 	"net/url"
 	"slices"
@@ -91,9 +90,12 @@ const (
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
 // server table, under device.TypedKey of its key. Its credentials become secrets, the
 // read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. It must run after the ICD migrations, as it reads read fields from ICDs. A
-// device whose properties do not decode, whose location does not parse, or whose server
-// is invalid is dropped. A device that already has a server is skipped. Every HTTP
+// status. The query of its location goes to the health check of the server and to each
+// request of its tasks. It must run after the ICD migrations, as it reads read fields
+// from ICDs and writes requests to them. A device whose properties do not decode, whose
+// location does not parse, whose location has user info beside an API key, or whose
+// server is invalid is dropped. A device that already has a server is skipped. Every
+// HTTP
 // device leaves legacy, and a task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
@@ -159,20 +161,20 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	var p legacyProperties
-	b, err := json.Marshal(m.d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
-	if err != nil {
-		m.dropDevice(errors.Wrap(err, "properties do not decode"))
-		return nil
+	if err = device.Decode(m.d, &p); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
-	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		m.dropDevice(err)
-		return nil
+	loc, err := parseLocation(m.d.Location)
+	if err == nil {
+		err = loc.addLogin(&p.Auth)
 	}
+	if err != nil {
+		return m.dropDevice(ctx, err)
+	}
+	loc.takeAPIKey(&p.Auth, m.bindings[key])
+	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
 	next.Timeout = defaultLegacyTimeout
 	if p.TimeoutMs != nil {
@@ -187,6 +189,14 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
+	own := make(set.Set[string])
+	for _, q := range next.HealthCheck.QueryParams {
+		own.Add(q.Parameter)
+	}
+	next.HealthCheck.QueryParams = append(
+		next.HealthCheck.QueryParams,
+		missing(loc.query, own)...,
+	)
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {
@@ -203,8 +213,10 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); err != nil {
 			return err
 		}
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
+	}
+	if err = m.moveQuery(ctx, key, loc.query); err != nil {
+		return err
 	}
 	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
@@ -218,42 +230,43 @@ func (m *move) run(ctx context.Context) error {
 	return m.bind(ctx, next.Key)
 }
 
-func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+}
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))
 }
 
-// parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path. Its errors hold no text of location, which can hold
-// credentials.
-func parseLocation(location string) (net.Address, string, error) {
-	rest := location
+// parseLocation splits a legacy location of the form
+// [user[:password]@]host[:port][/base/path][?query]. It leaves out a fragment, which
+// v0.62.1 did not send. Its errors hold no text of raw, which can hold credentials.
+func parseLocation(raw string) (location, error) {
+	rest := raw
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
 	u, err := url.Parse("http://" + rest)
 	switch {
 	case err != nil:
-		return net.Address{}, "", errors.New("location is not a valid URL")
+		return location{}, errors.New("location is not a valid URL")
 	case u.Hostname() == "":
-		return net.Address{}, "", errors.New("location has no host")
-	case u.User != nil:
-		return net.Address{}, "", errors.New("location has user info")
-	case u.RawQuery != "":
-		return net.Address{}, "", errors.New("location has a query")
-	case u.Fragment != "":
-		return net.Address{}, "", errors.New("location has a fragment")
+		return location{}, errors.New("location has no host")
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.New("location has a bad port")
+			return location{}, errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
-	return addr, u.EscapedPath(), nil
+	return location{
+		address:  addr,
+		basePath: u.EscapedPath(),
+		query:    parseQuery(u.RawQuery),
+		login:    u.User,
+	}, nil
 }
 
 func transport(p legacyProperties) tls.Transport {
@@ -327,7 +340,12 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		token, err = m.store(ctx, "token", a.Token)
 		v = auth.BearerAuth{Token: token}
 	case "basic":
-		basic := auth.BasicAuth{Username: a.Username}
+		// The first colon ends the user name in the header that the Driver sends.
+		name, rest, ok := strings.Cut(a.Username, ":")
+		if ok {
+			a.Password = rest + ":" + a.Password
+		}
+		basic := auth.BasicAuth{Username: name}
 		if a.Password != "" {
 			var password secret.Key
 			password, err = m.store(ctx, "password", a.Password)
@@ -343,7 +361,7 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
-		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
+		err = validate.Errorf("the auth type is unknown")
 	}
 	if err != nil {
 		return auth.Auth{}, err

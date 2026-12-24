@@ -98,9 +98,8 @@ func (s *Service) move(
 		return err
 	}
 	var props legacyProperties
-	if err = d.Properties.Unmarshal(&props); err != nil {
-		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
-		return nil
+	if err = device.Decode(d, &props); err != nil {
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
@@ -108,8 +107,7 @@ func (s *Service) move(
 		return err
 	}
 	if next.Address, err = parseURI(props.URI); err != nil {
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -123,8 +121,7 @@ func (s *Service) move(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
 	}
 	// Create gave an environment with no API key an error status that says to set one.
 	if next.APIKey == nil {
@@ -156,15 +153,15 @@ func (s *Service) keptAPIKey(
 
 // parseURI splits a legacy Sift URI into an address, after it drops an http or https
 // scheme and a trailing slash. A URI with another scheme, a path, a query, or user info
-// is not host:port.
+// is not host:port. Its errors hold no text of uri, which can hold credentials.
 func parseURI(uri string) (xnet.Address, error) {
 	t := target(uri)
 	u, err := url.Parse("//" + t)
 	if err != nil {
-		return xnet.Address{}, errors.Wrapf(err, "uri %q", uri)
+		return xnet.Address{}, errors.New("uri is not valid")
 	}
 	if strings.ContainsAny(t, "/?#") || u.User != nil {
-		return xnet.Address{}, errors.Newf("uri %q is not host:port", uri)
+		return xnet.Address{}, errors.New("uri is not host:port")
 	}
 	addr := xnet.Address{Host: u.Hostname()}
 	if u.Port() == "" {
@@ -172,7 +169,7 @@ func parseURI(uri string) (xnet.Address, error) {
 	}
 	p, err := strconv.ParseUint(u.Port(), 10, 16)
 	if err != nil || p == 0 {
-		return xnet.Address{}, errors.Newf("uri %q has a bad port", uri)
+		return xnet.Address{}, errors.New("uri has a bad port")
 	}
 	addr.Port = new(uint16(p))
 	return addr, nil

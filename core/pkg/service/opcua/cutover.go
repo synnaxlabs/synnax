@@ -11,7 +11,6 @@ package opcua
 
 import (
 	"context"
-	"encoding/json/v2"
 	"strings"
 	"uuid"
 
@@ -149,14 +148,9 @@ type move struct {
 
 func (m move) run(ctx context.Context, d device.Device) error {
 	var p legacyProperties
-	b, err := json.Marshal(d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
+	err := device.Decode(d, &p)
 	if err != nil {
-		reason := errors.Wrap(err, "properties do not decode").Error()
-		device.Drop(m.ins, d, reason)
-		return nil
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
 	next := m.server(d, p.Connection)
 	if next.Group, err = device.KeepGroup(
@@ -174,8 +168,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		if discardErr := m.discard(ctx, next); discardErr != nil {
 			return discardErr
 		}
-		device.Drop(m.ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
 	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
