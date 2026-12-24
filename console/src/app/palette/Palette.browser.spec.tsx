@@ -274,14 +274,16 @@ describe("Palette", () => {
           getBySelector(document.body, ".console-code-preview");
           getBySelector(getPlot(), "canvas");
         });
-        // The browser reports the cut in one frame, and the count shows in the next.
+        // The browser reports a cut of the code within two frames.
         await act(async () => {
-          for (let i = 0; i < 3; i++) await scheduler.nextFrame();
+          await scheduler.nextFrame();
+          await scheduler.nextFrame();
         });
         const pane = getBySelector<HTMLElement>(
           document.body,
           ".console-palette__pane-body",
         );
+        if (!whole) await within(pane).findByText(`${lines} lines`);
         const box = getBySelector(pane, ".console-code-preview");
         const { top, bottom, height } = getPlot().getBoundingClientRect();
         expect(top).toBeGreaterThan(box.getBoundingClientRect().bottom);

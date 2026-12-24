@@ -33,7 +33,8 @@ const Box = ({ height, lines, children }: BoxProps): ReactElement => (
 
 /**
  * Keeps its width in a store, as a visualization keeps its region. React renders a
- * store's change at once, with every other pending update.
+ * store's change at once, with other pending updates. Its element is deeper than the
+ * code, so the browser cannot report the code again in the same frame.
  */
 const createStored = (): (() => ReactElement) => {
   let width = 0;
@@ -86,7 +87,8 @@ describe("Code.Preview", { timeout: MONACO_TIMEOUT }, () => {
   it("should show no line count when the code fits", async () => {
     const { queryByText } = await renderWithMonaco(<Box height="200rem" />);
     await act(async () => {
-      for (let i = 0; i < 3; i++) await nextFrame();
+      await nextFrame();
+      await nextFrame();
     });
     expect(queryByText("30 lines")).toBeNull();
   });
@@ -95,7 +97,7 @@ describe("Code.Preview", { timeout: MONACO_TIMEOUT }, () => {
     const loops: string[] = [];
     onTestFinished(traceResizeLoops((report) => loops.push(report)));
     const Stored = createStored();
-    const { findByText } = await renderWithConsole(
+    const { findByText } = await renderWithMonaco(
       <Box height="10rem">
         <Stored />
       </Box>,

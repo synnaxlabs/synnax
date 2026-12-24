@@ -12,9 +12,7 @@ import "@/platform/code/Preview.css";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Code } from "@synnaxlabs/pluto";
-import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
-import { flushSync } from "react-dom";
+import { type ReactElement, startTransition, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -37,15 +35,13 @@ export const Preview = ({
   lines,
 }: PreviewProps): ReactElement | null => {
   const [overflows, setOverflows] = useState(false);
-  // The count takes room from the code. A resize inside a resize callback loops the
-  // observer, so the count renders in the next frame, before the browser reports sizes.
-  const [measure] = useState(() =>
-    scheduler.throttleToFrame((el: HTMLElement) =>
-      flushSync(() => setOverflows(el.scrollHeight > el.clientHeight)),
-    ),
+  // The count takes room from the code, and a resize inside a resize callback loops the
+  // observer. A store that changes in the same frame renders at once with each pending
+  // update, except a transition.
+  const ref = useResize<HTMLPreElement>(
+    (_, el) => startTransition(() => setOverflows(el.scrollHeight > el.clientHeight)),
+    { triggers: ["y"] },
   );
-  useEffect(() => measure.cancel, [measure]);
-  const ref = useResize<HTMLPreElement>((_, el) => measure(el), { triggers: ["y"] });
   const all = code.trimEnd().split("\n");
   const shown = lines == null ? all : all.slice(0, lines);
   const cut = overflows || all.length > shown.length;
