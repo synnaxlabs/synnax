@@ -54,19 +54,25 @@ func TestMain(m *testing.M) {
 	}
 }
 
-func recordCall() error {
+func recordCall() (err error) {
 	if reason := os.Getenv(envFail); reason != "" {
 		return errors.New(reason)
 	}
-	path := filepath.Clean(os.Getenv(envCalls))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	path := os.Getenv(envCalls)
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	if _, err = fmt.Fprintln(f, os.Args[1], os.Args[2]); err != nil {
+	defer func() { err = errors.Combine(err, root.Close()) }()
+	f, err := root.OpenFile(
+		filepath.Base(path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600,
+	)
+	if err != nil {
 		return err
 	}
-	return f.Close()
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	_, err = fmt.Fprintln(f, os.Args[1], os.Args[2])
+	return err
 }
 
 func TestManager(t *testing.T) {
