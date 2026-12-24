@@ -48,6 +48,18 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 				GinkgoHelper()
 				return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 			}
+			// expectNoStart expects an open of data at start to fail, since the source
+			// stores no sample there.
+			expectNoStart := func(start telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(host.Framer.OpenWriter(
+					ctx,
+					config("early", 100, data, src, start),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("sample at the start")),
+				))
+			}
 			// lengths returns the number of stored samples of the source and the data.
 			lengths := func() (source, values int64) {
 				GinkgoHelper()
@@ -66,6 +78,8 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 			seconds := []telem.TimeStamp{10, 11, 12, 13}
 			Expect(first.Write(clockedFrame(first, keys[:1], seconds[:1]...))).
 				To(BeTrue())
+			// The source wrote its sample at the start, but does not store it yet.
+			expectNoStart(10)
 			_, authorized := MustSucceed2(first.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(first.Write(clockedFrame(first, keys[:1], seconds[1:]...))).
@@ -73,11 +87,7 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 			second := open(config("second", 200, src, 0, 14))
 			_, authorized = MustSucceed2(first.Commit())
 			Expect(authorized).To(BeFalse())
-			Expect(host.Framer.OpenWriter(ctx, config("early", 100, data, src, 11))).
-				Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("has no sample at the start")),
-			))
+			expectNoStart(11)
 			early := open(config("early", 100, data, src, 10))
 			Expect(early.Write(clockedFrame(early, keys[1:], seconds...))).Error().
 				To(SatisfyAll(
