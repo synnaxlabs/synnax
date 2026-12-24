@@ -916,8 +916,8 @@ create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
     return {data, source};
 }
 
-/// @brief it should store each sample of a time_of writer at the time of the next
-/// sample of its source, from the sample at its start.
+/// @brief it should store each sample of a time_of writer at the sample of its source
+/// with the same time, and leave out the samples that the frames leave out.
 TEST(WriterTests, TimeOfStoresSamplesAtTheTimesOfItsSource) {
     auto client = new_test_client();
     const auto start = x::telem::Timestamp::now();
@@ -925,22 +925,19 @@ TEST(WriterTests, TimeOfStoresSamplesAtTheTimesOfItsSource) {
     auto cfg = absolute_writer_config({data.key}, start, "time_of_writer");
     cfg.time_of = source.key;
     auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-    ASSERT_NIL(writer.write(
-        x::telem::Frame(data.key, x::telem::Series(std::vector<float>{10, 20}))
-    ));
+    x::telem::Frame fr(data.key, x::telem::Series(std::vector<float>{10, 30}));
+    fr.emplace_time(0, seconds_after(start, {0, 2}));
+    ASSERT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, data.key, start), nanos_after(start, {0, 2}));
     EXPECT_EQ(
         read_floats(client, data.key, {start, start + x::telem::HOUR}),
-        (std::vector<float>{10, 20})
+        (std::vector<float>{10, 30})
     );
     EXPECT_EQ(
-        read_floats(
-            client,
-            data.key,
-            {start + x::telem::SECOND, start + x::telem::SECOND * 2}
-        ),
-        (std::vector<float>{20})
+        read_clock(client, data.key, start),
+        read_clock(client, source.key, start)
     );
 }
 
@@ -961,32 +958,28 @@ TEST(WriterTests, TimeOfRefusesAStartBetweenTheSamplesOfItsSource) {
     EXPECT_NE(err.data().find("time_of"), std::string::npos) << err;
 }
 
-/// @brief it should return SAMPLES_DROPPED on close when a time_of writer holds more
-/// samples than its source has times.
-TEST(WriterTests, testCloseReturnsSamplesDropped) {
+/// @brief it should refuse the whole frame of a time_of writer when its source has no
+/// stored sample at one of its times, and store nothing of the frame.
+TEST(WriterTests, TimeOfRefusesATimeThatItsSourceDoesNotHold) {
     auto client = new_test_client();
     const auto start = x::telem::Timestamp::now();
     auto [data, source] = create_time_of_pair(client, start);
     auto cfg = absolute_writer_config({data.key}, start, "time_of_writer");
     cfg.time_of = source.key;
     auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-    ASSERT_NIL(writer.write(
-        x::telem::Frame(data.key, x::telem::Series(std::vector<float>(43, 1.0F)))
-    ));
-    ASSERT_NIL_P(writer.commit());
-    const auto err = writer.close();
-    ASSERT_TRUE(err.matches(x::errors::SAMPLES_DROPPED));
-    ASSERT_TRUE(err.matches(x::errors::VALIDATION));
-    ASSERT_NE(
-        err.data().find("channel \"" + data.name + "\": count 40: dropped samples"),
-        std::string::npos
-    ) << err;
-    EXPECT_EQ(read_stamps(client, data.key, start), nanos_after(start, {0, 1, 2}));
+    x::telem::Frame fr(data.key, x::telem::Series(std::vector<float>{10, 40}));
+    fr.emplace_time(0, seconds_after(start, {0, 3}));
+    ASSERT_NIL(writer.write(fr));
+    const auto err = writer.commit().second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find(source.name), std::string::npos) << err;
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+    EXPECT_TRUE(read_stamps(client, data.key, start).empty());
 }
 
-/// @brief it should store each sample of each channel that a time_of writer sends
-/// before its source has the times at those times.
-TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
+/// @brief it should store each sample of each channel of a time_of writer, of a fixed
+/// and of a variable type, at its time.
+TEST(WriterTests, TimeOfStoresEachChannelOfTheWriter) {
     auto client = new_test_client();
     const auto start = x::telem::Timestamp::now();
     auto [data, source] = create_time_of_pair(client, start);
@@ -997,13 +990,6 @@ TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
         values.push_back(static_cast<float>(i));
         texts.push_back("s" + std::to_string(i));
     }
-    auto cfg = absolute_writer_config({data.key, text.key}, start, "time_of_writer");
-    cfg.time_of = source.key;
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-    auto frame = x::telem::Frame(2);
-    frame.emplace(data.key, x::telem::Series(values));
-    frame.emplace(text.key, x::telem::Series(texts));
-    ASSERT_NIL(writer.write(frame));
     auto source_writer = ASSERT_NIL_P(client.telem.open_writer(
         timed_writer_config({source.key}, start + x::telem::SECOND * 3)
     ));
@@ -1013,6 +999,14 @@ TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
     ASSERT_NIL(source_writer.write(source_frame));
     ASSERT_NIL_P(source_writer.commit());
     ASSERT_NIL(source_writer.close());
+    auto cfg = absolute_writer_config({data.key, text.key}, start, "time_of_writer");
+    cfg.time_of = source.key;
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    auto frame = x::telem::Frame(2);
+    frame.emplace(data.key, x::telem::Series(values));
+    frame.emplace(text.key, x::telem::Series(texts));
+    frame.emplace_time(0, seconds_after(start, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_NIL(writer.write(frame));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     auto iter = ASSERT_NIL_P(client.telem.open_iterator(

@@ -244,6 +244,22 @@ def _is_frame(data: object) -> bool:
     return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
 
 
+def _joined(data: MultiSeries, data_type: DataType) -> Series:
+    """Returns the samples of data in one series. A read gives several series for a
+    channel with gaps, and none for one with no samples.
+
+    :param data_type: The data type of the result when data holds no series.
+    :raises ValidationError: If the series of data differ in their data types.
+    """
+    data_types = list(dict.fromkeys(s.data_type for s in data.series)) or [data_type]
+    if len(data_types) > 1:
+        raise ValidationError(
+            "one channel of a write cannot hold series of several data types: "
+            + ", ".join(map(str, data_types))
+        )
+    return Series(b"".join(s.data for s in data.series), data_type=data_types[0])
+
+
 class WriteFrameAdapter:
     _adapter: dict[str, channel.Key]
     # _extra holds the frame columns that name no channel of the writer, until the next
@@ -499,8 +515,7 @@ class WriteFrameAdapter:
         if TIME in frame.channels:
             frame = self._expand_time(frame)
         elif (
-            self.time_of is None
-            and not self.arrival_timed
+            not self.arrival_timed
             and (stamps := datetime_index_of(channels_or_data)) is not None
             and len(self._open_clocks(frame.channels)) > 0
         ):
@@ -708,6 +723,8 @@ class WriteFrameAdapter:
 
     def _series(self, key: channel.Key | str, data: CrudeSeries) -> Series:
         data_type = self._data_type(key)
+        if isinstance(data, MultiSeries) and len(data.series) != 1:
+            return _joined(data, data_type or DataType.TIMESTAMP)
         # One bytes value is one sample of these types. Elsewhere it is a buffer.
         if isinstance(data, bytes) and data_type in (DataType.BYTES, DataType.VIDEO):
             data = [data]

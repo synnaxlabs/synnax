@@ -179,8 +179,10 @@ class Client:
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
         stamps of a writer always increase.
-        :param time_of: A stored channel whose stamps the samples take, in order, from
-        start. Use it to add data to times that are already stored.
+        :param time_of: A stored channel that already holds a sample at the time of each
+        sample of the writer. Use it to add results to stored data. A write still gives
+        the time of each sample, as frame.time(channel) returns it, and fails when
+        time_of has no stored sample at one of them.
         :raises ValidationError: If channels or time_groups names "time", which holds
         the time of a write. Open the writer on the key of a channel named "time".
         """
