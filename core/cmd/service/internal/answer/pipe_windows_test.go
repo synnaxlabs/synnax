@@ -36,7 +36,7 @@ var _ = Describe("Send", func() {
 			1, 0, 4096, 0, nil,
 		))
 		pipe := DeferClose(os.NewFile(uintptr(handle), id))
-		Expect(answer.Send(id, errors.New("no license"))).To(Succeed())
+		Expect(answer.Send(id, nil, errors.New("no license"))).To(Succeed())
 		Expect(answer.Read(pipe)).To(MatchError("no license"))
 
 		// Windows gives the rights of the client to the thread.
@@ -59,7 +59,7 @@ var _ = Describe("Send", func() {
 
 	DescribeTable("Should open nothing for an ID that can name another file",
 		func(id string) {
-			Expect(answer.Send(id, nil)).To(MatchError(func(err error) bool {
+			Expect(answer.Send(id, nil, nil)).To(MatchError(func(err error) bool {
 				return errors.Is(err, validate.ErrValidation)
 			}, "is a validation error"))
 		},
@@ -72,7 +72,7 @@ var _ = Describe("Send", func() {
 	)
 
 	It("Should return an error when there is no pipe", func() {
-		Expect(answer.Send("ffffffffffffffffffffffffffffffff", nil)).
+		Expect(answer.Send("ffffffffffffffffffffffffffffffff", nil, nil)).
 			To(MatchError(ContainSubstring("failed to open the pipe")))
 	})
 })

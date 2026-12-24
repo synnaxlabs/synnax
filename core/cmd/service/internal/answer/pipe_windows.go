@@ -24,11 +24,11 @@ const pipePrefix = `\\.\pipe\synnax-core-`
 
 var pipeID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// Send writes the answer for result to the pipe with the given ID, which the program
-// that started this process made. The ID is 32 lowercase hexadecimal digits, so it
-// cannot name another file. The program at the other end of the pipe cannot act as the
-// user of this process.
-func Send(id string, result error) error {
+// Send writes the answer for data and result, as Write does, to the pipe with the given
+// ID, which the program that started this process made. The ID is 32 lowercase
+// hexadecimal digits, so it cannot name another file. The program at the other end of
+// the pipe cannot act as the user of this process.
+func Send(id string, data []byte, result error) error {
 	if !pipeID.MatchString(id) {
 		return errors.Mark(
 			errors.New("the ID of a pipe is 32 lowercase hexadecimal digits"),
@@ -52,5 +52,5 @@ func Send(id string, result error) error {
 		return errors.Wrap(err, "failed to open the pipe for the result")
 	}
 	pipe := os.NewFile(uintptr(handle), pipePrefix+id)
-	return errors.Combine(Write(pipe, result), pipe.Close())
+	return errors.Combine(Write(pipe, data, result), pipe.Close())
 }

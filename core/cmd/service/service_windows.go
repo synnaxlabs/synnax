@@ -201,10 +201,16 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	}
 }
 
-// answerTool gives c a hidden flag that also sends its result to the pipe with an ID.
-func answerTool(c *cobra.Command) {
+// answerFlag gives c the hidden flag with the ID of the pipe that gets the result.
+func answerFlag(c *cobra.Command) *string {
 	id := c.Flags().String(flagAnswer, "", "ID of the pipe that gets the result")
 	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	return id
+}
+
+// answerTool gives c a hidden flag that also sends its result to the pipe with an ID.
+func answerTool(c *cobra.Command) {
+	id := answerFlag(c)
 	change := c.RunE
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if *id == "" {
@@ -215,7 +221,7 @@ func answerTool(c *cobra.Command) {
 		if err == nil {
 			err = change(c, args)
 		}
-		return errors.Combine(err, answer.Send(*id, err))
+		return errors.Combine(err, answer.Send(*id, nil, err))
 	}
 }
 

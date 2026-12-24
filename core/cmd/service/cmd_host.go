@@ -41,6 +41,8 @@ func NewCmd() *cobra.Command {
 	restartCmd := newRestartCmd()
 	setCmd := newSetCmd()
 	statusCmd := newStatusCmd()
+	logCmd := newLogCmd()
+	supportFileCmd := newSupportFileCmd()
 	group.AddCommand(
 		installCmd,
 		uninstallCmd,
@@ -49,6 +51,8 @@ func NewCmd() *cobra.Command {
 		restartCmd,
 		setCmd,
 		statusCmd,
+		logCmd,
+		supportFileCmd,
 	)
 	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
 	return group

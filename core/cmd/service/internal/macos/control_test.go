@@ -179,6 +179,8 @@ var _ = Describe("Control job", func() {
 			Entry("another verb", "uninstall\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
+			Entry("a path for the log", "log /tmp/evil\n"),
+			Entry("a path for the support file", "support-file /tmp/evil\n"),
 			Entry("a setting with no value", "set port\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("a space", " start\n"),

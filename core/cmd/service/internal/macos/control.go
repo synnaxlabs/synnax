@@ -135,6 +135,8 @@ const (
 	verbStop      = "stop"
 	verbRestart   = "restart"
 	verbSet       = "set"
+	verbLog       = "log"
+	verbSupport   = "support-file"
 
 	maxRequest     = 64
 	requestTimeout = 5 * time.Second
@@ -152,6 +154,10 @@ type Actions struct {
 	// Set changes a setting of the Core. It checks both values, which come from the
 	// request.
 	Set func(setting, value string) error
+	// Log returns the recent log of the Core.
+	Log func() ([]byte, error)
+	// SupportFile returns the support file of the Core.
+	SupportFile func() ([]byte, error)
 }
 
 var errUnknown = errors.New("the request is not known")
@@ -161,9 +167,10 @@ var errUnknown = errors.New("the request is not known")
 // repeats nothing of the request.
 //
 // A request is one line. The line "start" starts the Core for any user, and fails under
-// a hold. Each other line needs an administrator: "start-held", "stop", "restart", and
-// "set" with a setting and a value. After such a line comes the external form of a
-// macOS authorization, which must give the right controlRight.
+// a hold. Each other line needs an administrator: "start-held", "stop", "restart",
+// "set" with a setting and a value, "log", and "support-file". After such a line comes
+// the external form of a macOS authorization, which must give the right controlRight.
+// The answer to the last two holds the bytes of the file, so no request names a path.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
@@ -174,6 +181,7 @@ func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err != nil {
 		return err
 	}
+	var data []byte
 	action, administrator := h.parse(conn, line, actions)
 	switch {
 	case action == nil:
@@ -184,15 +192,24 @@ func (h Host) Answer(conn net.Conn, actions Actions) error {
 			return err
 		}
 		if err = h.authorize(authorization); err == nil {
-			err = action()
+			data, err = action()
 		}
 	default:
-		err = action()
+		data, err = action()
+	}
+	timeout := requestTimeout
+	if len(data) > 0 {
+		timeout = answerTimeout
 	}
 	return errors.Combine(
-		conn.SetDeadline(time.Now().Add(requestTimeout)),
-		answer.Write(conn, err),
+		conn.SetDeadline(time.Now().Add(timeout)),
+		answer.Write(conn, data, err),
 	)
+}
+
+// change returns an action that does f and returns no data.
+func change(f func() error) func() ([]byte, error) {
+	return func() ([]byte, error) { return nil, f() }
 }
 
 // parse returns what the line of a request asks for, or nil for an unknown line. It
@@ -201,29 +218,33 @@ func (h Host) parse(
 	conn net.Conn,
 	line string,
 	actions Actions,
-) (action func() error, administrator bool) {
+) (action func() ([]byte, error), administrator bool) {
 	words := strings.Split(strings.TrimSuffix(line, "\n"), " ")
 	if len(words) == 3 && words[0] == verbSet {
-		return func() error { return actions.Set(words[1], words[2]) }, true
+		return change(func() error { return actions.Set(words[1], words[2]) }), true
 	}
 	if len(words) != 1 {
 		return nil, false
 	}
 	switch words[0] {
 	case verbStart:
-		return h.startForUser, false
+		return change(h.startForUser), false
 	case verbStartHeld:
-		return actions.StartHeld, true
+		return change(actions.StartHeld), true
 	case verbStop:
-		return func() error {
+		return change(func() error {
 			name, err := peerName(conn)
 			if err != nil {
 				return err
 			}
 			return actions.Stop(name)
-		}, true
+		}), true
 	case verbRestart:
-		return actions.Restart, true
+		return change(actions.Restart), true
+	case verbLog:
+		return actions.Log, true
+	case verbSupport:
+		return actions.SupportFile, true
 	default:
 		return nil, false
 	}

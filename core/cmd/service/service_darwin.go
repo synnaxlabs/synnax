@@ -104,9 +104,18 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Set: func(setting, value string) error {
 					return changeSetting(c.Context(), io.Discard, setting, value)
 				},
+				Log:         recentLog,
+				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
+}
+
+func stateDir() string { return core().StateDir() }
+
+// readLog returns the end of the log in the file at path, up to limit bytes.
+func readLog(path string, limit int) ([]byte, error) {
+	return installation.ReadLog(path, limit)
 }
 
 // requireAdministrator returns an error for a user other than root, who cannot change a

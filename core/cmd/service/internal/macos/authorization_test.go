@@ -69,6 +69,8 @@ var _ = Describe("Authorization", func() {
 			Set: func(setting, value string) error {
 				return call("set " + setting + " to " + value)
 			},
+			Log:         func() ([]byte, error) { return []byte("one\n"), call("log") },
+			SupportFile: func() ([]byte, error) { return []byte("PK"), call("support") },
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
@@ -108,15 +110,25 @@ var _ = Describe("Authorization", func() {
 	It("Should do each request of the management tool", func() {
 		Expect(host.Install(binary)).To(Succeed())
 		for _, request := range readContract().Requests {
-			Expect(ask(request+"\n"+approved)).To(Equal("ok\n"), request)
+			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 		}
 		Expect(calls).To(HaveExactElements(
 			"start-held",
 			HavePrefix("stop for "),
 			"restart",
 			"set port to 9091",
+			"log",
+			"support",
 		))
 	})
+
+	DescribeTable("Should send the bytes of a file to an administrator",
+		func(line, want string) {
+			Expect(ask(line + "\n" + approved)).To(Equal(want))
+		},
+		Entry("the log", "log", "ok 4\none\n"),
+		Entry("the support file", "support-file", "ok 2\nPK"),
+	)
 
 	It("Should stop the Core for the user of the connection", func() {
 		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))
@@ -135,6 +147,8 @@ var _ = Describe("Authorization", func() {
 		Entry("stop", "stop"),
 		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
+		Entry("read the log", "log"),
+		Entry("read the support file", "support-file"),
 	)
 
 	DescribeTable("Should do nothing with an authorization that does not end",
