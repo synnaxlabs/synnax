@@ -89,7 +89,8 @@ section, with a picker of nine places for the number.
 - The vertical scale is automatic. It has no setting. A move smaller than one step of
   the number's last digit never fills the height, and noise fills at most a quarter.
 - Redline tints the zones of the cell's existing redline where the scale reaches them.
-  The cell keeps its own redline fill.
+  The cell shows the same redline in a bar under the number and the line, so its color
+  never sits behind either.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
   last picture and dims with the stale number.
 - A stretch with no samples breaks the line when it is longer than three spans (§3.2).
@@ -234,8 +235,8 @@ beside the line streams every sample.
   already has. It opens no WebGL context. Browsers allow only a few.
 - `Value` (`pluto/src/vis/value/aether/value.ts`) owns the sparkline, as it owns its
   fade. It knows the width of the number, so it can place the line beside it, and it
-  draws the fill, the line, and the number in that order. A separate Aether component
-  was rejected: the main thread would then have to guess the size of the number.
+  draws the line, then the number. A separate Aether component was rejected: the main
+  thread would then have to guess the size of the number.
 - The telemetry source is `ChannelPoints` in `pluto/src/telem/aether`, beside
   `ChannelData`. It subscribes when the cell first lays out. A cell that has not been on
   screen reads nothing. A cell that was shown and then hidden keeps its stream, as its

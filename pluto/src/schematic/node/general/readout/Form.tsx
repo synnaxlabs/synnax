@@ -120,7 +120,7 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
         <TelemForm {...content} />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} strip />
+        <Value.RedlineForm path={path.redline} markable />
       </Tabs.Content>
     </Properties.Tabs>
   );
