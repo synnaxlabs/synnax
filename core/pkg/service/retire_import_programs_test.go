@@ -105,6 +105,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		daqTime, ai0, ai1 channelv1.Channel
 		// doubledTime is the time channel that v0.62 gave the calculation doubled.
 		doubledTime channelv1.Channel
+		// stampIn holds times.
+		stampIn channelv1.Channel
 		// allows are the rights of the importer.
 		allows func(access.Action, resource.ID) bool
 		// files counts the files of a spec.
@@ -141,12 +143,13 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		files = 0
 		n = testutil.NewNode(ctx)
 		channels := []string{"trig", "stamp_in", "doubled_time", "doubled"}
-		doubledTime = storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
+		others := storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
 			cs[2].DataType, cs[2].IsIndex = telem.TimestampT, true
 			cs[2].LocalIndex, cs[3].LocalIndex = cs[2].LocalKey, cs[2].LocalKey
 			cs[3].Expression = "return trig * 2"
-		})[2]
+		})
+		stampIn, doubledTime = others[1], others[2]
 		names := []string{"daq_time", "ai_0", "ai_1"}
 		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
 			key := hostKeyV062(n, distchannel.LocalKey(i+1))
@@ -276,7 +279,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(ok).To(BeTrue())
 		return src.Graph
 	}
-	// programOf returns the text of the Arc with key, or its graph.
+	// programOf returns the text of the Arc with key, or its graph. An import stores no
+	// functions as an empty list, the upgrade as none.
 	programOf := func(ctx context.Context, key svcarc.Key) any {
 		GinkgoHelper()
 		var a svcarc.Arc
@@ -286,7 +290,11 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		if src, ok := a.Base().Source.Variant.(svcarc.TextSource); ok {
 			return src.Text.Materialize().Raw
 		}
-		return a.Base().Source.Variant
+		g := graphOf(ctx, key)
+		if len(g.Functions) == 0 {
+			g.Functions = nil
+		}
+		return g
 	}
 	arcCount := func(ctx context.Context) int {
 		GinkgoHelper()
@@ -389,9 +397,12 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			}
 		}
 
+		kept := BeAssignableToTypeOf(graph.Graph{})
+
 		DescribeTable("Should make of it what the upgrade made of the stored one", func(
 			ctx SpecContext,
 			build func() graph.Graph,
+			want OmegaMatcher,
 		) {
 			// The step takes the keys that n issued after its first open for unissued.
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
@@ -401,6 +412,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			)
 			l := upgrade(ctx)
 			upgraded := programOf(ctx, stored)
+			Expect(upgraded).To(want)
 			Expect(programOf(ctx, importGraph(ctx, l, g))).To(Equal(upgraded))
 			Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
 			// A second import of the file does the same.
@@ -409,18 +421,21 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		},
 			Entry("that names no time channel", func() graph.Graph {
 				return connect(node("on", ai0), node("write", ai1))
-			}),
+			}, Equal("ai_0 -> ai_1\n")),
 			Entry("with no text form", func() graph.Graph {
 				to := node("set_authority", ai1)
 				to["value"] = 50.0
 				return connect(node("on", ai0), to)
-			}),
-			Entry("that reads the time channel", func() graph.Graph {
+			}, kept),
+			Entry("that does not compile", func() graph.Graph {
 				return connect(node("on", daqTime), node("write", ai0))
-			}),
+			}, kept),
+			Entry("that reads the time channel", func() graph.Graph {
+				return connect(node("on", daqTime), node("write", stampIn))
+			}, ContainSubstring("time.of(ai_1) -> stamp_in")),
 			Entry("that writes marks", func() graph.Graph {
-				return connect(node("on", ai0), node("write", daqTime))
-			}),
+				return connect(node("on", stampIn), node("write", daqTime))
+			}, ContainSubstring("stamp_in -> daq_time_extra")),
 			Entry("with a level for the time channel", func() graph.Graph {
 				to := node("set_authority", daqTime)
 				to["value"] = 50.0
@@ -433,17 +448,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 					Target: ir.Handle{Node: "data", Param: ir.DefaultInputParam},
 				})
 				return g
-			}),
+			}, kept),
 		)
-
-		It("Should write the graph as text", func(ctx SpecContext) {
-			l := upgrade(ctx)
-			key := importGraph(ctx, l, connect(node("on", daqTime), node("write", ai0)))
-			Expect(sourceOf(ctx, n, key)).To(ContainSubstring("time.of(ai_1) -> ai_0"))
-			Expect(told(ctx, l, "pump")).ToNot(ContainElement(
-				HaveField("Message", "Kept as a graph"),
-			))
-		})
 
 		It("Should keep a graph of a channel that the Core does not have", func(
 			ctx SpecContext,
