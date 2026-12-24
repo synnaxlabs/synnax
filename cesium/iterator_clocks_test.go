@@ -37,12 +37,13 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 		types           map[cesium.ChannelKey]telem.DataType
 		index, newClock cesium.ChannelKey
 	)
-	BeforeEach(func(ctx SpecContext) {
+	openDB := func(ctx context.Context, chunkSize int64) {
+		GinkgoHelper()
 		gate = newReadGateFS(xfs.NewMem())
 		db = mustOpenDBOnFS(
 			ctx,
 			gate,
-			cesium.WithChunkSize(2),
+			cesium.WithChunkSize(chunkSize),
 			cesium.WithClockKeys((&clockLease{}).take),
 		)
 		data, beside, index = GenerateChannelKey(), GenerateChannelKey(),
@@ -55,7 +56,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			beside: telem.Int64T,
 			index:  telem.TimestampT,
 		}
-	})
+	}
+	BeforeEach(func(ctx SpecContext) { openDB(ctx, 2) })
 	openCfg := func(
 		ctx context.Context,
 		start telem.TimeStamp,
@@ -122,6 +124,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			more func(),
 		),
 		) {
+			// The step must hold every sample of its state in one chunk.
+			openDB(ctx, 100)
 			iter, other, more := arrange(ctx)
 			Expect(iter.SeekGE(ctx, 30*telem.SecondTS)).To(BeTrue())
 			gate.arm(strconv.FormatUint(uint64(other), 10) + "/")

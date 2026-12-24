@@ -392,35 +392,36 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(fr.Get(slowClock).Len()).To(Equal(int64(10)))
 	})
 
-	It("Should join the stamps of a series that spans more than one chunk of its clock",
-		func(ctx SpecContext) {
-			dist := openStored(
-				ctx,
-				cesium.WithFS(xfs.NewMem()),
-				cesium.WithChunkSize(64),
-			)
-			clock, data := clocked(ctx, dist, "long", 100, telem.Second)
-			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-				Keys:      channel.Keys{data},
-				Bounds:    telem.TimeRangeMax,
-				ChunkSize: 100,
-			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+	It("Should give each chunk of a series that takes more than one its stamps", func(
+		ctx SpecContext,
+	) {
+		dist := openStored(ctx, cesium.WithFS(xfs.NewMem()), cesium.WithChunkSize(64))
+		clock, data := clocked(ctx, dist, "long", 100, telem.Second)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{data},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 100,
+		}))
+		var (
+			lengths []int64
+			read    []telem.TimeStamp
+		)
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for iter.Next(iterator.AutoSpan) {
 			fr := iter.Value()
-			Expect(iter.Close()).To(Succeed())
-			values := fr.Get(data).Series
+			values, stamps := fr.Get(data).Series, fr.Get(clock).Series
 			Expect(values).To(HaveLen(1))
-			Expect(values[0].Len()).To(Equal(int64(100)))
-			stamps := fr.Get(clock).Series
 			Expect(stamps).To(HaveLen(1))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
-			Expect(stamps[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
-			Expect(
-				stamps[0].ValueAt[telem.TimeStamp](-1),
-			).To(Equal(100 * telem.SecondTS))
-		},
-	)
+			lengths = append(lengths, values[0].Len())
+			read = append(read, stamps[0].Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(lengths).To(Equal([]int64{64, 36}))
+		Expect(read).To(HaveLen(100))
+		Expect(read[0]).To(Equal(telem.SecondTS))
+		Expect(read[99]).To(Equal(100 * telem.SecondTS))
+	})
 
 	It("Should time every series of a slow and a fast clock at the default chunk size",
 		func(ctx SpecContext) {
