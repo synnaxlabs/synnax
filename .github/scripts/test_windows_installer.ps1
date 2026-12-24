@@ -121,8 +121,12 @@ function Install-Core([string]$installer, [string]$options = "/S") {
 }
 
 # The uninstaller goes on in a copy of itself, so the wait is on what it removes.
-function Uninstall-Core([int]$seconds = 90) {
+function Uninstall-Core {
     Start-Process "$program\uninstall.exe" -ArgumentList "/S" -Wait
+    Wait-Uninstall
+}
+
+function Wait-Uninstall([int]$seconds = 90) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Core) -or (Test-Path $program)) {
         if ((Get-Date) -gt $deadline) {
@@ -243,6 +247,38 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     try { $code = Install-Core $New } finally { $lock.Close() }
     Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
+}
+
+Test-Check "An uninstall that cannot remove the Core exits with an error" {
+    $lock = [IO.File]::Open("$program\synnax-server.exe", "Open", "Read", "Read")
+    try {
+        # With _?=, the uninstaller makes no copy of itself, so its exit code is here.
+        $code = (Start-Process "$program\uninstall.exe" -Wait -PassThru `
+                -ArgumentList "/S _?=$program").ExitCode
+    } finally { $lock.Close() }
+    Assert ($code -ne 0) "the uninstaller left the Core, but the exit code is 0"
+    Assert (Test-Path $listed) "Windows does not list the Core that is left"
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+}
+
+Test-Check "The uninstaller waits until it can remove the Core" {
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    $lock = [IO.File]::Open("$program\synnax-server.exe", "Open", "Read", "Read")
+    try {
+        Start-Process "$program\uninstall.exe" -ArgumentList "/S"
+        $deadline = (Get-Date).AddSeconds(60)
+        while (Get-Core) {
+            Assert ((Get-Date) -lt $deadline) "the uninstaller left the $name service"
+            Start-Sleep -Milliseconds 100
+        }
+        # The uninstaller deletes the file right after the service, so this holds the
+        # file past the first try.
+        Start-Sleep -Seconds 5
+    } finally { $lock.Close() }
+    Wait-Uninstall
 }
 
 Test-Check "A fresh install that fails exits with an error" {
