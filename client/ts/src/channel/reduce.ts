@@ -7,24 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { zod } from "@synnaxlabs/x";
+import { control, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { type Action, rename, type Stored } from "@/channel/actions";
-import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { type Payload, payloadZ } from "@/channel/types.gen";
 import { group } from "@/group";
 
-const keyOf = (leaseholder: number, localKey: number): Key =>
-  ((leaseholder << 20) | localKey) >>> 0;
-
-const fromStored = ({ localKey, localIndex, ...rest }: Stored): Payload =>
+// The Core stores neither the leaseholder nor the concurrency. A key holds its
+// leaseholder above 20 bits, and every virtual channel is shared.
+const fromStored = (stored: Stored): Payload =>
   zod.parse(
     payloadZ,
     {
-      ...rest,
-      key: keyOf(rest.leaseholder, localKey),
-      index: localIndex === 0 ? 0 : keyOf(rest.leaseholder, localIndex),
+      ...stored,
+      leaseholder: stored.key >>> 20,
+      concurrency: stored.virtual
+        ? control.Concurrency.shared
+        : control.Concurrency.exclusive,
     },
     { label: "created channel" },
   );
