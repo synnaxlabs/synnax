@@ -10,12 +10,12 @@
 import type { xy } from "@synnaxlabs/x";
 
 import { speed } from "@/schematic/flow/states";
+import { staleness } from "@/vis/staleness/aether";
 
 const PERIOD = 36;
 const PACKET = 12;
 const SPACING = 34;
 const EASE = 0.25;
-const FROZEN = 0.4;
 
 export interface Pattern {
   length: number;
@@ -195,7 +195,7 @@ export class Motion {
       this.packets == null
         ? this.alpha * Math.min(1, Math.abs(this.velocity) / 6)
         : this.alpha;
-    const opacity = String(alpha * (sample.stale ? FROZEN : 1));
+    const opacity = String(alpha * (sample.stale ? staleness.OPACITY : 1));
     if (marks.getAttribute("opacity") !== opacity)
       marks.setAttribute("opacity", opacity);
     if (alpha === 0) return;

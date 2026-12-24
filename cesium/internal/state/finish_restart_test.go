@@ -61,10 +61,10 @@ var _ = Describe("State.FinishRestart", func() {
 		Expect(s.Load(keys, channels)).To(Equal(before + 2))
 		Expect(replayed.Sequence).To(Equal(uint64(7)))
 		for i, ch := range channels {
-			original := MustBeOk(replayed.Channels[i].At(0))
+			original := MustBeOK(replayed.Channels[i].At(0))
 			Expect(original.Segment.Sealed).To(BeFalse())
 			Expect(original.Pointer).To(Equal(pointer))
-			current := MustBeOk(ch.At(0))
+			current := MustBeOK(ch.At(0))
 			Expect(current.Segment.Sealed).To(BeTrue())
 			Expect(current.Pointer.Samples).To(Equal(uint32(2)))
 			Expect(current.Pointer.Last).To(Equal(telem.TimeStamp(20)))

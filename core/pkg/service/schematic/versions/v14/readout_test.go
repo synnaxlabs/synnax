@@ -25,7 +25,7 @@ var _ = Describe("Readouts", func() {
 	lift := func(ctx SpecContext, old v13.NodeConfigVariant) v14.ReadoutNodeConfig {
 		GinkgoHelper()
 		out := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{Variant: old}))
-		return MustBeOk(asReadout(out))
+		return MustBeOK(asReadout(out))
 	}
 
 	DescribeTable("Should give a state indicator the text level of its size",

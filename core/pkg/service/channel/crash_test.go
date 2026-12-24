@@ -105,7 +105,7 @@ func (d durableDirs) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = d.SyncDir(parent(name)); err != nil {
+	if err := d.SyncDir(parent(name)); err != nil {
 		return nil, err
 	}
 	return durableDirs{FS: sub, mu: d.mu}, nil
@@ -211,20 +211,20 @@ func openEngineHeld(
 	}
 	// The folders of the stores are durable before the workload, as the data folder of
 	// a Core is, so no crash image depends on when a sync first reaches them.
-	if err = fs.SyncDir(""); err != nil {
+	if err := fs.SyncDir(""); err != nil {
 		return nil, err
 	}
 	if dirsDurable {
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
 	e.ts = removalCount{FS: e.ts, removing: e.removing}
-	if err = e.openKV(ctx, kv); err != nil {
+	if err := e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
 	if err = e.openCesium(ctx, held); err != nil {
 		return nil, err
 	}
-	if err = e.openServices(ctx, e.store); err != nil {
+	if err := e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
 	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT, IsIndex: true}
@@ -571,7 +571,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 			return nil, err
 		}
 		if scratch, ok := byName["s"+name]; ok {
-			if err = e.checkScratch(ctx, scratch, data); err != nil {
+			if err := e.checkScratch(ctx, scratch, data); err != nil {
 				return nil, err
 			}
 		}

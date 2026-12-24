@@ -444,7 +444,7 @@ var _ = Describe("ICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		p, ok := ic.Messages[1].Payload.Variant.(icd.JSONPayload)
-		mode := MustBeOk(p, ok).Fields[0]
+		mode := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -455,7 +455,7 @@ var _ = Describe("ICDMigration", func() {
 			enumeration.Entry{Value: 2, Name: "running"},
 		)
 		f, ok := mode.Variant.(icd.FloatJSONField)
-		Expect(MustBeOk(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
+		Expect(MustBeOK(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
 	})
 
 	It("Should keep two time fields that time no other field as data fields",
@@ -687,7 +687,7 @@ var _ = Describe("WriteICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		value := MustBeOk(p, ok).Fields[0]
+		value := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

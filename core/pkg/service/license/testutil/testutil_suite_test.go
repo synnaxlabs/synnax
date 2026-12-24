@@ -7,20 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v3
+package testutil_test
 
-// WithKey returns a copy of the view with its key set to key.
-func (v View) WithKey(key Key) View {
-	switch variant := v.Variant.(type) {
-	case RangeView:
-		variant.Key = key
-		v.Variant = variant
-	case StatusView:
-		variant.Key = key
-		v.Variant = variant
-	case ChannelView:
-		variant.Key = key
-		v.Variant = variant
-	}
-	return v
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestTestutil(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "License Testutil Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
