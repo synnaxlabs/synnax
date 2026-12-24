@@ -89,7 +89,8 @@ section, with a picker of nine places for the number.
 - The vertical scale is automatic. It has no setting. A move smaller than one step of
   the number's last digit never fills the height, and noise fills at most a quarter.
 - Redline tints the zones of the cell's existing redline where the scale reaches them.
-  The cell keeps its own redline fill.
+  The cell shows the same redline in a bar under the number and the line, so its color
+  never sits behind either.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
   last picture and dims with the stale number.
 - A stretch with no samples breaks the line when it is longer than three spans (§3.2).

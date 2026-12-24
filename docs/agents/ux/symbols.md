@@ -282,6 +282,12 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. It takes the bar from the height of the cell, and the number stays level with
+  the number of a cell with no bands. The cell keeps the fill that a person picks.
+  Rejected: a fill of the whole cell, because the number is hard to read on it, and the
+  strip of a readout, because many of them in one table hide the values past a limit.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.

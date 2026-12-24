@@ -106,7 +106,8 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     const canvas = renderCtx.upper2d;
     canvas.save();
     try {
-      const style = this.children.find(isCell)?.textStyle?.();
+      const styled = this.children.find((c) => isCell(c) && c.textStyle != null);
+      const style = styled != null && isCell(styled) ? styled.textStyle?.() : undefined;
       if (style != null) {
         canvas.font = style.font;
         canvas.textAlign = style.textAlign;
