@@ -174,23 +174,30 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
-			DB:              cfg.DB,
-			Instrumentation: cfg.Instrumentation,
-			Type:            "http_scan",
-			Rates:           scanRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ScanConfigLadder,
-			Legacy:          &legacy.Scan,
-			SetEntryKey:     (*ScanConfig).SetKey,
-			PatchEntry:      (*ScanConfig).Patch,
-			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   (*ScanConfig).Validate,
-		},
+		ctx, scanServiceConfig(cfg),
 	); !ok(err, s.Scan) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// scanServiceConfig returns the config of the store of scan tasks.
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "http_scan",
+		Rates:           scanRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ScanConfigLadder,
+		Legacy:          &legacy.Scan,
+		SetEntryKey:     (*ScanConfig).SetKey,
+		PatchEntry:      (*ScanConfig).Patch,
+		HashEntry:       (*ScanConfig).HashContent,
+		ValidateEntry:   (*ScanConfig).Validate,
+	}
 }
 
 // readServiceConfig returns the config of the store of read tasks, whose references

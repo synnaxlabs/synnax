@@ -87,23 +87,7 @@ func ResolveReadConfig(
 	if err != nil {
 		return ResolvedRead{}, false, err
 	}
-	l := readLift{
-		cfg:   cfg,
-		found: found,
-		note:  note,
-		replies: icdv0.ICD{
-			Key:      uuid.New(),
-			Name:     name,
-			Messages: make([]icdv0.Message, len(staged)),
-		},
-		requests: make([]icdv1.Message, len(staged)),
-		paths:    make([]string, len(staged)),
-		timed:    make([]set.Set[string], len(staged)),
-		inline:   make([][]icdv0.InlineField, len(staged)),
-		names:    make(set.Set[string]),
-		texts:    make(map[string]string),
-		claimed:  make(map[channel.Key]string),
-	}
+	l := newReadLift(cfg, found, name, note)
 	for i, e := range staged {
 		if err := l.lift(ctx, i, e); err != nil {
 			return ResolvedRead{}, false, err
@@ -160,6 +144,34 @@ type readLift struct {
 	claimed map[channel.Key]string
 	// further holds the endpoints of each config of ResolvedRead.Further.
 	further [][]ReadEndpoint
+}
+
+// newReadLift returns the readLift of cfg, whose replies are the messages of a new ICD
+// named name.
+func newReadLift(
+	cfg *ReadConfig,
+	found map[channel.Key]icdv0.Channel,
+	name string,
+	note func(path, change string),
+) *readLift {
+	n := len(cfg.Inline.Endpoints)
+	return &readLift{
+		cfg:   cfg,
+		found: found,
+		note:  note,
+		replies: icdv0.ICD{
+			Key:      uuid.New(),
+			Name:     name,
+			Messages: make([]icdv0.Message, n),
+		},
+		requests: make([]icdv1.Message, n),
+		paths:    make([]string, n),
+		timed:    make([]set.Set[string], n),
+		inline:   make([][]icdv0.InlineField, n),
+		names:    make(set.Set[string]),
+		texts:    make(map[string]string),
+		claimed:  make(map[channel.Key]string),
+	}
 }
 
 // lift lifts e, staged endpoint i, into its endpoint of the config.

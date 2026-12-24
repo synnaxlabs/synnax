@@ -44,13 +44,10 @@ func ResolveReadConfig(
 		return icdv1.ICD{}, false, nil
 	}
 	staged := cfg.Inline.Records
-	found, err := channels.Of(
-		ctx,
-		snap,
-		lo.FlatMap(staged, func(r InlineRecord, _ int) []icd.InlineField {
-			return lo.Map(r.Fields, toInline)
-		}),
-	)
+	fields := lo.FlatMap(staged, func(r InlineRecord, _ int) []icd.InlineField {
+		return lo.Map(r.Fields, toInline)
+	})
+	found, err := channels.Of(ctx, snap, fields)
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
