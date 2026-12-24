@@ -43,7 +43,11 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			factory, err := cert.NewFactory(BuildCertFactoryConfig(ins))
+			cfg := BuildCertFactoryConfig(ins)
+			if err = CheckDir(cfg.LoaderConfig); err != nil {
+				return err
+			}
+			factory, err := cert.NewFactory(cfg)
 			if err != nil {
 				return err
 			}
@@ -66,6 +70,9 @@ See each sub-command's help for details on how to use them.`,
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
 			cfg := BuildCertFactoryConfig(ins)
+			if err = CheckDir(cfg.LoaderConfig); err != nil {
+				return err
+			}
 			cfg.Hosts = make([]string, len(hosts))
 			for i, h := range hosts {
 				addr, err := net.Parse(h)
