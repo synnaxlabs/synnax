@@ -22,6 +22,11 @@ constexpr int DEFAULT_CALIBRATION_HANDLE = 3;
 constexpr const char *DEFAULT_CALIBRATION_SERIAL = "470000003";
 /// @brief the value that every read of the fake library returns.
 constexpr double READ_VALUE = 1.5;
+/// @brief the addresses of the registers that the fake library keeps.
+constexpr int DAC0_ADDRESS = 1000;
+constexpr int DAC1_ADDRESS = 1002;
+/// @brief the serial number of the one device that the fake library lists.
+constexpr int LISTED_SERIAL = 470000001;
 /// @brief a device handle whose first LATE_SCANS_EMPTY_READS stream reads return
 /// LJME_NO_SCANS_RETURNED.
 constexpr int LATE_SCANS_HANDLE = 4;

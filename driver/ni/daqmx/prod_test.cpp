@@ -26,7 +26,18 @@ TEST(ProdAPITest, testLoadsLibraryWithoutOptionalFunctions) {
     SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
     TaskHandle task = nullptr;
     ASSERT_NIL(dmx.CreateTask("", &task));
+    ASSERT_NIL(dmx.TaskControl(task, DAQmx_Val_Task_Verify));
     ASSERT_NIL(dmx.StartTask(task));
+    ASSERT_NIL(dmx.StopTask(task));
+    ASSERT_NIL(dmx.ClearTask(task));
+}
+
+/// @brief it should return the code and the text that the library gives for a failure.
+TEST(ProdAPITest, testReturnsLibraryError) {
+    SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
+    const auto err = dmx.StartTask(nullptr);
+    ASSERT_OCCURRED_AS(err, CRITICAL_ERROR.sub("200088"));
+    EXPECT_EQ(err.data(), "Task specified is invalid.");
 }
 
 /// @brief it should return an error from a function that the library lacks.

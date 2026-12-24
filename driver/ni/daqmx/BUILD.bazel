@@ -82,6 +82,7 @@ cc_binary(
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
+    deps = [":nidaqmx_official"],
 )
 
 cc_binary(
@@ -95,6 +96,7 @@ cc_binary(
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
+    deps = [":nidaqmx_official"],
 )
 
 cc_test(

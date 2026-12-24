@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <map>
 #include <mutex>
 
 #include "driver/labjack/device/fake_ljm.h"
@@ -31,7 +32,17 @@ std::atomic<int> stalled_stream_reads = 0;
 std::mutex stalled_mu;
 std::condition_variable stalled_cv;
 bool stalled = false;
+/// @brief the last value written to each address.
+std::map<int, double> registers;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+}
+
+namespace {
+/// @brief returns the address of DAC0 or DAC1.
+int address_of(const char *name) {
+    return std::strcmp(name, "DAC0") == 0 ? driver::labjack::device::DAC0_ADDRESS
+                                          : driver::labjack::device::DAC1_ADDRESS;
+}
 }
 
 #pragma GCC visibility push(default)
@@ -53,37 +64,62 @@ int LJM_ReadLibraryConfigS(const char *, double *value) {
     return 0;
 }
 
-int LJM_eWriteAddress(int, int, int, double) {
+int LJM_eWriteAddress(int, const int address, int, const double value) {
+    registers[address] = value;
     return 0;
 }
 
-int LJM_eWriteAddresses(int, int, const int *, const int *, const double *, int *) {
+int LJM_eWriteAddresses(
+    int,
+    const int count,
+    const int *addresses,
+    const int *,
+    const double *values,
+    int *
+) {
+    for (int i = 0; i < count; i++)
+        registers[addresses[i]] = values[i];
     return 0;
 }
 
-int LJM_eWriteName(int, const char *, double) {
+int LJM_eWriteName(int, const char *name, const double value) {
+    registers[address_of(name)] = value;
     return 0;
 }
 
-int LJM_eWriteNames(int, int, const char **, const double *, int *) {
+int LJM_eWriteNames(
+    int,
+    const int count,
+    const char **names,
+    const double *values,
+    int *
+) {
+    for (int i = 0; i < count; i++)
+        registers[address_of(names[i])] = values[i];
     return 0;
 }
 
-int LJM_NamesToAddresses(int, const char **, int *, int *) {
+int LJM_NamesToAddresses(const int count, const char **names, int *addresses, int *) {
+    for (int i = 0; i < count; i++)
+        addresses[i] = address_of(names[i]);
     return 0;
 }
 
-int LJM_eReadNames(int, int, const char **, double *, int *) {
+int LJM_eReadNames(int, const int count, const char **names, double *values, int *) {
+    for (int i = 0; i < count; i++)
+        values[i] = registers[address_of(names[i])];
     return 0;
 }
 
-int LJM_ListAll(int, int, int *num_found, int *, int *, int *, int *) {
-    *num_found = 0;
+int LJM_ListAll(int, int, int *num_found, int *, int *, int *serial_numbers, int *) {
+    *num_found = 1;
+    serial_numbers[0] = driver::labjack::device::LISTED_SERIAL;
     return 0;
 }
 
 #ifndef OLD_LIBRARY
-int LJM_TCVoltsToTemp(int, double, double, double *) {
+int LJM_TCVoltsToTemp(int, const double volts, const double cjc_k, double *temp_k) {
+    *temp_k = cjc_k + volts;
     return 0;
 }
 #endif

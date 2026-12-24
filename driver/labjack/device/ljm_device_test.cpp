@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -40,6 +42,17 @@ TEST(LJMAPITest, testRefusesOldLibrary) {
     EXPECT_EQ(api, nullptr);
 }
 
+/// @brief returns the values of DAC0 and DAC1.
+std::vector<double> read_dacs(const LJMDevice &dev) {
+    std::array<const char *, 2> names = {"DAC0", "DAC1"};
+    std::vector<double> values(names.size());
+    int error_index = 0;
+    EXPECT_NIL(
+        dev.e_read_names(names.size(), names.data(), values.data(), &error_index)
+    );
+    return values;
+}
+
 /// @brief starts a stream on the device.
 x::errors::Error start_stream(
     const LJMDevice &dev,
@@ -47,6 +60,51 @@ x::errors::Error start_stream(
 ) {
     double scan_rate = 1000;
     return dev.e_stream_start(1, 0, nullptr, &scan_rate, configure);
+}
+
+/// @brief it should write registers by name and by address.
+TEST(LJMDeviceTest, testWritesRegisters) {
+    const LJMDevice dev(open_fake_api(), WORKING_HANDLE);
+    std::array<const char *, 2> names = {"DAC0", "DAC1"};
+    std::array<int, 2> addresses = {};
+    std::array<int, 2> types = {};
+    int error_index = 0;
+    ASSERT_NIL(dev.names_to_addrs(2, names.data(), addresses.data(), types.data()));
+    EXPECT_EQ(addresses, (std::array<int, 2>{DAC0_ADDRESS, DAC1_ADDRESS}));
+
+    std::array<double, 2> values = {1, 2};
+    ASSERT_NIL(dev.e_write_names(2, names.data(), values.data(), &error_index));
+    EXPECT_EQ(read_dacs(dev), std::vector<double>({1, 2}));
+    ASSERT_NIL(dev.e_write_name("DAC1", 3));
+    EXPECT_EQ(read_dacs(dev), std::vector<double>({1, 3}));
+
+    values = {4, 5};
+    ASSERT_NIL(dev.e_write_addrs(
+        2,
+        addresses.data(),
+        types.data(),
+        values.data(),
+        &error_index
+    ));
+    EXPECT_EQ(read_dacs(dev), std::vector<double>({4, 5}));
+    ASSERT_NIL(dev.e_write_addr(DAC0_ADDRESS, LJM_FLOAT32, 6));
+    EXPECT_EQ(read_dacs(dev), std::vector<double>({6, 5}));
+}
+
+/// @brief it should convert a thermocouple voltage with the cold junction temperature.
+TEST(LJMDeviceTest, testConvertsThermocoupleVoltage) {
+    const LJMDevice dev(open_fake_api(), WORKING_HANDLE);
+    double temp_k = 0;
+    ASSERT_NIL(dev.tc_volts_to_temp(LJM_ttK, 0.5, 300, &temp_k));
+    EXPECT_EQ(temp_k, 300.5);
+}
+
+/// @brief it should read the version of the library.
+TEST(LJMDeviceTest, testReadsLibraryVersion) {
+    const LJMDevice dev(open_fake_api(), WORKING_HANDLE);
+    double version = 0;
+    ASSERT_NIL(dev.ljm_version(&version));
+    EXPECT_EQ(version, READ_VALUE);
 }
 
 /// @brief it should refuse a second stream, tell the user what to do, and allow a new
@@ -189,6 +247,27 @@ TEST(LJMManagerTest, testOpenWarnsOfDefaultCalibration) {
     const auto dev = ASSERT_NIL_P(manager.acquire(DEFAULT_CALIBRATION_SERIAL));
     ASSERT_NE(dev, nullptr);
     EXPECT_TRUE(dev->calibration_invalid());
+}
+
+/// @brief it should list the devices that the library finds.
+TEST(LJMManagerTest, testListsDevices) {
+    LJMManager manager(open_fake_api());
+    int found = 0;
+    std::array<int, LJM_LIST_ALL_SIZE> dev_types = {};
+    std::array<int, LJM_LIST_ALL_SIZE> conn_types = {};
+    std::array<int, LJM_LIST_ALL_SIZE> serials = {};
+    std::array<int, LJM_LIST_ALL_SIZE> ips = {};
+    ASSERT_NIL(manager.list_all(
+        LJM_dtANY,
+        LJM_ctANY,
+        &found,
+        dev_types.data(),
+        conn_types.data(),
+        serials.data(),
+        ips.data()
+    ));
+    EXPECT_EQ(found, 1);
+    EXPECT_EQ(serials[0], LISTED_SERIAL);
 }
 
 /// @brief it should report a lost connection as unreachable, with one message for
