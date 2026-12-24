@@ -256,6 +256,8 @@ Section "Uninstall"
 
     Delete "$INSTDIR\synnax-server.exe"
     Delete "$INSTDIR\synnax-server.exe.old"
+    Delete "$INSTDIR\synnax-server.exe.new"
+    Delete "$INSTDIR\synnax-server.exe.waiting"
     ; The service uninstall removes the management tool. This removes what it left.
     RMDir /r "$INSTDIR\Manager"
     RMDir /r "$INSTDIR\Manager.new"
