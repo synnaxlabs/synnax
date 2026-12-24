@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -505,6 +506,31 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				return group.ResourceID(*c.Group)
 			}),
 		)
+
+		It("Should name no channel that the importer may not retrieve in the error of "+
+			"a function", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			allows = func(_ access.Action, r resource.ID) bool {
+				return r != channel.ResourceID(ai1.Key())
+			}
+			g := connect(node("on", ai0), node("write", ai0))
+			g.Functions = ir.Functions{{
+				Key: "f",
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.F32()},
+				},
+				Body: ir.Body{Raw: "{\n\treturn ai_2\n}"},
+			}}
+			Expect(graphOf(ctx, importGraph(ctx, l, g)).Edges).To(Equal(g.Edges))
+			reports := told(ctx, l, "pump")
+			Expect(reports).To(ContainElement(SatisfyAll(
+				HaveField("Message", "Kept as a graph"),
+				HaveField("Description", ContainSubstring("ai_2")),
+			)))
+			Expect(reports).To(HaveEach(
+				HaveField("Description", Not(ContainSubstring("ai_1"))),
+			))
+		})
 
 		It("Should keep the graph of a file of this version, with no status", func(
 			ctx SpecContext,

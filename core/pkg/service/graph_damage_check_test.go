@@ -27,6 +27,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
@@ -597,6 +598,33 @@ var _ = Describe("Check: damage around the upgrade of graph Arcs", func() {
 				)
 			},
 		)
+
+		// Each person who reads statuses reads the warning.
+		It("Should name no channel in its warning that its function does not name",
+			func(ctx SpecContext) {
+				upgrade(
+					ctx,
+					with(func(g *graph.Graph, _ channels) {
+						g.Functions = ir.Functions{{
+							Key: "f",
+							Outputs: types.Params{
+								{Name: ir.DefaultOutputParam, Type: types.F32()},
+							},
+							Body: ir.Body{Raw: "{\n\treturn valv\n}"},
+						}}
+					}),
+					func(n testutil.Node, l *service.Layer, g storedGraph) {
+						GinkgoHelper()
+						expectGoesOn(ctx, n, l, g, HaveExactElements(SatisfyAll(
+							HaveField("Message", "Kept as a graph"),
+							HaveField("Description", SatisfyAll(
+								ContainSubstring("valv"),
+								Not(ContainSubstring("valve")),
+							)),
+						)))
+					},
+				)
+			})
 
 		DescribeTable("Should stay as it is, beside one that becomes text",
 			func(ctx SpecContext, makeGraph func(channels) graph.Graph) {
