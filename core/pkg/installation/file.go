@@ -62,10 +62,6 @@ func WriteUpdate(dir string, u Update) error {
 	return secureAndWrite(dir, updateFile, u)
 }
 
-// RemoveUpdate removes the last update from the state folder dir. It does nothing when
-// dir holds none.
-func RemoveUpdate(dir string) error { return remove(dir, updateFile) }
-
 type content interface {
 	State | Hold | Update
 	Validate() error

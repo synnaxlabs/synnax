@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/codesign"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -149,7 +150,7 @@ func runUpdate(
 		if err = service.CheckHold(); err != nil {
 			return err
 		}
-		inst, err := installation(tool != nil)
+		inst, err := lookup(tool != nil)
 		if err != nil {
 			return err
 		}
@@ -193,7 +194,7 @@ func invalid(message string) error {
 // newUpdater returns the Updater of the Core inst, which writes its steps to w.
 func newUpdater(
 	w io.Writer,
-	inst service.Installation,
+	inst installation.Installation,
 	cfg release.Config,
 	timeout time.Duration,
 ) updater.Updater {
@@ -214,10 +215,10 @@ func newUpdater(
 	return updater.New(u)
 }
 
-// installation returns the Core service on this host. Without a service, the Data of
-// the result is empty and its Binary is the running binary, unless the caller needs a
+// lookup returns the Core service on this host. Without a service, the Data of the
+// result is empty and its Binary is the running binary, unless the caller needs a
 // service.
-func installation(needsService bool) (service.Installation, error) {
+func lookup(needsService bool) (installation.Installation, error) {
 	inst, installed, err := service.Lookup()
 	if err != nil || installed {
 		return inst, err
@@ -248,7 +249,7 @@ func newCancelCmd() *cobra.Command {
 		cancelCmd,
 		func(c *cobra.Command, _ []string, _ io.Reader) error {
 			c.SilenceUsage = true
-			inst, err := installation(false)
+			inst, err := lookup(false)
 			if err != nil {
 				return err
 			}
@@ -279,7 +280,7 @@ func newResumeCmd() *cobra.Command {
 			if err := service.CheckHold(); err != nil {
 				return err
 			}
-			inst, err := installation(false)
+			inst, err := lookup(false)
 			if err != nil {
 				return err
 			}
@@ -435,13 +436,13 @@ func undo(c *cobra.Command, args []string, tool io.Reader) error {
 
 // toUndo returns the data directory of an undo, and the Core that uses it. The Core is
 // empty when the data belongs to no Core of this host.
-func toUndo(needsService bool) (inst service.Installation, dir string, err error) {
+func toUndo(needsService bool) (inst installation.Installation, dir string, err error) {
 	if !needsService {
 		if dir, err = service.DataDir(); err != nil {
 			return inst, "", err
 		}
 	}
-	inst, err = installation(needsService)
+	inst, err = lookup(needsService)
 	switch {
 	case needsService:
 		return inst, filepath.Clean(inst.Data), err
@@ -449,7 +450,7 @@ func toUndo(needsService bool) (inst service.Installation, dir string, err error
 	// dir holds other data.
 	case errors.Is(err, fs.ErrPermission),
 		err == nil && inst.Data != "" && filepath.Clean(inst.Data) != dir:
-		return service.Installation{}, dir, nil
+		return installation.Installation{}, dir, nil
 	default:
 		return inst, dir, err
 	}

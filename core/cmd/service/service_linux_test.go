@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sync/errgroup"
@@ -83,7 +84,7 @@ var _ = Describe("Service", func() {
 				systemctl.Install("/var/lib/synnax", "/usr/local/bin/synnax", args...)
 				inst, installed := MustSucceed2(service.Lookup())
 				Expect(installed).To(BeTrue())
-				Expect(inst).To(Equal(service.Installation{
+				Expect(inst).To(Equal(installation.Installation{
 					Binary: "/usr/local/bin/synnax",
 					Data:   data,
 				}))

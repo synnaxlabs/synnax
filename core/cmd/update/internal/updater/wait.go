@@ -117,7 +117,7 @@ func (u Updater) Cancel() (err error) {
 	if err != nil {
 		return err
 	}
-	if err = u.cfg.Installation.ForgetUpdate(u.cfg.StateDir); err != nil {
+	if err = u.cfg.Installation.RemoveUpdate(u.cfg.StateDir); err != nil {
 		return err
 	}
 	c := u.begin(update)

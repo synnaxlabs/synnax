@@ -188,7 +188,7 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	}
 	return goback.Find(
 		ctx,
-		Installation{Binary: binary}.Old(),
+		installation.Installation{Binary: binary}.Old(),
 		data,
 		func(version string) bool { return !manager.InVersion(version) },
 	)
@@ -321,7 +321,7 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	}
 	return errors.Combine(
 		err,
-		Installation{Binary: binary}.ForgetUpdate(installation.StateDir()),
+		installation.Installation{Binary: binary}.RemoveUpdate(installation.StateDir()),
 	)
 }
 

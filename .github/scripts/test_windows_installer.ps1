@@ -509,9 +509,14 @@ Test-Check "A signed update refuses a Core with no signature" {
 Test-Check "The uninstaller removes the Core and keeps its data" {
     $cluster = (Wait-Core $newVersion).cluster_key
     $passwordHash = Get-Hash $password
+    $update = "$state\state\update.json"
+    Assert (Test-Path $update) "the updates before this check left no $update"
+    # Uninstall-Core also waits until this file is gone.
+    Set-Content "$synnax.waiting" "A Core that waits"
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
+    Assert (-not (Test-Path $update)) "the uninstaller left $update"
     Assert (Test-Path $config) "the uninstaller removed $config"
     Assert ((Test-Path $password) -and (Get-Hash $password) -eq $passwordHash) `
         "the uninstaller removed or changed the data in $data"

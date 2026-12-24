@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
-	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/x/errors"
@@ -35,7 +34,7 @@ type Config struct {
 	// Core. For an undo, its Binary is empty when the data belongs to another Core.
 	//
 	// [REQUIRED]
-	Installation service.Installation
+	Installation installation.Installation
 	// StateDir is the state folder of the service, which shows the change.
 	//
 	// [OPTIONAL] - Empty when the service has none.

@@ -119,7 +119,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
 	return goback.Find(
 		ctx,
-		Installation{Binary: core().Binary()}.Old(),
+		installation.Installation{Binary: core().Binary()}.Old(),
 		data,
 		func(string) bool { return false },
 	)
@@ -172,13 +172,7 @@ func uninstall(ctx context.Context, _ io.Writer) error {
 	if err := core().Uninstall(); err != nil {
 		return err
 	}
-	// The binary is gone, so no undo can put the old one back.
-	inst := Installation{Binary: core().Binary()}
-	err := errors.Combine(
-		inst.ForgetUpdate(StateDir()),
-		errors.Skip(os.Remove(inst.Old()), os.ErrNotExist),
-	)
-	return errors.Combine(tool().Remove(ctx), err)
+	return tool().Remove(ctx)
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves. For

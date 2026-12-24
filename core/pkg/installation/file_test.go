@@ -146,7 +146,7 @@ var _ = Describe("Files", func() {
 			WhenIdle: true,
 		}
 
-		It("Should keep an update until its removal", func() {
+		It("Should keep an update", func() {
 			Expect(installation.ReadUpdate(dir)).To(BeNil())
 			before := telem.NewTimeStamp(time.Now())
 			Expect(installation.WriteUpdate(dir, update)).To(Succeed())
@@ -157,8 +157,6 @@ var _ = Describe("Files", func() {
 			want.Process, want.Started, want.Updated = read.Process, read.Started,
 				read.Updated
 			Expect(read).To(Equal(want))
-			Expect(installation.RemoveUpdate(dir)).To(Succeed())
-			Expect(installation.ReadUpdate(dir)).To(BeNil())
 		})
 
 		It("Should replace the last update", func() {
@@ -188,10 +186,6 @@ var _ = Describe("Files", func() {
 			put("update.json", `{"phase": "running", "step": "verify"}`)
 			Expect(installation.ReadUpdate(dir)).Error().
 				To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should remove nothing when there is no update", func() {
-			Expect(installation.RemoveUpdate(dir)).To(Succeed())
 		})
 	})
 })

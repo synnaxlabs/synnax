@@ -20,7 +20,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -68,7 +67,7 @@ func newHost() *host {
 		next: filepath.Join(dir, "next.exe"),
 	}
 	h.cfg = updater.Config{
-		Installation: service.Installation{
+		Installation: installation.Installation{
 			Binary: filepath.Join(dir, "synnax.exe"),
 			Data:   h.data,
 		},
