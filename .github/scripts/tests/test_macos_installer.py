@@ -24,6 +24,7 @@ DISTRIBUTION = ET.parse(SOURCE / "distribution.xml").getroot()
 
 LINK = "/usr/local/bin/synnax"
 SERVICE = "/Library/LaunchDaemons/com.synnaxlabs.core.plist"
+INSTALLED = '"/Library/Application Support/synnax-core/synnax"'
 
 # Stands in for the objects that Installer gives a script.
 CHECK = """
@@ -166,6 +167,8 @@ class Mac:
 
     path: Path
     installed: bool = False
+    # An update that lost power can leave the service with no binary.
+    binary: bool = True
     person: int = 501
     fails: dict[str, str] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
@@ -179,11 +182,16 @@ class Mac:
         scripts = self.path / "scripts with a space"
         scripts.mkdir()
         service = self.path / "service.plist"
+        binary = self.path / "installed synnax"
         if self.installed:
             service.touch()
+            if self.binary:
+                binary.touch()
         script = (SOURCE / "postinstall").read_text()
-        assert SERVICE in script
-        write_stub(scripts / "postinstall", script.replace(SERVICE, f'"{service}"'))
+        for path, stand_in in ((SERVICE, service), (INSTALLED, binary)):
+            assert path in script
+            script = script.replace(path, f'"{stand_in}"')
+        write_stub(scripts / "postinstall", script)
         write_stub(scripts / "synnax", SYNNAX)
         for command, error in self.fails.items():
             (scripts / command).write_text(error)
@@ -239,6 +247,15 @@ class TestPostinstall:
         code, commands, _ = mac.install()
         assert code == 0
         assert commands == [UPDATE, "asuser 501", "sudo #501", f"open {mac.tool}"]
+
+    def test_should_install_the_core_again_when_an_update_lost_it(
+        self, mac: Mac
+    ) -> None:
+        mac.installed, mac.binary = True, False
+        code, commands, _ = mac.install()
+        assert code == 0
+        assert commands[:2] == [INSTALL, START]
+        assert UPDATE not in commands
 
     @pytest.mark.parametrize(
         ("person", "env"), [(0, {}), (501, {"COMMAND_LINE_INSTALL": "1"})]

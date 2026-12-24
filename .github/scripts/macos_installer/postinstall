@@ -16,6 +16,7 @@ set -uo pipefail
 
 SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 SERVICE=/Library/LaunchDaemons/com.synnaxlabs.core.plist
+INSTALLED="/Library/Application Support/synnax-core/synnax"
 TOOL="/Applications/Synnax Core.app"
 
 # The user at the screen. It is root while nobody is logged in, and only the installer
@@ -47,7 +48,9 @@ fail() {
     exit 1
 }
 
-if [ -e "$SERVICE" ]; then
+# An update that lost power between its two renames leaves a service with no Core. Only an
+# install puts one back, and it keeps the settings and the data.
+if [ -e "$SERVICE" ] && [ -e "$INSTALLED" ]; then
     core update from-package || fail "Failed to update Synnax Core"
 else
     # Without --config, the command reads a config file in the home folder.

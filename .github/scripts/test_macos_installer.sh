@@ -292,6 +292,21 @@ failed_update() {
     wait_core "$NEW_VERSION"
 }
 
+# An update moves the old Core away, then moves the new one in its place. This is what a
+# power loss between the two leaves.
+lost_binary() {
+    local key config
+    key=$(cluster)
+    config=$(hash_of "$CONFIG")
+    sudo "$CORE" service stop
+    sudo mv "$CORE" "$CORE.old"
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+    [ "$(hash_of "$CONFIG")" = "$config" ] || fail "the install changed $CONFIG"
+    log_in "$WORK/password" > /dev/null || fail "the password changed"
+}
+
 uninstall() {
     local key
     key=$(cluster)
@@ -354,6 +369,7 @@ check "An install of the same version keeps or starts the Core" same_version
 check "An older package changes nothing" older_version
 check "An install with a window opens the tool for the logged in user" opens_the_tool
 check "An update that fails puts the old Core back" failed_update
+check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
 check "An install keeps the Core that a person starts by hand" by_hand
 check "The service opens the data of that Core" moves_data
