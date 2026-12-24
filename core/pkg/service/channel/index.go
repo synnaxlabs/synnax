@@ -137,7 +137,8 @@ func stagedIndexFact(
 		return fact, err
 	}
 	defer func() { err = errors.Combine(err, closer.Close()) }()
-	return fact, json.Unmarshal(b, &fact)
+	err = json.Unmarshal(b, &fact)
+	return fact, err
 }
 
 // stagedIndexFacts returns the facts that the migration chain staged and no migration
