@@ -82,7 +82,7 @@ const logChannelsIn = async (proj: project.Project): Promise<channel.Key[][]> =>
 
 /**
  * Makes each plan of client move key to path, or to a channel that it does not name. A
- * Core plans this only for an index channel that its upgrade to 0.63 removed.
+ * Core plans this only for a time channel that the update to v0.63 removed.
  */
 const planMoveOf = (key: channel.Key, path?: string): void => {
   const plan = client.impact.plan.bind(client.impact);
@@ -359,35 +359,35 @@ describe("import through the change dialog", () => {
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });
 
-  it("should show the channel that replaces a removed index channel", async () => {
+  it("should show the channel that replaces a removed time channel", async () => {
     const proj = await createProject();
     const folder = await createFolder();
     const moved = await createDeletedKey(folder);
     planMoveOf(moved, "Tank.daq_time");
     await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
     await findImportDialog("Keys.json");
-    const replaced = await findGroupOf("Index channel with a replacement");
+    const replaced = await findGroupOf("Time channel with a replacement");
     expect(replaced.textContent).toContain("Tank.daq_time");
     expect(replaced.textContent).not.toContain(String(moved));
     expect(within(replaced).queryByRole("checkbox")).toBeNull();
     within(replaced).getByText(
-      "The upgrade removed the index channel that the file names. The import uses " +
-        "this channel in its place.",
+      "The update to v0.63 removed the time channel that the file names. The import " +
+        "uses this channel in its place.",
     );
   });
 
-  it("should show the key of a removed index channel when the plan names no replacement", async () => {
+  it("should show the key of a removed time channel when the plan names no replacement", async () => {
     const proj = await createProject();
     const folder = await createFolder();
     const moved = await createDeletedKey(folder);
     planMoveOf(moved);
     await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
     await findImportDialog("Keys.json");
-    const replaced = await findGroupOf("Index channel with a replacement");
+    const replaced = await findGroupOf("Time channel with a replacement");
     within(replaced).getByText(String(moved));
     within(replaced).getByText(
-      "The upgrade removed the index channel with this key. The import chooses what " +
-        "to use in its place.",
+      "The update to v0.63 removed the time channel with this key. The import chooses " +
+        "what to use in its place.",
     );
   });
 

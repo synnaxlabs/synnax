@@ -282,21 +282,21 @@ const renameDescription = (change: Change): string =>
     ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
     : "Renames the channel.";
 
-/** Says what an import does with the index channels whose replacements it lists. */
+/** Says what an import does with the time channels whose replacements it lists. */
 const replacedNote = (one: boolean): string =>
   one
-    ? "The upgrade removed the index channel that the file names. The import uses this " +
-      "channel in its place."
-    : "The upgrade removed the index channels that the file names. The import uses " +
-      "these channels in their place.";
+    ? "The update to v0.63 removed the time channel that the file names. The import " +
+      "uses this channel in its place."
+    : "The update to v0.63 removed the time channels that the file names. The import " +
+      "uses these channels in their place.";
 
-/** Says what an import does with the index channels that it can only list by key. */
+/** Says what an import does with the time channels that it can only list by key. */
 const pathlessNote = (one: boolean): string =>
   one
-    ? "The upgrade removed the index channel with this key. The import chooses what to " +
-      "use in its place."
-    : "The upgrade removed the index channels with these keys. The import chooses what " +
-      "to use in their place.";
+    ? "The update to v0.63 removed the time channel with this key. The import chooses " +
+      "what to use in its place."
+    : "The update to v0.63 removed the time channels with these keys. The import " +
+      "chooses what to use in their place.";
 
 export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
 
@@ -529,6 +529,7 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
       const oneLink = countOf("keep") === 1;
       const oneDrop = countOf("drop") === 1;
       const oneDetach = countOf("detach") === 1;
+      const oneRetarget = countOf("retarget") === 1;
       const pathless = pathlessOf("retarget");
       const replaced = countOf("retarget") - pathless;
       const linked = oneLink
@@ -551,10 +552,9 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
         },
         {
           effect: "retarget",
-          title:
-            replaced + pathless === 1
-              ? "Index channel with a replacement"
-              : "Index channels with a replacement",
+          title: oneRetarget
+            ? "Time channel with a replacement"
+            : "Time channels with a replacement",
           note: [
             ...(replaced > 0 ? [replacedNote(replaced === 1)] : []),
             ...(pathless > 0 ? [pathlessNote(pathless === 1)] : []),
