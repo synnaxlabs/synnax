@@ -78,8 +78,14 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             if (ch == nullptr || !ch->enabled) return;
             if (ch->free_running)
                 this->generators.push_back(std::move(ch));
-            else
-                this->channels[ch->cmd_ch_key] = std::move(ch);
+            else if (
+                const auto key = ch->cmd_ch_key;
+                !this->channels.try_emplace(key, std::move(ch)).second
+            )
+                ch_cfg.field_err(
+                    "cmd_channel",
+                    "another channel in the task takes commands from it"
+                );
         });
         if (channels.empty() && generators.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
