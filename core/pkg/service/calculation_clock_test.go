@@ -983,6 +983,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		l := upgrade(ctx, timeStep)
 
 		Expect(exists(l, ctx, oneTime.Key())).To(BeFalse())
+		// No one calculation has its times, so an import moves nothing onto one.
+		Expect(channel.RetiredClocks(ctx, l.node.DB)).ToNot(HaveKey(oneTime.Key()))
 		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
 			To(Equal([]channel.Key{indexOf(l, ctx, temperature.Key())}))
 		Expect(told(l, ctx, keptMessage)).To(BeEmpty())

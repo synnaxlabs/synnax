@@ -163,9 +163,9 @@ var _ = Describe("Write model check", func() {
 						sfs.mu.Unlock()
 						Expect(w.Write(batch)).To(MatchError(syscall.ENOSPC))
 						stream, starts = stream[:committed], starts[:nStart]
-						Expect(
-							w.Len(),
-						).To(Equal(int64(len(stream))), "run key %d", runKey)
+						pending, _ := w.Pending()
+						Expect(pending).
+							To(Equal(uint32(len(stream))), "run key %d", runKey)
 						continue
 					}
 					Expect(w.Write(batch)).To(Succeed())

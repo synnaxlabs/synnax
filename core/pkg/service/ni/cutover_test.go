@@ -19,11 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -57,18 +55,10 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = channeltestutil.OpenGroups(ctx, node.DB)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
+		groups = env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 	})

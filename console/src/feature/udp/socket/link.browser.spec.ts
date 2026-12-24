@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
 import { createRack, createSocket } from "@/feature/udp/testutil";
-import { createConsoleWrapper, renderLinkHook } from "@/testutil";
+import { renderLinkedModal } from "@/testutil";
 
 const client = createTestClient();
 
@@ -26,19 +25,7 @@ describe("UDP.Socket.useLink", () => {
   it("should open the connect form of the linked socket", async () => {
     const rack = await createRack(client);
     const socket = await createSocket(client, rack.key);
-    const { handler, modals } = await renderLinkHook(UDP.Socket.useLink);
-    await handler({ client, key: socket.key });
-    expect(modals.getState()).toHaveLength(1);
-    const [entry] = modals.getState();
-    const { wrapper } = await createConsoleWrapper({ client });
-    await act(async () => {
-      render(
-        <Dialog.Frame variant="modal" visible>
-          {entry.render()}
-        </Dialog.Frame>,
-        { wrapper },
-      );
-    });
+    await renderLinkedModal(UDP.Socket.useLink, client, socket.key);
     expect(await screen.findByDisplayValue(socket.name)).toBeTruthy();
   });
 });

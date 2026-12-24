@@ -146,7 +146,16 @@ channel changes too:
 - **A line plot with it as the X axis** -> the plot shows time.
 - **An Arc automation or a calculation that read it** -> the text now reads
   [`time.of`](/reference/control/arc/standard-library/time#of) of a data channel that it
-  timed. An automation with no such text stops. A status names each change.
+  timed. When no such text fits, the automation or the calculation stops. A status names
+  each change, and each line that you must change.
+- **An Arc automation that wrote to it** -> if the automation also writes a data channel
+  that it timed, it stops until you remove the line that writes the index channel. A
+  status names the line. If not, it goes on, and writes to a channel whose name ends in
+  `_extra`, or to the index channel when that one stays.
+- **An HTTP or OPC UA read task that wrote to two of them in one read** -> two tasks,
+  such as `Press` and `Press (time 2)`. A status names the new task.
+- **A Sift stream task that sent it** -> the task no longer sends it, because each
+  channel goes to Sift with its times.
 - **A schematic button or input that wrote to it** -> the symbol shows a deleted
   channel. The status "Removed time channels that are still in use" names each
   schematic. Choose another channel there.
@@ -154,15 +163,18 @@ channel changes too:
 Three kinds of channel can stay in place of an index channel:
 
 - **A calculated channel with the same name** -> a view shows the values of the index
-  channel, or a task sends them. The calculated channel gives the times of one data
-  channel: of those that the index channel timed, the one with the newest sample.
+  channel, or a task, such as a Kafka write task, sends them. The calculated channel
+  gives the times of one data channel: of those that the index channel timed, the one
+  with the newest sample.
 - **A `timestamp` channel whose name ends in `_extra`** -> the index channel held times
-  at which no data channel has a sample.
+  at which no data channel has a sample, or an Arc automation writes the index channel
+  and none of its data channels.
 - **The index channel itself, as a `timestamp` channel** -> a task writes it, or it held
   samples and none of its data channels did.
 
-When an automation must stop because of the index channel, the channel that stays gets a
-new name, such as `tank_time_2`. The tasks and the views use it under that name.
+When an automation stops because of the index channel, the calculated channel or the
+index channel that stays gets a new name, such as `tank_time_2`. The tasks and the views
+use it under that name.
 
 Channels that you write together share their times, and Synnax stores those times once.
 Here, one write gives the samples of two channels:

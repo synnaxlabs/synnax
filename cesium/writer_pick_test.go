@@ -836,8 +836,12 @@ var _ = Describe("Picked clocks", func() {
 					}},
 					Start: 20 * telem.SecondTS,
 				}))
-				mustWrite(ctx, w, telem.UnaryFrame(
-					idx, telem.NewSeriesSecondsTSV(120, 121, 122),
+				mustWrite(ctx, w, telem.MultiFrame(
+					[]cesium.ChannelKey{w.Clocks()[0], idx},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(20, 21, 22),
+						telem.NewSeriesSecondsTSV(120, 121, 122),
+					},
 				))
 				mustCommit(ctx, w)
 				Expect(w.Close(ctx)).To(Succeed())
@@ -893,11 +897,13 @@ var _ = Describe("Picked clocks", func() {
 				}},
 				Start: 22 * telem.SecondTS,
 			}))
-			mustWrite(
-				ctx,
-				w,
-				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(122, 123)),
-			)
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], idx},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(22, 23),
+					telem.NewSeriesSecondsTSV(122, 123),
+				},
+			))
 			mustCommit(ctx, w)
 			Expect(w.Close(ctx)).To(Succeed())
 			samples, times := stampsOf(ctx, telem.TimeRangeMax)

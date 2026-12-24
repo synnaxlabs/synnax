@@ -40,6 +40,14 @@ func (db *DB) deleteRunning(key ChannelKey) bool {
 	return db.mu.deleting.Contains(key) || db.engine.dropping(key)
 }
 
+// gone reports whether Open skipped key, or a delete of it has not finished. The
+// samples of such a key can still be visible in the state.
+func (db *DB) gone(key ChannelKey) bool {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	return db.mu.skippedDirs.Contains(key) || db.deleteRunning(key)
+}
+
 // StoredKey is a channel key that the DB holds files for.
 type StoredKey struct {
 	// Key is the channel whose files the DB holds.

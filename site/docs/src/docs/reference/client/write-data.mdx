@@ -509,6 +509,72 @@ the time at which you read each sample.
 
 <Divider.Divider x />
 
+## Write at stored timestamps
+
+To add the results of an analysis to the data that you analyzed, open a writer with the
+option <Client.Var py="time_of" ts="timeOf" /> set to the channel that you read. Set
+`start` to the time of one of its samples, and send the time of each result. The results
+share the stored timestamps of that channel, so the Core stores each timestamp once.
+
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+frame = client.read(time_range, ["temperature"])
+time = frame.time("temperature")
+
+with client.open_writer(
+    start=time[0],
+    channels=["temperature_f"],
+    time_of="temperature",
+) as writer:
+    writer.write({
+        "time": time,
+        "temperature_f": frame["temperature"].to_numpy() * 1.8 + 32,
+    })
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const frame = await client.read(timeRange, ["temperature"]);
+const time = frame.time("temperature").as("bigint");
+
+await using writer = await client.openWriter({
+  start: time.at(0, true),
+  channels: ["temperature_f"],
+  timeOf: "temperature",
+});
+await writer.write({
+  time,
+  temperature_f: Array.from(frame.get("temperature"), (t) => Number(t) * 1.8 + 32),
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- Send each time as you read it. A floating-point number, such as a `float` in Python or
+  a `number` in TypeScript, cannot hold every nanosecond, so a time that you convert can
+  name a different sample.
+- When the channel has no stored sample at one of the times, the Core refuses the write
+  and stores none of it. Close the writer, and open a new one to continue. A sample that
+  you stream is not stored yet when its writer has [auto-commit](#auto-commit) off and
+  did not commit it.
+- You can leave samples out. When your results skip most of the samples, write them with
+  their own times and without <Client.Var py="time_of" ts="timeOf" />. They then take
+  less disk space.
+
+<Divider.Divider x />
+
 ## Writer options
 
 <Client.Tabs
@@ -526,7 +592,7 @@ the time at which you read each sample.
   time and no delete removes it. With no start, the writer holds no time until its first
   write. When you give a start that stored data holds, the writer fails to open. With no
   start, the first write or commit fails instead. A writer with `time_of` needs a start,
-  and it must be the time of a sample of that channel.
+  and it must be the time of a stored sample of that channel.
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
@@ -568,8 +634,8 @@ the time at which you read each sample.
 </Field.Item>
 
 <Field.Item name="time_of" id="python-time-of" type="str | int">
-  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
-  add data to times that are already stored.
+  A channel whose stored timestamps the samples take. Use it to add data to times that
+  are already stored. See [write at stored timestamps](#write-at-stored-timestamps).
 </Field.Item>
 
 <Field.Item
@@ -636,7 +702,7 @@ the time at which you read each sample.
   time and no delete removes it. With no start, the writer holds no time until its first
   write. When you give a start that stored data holds, the writer fails to open. With no
   start, the first write or commit fails instead. A writer with `timeOf` needs a start,
-  and it must be the time of a sample of that channel.
+  and it must be the time of a stored sample of that channel.
 </Field.Item>
 
 <Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
@@ -683,8 +749,8 @@ the time at which you read each sample.
 </Field.Item>
 
 <Field.Item name="timeOf" id="typescript-time-of" type="string | number">
-  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
-  add data to times that are already stored.
+  A channel whose stored timestamps the samples take. Use it to add data to times that
+  are already stored. See [write at stored timestamps](#write-at-stored-timestamps).
 </Field.Item>
 
 <Field.Item
@@ -751,12 +817,8 @@ This write is not valid:
 }
 ```
 
-A write with no `time` is not valid either, unless the writer
-[makes the timestamps](#write-without-timestamps) or takes them from another channel.
-For the second case, open the writer with <Client.Var py="time_of" ts="timeOf" /> set to
-that channel, and with a `start` that is the time of one of its samples. The new samples
-then take the stored times in order. Use this to add the results of an analysis to the
-times of the data that you analyzed.
+A write with no `time` is not valid either, unless the Core
+[makes the timestamps](#write-without-timestamps).
 
 ### Rule 2
 

@@ -198,6 +198,19 @@ func (w Writer) createRetired(
 	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
 }
 
+// RecordExtra makes extra the channel for the stamps of the retired clock with key that
+// time no channel, in place of the one that its RetiredClock names. No stamps are
+// copied there. It fails with query.ErrNotFound when key has no RetiredClock.
+func (w Writer) RecordExtra(ctx context.Context, key, extra Key) error {
+	return w.svc.retiredClocks.NewUpdate().
+		Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+		Change(func(_ gorp.Context, c *RetiredClock) *RetiredClock {
+			c.Extra, c.Copied = &extra, true
+			return c
+		}).
+		Exec(ctx, w.tx)
+}
+
 // FreeName returns the first free name after the one of the channel with key in its
 // folder: the name with _2, _3, and so on. It steps over the names of promised.
 func (w Writer) FreeName(
@@ -209,7 +222,7 @@ func (w Writer) FreeName(
 	if err != nil {
 		return "", err
 	}
-	return w.freeName(ctx, ch.Name, ch.Group, promised)
+	return w.svc.freeName(ctx, w.tx, ch.Name, ch.Group, promised)
 }
 
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
@@ -224,10 +237,10 @@ func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
 
 func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
 	name := index.Name + "_extra"
-	if held, err := w.nameHeld(ctx, name, index.Group); err != nil || !held {
+	if held, err := w.svc.nameHeld(ctx, w.tx, name, index.Group); err != nil || !held {
 		return name, err
 	}
-	return w.freeName(ctx, name, index.Group, nil)
+	return w.svc.freeName(ctx, w.tx, name, index.Group, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
@@ -283,7 +296,13 @@ func (w Writer) newNames(
 		if name, ok := gone[key]; ok {
 			names[to] = name
 		} else if checkPath(c.Group, c.Name) != nil {
-			if names[to], err = w.freeName(ctx, c.Name, c.Group, nil); err != nil {
+			if names[to], err = w.svc.freeName(
+				ctx,
+				w.tx,
+				c.Name,
+				c.Group,
+				nil,
+			); err != nil {
 				return nil, err
 			}
 		}

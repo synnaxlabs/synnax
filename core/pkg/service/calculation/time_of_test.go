@@ -95,4 +95,36 @@ var _ = Describe("CreateTimeOf", func() {
 		Expect(timeOf(ctx, 1048999, channel.Channel{Name: "lost_time"})).Error().
 			To(MatchError(query.ErrNotFound))
 	})
+
+	Describe("TimesOf", func() {
+		It("Should return the channels of the times of the source alone, by key", func(
+			ctx SpecContext,
+		) {
+			ai0, ai1 := source(ctx, "ai_0", nil), source(ctx, "ai_1", nil)
+			first := MustSucceed(timeOf(ctx, ai0, channel.Channel{Name: "daq_time"}))
+			second := MustSucceed(timeOf(ctx, ai0, channel.Channel{Name: "ai_time"}))
+			MustSucceed(timeOf(ctx, ai1, channel.Channel{Name: "other_time"}))
+			Expect(svc.TimesOf(ctx, db, ai0)).To(Equal(channel.Keys{first, second}))
+		})
+
+		It("Should leave out a calculation that does more than read the times", func(
+			ctx SpecContext,
+		) {
+			ai0 := source(ctx, "ai_0", nil)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				c := calculation.Calculation{
+					Expression: "return time.of(ai_0) + 1s",
+				}
+				_, err := svc.NewWriter(tx).
+					CreateOutput(ctx, &c, channel.Channel{Name: "late_time"})
+				return err
+			})).To(Succeed())
+			Expect(svc.TimesOf(ctx, db, ai0)).To(BeEmpty())
+		})
+
+		It("Should fail for a source that does not exist", func(ctx SpecContext) {
+			Expect(svc.TimesOf(ctx, db, 1048999)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
 })

@@ -130,7 +130,8 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -153,7 +154,8 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
