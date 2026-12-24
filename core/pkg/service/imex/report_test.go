@@ -25,19 +25,19 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-var _ = Describe("ImportOptions.Warn", func() {
+var _ = Describe("ImportOptions.Report", func() {
 	var (
-		warnDB   *gorp.DB
+		reportDB   *gorp.DB
 		statuses *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		warnDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(warnDB.Run)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: warnDB}))
+		reportDB = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(reportDB.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: reportDB}))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
-			DB: warnDB, Name: string(resource.TypeRack),
+			DB: reportDB, Name: string(resource.TypeRack),
 		}))
-		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: warnDB}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: reportDB}))
 	})
 	DescribeTable("Should store the status only for a person who may",
 		func(
@@ -47,7 +47,7 @@ var _ = Describe("ImportOptions.Warn", func() {
 		) {
 			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			opts := imex.ImportOptions{Allows: allows}
-			Expect(warnDB.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return opts.Report(ctx, tx, statuses, ins, status.Status[any]{
 					Variant:     status.VariantInfo,
 					Name:        "Press",
@@ -56,7 +56,7 @@ var _ = Describe("ImportOptions.Warn", func() {
 				})
 			})).To(Succeed())
 			var all []status.Status[any]
-			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, warnDB)).
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, reportDB)).
 				To(Succeed())
 			Expect(all).To(HaveLen(stored))
 			if stored > 0 {
