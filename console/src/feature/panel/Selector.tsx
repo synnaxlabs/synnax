@@ -86,12 +86,12 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   if (keys.length === 0) return null;
   const [key] = keys;
   // A moved panel leaves the open project, so it leaves the session as a deleted one
-  // does.
+  // does. A failed move leaves the strip as it was.
   const handleMove = (to: project.Key) =>
     handleError(async () => {
       if (client == null) return;
-      dispatch(Session.Panel.remove({ keys }));
       await client.batch.send(client.panels.setProjectRequest(keys, to));
+      dispatch(Session.Panel.remove({ keys }));
     }, "Failed to move to project");
   return (
     <CMenu.Menu>
