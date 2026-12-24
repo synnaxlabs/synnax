@@ -66,7 +66,8 @@ func read[T content](dir, name string) (*T, error) {
 	if ok, err := trusted(dir, true); err != nil || !ok {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, name)))
+	path := filepath.Join(dir, name)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -75,10 +76,10 @@ func read[T content](dir, name string) (*T, error) {
 	}
 	var v T
 	if err = json.Unmarshal(data, &v); err != nil {
-		return nil, errors.Wrapf(err, "failed to read %s", name)
+		return nil, errors.Wrapf(err, "failed to read %s", path)
 	}
 	if err = v.Validate(); err != nil {
-		return nil, errors.Wrapf(err, "failed to read %s", name)
+		return nil, errors.Wrapf(err, "failed to read %s", path)
 	}
 	return &v, nil
 }

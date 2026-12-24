@@ -181,7 +181,7 @@ var _ = Describe("Launch", func() {
 			cfg.Quiet = 10 * time.Millisecond
 			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
 				HavePrefix("the start of the Core shows no progress for 10ms. Run "),
-				ContainSubstring("failed to read core.json"),
+				ContainSubstring("failed to read %s", filepath.Join(dir, "core.json")),
 			)))
 		})
 
@@ -191,7 +191,7 @@ var _ = Describe("Launch", func() {
 			}
 			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
 				HavePrefix("the Core stopped before it was ready. Run "),
-				ContainSubstring("failed to read core.json"),
+				ContainSubstring("failed to read %s", filepath.Join(dir, "core.json")),
 			)))
 		})
 	})

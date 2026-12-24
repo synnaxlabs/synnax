@@ -60,8 +60,9 @@ var _ = Describe("Files", func() {
 
 		It("Should fail on a file that is not JSON", func() {
 			put("core.json", "{")
-			Expect(installation.ReadState(dir)).Error().
-				To(MatchError(ContainSubstring("failed to read core.json")))
+			Expect(installation.ReadState(dir)).Error().To(MatchError(HavePrefix(
+				"failed to read %s: ", filepath.Join(dir, "core.json"),
+			)))
 		})
 
 		It("Should fail on a phase that it does not know", func() {
