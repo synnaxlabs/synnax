@@ -74,7 +74,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
-				Describe: Describe,
+				Describe: describeStatus,
 			})
 		},
 	}, &cobra.Command{

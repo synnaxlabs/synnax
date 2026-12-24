@@ -171,7 +171,7 @@ func Run() error {
 		},
 		ConfigPath: ConfigPath(),
 		StateDir:   installation.StateDir(),
-		Describe:   Describe,
+		Describe:   describeStatus,
 		Restart:    restartFromCore,
 	})
 }

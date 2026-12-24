@@ -27,8 +27,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// Config describes the Core that Run runs. Each field but Describe and
-// Restart is required.
+// Config describes the Core that Run runs. Each field but Describe and Restart is
+// required.
 type Config struct {
 	// Path is the path of the config file.
 	Path string

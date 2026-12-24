@@ -12,8 +12,7 @@
 // Package answer carries the result of a command from a process with the rights of an
 // administrator to the program that asked for it. An answer is one line of text: "ok",
 // or why the command failed. The answer of a command that returns data is "ok", a
-// space,
-// and the number of bytes, and the data follows the line.
+// space, and the number of bytes, and the data follows the line.
 package answer
 
 import (

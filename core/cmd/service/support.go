@@ -84,8 +84,8 @@ func supportFile() ([]byte, error) {
 	return zip.Codec.Encode(files)
 }
 
-// Describe returns the status of the Core service as text.
-func Describe() (string, error) {
+// describeStatus reads the status of the Core service and returns it as text.
+func describeStatus() (string, error) {
 	info, err := status()
 	return describe(info), err
 }
@@ -98,8 +98,8 @@ func describe(info StatusInfo) string {
 	return installation.PlainText(out.String())
 }
 
-// saveNew writes data to a new file at path that only the user of this process can
-// read. It fails when something is at path.
+// saveNew writes data to a new file at path, which on Linux and macOS only the caller
+// can read. It fails when something is at path.
 func saveNew(path string, data []byte) error {
 	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {

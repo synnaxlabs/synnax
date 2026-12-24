@@ -32,7 +32,7 @@ func Current() (*cmdstart.Service, error) {
 	if props["MainPID"] != strconv.Itoa(os.Getpid()) {
 		return nil, nil
 	}
-	return &cmdstart.Service{Describe: Describe, CheckRestart: checkRestart}, nil
+	return &cmdstart.Service{Describe: describeStatus, CheckRestart: checkRestart}, nil
 }
 
 // checkRestart returns an error when systemd does not start the Core again after it
