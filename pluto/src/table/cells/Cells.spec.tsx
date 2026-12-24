@@ -111,7 +111,10 @@ const renderLiveValue = async (
 ) => {
   const Providers = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: value.REGISTRY,
+    additionalRegistry: {
+      ...value.REGISTRY,
+      [CapturingBandStrip.TYPE]: CapturingBandStrip,
+    },
     telemFactories,
     renderContext: canvasTest.record(),
   });
@@ -322,6 +325,22 @@ describe("Cells.Value", () => {
         Value.numberSource({ channel: 7, rollingAverage: 4 }),
       );
       expect(cell?.style.backgroundColor).toBe("");
+    });
+
+    it("should tell the bar once its value went stale", async () => {
+      CapturingBandStrip.states.length = 0;
+      const samples = new OldSampleFactory();
+      const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
+      await renderLiveValue(7, { redline: REDLINE, stalenessTimeout }, [samples]);
+      await expect
+        .poll(
+          () => {
+            samples.send();
+            return CapturingBandStrip.states.at(-1)?.stale;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
     });
   });
 
