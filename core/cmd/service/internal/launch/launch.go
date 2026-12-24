@@ -104,15 +104,15 @@ func withHint(text string, stateErr error) error {
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
 	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
-	if err := endHold(cfg.Dir, cfg.Gate); err != nil {
-		held := CheckHold(cfg.Dir)
+	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {
+		held, heldErr := Held(cfg.Dir, cfg.Gate)
 		switch {
-		case held == nil:
+		case held == nil || heldErr != nil:
 			return err
 		case errors.Is(err, fs.ErrPermission):
-			return held
+			return holdError(*held)
 		default:
-			return errors.Wrap(err, held.Error())
+			return errors.Wrap(err, holdError(*held).Error())
 		}
 	}
 	began := telem.NewTimeStamp(time.Now())

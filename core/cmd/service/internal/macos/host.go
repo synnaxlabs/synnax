@@ -287,6 +287,13 @@ func (h Host) Look() func(*installation.State) (launch.Progress, error) {
 	}
 }
 
+// Off implements launch.Gate. macOS gives a program no way to ask launchd, so the start
+// is off while the state folder, which only root can write, holds a hold.
+func (h Host) Off() (bool, error) {
+	held, err := installation.ReadHold(h.StateDir())
+	return held != nil, err
+}
+
 // StartType implements launch.Gate. An installed service always starts with the
 // computer.
 func (h Host) StartType() (installation.StartType, error) {

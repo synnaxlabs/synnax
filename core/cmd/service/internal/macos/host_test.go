@@ -292,7 +292,9 @@ var _ = Describe("Host", func() {
 		It("Should turn the job off until the hold ends", func(ctx SpecContext) {
 			Expect(host.Install(core)).To(Succeed())
 			launchctl.calls()
+			Expect(host.Off()).To(BeFalse())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(host.Off()).To(BeTrue())
 			Expect(launchctl.calls()).To(ConsistOf("disable " + coreTarget))
 			Expect(MustSucceed(installation.ReadHold(host.StateDir())).StartType).
 				To(Equal(installation.StartTypeAutomatic))
@@ -309,6 +311,15 @@ var _ = Describe("Host", func() {
 				"enable "+coreTarget,
 				HavePrefix("bootstrap system "),
 			))
+			Expect(host.Off()).To(BeFalse())
+		})
+
+		It("Should fail when it cannot read the hold", func() {
+			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			path := filepath.Join(host.StateDir(), "hold.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
+			Expect(host.Off()).Error().
+				To(MatchError(HavePrefix("failed to read %s: ", path)))
 		})
 	})
 

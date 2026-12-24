@@ -264,6 +264,52 @@ var _ = Describe("Launch", func() {
 			Expect(installation.ReadHold(dir)).ToNot(BeNil())
 		})
 
+		It("Should tell how to go on when a person disabled the service", func(
+			ctx SpecContext,
+		) {
+			Expect(installation.RemoveHold(dir)).To(Succeed())
+			Expect(launch.Launch(ctx, out, cfg)).To(MatchError(And(
+				HavePrefix("the Core service is disabled"),
+				ContainSubstring("Services program of Windows"),
+			)))
+			Expect(g.off).To(BeTrue())
+		})
+
+		It("Should name a record that it cannot read once", func(ctx SpecContext) {
+			path := filepath.Join(dir, "hold.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
+			err := launch.Launch(ctx, out, cfg)
+			Expect(err).To(MatchError(HavePrefix("failed to read %s: ", path)))
+			Expect(strings.Count(err.Error(), "failed to read")).To(Equal(1))
+			Expect(g.off).To(BeTrue())
+		})
+
+		It("Should start with a warning when the record cannot be removed", func(
+			ctx SpecContext,
+		) {
+			blockRemoval(filepath.Join(dir, "hold.json"))
+			cfg.Look = func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressServes, nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+			Expect(out.String()).To(HavePrefix("Warning: the hold ended, but "))
+			Expect(installation.ReadHold(dir)).ToNot(BeNil())
+			Expect(launch.CheckHold(dir, g)).To(Succeed())
+		})
+
+		It("Should fail when the record cannot be removed and is the hold", func(
+			ctx SpecContext,
+		) {
+			blockRemoval(filepath.Join(dir, "hold.json"))
+			cfg.Gate = recordGate{gate: g, dir: dir}
+			cfg.Start = func() error {
+				Fail("the hold must block the start")
+				return nil
+			}
+			Expect(launch.Launch(ctx, out, cfg)).
+				To(MatchError(HavePrefix("Operator stopped the Core on ")))
+		})
+
 		It("Should add the error of the operating system to the hold", func(
 			ctx SpecContext,
 		) {

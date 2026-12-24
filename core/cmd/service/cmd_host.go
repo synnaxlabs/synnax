@@ -63,7 +63,7 @@ func NewCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
-			if err := uninstall(); err != nil {
+			if err := uninstall(c.OutOrStderr()); err != nil {
 				return err
 			}
 			c.Printf("Uninstalled service %s.\n", name)

@@ -13,6 +13,8 @@
 package launch
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"time"
@@ -24,6 +26,9 @@ import (
 
 // Gate turns the start of the service off and on in the operating system.
 type Gate interface {
+	// Off reports whether the start of the service is off. It returns false when the
+	// service is not installed.
+	Off() (bool, error)
 	// StartType returns when the operating system starts the service, or
 	// installation.StartTypeManual when its start is off.
 	StartType() (installation.StartType, error)
@@ -33,11 +38,23 @@ type Gate interface {
 	TurnOn(startType installation.StartType) error
 }
 
+// Held returns the hold of an administrator, or nil when there is none. The start that
+// is off makes the hold, and the record in the state folder dir only tells who turned
+// it
+// off and when. So a record that could not be removed does not count.
+func Held(dir string, g Gate) (*installation.Hold, error) {
+	off, err := g.Off()
+	if err != nil || !off {
+		return nil, err
+	}
+	return installation.ReadHold(dir)
+}
+
 // Hold blocks each start of the service until Launch ends the hold, and records in the
 // state folder dir who did it. It keeps the record of a hold that exists. The caller
 // stops the service after it.
 func Hold(dir string, g Gate) error {
-	held, err := installation.ReadHold(dir)
+	held, err := Held(dir, g)
 	if err != nil {
 		return err
 	}
@@ -65,26 +82,53 @@ func Hold(dir string, g Gate) error {
 	return nil
 }
 
-// endHold removes the hold in the state folder dir and lets the service start again. It
-// does nothing when there is no hold.
-func endHold(dir string, g Gate) error {
-	held, err := installation.ReadHold(dir)
-	if err != nil || held == nil {
+// endHold ends the hold in the state folder dir and lets the service start again. It
+// does nothing when the start is on. When the record of the hold stays but the start is
+// on, endHold only writes a warning to w.
+func endHold(w io.Writer, dir string, g Gate) error {
+	off, err := g.Off()
+	if err != nil || !off {
 		return err
+	}
+	held, err := installation.ReadHold(dir)
+	if err != nil {
+		return err
+	}
+	if held == nil {
+		return errors.New(
+			"the Core service is disabled, but not by `synnax service stop --hold`. An " +
+				"administrator can set its startup type to Automatic in the Services " +
+				"program of Windows. Then start the Core again",
+		)
 	}
 	if err = g.TurnOn(held.StartType); err != nil {
 		return err
 	}
-	return installation.RemoveHold(dir)
+	recordErr := installation.RemoveHold(dir)
+	if recordErr == nil {
+		return nil
+	}
+	if off, err = g.Off(); err != nil || off {
+		return errors.Combine(recordErr, err)
+	}
+	_, err = fmt.Fprintf(
+		w,
+		"Warning: the hold ended, but its record is still there: %v\n",
+		recordErr,
+	)
+	return err
 }
 
-// CheckHold returns an error that names the administrator while the state folder dir
-// has a hold.
-func CheckHold(dir string) error {
-	held, err := installation.ReadHold(dir)
+// CheckHold returns an error that names the administrator while there is a hold.
+func CheckHold(dir string, g Gate) error {
+	held, err := Held(dir, g)
 	if err != nil || held == nil {
 		return err
 	}
+	return holdError(*held)
+}
+
+func holdError(held installation.Hold) error {
 	return errors.Newf(
 		"%s stopped the Core on %s and blocks its start. Run `synnax service start` as "+
 			"an administrator to start it",

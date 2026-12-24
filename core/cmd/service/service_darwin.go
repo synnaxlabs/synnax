@@ -118,7 +118,7 @@ func install(out io.Writer) error {
 	return core().Install(exe)
 }
 
-func uninstall() error {
+func uninstall(io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}

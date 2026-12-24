@@ -157,7 +157,7 @@ func (h Host) Answer(conn net.Conn) error {
 }
 
 func (h Host) startForUser() error {
-	if err := launch.CheckHold(h.StateDir()); err != nil {
+	if err := launch.CheckHold(h.StateDir(), h); err != nil {
 		return err
 	}
 	return h.Start()

@@ -44,6 +44,10 @@ func hold() error {
 	return Stop()
 }
 
+// CheckHold returns an error while an administrator holds the Core, which must not
+// start then.
+func CheckHold() error { return launch.CheckHold(installation.StateDir(), core()) }
+
 // Lookup returns the Core service on this host, or false when none is installed.
 func Lookup() (Installation, bool, error) {
 	binary, installed, err := installedBinary()

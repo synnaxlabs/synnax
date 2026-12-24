@@ -76,7 +76,7 @@ func (i *StatusInfo) readFiles(dir string) (err error) {
 		i.Listen = v.GetString(listener.FlagListen)
 		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
 	}
-	if i.Hold, err = installation.ReadHold(dir); err != nil {
+	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
 	i.Core, i.CoreError = installation.ReadState(dir)

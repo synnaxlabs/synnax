@@ -169,11 +169,17 @@ func requireAdministrator() error {
 	return nil
 }
 
-func uninstall() error {
+func uninstall(out io.Writer) error {
 	if err := core().Uninstall(); err != nil {
 		return err
 	}
-	return installation.RemoveHold(installation.StateDir())
+	err := installation.RemoveHold(installation.StateDir())
+	if err == nil {
+		return nil
+	}
+	// A record with no service holds nothing.
+	_, err = fmt.Fprintf(out, "Warning: the record of a hold is still there: %v\n", err)
+	return err
 }
 
 // Start starts the Core service. It returns at the launch, before the Core serves.
