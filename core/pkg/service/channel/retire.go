@@ -83,8 +83,8 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // or the index itself when keys does not hold it.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. For
-// each index of owed, the next Service.CopyExtraTimes after the commit copies the stamps
-// of the index that time no other channel there.
+// each index of owed, the next Service.CopyExtraTimes after the commit copies the
+// stamps of the index that time no other channel there.
 func (w Writer) RetireIndexes(
 	ctx context.Context,
 	keys Keys,
@@ -335,8 +335,9 @@ func (o owedCopy) advice() string {
 // raises a warning status that names its clock and stays to do for the next start.
 // Until a copy succeeds, CheckOwedTimes refuses the channel that it goes to. While
 // storage cannot read a file of the clock, the copy fails at each start. CopyExtraTimes
-// returns an error when it cannot read or write what is left to do, and when ctx ends. It runs
-// outside a transaction, since storage follows none, and before any writer opens.
+// returns an error when it cannot read or write what is left to do, and when ctx ends.
+// It runs outside a transaction, since storage follows none, and before any writer
+// opens.
 func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	clocks, err := RetiredClocks(ctx, s.db)
 	if err != nil {
