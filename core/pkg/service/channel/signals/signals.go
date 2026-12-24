@@ -29,7 +29,7 @@ func TableConfig(
 		Resource: channel.ResourceID,
 		MarshalSet: func(c *channel.Channel) ([]byte, error) {
 			p := c.ToPayload()
-			p["leaseholder"] = svc.Leaseholder(c.Key())
+			p["leaseholder"] = uint32(c.Key())>>20
 			p["builtin"] = svc.IsBuiltin(c.Key())
 			v, err := json.Marshal(p)
 			if err != nil {
