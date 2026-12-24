@@ -961,7 +961,7 @@ func (s *Service) openWriter(
 	}
 
 	if err = validateSource(req.Config.ControlSubject.Source); err != nil {
-		return nil, validate.PathedError(err, "control_subject", "source")
+		return nil, nil, validate.PathedError(err, "control_subject", "source")
 	}
 
 	var channels []channel.Channel
@@ -1035,7 +1035,7 @@ func (s *Service) openWriter(
 	}
 	// Storage picks a clock only for a channel that it stores.
 	endActivity = func() {}
-	if cfg.Mode != framer.WriterModeStreamOnly && len(picked) > 0 {
+	if cfg.Mode != framer.WriterModeStreamOnly && len(opened.Clocks) > 0 {
 		endActivity = s.activity.OpenWriter(ctx, subject, cfg.ControlSubject)
 	}
 	replied := replyClocks(channels, opened.Clocks)

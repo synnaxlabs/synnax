@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/activity"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -256,22 +257,41 @@ var _ = Describe("Service", func() {
 
 		It("Should not count a task and its writers twice", func(ctx SpecContext) {
 			t := createTask(ctx, "Read tank", false, true)
-			for _, key := range []string{t.Key.String(), t.Key.String() + ".check"} {
+			source := framer.SubjectReference(t.ResourceID())
+			for _, name := range []string{"Read tank", "Read tank (check)"} {
 				defer s.OpenWriter(
 					ctx,
 					login,
-					control.Subject{Key: key, Name: "Read tank"},
+					control.Subject{Name: name, Source: source},
 				)()
 			}
 			Expect(current(ctx)).
 				To(Equal([]installation.Activity{taskNamed("Read tank", epoch)}))
 		})
 
+		DescribeTable("Should return a writer whose source is not a task of the Core",
+			func(ctx SpecContext, source control.Reference) {
+				defer s.OpenWriter(
+					ctx,
+					login,
+					control.Subject{Name: "Engine", Source: &source},
+				)()
+				Expect(current(ctx)).
+					To(Equal([]installation.Activity{writerNamed("Engine", epoch)}))
+			},
+			Entry("but a schematic", control.Reference{
+				Type: string(resource.TypeSchematic), Key: uuid.New().String(),
+			}),
+			Entry("but a deleted task", control.Reference{
+				Type: string(resource.TypeTask), Key: uuid.New().String(),
+			}),
+		)
+
 		It("Should not count a writer of a Driver", func(ctx SpecContext) {
 			defer s.OpenWriter(
 				ctx,
 				resource.ID{Type: resource.TypeRack, Key: "65537"},
-				control.Subject{Key: uuid.New().String(), Name: "Read tank (spool)"},
+				control.Subject{Name: "Read tank (spool)"},
 			)()
 			Expect(current(ctx)).To(BeEmpty())
 		})

@@ -112,13 +112,13 @@ stops the Core. Nothing on the frame path touches it.
   last cause, so a Core that restarts again and again does not flicker.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
   list of open writers that save data. The API layer adds each writer to the list,
-  because it knows which writers belong to a client. The Driver opens a task's writers
-  with the task key as the control subject (`driver/common/read_task.h:275`), so no task
-  counts twice. Each entry holds a name and when it started. For a writer, that is when
-  it opened. For a task, it is when the Core first saw the task running, because the
-  Driver sets the time of a status again on each later one, such as a warning. A task
-  also holds whether it starts again by itself, from its stored **Auto start**. It says
-  no when the config has no such setting: a wrong "starts again" would leave a recording
+  because it knows which writers belong to a client. A task names itself as the source
+  of its writers' control subject (`driver/common/read_task.h:275`), so no task counts
+  twice. Each entry holds a name and when it started. For a writer, that is when it
+  opened. For a task, it is when the Core first saw the task running, because the Driver
+  sets the time of a status again on each later one, such as a warning. A task also
+  holds whether it starts again by itself, from its stored **Auto start**. It says no
+  when the config has no such setting: a wrong "starts again" would leave a recording
   off with nobody told. The scans of a Driver have no such setting, and they are
   internal, so they are not in the list.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and

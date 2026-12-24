@@ -971,7 +971,7 @@ var _ = Describe("Framer", func() {
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{c.Key()},
 						Start:          telem.SecondTS,
-						ControlSubject: control.Subject{Key: c.Name, Name: name},
+						ControlSubject: control.WriterSubject{Name: name},
 						Mode:           mode,
 					},
 				})).To(Succeed())
