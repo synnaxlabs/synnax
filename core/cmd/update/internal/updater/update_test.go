@@ -199,8 +199,8 @@ var _ = Describe("Update", func() {
 	})
 
 	It("Should update the Core when it cannot show the steps", func(ctx SpecContext) {
-		// The new Core is a file, so it cannot hold a folder.
-		h.cfg.StateDir = filepath.Join(h.next, "state")
+		// No system can make a folder with a name this long.
+		h.cfg.StateDir += strings.Repeat("e", 300)
 		h.cfg.Start = func(context.Context, io.Writer) error { return nil }
 		h.cfg.Stop = func() error { return nil }
 		Expect(from(ctx, false)).To(MatchError(
