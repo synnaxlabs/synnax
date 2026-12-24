@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/set"
@@ -47,48 +48,61 @@ func (s *Sampler) Sample(fr framer.Frame) framer.Frame {
 	for _, c := range s.clocks {
 		c.forget()
 	}
-	fr = fr.ShallowCopy()
-	for i, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) {
+	out := frame.Alloc(fr.Count())
+	for key, series := range fr.Entries() {
+		// The time of a clock can be under the key of the clock.
+		clock := channel.Key(series.Clock)
+		if compiler.IsOwnClock(key) {
+			clock = key
+		}
+		if !compiler.IsOwnClock(clock) {
+			out = out.Append(key, series.Downsample(s.factor))
 			continue
 		}
-		series := fr.RawSeriesAt(i)
-		// The time of a clock can be under the key of the clock.
-		if !compiler.IsOwnClock(key) {
-			key = channel.Key(series.Clock)
+		for _, counted := range s.count(uint32(clock), series) {
+			out = out.Append(key, counted)
 		}
-		if compiler.IsOwnClock(key) {
-			series = s.count(uint32(key), series)
-		} else {
-			series = series.Downsample(s.factor)
-		}
-		fr.SetRawSeriesAt(i, series)
 	}
-	return fr
+	return out
 }
 
-// count returns the kept samples of series, which is on the own clock key.
-func (s *Sampler) count(key uint32, series telem.Series) telem.Series {
+// count returns the kept samples of series, which is on the own clock key. A series
+// that spans runs of the clock with counts that do not follow each other gives a
+// series for each run.
+func (s *Sampler) count(key uint32, series telem.Series) []telem.Series {
 	if series.Len() == 0 {
-		return series
+		return []telem.Series{series}
 	}
 	c, ok := s.clocks[key]
 	if !ok {
 		c = &clock{domains: make(map[uint32][]*run)}
 		s.clocks[key] = c
 	}
-	factor := int64(s.factor)
-	at := c.at(telem.AlignmentBounds{
-		Lower: series.Alignment,
-		// The end of a domain is past the last sample index.
-		Upper: series.Alignment + telem.Alignment(series.Len()),
-	}) % factor
-	// Downsample goes by alignment, so it gets the count as one.
-	alignment := series.Alignment
-	series.Alignment = telem.Alignment((at + factor) % factor)
-	counted := series.Downsample(s.factor)
-	counted.Alignment = alignment + counted.Alignment - series.Alignment
-	return counted
+	var (
+		factor = int64(s.factor)
+		out    []telem.Series
+	)
+	for {
+		n := series.Len()
+		at, covered := c.at(telem.AlignmentBounds{
+			Lower: series.Alignment,
+			// The end of a domain is past the last sample index.
+			Upper: series.Alignment + telem.Alignment(n),
+		})
+		head, rest := series, telem.Series{}
+		if covered < n {
+			head, rest = series.SplitAt(covered)
+		}
+		// Downsample goes by alignment, so it gets the count as one.
+		alignment := head.Alignment
+		head.Alignment = telem.Alignment((at%factor + factor) % factor)
+		counted := head.Downsample(s.factor)
+		counted.Alignment = alignment + counted.Alignment - head.Alignment
+		if out = append(out, counted); covered >= n {
+			return out
+		}
+		series = rest
+	}
 }
 
 // run is a stretch of samples whose alignments step by 1.
@@ -112,10 +126,12 @@ type clock struct {
 	order []*run
 }
 
-// at returns the count of the sample at the start of b. A series that overlaps a run
-// belongs to the run, and so does one that continues it, unless samples of other runs
-// were counted after the run. Then the series starts a run.
-func (c *clock) at(b telem.AlignmentBounds) int64 {
+// at returns the count of the sample at the start of b, and how many samples from the
+// start of b on have the counts that follow it. A series that overlaps a run belongs to
+// the run, and so does one that continues it, unless samples of other runs were counted
+// after the run. Then the series starts a run. A series that goes on into the next run
+// belongs to it from the start of that run on.
+func (c *clock) at(b telem.AlignmentBounds) (count, covered int64) {
 	domain := b.Lower.DomainIndex()
 	runs := c.domains[domain]
 	i, _ := slices.BinarySearchFunc(
@@ -128,7 +144,8 @@ func (c *clock) at(b telem.AlignmentBounds) int64 {
 			return 1
 		},
 	)
-	if i > 0 && runs[i-1].bounds.Upper == b.Lower && runs[i-1].end() == c.total {
+	if i > 0 && runs[i-1].bounds.Upper == b.Lower && runs[i-1].end() == c.total &&
+		(i == len(runs) || runs[i].bounds.Lower > b.Lower) {
 		i--
 	}
 	if i == len(runs) || runs[i].bounds.Lower > b.Upper {
@@ -136,7 +153,7 @@ func (c *clock) at(b telem.AlignmentBounds) int64 {
 		c.total += int64(b.Upper - b.Lower)
 		c.domains[domain] = slices.Insert(runs, i, r)
 		c.order = append(c.order, r)
-		return r.count
+		return r.count, int64(b.Upper - b.Lower)
 	}
 	r := runs[i]
 	if b.Lower < r.bounds.Lower {
@@ -149,7 +166,7 @@ func (c *clock) at(b telem.AlignmentBounds) int64 {
 	}
 	r.bounds.Upper = max(r.bounds.Upper, upper)
 	c.total = max(c.total, r.end())
-	return r.count + int64(b.Lower-r.bounds.Lower)
+	return r.count + int64(b.Lower-r.bounds.Lower), int64(upper - b.Lower)
 }
 
 // forget drops the oldest runs past the remembered ones.
