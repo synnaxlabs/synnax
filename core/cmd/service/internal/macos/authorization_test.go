@@ -107,10 +107,14 @@ var _ = Describe("Authorization", func() {
 
 	It("Should do each request of the management tool", func() {
 		Expect(host.Install(binary)).To(Succeed())
+		core := newCore(host.Binary())
 		tool := readContract()
 		Expect(macos.ControlRight).To(Equal(tool.Right))
 		for _, request := range tool.Requests {
 			Expect(ask(request+"\n"+approved)).To(Equal("ok\n"), request)
+			if strings.HasPrefix(request, "update") || request == "undo" {
+				Expect(core.args()).To(HavePrefix("update "))
+			}
 		}
 		Expect(calls).To(HaveExactElements(
 			"start-held",
@@ -118,6 +122,45 @@ var _ = Describe("Authorization", func() {
 			"restart",
 			"set port to 9091",
 		))
+	})
+
+	DescribeTable("Should give an update the rest of the request",
+		func(line, args string) {
+			Expect(host.Install(binary)).To(Succeed())
+			core := newCore(host.Binary())
+			Expect(ask(line + "\n" + approved + "the content")).To(Equal("ok\n"))
+			Expect(core.args()).To(Equal(args + " --answer -"))
+			Expect(core.read("input")).To(Equal("the content"))
+			Expect(core.read("group")).To(Equal("own group\n"))
+			Expect(calls).To(BeEmpty())
+		},
+		Entry("a release", "update 0.64.0", "update 0.64.0"),
+		Entry("a candidate", "update 0.64.0-rc.1", "update 0.64.0-rc.1"),
+		Entry("a release, later",
+			"update-when-idle 0.64.0", "update 0.64.0 --when-idle"),
+		Entry("a file", "update-file", "update --file -"),
+		Entry("a file, later",
+			"update-file-when-idle", "update --file - --when-idle"),
+		Entry("the update that waits", "update-resume", "update resume"),
+		Entry("the end of a wait", "update-cancel", "update cancel"),
+		Entry("an undo", "undo", "update undo --yes"),
+	)
+
+	It("Should answer when the update did not start", func() {
+		Expect(ask("update-file\n" + approved)).
+			To(HavePrefix("failed to start the update: "))
+	})
+
+	It("Should resume an update only for the Core", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can act as the Core")
+		}
+		Expect(host.Install(binary)).To(Succeed())
+		Expect(os.Remove(host.Binary())).To(Succeed())
+		for _, authorization := range []string{"", approved} {
+			Expect(ask("update-resume-when-idle\n" + authorization)).
+				To(Equal("only the Core can ask for this\n"))
+		}
 	})
 
 	It("Should stop the Core for the user of the connection", func() {
@@ -129,6 +172,7 @@ var _ = Describe("Authorization", func() {
 
 	DescribeTable("Should do nothing with an authorization that macOS refuses",
 		func(line string) {
+			// An update that starts would give another answer.
 			Expect(ask(line + "\n" + refused)).
 				To(Equal("only an administrator can do this\n"))
 			Expect(calls).To(BeEmpty())
@@ -137,6 +181,11 @@ var _ = Describe("Authorization", func() {
 		Entry("stop", "stop"),
 		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
+		Entry("update", "update 0.64.0"),
+		Entry("update from a file", "update-file"),
+		Entry("update now", "update-resume"),
+		Entry("cancel an update", "update-cancel"),
+		Entry("undo", "undo"),
 	)
 
 	DescribeTable("Should do nothing with an authorization that does not end",

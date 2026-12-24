@@ -112,6 +112,46 @@ func (l launchctl) calls() []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
+// coreScript acts like a Core whose updates always work. It writes its arguments and
+// what it reads to files, and whether launchd would end it with the job that started
+// it.
+const coreScript = `#!/bin/sh
+state='%s'
+[ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo "own group" > "$state/group"
+cat > "$state/input"
+case "$*" in *"--answer -") echo ok >&0 ;; esac
+echo "$*" > "$state/args.new"
+mv "$state/args.new" "$state/args"
+`
+
+// core is a fake Core in dir.
+type core struct{ dir string }
+
+// newCore replaces the Core at binary with a fake one.
+func newCore(binary string) core {
+	GinkgoHelper()
+	c := core{dir: GinkgoT().TempDir()}
+	Expect(os.WriteFile(binary, fmt.Appendf(nil, coreScript, c.dir), 0o755)).
+		To(Succeed())
+	return c
+}
+
+// args waits until the fake ends, returns its arguments, and forgets them.
+func (c core) args() string {
+	GinkgoHelper()
+	path := filepath.Join(c.dir, "args")
+	Eventually(path).Should(BeAnExistingFile())
+	args := strings.TrimSpace(c.read("args"))
+	Expect(os.Remove(path)).To(Succeed())
+	return args
+}
+
+// read returns the content of the file name of the fake.
+func (c core) read(name string) string {
+	GinkgoHelper()
+	return string(MustSucceed(os.ReadFile(filepath.Join(c.dir, filepath.Clean(name)))))
+}
+
 // securityScript acts like the security program for one right. It gives the right to an
 // authorization of 32 times the letter "a", and waits for the rest of a shorter one.
 const securityScript = `#!/bin/sh
