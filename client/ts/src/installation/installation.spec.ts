@@ -10,9 +10,8 @@
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { AccessDeniedError, NotFoundError } from "@/index";
+import { AccessDeniedError, NotFoundError, type Synnax } from "@/index";
 import { installation } from "@/installation";
-import type { Synnax } from "@/index";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
