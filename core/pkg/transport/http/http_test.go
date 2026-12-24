@@ -734,6 +734,16 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 			Entry(
+				"password set",
+				"/api/v1/auth/password/set",
+				func() any {
+					return apipassword.SetRequest{
+						Password:        "another",
+						CurrentPassword: creds.Password,
+					}
+				},
+			),
+			Entry(
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
@@ -748,6 +758,20 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 		)
+
+		It("Should not set a password without a session", func() {
+			_, body := post(
+				"/api/v1/auth/password/set",
+				"",
+				apipassword.SetRequest{
+					Password:        "another",
+					CurrentPassword: creds.Password,
+				},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
+		})
 
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(
