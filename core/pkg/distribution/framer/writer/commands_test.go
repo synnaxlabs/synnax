@@ -100,6 +100,22 @@ var _ = Describe("Old commands", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(stampsIn(streamed(ctx), clock)).To(Equal(stamps))
 	}
+	// sample writes one sample of other at stamp, in a writer that it closes.
+	sample := func(ctx SpecContext, stamp telem.TimeStamp) {
+		GinkgoHelper()
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: script,
+			Keys:           channel.Keys{other},
+			Start:          stamp,
+		}))
+		clock := w.Clocks[other]
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{clock, other},
+			[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[uint8](1)},
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		Expect(stampsIn(streamed(ctx), clock)).To(Equal([]telem.TimeStamp{stamp}))
+	}
 	// openWith opens a writer with cfg that skips late samples.
 	openWith := func(ctx SpecContext, cfg writer.Config) commander {
 		GinkgoHelper()
@@ -433,21 +449,9 @@ var _ = Describe("Old commands", func() {
 			"was written in several sessions",
 		func(ctx SpecContext) {
 			// Cesium cuts the one frame of commands at each session of the source.
-			for _, stamp := range []telem.TimeStamp{10 * s, 12500 * ms} {
-				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-					ControlSubject: script,
-					Keys:           channel.Keys{other},
-					Start:          stamp,
-				}))
-				clock := w.Clocks[other]
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{clock, other},
-					[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[uint8](1)},
-				))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				Expect(stampsIn(streamed(ctx), clock)).
-					To(Equal([]telem.TimeStamp{stamp}))
-			}
+			sample(ctx, 10*s)
+			sample(ctx, 12500*ms)
+
 			command(ctx, person, 13*s)
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 				ControlSubject: automation,
@@ -468,6 +472,26 @@ var _ = Describe("Old commands", func() {
 			Expect(valuesIn(sent)).To(Equal([]uint8{2}))
 		},
 	)
+
+	It("Should count a command of a writer that takes its time from a channel", func(
+		ctx SpecContext,
+	) {
+		sample(ctx, 14*s)
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: person,
+			Keys:           channel.Keys{valve},
+			TimeOf:         other,
+			Start:          14 * s,
+		}))
+		clock := w.Clocks[valve]
+		Expect(w.Write(commands(clock, 14*s))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		Expect(stampsIn(streamed(ctx), clock)).To(Equal([]telem.TimeStamp{14 * s}))
+		auto := openAs(ctx, automation, valve)
+		sent, late := auto.write(commands(auto.clock, 13*s-1))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 13*s-1, 14*s)}))
+	})
 
 	It("Should count a command from the future at its arrival", func(ctx SpecContext) {
 		command(ctx, person, telem.Now().Add(telem.Hour))

@@ -262,6 +262,29 @@ var _ = Describe("The relay of an auto commit session", func() {
 			Expect(db.writes.Outlet()).ToNot(Receive())
 		})
 
+	It("Should relay nothing and fail the session when the commit of a write fails",
+		func(ctx SpecContext) {
+			v := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
+			first := openAt(ctx, "first", []cesium.ChannelKey{src})
+			Expect(first.Write(clockAt(first, 20))).To(BeTrue())
+			Expect(first.Close()).To(Succeed())
+			next(ctx)
+			w := openAt(ctx, "second", []cesium.ChannelKey{src, v})
+			// Storage takes the write, whose samples lie around the stored one.
+			overlap := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("commit of key")),
+				MatchError(ContainSubstring("overlaps its stored data")),
+			)
+			Expect(w.Write(clockAt(w, 10, 30).
+				Append(channel.Key(v), telem.NewSeriesV[int64](9)))).
+				Error().To(overlap)
+			Expect(w.Close()).To(overlap)
+			Expect(stamps(ctx)).To(Equal(stampsAt(20)))
+			Expect(db.writes.Outlet()).ToNot(Receive())
+		})
+
 	It(
 		"Should let a session that waits for the relay of the holder of a channel go on "+
 			"when that relay fails",

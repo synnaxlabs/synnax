@@ -1508,6 +1508,35 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 
+					It("Should store the earlier samples of the channel that a write "+
+						"skipped through their own end",
+						func(ctx SpecContext) {
+							a, b, iw, dw := openPair(ctx)
+							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](4),
+									telem.NewSeriesV[int64](4),
+								},
+							), set.New(b).Contains))
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, dw)).To(Equal(13*telem.SecondTS + 1))
+							Expect(iw.Sync(ctx)).To(Succeed())
+							Expect(dw.Close(ctx)).To(Succeed())
+							Expect(iw.Close(ctx)).To(Succeed())
+							stored := func(key cesium.ChannelKey) telem.Series {
+								GinkgoHelper()
+								f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+								Expect(f.Get(key).Series).To(HaveLen(1))
+								return SeriesAt(f, 0)
+							}
+							Expect(stored(a)).To(MatchSeriesDataV[int64](1, 2, 3, 4))
+							Expect(stored(b)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(stored(b).TimeRange.End).
+								To(Equal(12*telem.SecondTS + 1))
+						},
+					)
+
 					DescribeTable(
 						"Should leave at a commit a skipped channel with no samples "+
 							"of the writer left to commit",
