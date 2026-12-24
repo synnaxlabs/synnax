@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -170,9 +169,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 			cfg := defaults.Fill(table.CellConfig{
-				Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
-					NumericTelemConfig: vis.NumericTelemConfig{Channel: k},
-				}},
+				Variant: table.ReadoutCellConfig{Channel: k},
 			})
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  fmt.Sprintf("c%d", i),

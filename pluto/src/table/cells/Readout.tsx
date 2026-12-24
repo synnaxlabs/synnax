@@ -21,15 +21,16 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
 import type { CellProps } from "@/table/cells/Cells";
+import { colorFallbacks } from "@/table/cells/Forms";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Readout as BaseReadout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
 import { staleness } from "@/vis/staleness/aether";
-import { StateIndicator } from "@/vis/stateIndicator";
 import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
+import { value } from "@/vis/value/aether";
 
 export const readoutConfigZ = table.readoutCellConfigZ;
 export type ReadoutConfig = table.ReadoutCellConfig;
@@ -52,7 +53,6 @@ const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
 // The part of the cell under its content.
 const FOOTER = CELL_BORDER + BAR_BOTTOM + BAR_HEIGHT;
-const FOOTER_GAP = 2;
 // The height of a digit, as a part of the font size.
 const DIGIT_HEIGHT = 0.73;
 const TEXT_INSET = 8;
@@ -117,14 +117,14 @@ const Frame = ({
   const resolve = Color.useResolve();
   const { typography, sizes } = Theming.use();
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
+  // The canvas centers a number in the cell and moves it up only as far as it needs to
+  // clear the bar. The text on the page gets the room that moves it the same way.
+  const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
+  const room = 2 * (FOOTER + value.FOOTER_GAP) + digits - box.height(b);
   // Use the column-driven box width, not the natural width of the content: when row
   // indicators are hidden, the first data row determines column widths via
   // table-layout: fixed, so the cell must be locked to the stored column size or
   // canvas/DOM alignment drifts.
-  // The canvas centers a number in the cell and moves it up only as far as it needs to
-  // clear the bar. The text on the page gets the room that moves it the same way.
-  const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
-  const room = 2 * (FOOTER + FOOTER_GAP) + digits - box.height(b);
   const cellStyle = {
     width: box.width(b),
     backgroundColor: color.cssString(resolve(fillColor)),
@@ -162,7 +162,7 @@ const useColors = ({
   const resolve = Color.useResolve();
   const theme = Theming.use();
   return {
-    color: resolve(textColor),
+    color: resolve(textColor) ?? colorFallbacks.textColor(theme),
     stalenessColor: Staleness.resolveColor(resolve(stalenessColor), theme),
   };
 };
@@ -253,9 +253,9 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 
 const TextReadout = (props: KindProps): ReactElement => {
   const { cellKey, channel, level, box: b, stalenessTimeout } = props;
-  const theme = Theming.use();
   const colors = useColors(props);
   const { stale } = StringValue.use({
+    ...colors,
     aetherKey: cellKey,
     box: box.construct(
       { x: box.left(b) + TEXT_INSET, y: box.top(b) },
@@ -264,8 +264,6 @@ const TextReadout = (props: KindProps): ReactElement => {
     justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
     level,
-    color: colors.color ?? theme.colors.gray.l11,
-    stalenessColor: colors.stalenessColor,
     stalenessTimeout,
   });
   return <Frame {...props} deletedColor={stale ? colors.stalenessColor : undefined} />;
@@ -287,22 +285,16 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     stalenessTimeout,
     deleted,
   } = props;
-  const theme = Theming.use();
   const colors = useColors(props);
-  const options = Options.use(enumeration);
-  const { key, unmatched, stale } = StateIndicator.use({
+  const { states, entry, unnamed, stale } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
-    source: Value.numberSource({ channel }),
-    options: options.states,
+    loading,
+    channel,
+    enumeration,
     stalenessTimeout,
   });
-  const ready = !loading && !options.loading;
-  const entry = ready ? options.states.find((s) => s.key === key) : undefined;
-  const unnamed = ready && (unmatched || options.states.length === 0);
-  const hasBar = options.states.some((s) => s.color != null);
-  const nameColor = stale
-    ? colors.stalenessColor
-    : (colors.color ?? theme.colors.gray.l11);
+  const hasBar = states.some((s) => s.color != null);
+  const nameColor = stale ? colors.stalenessColor : colors.color;
   const stateStyle = {
     [STATE]: color.hex(entry?.color),
     opacity: stale ? staleness.OPACITY : undefined,

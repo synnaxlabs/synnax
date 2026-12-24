@@ -12,6 +12,7 @@ import "@/table/Table.css";
 import { type channel, DataType, type enumeration, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, id, scale, type text, TimeSpan, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
@@ -173,6 +174,7 @@ describe("Cell.Readout kinds", () => {
       }
     }
     const { factory, sources, textSources } = TelemTest.createChannels();
+    const { Counted, counts, reset } = createRenderCounter();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {
@@ -189,15 +191,17 @@ describe("Cell.Readout kinds", () => {
         <table className="pluto-table">
           <tbody>
             <tr className="pluto-table__row">
-              <Cell.Readout
-                {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
-                cellKey="c1"
-                box={cell}
-                selected={false}
-                editable={false}
-                onSelect={vi.fn()}
-                onChange={vi.fn()}
-              />
+              <Counted id="c1">
+                <Cell.Readout
+                  {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
+                  cellKey="c1"
+                  box={cell}
+                  selected={false}
+                  editable={false}
+                  onSelect={vi.fn()}
+                  onChange={vi.fn()}
+                />
+              </Counted>
             </tr>
           </tbody>
         </table>
@@ -225,6 +229,8 @@ describe("Cell.Readout kinds", () => {
       textColor: () => textColor(),
       page: () => find("td").textContent,
       state: () => getComputedStyle(find(".pluto-table__state")),
+      renders: () => counts.get("c1") ?? 0,
+      resetRenders: reset,
     };
   };
 
@@ -260,6 +266,19 @@ describe("Cell.Readout kinds", () => {
       expect(s.page()).toBe("");
       await s.send(12);
       await expectShown(s, { number: "12.00", page: "psi" });
+    });
+
+    it("should not render the page for a new sample of the same width", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi", redline: REDLINE });
+      await s.send(12);
+      await expectShown(s, { number: "12.00", page: "psi" });
+      const units = s.find(".pluto-table__units");
+      await expect.poll(() => units.style.left).not.toBe("");
+      s.resetRenders();
+      await s.send(13);
+      await expectShown(s, { number: "13.00", page: "psi" });
+      expect(s.renders()).toBe(0);
     });
 
     it("should hide the units of a deleted channel", async () => {

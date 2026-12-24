@@ -205,7 +205,7 @@ var _ = Describe("Writer", func() {
 	})
 
 	DescribeTable(
-		"Should refuse a value cell outside its display bounds",
+		"Should refuse a readout cell outside its display bounds",
 		func(ctx SpecContext, edit func(*table.ReadoutCellConfig), msg string) {
 			cfg := valueCfg("")
 			v, ok := cfg.Variant.(table.ReadoutCellConfig)
@@ -323,7 +323,7 @@ var _ = Describe("Writer", func() {
 		})
 
 		DescribeTable(
-			"Should reject an action that sets a value cell outside its bounds",
+			"Should reject an action that sets a readout cell outside its bounds",
 			func(ctx SpecContext, field string, value any, msg string) {
 				s := table.Table{
 					Project: &proj.Key,

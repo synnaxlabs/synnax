@@ -446,10 +446,10 @@ CommandBinding struct {
 }
 
 ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
-    size        ComponentSize = ComponentSizeMedium {
+    size    ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the button."
     }
-    control     ControlStateConfig = {} {
+    control ControlStateConfig = {} {
         @doc value "is the control state display configuration."
     }
 
@@ -504,7 +504,8 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     }
     dimensions  spatial.Dimensions = { width = 0, height = 0 } {
         @doc value """
-            is the rendered size of the setpoint in pixels. Zero sizes it to its content.
+            is the rendered size of the setpoint in pixels. Zero sizes it to its
+            content.
         """
     }
     control     ControlStateConfig = {} {
@@ -764,7 +765,7 @@ NodeConfig union on variant extends v13.NodeConfig {
             @doc value "is the fill color of the box, a named color or a fixed color."
         }
     }
-    button ButtonSymbolConfig {
+    button   ButtonSymbolConfig {
         @doc value "is the configuration for button symbols."
     }
     circle {
@@ -779,7 +780,7 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
         }
     }
-    gauge GaugeSymbolConfig {
+    gauge    GaugeSymbolConfig {
         @doc value "is the configuration for gauge symbols."
     }
     line {
@@ -809,10 +810,10 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
         }
     }
-    input InputSymbolConfig {
+    input    InputSymbolConfig {
         @doc value "is the configuration for free-form input symbols."
     }
-    select SelectSymbolConfig {
+    select   SelectSymbolConfig {
         @doc value "is the configuration for select symbols."
     }
     setpoint SetpointSymbolConfig {

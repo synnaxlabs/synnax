@@ -31,7 +31,8 @@ func textCfg(value string) table.CellConfig {
 	return cfg
 }
 
-// valueCfg constructs a complete value cell config with the given unit suffix, matching
+// valueCfg constructs a complete readout cell config with the given unit suffix,
+// matching
 // what a client sends once its own defaults have filled.
 func valueCfg(units string) table.CellConfig {
 	cfg := table.CellConfig{Variant: table.ReadoutCellConfig{Units: units}}
@@ -106,7 +107,7 @@ func create2x2() table.Table {
 }
 
 // create3x3 returns a 3x3 table with cells a..i in row-major order, in rows r0..r2 and
-// columns c0..c2. Every cell is an empty value cell.
+// columns c0..c2. Every cell is an empty readout cell.
 func create3x3() table.Table {
 	return table.Table{
 		Name: "t",

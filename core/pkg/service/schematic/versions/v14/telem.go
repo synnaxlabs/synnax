@@ -36,25 +36,21 @@ func telemNode(
 		if err != nil {
 			return nil, false, err
 		}
-		return ButtonNodeConfig{ButtonSymbolConfig: ButtonSymbolConfig{
-			LabeledConfig: labeled,
-			ButtonConfig: vis.ButtonConfig{
-				CommandConfig: vis.CommandConfig{
-					CommandChannel: v.CommandChannel,
-					OnClickDelay:   v.OnClickDelay,
-					FillColor:      fixed(v.FillColor),
-				},
-				Mode: vis.ButtonMode(v.Mode),
-			},
-			Size:    v.Size,
-			Control: control,
-		}}, true, nil
+		return ButtonNodeConfig{
+			LabeledConfig:  labeled,
+			CommandChannel: v.CommandChannel,
+			OnClickDelay:   v.OnClickDelay,
+			FillColor:      fixed(v.FillColor),
+			Mode:           vis.ButtonMode(v.Mode),
+			Size:           v.Size,
+			Control:        control,
+		}, true, nil
 	case v13.InputNodeConfig:
 		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
 		if err != nil {
 			return nil, false, err
 		}
-		return InputNodeConfig{InputSymbolConfig: InputSymbolConfig{
+		return InputNodeConfig{
 			LabeledConfig: labeled,
 			SettableConfig: migrateSettable(
 				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
@@ -64,68 +60,64 @@ func telemNode(
 			Dimensions: v.Dimensions,
 			Control:    control,
 			InlineSize: v.InlineSize,
-		}}, true, nil
+		}, true, nil
 	case v13.SelectNodeConfig:
 		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
 		if err != nil {
 			return nil, false, err
 		}
-		return SelectNodeConfig{SelectSymbolConfig: SelectSymbolConfig{
+		return SelectNodeConfig{
 			LabeledConfig: labeled,
-			SelectConfig: vis.SelectConfig{SettableConfig: migrateSettable(
+			SettableConfig: migrateSettable(
 				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
 				v.FillColor, v.Disabled,
-			)},
+			),
 			Size:       v.Size,
 			Control:    control,
 			InlineSize: v.InlineSize,
-		}}, true, nil
+		}, true, nil
 	case v13.SetpointNodeConfig:
 		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
 		if err != nil {
 			return nil, false, err
 		}
-		return SetpointNodeConfig{SetpointSymbolConfig: SetpointSymbolConfig{
+		return SetpointNodeConfig{
 			LabeledConfig: labeled,
-			SetpointConfig: vis.SetpointConfig{
-				SettableConfig: migrateSettable(
-					v.CommandChannel,
-					v.StateChannel,
-					v.OnClickDelay,
-					v.StalenessTimeout,
-					v.FillColor,
-					v.Disabled,
-				),
-				Units: v.Units,
-			},
+			SettableConfig: migrateSettable(
+				v.CommandChannel,
+				v.StateChannel,
+				v.OnClickDelay,
+				v.StalenessTimeout,
+				v.FillColor,
+				v.Disabled,
+			),
+			Units:      v.Units,
 			Size:       v.Size,
 			Dimensions: v.Dimensions,
 			Control:    control,
 			InlineSize: v.InlineSize,
-		}}, true, nil
+		}, true, nil
 	case v13.GaugeNodeConfig:
 		labeled, err := MigrateLabeledConfig(ctx, v.LabeledConfig)
 		if err != nil {
 			return nil, false, err
 		}
-		telem, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+		numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
 			ctx, v.NumericTelemConfig,
 		)
 		if err != nil {
 			return nil, false, err
 		}
-		return GaugeNodeConfig{GaugeSymbolConfig: GaugeSymbolConfig{
+		return GaugeNodeConfig{
 			LabeledConfig:      labeled,
-			NumericTelemConfig: telem,
-			StalenessConfig: vis.StalenessConfig{
-				StalenessTimeout: v.StalenessTimeout,
-			},
-			StrokeColor: fixed(v.StrokeColor),
-			Bounds:      spatial.Endpoints(v.Bounds),
-			BarWidth:    v.BarWidth,
-			Units:       v.Units,
-			Level:       v.Level,
-		}}, true, nil
+			NumericTelemConfig: numeric,
+			StalenessTimeout:   v.StalenessTimeout,
+			StrokeColor:        fixed(v.StrokeColor),
+			Bounds:             spatial.Endpoints(v.Bounds),
+			BarWidth:           v.BarWidth,
+			Units:              v.Units,
+			Level:              v.Level,
+		}, true, nil
 	}
 	return nil, false, nil
 }
@@ -150,13 +142,11 @@ func migrateSettable(
 	disabled bool,
 ) vis.SettableConfig {
 	return vis.SettableConfig{
-		CommandConfig: vis.CommandConfig{
-			CommandChannel: command,
-			OnClickDelay:   onClickDelay,
-			FillColor:      fixed(fill),
-		},
-		StalenessConfig: vis.StalenessConfig{StalenessTimeout: stalenessTimeout},
-		StateChannel:    state,
-		Disabled:        disabled,
+		CommandChannel:   command,
+		OnClickDelay:     onClickDelay,
+		FillColor:        fixed(fill),
+		StalenessTimeout: stalenessTimeout,
+		StateChannel:     state,
+		Disabled:         disabled,
 	}
 }

@@ -198,7 +198,7 @@ describe("table/Toolbar", () => {
     await waitFor(() => expect(result.container.textContent).toContain("2 cells"));
   });
 
-  it("keeps the selected form tab when another value cell is selected", async () => {
+  it("keeps the selected form tab when another readout cell is selected", async () => {
     const { key, store } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
@@ -312,7 +312,7 @@ describe("table/Toolbar", () => {
     });
   });
 
-  it("writes a number format only to the value cells", async () => {
+  it("writes a number format only to the readout cells", async () => {
     const { key, result } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),

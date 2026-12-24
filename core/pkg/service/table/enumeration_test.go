@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -55,9 +54,7 @@ var _ = Describe("Enumeration references", func() {
 			Project: &proj.Key,
 			Name:    "names",
 			Rows: []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
-				Variant: table.ReadoutCellConfig{
-					ReadoutConfig: vis.ReadoutConfig{Enumeration: &used.Key},
-				},
+				Variant: table.ReadoutCellConfig{Enumeration: &used.Key},
 			}), "a")},
 			Columns: []table.Column{{Key: "c0", Size: 80}},
 		}
@@ -108,9 +105,7 @@ var _ = Describe("Enumeration references", func() {
 			exported := t
 			exported.Key = uuid.Nil()
 			exported.Rows = []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
-				Variant: table.ReadoutCellConfig{
-					ReadoutConfig: vis.ReadoutConfig{Enumeration: &named.Key},
-				},
+				Variant: table.ReadoutCellConfig{Enumeration: &named.Key},
 			}), "a")}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &exported)

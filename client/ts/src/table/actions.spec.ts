@@ -53,7 +53,7 @@ describe("table action wire decode", () => {
     if (action.type !== "create") return;
     const [row] = action.create.table.rows;
     expect(row.cells.map(({ key, config }) => [key, config.variant])).toEqual([
-      ["UnSv19BHjPB", "value"],
+      ["UnSv19BHjPB", "readout"],
       ["SMm7XhRkCJM", "text"],
     ]);
   });

@@ -55,7 +55,7 @@ NumericTelemConfig struct {
         """
         @validate min 1
     }
-    precision       uint8?          {
+    precision       uint8?            {
         @doc value    """
             is the number of decimal places shown, from 0 to 17. Absent shows 2.
         """
@@ -65,7 +65,9 @@ NumericTelemConfig struct {
         @doc value "is the numeric notation used to format the value."
     }
 
-    @doc value  "is how a visualization reads a channel and shows its value as a number."
+    @doc value  """
+        is how a visualization reads a channel and shows its value as a number.
+    """
     @go marshal
 }
 
@@ -112,7 +114,7 @@ CommandConfig struct {
         @validate max 2147483647ms
         @validate min 0s
     }
-    fill_color      color.Ref?  {
+    fill_color      color.Ref?     {
         @doc value """
             is the color of the control, a named color or a fixed color. Absent takes
             the color from the theme.
