@@ -124,7 +124,6 @@ describe("DigitalWrite", () => {
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should deploy after a deploy that failed on a taken name", async () => {
@@ -230,7 +229,6 @@ describe("DigitalWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps, so a rename reaches the Core", async () => {

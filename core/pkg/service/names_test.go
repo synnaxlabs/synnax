@@ -27,6 +27,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -70,6 +72,12 @@ func markAppliedBefore(
 	markApplied(ctx, db, namespace, keys...)
 }
 
+// hostKeyV062 returns the key that a v0.62 Core gave to channel i of the host, which
+// counts from 1.
+func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
+	return distchannel.NewKey(n.Identity.HostKey, i)
+}
+
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
 // name passes applied, a channel v1 record for each name, and the folders. edit changes
 // the records before they are stored. It returns the records.
@@ -93,9 +101,9 @@ func storeV062(
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:    name,
+			RawKey:  distchannel.FreeKey,
+			Virtual: true,
 		}
 	}
 	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
@@ -104,7 +112,7 @@ func storeV062(
 		stored[i] = channelv1.Channel{
 			Name:        k.Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    k.LocalKey,
+			LocalKey:    k.Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
@@ -181,6 +189,19 @@ func storeArcs(
 // of the Arc.
 func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	GinkgoHelper()
+	return storeNamedArcV062(ctx, n, "text", arcv4.Source{Variant: arcv4.TextSource{
+		Text: text.Text{Doc: text.Create(raw)},
+	}})
+}
+
+// storeNamedArcV062 is storeArcV062 for any name and source.
+func storeNamedArcV062(
+	ctx context.Context,
+	n testutil.Node,
+	name string,
+	source arcv4.Source,
+) svcarc.Key {
+	GinkgoHelper()
 	markAppliedBefore(
 		ctx,
 		n.DB,
@@ -189,11 +210,9 @@ func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 		"v61_arcs_root_directory",
 	)
 	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
-		Key:  uuid.New(),
-		Name: "text",
-		Source: arcv4.Source{Variant: arcv4.TextSource{
-			Text: text.Text{Doc: text.Create(raw)},
-		}},
+		Key:    uuid.New(),
+		Name:   name,
+		Source: source,
 	}}}
 	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
@@ -244,6 +263,35 @@ func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string 
 		&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
+}
+
+// stampsAt returns the samples of the timestamp channel at path.
+func stampsAt(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	path string,
+) (stamps []telem.TimeStamp) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(l.Channel.NewRetrieve().
+		Where(channel.MatchPaths(path)).
+		Entry(&ch).
+		Exec(ctx, n.DB)).To(Succeed())
+	Expect(ch.DataType).To(Equal(telem.TimestampT))
+	it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+		telem.TimeSpanMax,
+	) {
+		for _, s := range it.Value().Get(ch.Key()).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+	}
+	return stamps
 }
 
 // folderName returns the name of the stored channel folder with key.

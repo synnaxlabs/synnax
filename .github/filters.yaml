@@ -569,11 +569,13 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/dependabot.yml
   - .github/filters.yaml
   - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
+  - infra/agent-cli/**
   - integration/scripts/download_artifacts.sh
   - scripts/agent/**
   - scripts/common/**

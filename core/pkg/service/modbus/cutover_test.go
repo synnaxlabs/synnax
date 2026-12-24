@@ -316,20 +316,17 @@ var _ = Describe("Cutover", func() {
 			index = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &index)
 			})).To(Succeed())
 			temp = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			flag = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Uint8T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
 			}
 			valve = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -337,9 +334,8 @@ var _ = Describe("Cutover", func() {
 				Virtual:  true,
 			}
 			text = svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.StringT,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.StringT,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
@@ -467,15 +463,13 @@ var _ = Describe("Cutover", func() {
 			other := svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &other)
 			})).To(Succeed())
 			moved := svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: other.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &moved)

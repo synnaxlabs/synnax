@@ -416,9 +416,8 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    dt,
-				Leaseholder: node.Identity.HostKey,
+				Name:     UniqueChannelName(),
+				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)

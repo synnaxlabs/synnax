@@ -522,6 +522,160 @@ TEST(ArcTests, PairsASampleWithAStampOfAnotherFrame) {
     EXPECT_EQ(outputs_of(*writer, calc_out.key), doubled);
 }
 
+/// @brief an Arc on a live Core that reads in, a channel on the times of source, whose
+/// writer commits by hand. Sample i of each channel is at start + i seconds.
+struct HandCommitRig {
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    synnax::channel::Channel source = create_stored(
+        client,
+        "commit_source",
+        x::telem::FLOAT32_T
+    );
+    synnax::channel::Channel in = create_stored(
+        client,
+        "commit_in",
+        x::telem::FLOAT32_T
+    );
+    synnax::channel::Channel out = create_stored(
+        client,
+        "commit_out",
+        x::telem::FLOAT32_T
+    );
+    x::telem::Timestamp start = x::telem::Timestamp::now();
+    std::shared_ptr<pipeline::testutil::WriterFactory>
+        outputs = std::make_shared<pipeline::testutil::WriterFactory>();
+    std::shared_ptr<task::MockContext> ctx = create_context(client);
+    std::unique_ptr<arc::Task> task;
+    std::optional<synnax::framer::Writer> times, samples;
+
+    /// @brief starts an Arc with the line in -> out beside lines, and returns once it
+    /// streams.
+    void open(const std::string &lines) {
+        const auto pong = create_stored(client, "commit_pong", x::telem::FLOAT32_T);
+        const auto ping = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("commit_ping"),
+            x::telem::FLOAT32_T,
+            true
+        ));
+        synnax::arc::AutomationArc automation{
+            {.name = make_unique_channel_name("commit_by_hand")}
+        };
+        automation.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{
+                .raw = in.name + " -> " + out.name + "\n" + ping.name + " -> " +
+                       pong.name + "\n" + lines
+            }
+        };
+        ASSERT_NIL(create_automation(client, automation));
+        const auto [meta, cfg] = configure_task(client, "commit_by_hand", automation);
+        task = create_task(
+            meta,
+            ctx,
+            cfg,
+            outputs,
+            std::make_shared<pipeline::SynnaxStreamerFactory>(client)
+        );
+        task->start("start");
+        auto pinger = ASSERT_NIL_P(
+            client->telem.open_writer(absolute_writer_config({ping.key}, start, "ping"))
+        );
+        const auto streams = [&] {
+            EXPECT_NIL(pinger.write(x::telem::Frame(ping.key, x::telem::Series(1.0f))));
+            return !outputs_of(*outputs, pong.key).empty();
+        };
+        ASSERT_EVENTUALLY_TRUE(streams());
+        ASSERT_NIL(pinger.close());
+        auto cfg_times = timed_writer_config({source.key}, start, "source");
+        cfg_times.enable_auto_commit = false;
+        times.emplace(ASSERT_NIL_P(client->telem.open_writer(cfg_times)));
+    }
+
+    /// @brief writes sample i of source, and returns once the Core streamed it.
+    void write_source(const int i) {
+        x::telem::Frame frame(source.key, x::telem::Series(static_cast<float>(i)));
+        frame.emplace_time(0, x::telem::Series(start + x::telem::SECOND * i));
+        auto &writer = times.value();
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
+    }
+
+    /// @brief writes samples of in at the stored samples of source with the given
+    /// numbers, with their numbers as values, and returns once the Core streamed them.
+    void write_in(const std::vector<float> &values) {
+        if (!samples.has_value()) {
+            auto cfg = absolute_writer_config({in.key}, start, "samples");
+            cfg.time_of = source.key;
+            samples.emplace(ASSERT_NIL_P(client->telem.open_writer(cfg)));
+        }
+        auto &writer = samples.value();
+        std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(values.size());
+        for (const auto value: values)
+            stamps.push_back(start + x::telem::SECOND * static_cast<int>(value));
+        x::telem::Frame frame(in.key, x::telem::Series(values));
+        frame.emplace_time(0, x::telem::Series(stamps));
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
+    }
+
+    /// @brief returns what outputs_of gives for a channel that holds scale times the
+    /// number of each sample in numbers.
+    [[nodiscard]] std::vector<std::pair<float, std::int64_t>>
+    expected(const std::vector<int> &numbers, const int scale = 1) const {
+        std::vector<std::pair<float, std::int64_t>> want;
+        want.reserve(numbers.size());
+        for (const auto i: numbers)
+            want.emplace_back(
+                static_cast<float>(i * scale),
+                (start + x::telem::SECOND * i).nanoseconds()
+            );
+        return want;
+    }
+
+    /// @brief commits the samples of source.
+    void commit() { ASSERT_NIL_P(times.value().commit()); }
+
+    void close() {
+        commit();
+        ASSERT_NIL(samples.value().close());
+        ASSERT_NIL(times.value().close());
+        task->stop("stop", true);
+    }
+};
+
+/// @brief it should give a program, and a calculation that it reads, each sample once
+/// and at its own stamp, when the program reads the source too, and the stamps reach it
+/// before the source commits and the samples come.
+TEST(ArcTests, PairsSamplesBehindTheStampsOfAnUncommittedSource) {
+    HandCommitRig rig;
+    const auto echo = create_stored(rig.client, "commit_echo", x::telem::FLOAT32_T);
+    const auto twice_out = create_stored(rig.client, "twice_out", x::telem::FLOAT32_T);
+    const auto twice = ASSERT_NIL_P(create_calculated_channel(
+        *rig.client,
+        make_unique_channel_name("commit_twice"),
+        "return " + rig.in.name + " * 2"
+    ));
+    ASSERT_NO_FATAL_FAILURE(rig.open(
+        rig.source.name + " -> " + echo.name + "\n" + twice.name + " -> " +
+        twice_out.name + "\n"
+    ));
+    for (const auto i: {0, 1, 2})
+        rig.write_source(i);
+    ASSERT_EVENTUALLY_EQ(outputs_of(*rig.outputs, echo.key).size(), 3);
+    rig.commit();
+    rig.write_in({0, 1, 2});
+    rig.write_source(3);
+    rig.commit();
+    rig.write_in({3});
+    ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, rig.out.key).size(), 4);
+    ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, twice_out.key).size(), 4);
+    EXPECT_EQ(outputs_of(*rig.outputs, rig.out.key), rig.expected({0, 1, 2, 3}));
+    EXPECT_EQ(outputs_of(*rig.outputs, twice_out.key), rig.expected({0, 1, 2, 3}, 2));
+    rig.close();
+}
+
 /// @brief it should not give a stage a sample from before its entry whose stamp comes
 /// after the entry.
 TEST(ArcTests, DropsASampleFromBeforeTheEntryWhoseStampComesAfterIt) {
@@ -3538,8 +3692,8 @@ TEST(ArcTimeGroups, StoresTwoOutputsWrittenApart) {
     );
 }
 
-/// @brief it should start an Arc that writes the calculated channel of the time of a
-/// calculation, and stream live the stamps that it writes.
+/// @brief it should start an Arc that writes a calculated channel of timestamps, as
+/// v0.62 did, and stream live the stamps that it writes.
 TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto create_virtual = [&](const std::string &name,
@@ -3548,17 +3702,12 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
             client->channels.create(make_unique_channel_name(name), data_type, true)
         );
     };
-    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto base = create_virtual("written_base", x::telem::TIMESTAMP_T);
     const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
-    const auto value = ASSERT_NIL_P(create_calculated_channel(
-        *client,
-        make_unique_channel_name("temp_f"),
-        "return " + base.name + " * 2"
-    ));
     const auto value_time = ASSERT_NIL_P(create_calculated_channel(
         *client,
-        make_unique_channel_name("temp_f_time"),
-        "return time.of(" + value.name + ")"
+        make_unique_channel_name("written_time"),
+        "return " + base.name
     ));
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("written_time_test")}

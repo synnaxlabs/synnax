@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
@@ -369,8 +368,9 @@ var _ = Describe("ICDMigration", func() {
 	)
 
 	It("Should store reads that a later save accepts", func(ctx SpecContext) {
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		value := createChannel(ctx, telem.Float64T, idx)
+		idx := createChannel(ctx, telem.TimestampT)
+		value := createChannel(ctx, telem.Float64T)
+		stageIndex(ctx, idx, value)
 		key := stageEndpoint(
 			ctx,
 			"Tank farm",
@@ -460,8 +460,10 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should keep two time fields that time no other field as data fields",
 		func(ctx SpecContext) {
-			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			received := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			sent := createChannel(ctx, telem.TimestampT)
+			received := createChannel(ctx, telem.TimestampT)
+			stageIndex(ctx, sent)
+			stageIndex(ctx, received)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",
@@ -499,10 +501,12 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should store the fields of a second time in the config of a new task",
 		func(ctx SpecContext) {
-			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			level := createChannel(ctx, telem.Float64T, sent)
-			polled := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			flow := createChannel(ctx, telem.Float64T, polled)
+			sent := createChannel(ctx, telem.TimestampT)
+			level := createChannel(ctx, telem.Float64T)
+			polled := createChannel(ctx, telem.TimestampT)
+			flow := createChannel(ctx, telem.Float64T)
+			stageIndex(ctx, sent, level)
+			stageIndex(ctx, polled, flow)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",

@@ -174,33 +174,15 @@ See [how authority works](/reference/control/authority#how-authority-works).
 <Problem.Body>
 <Problem.Cause>
 
-On a channel with an index, a tie goes to the writer that got control first. A writer at
-255 does not take control from another writer at 255. On a virtual channel, every writer
-at the controlling authority or above it writes.
+On a data channel, a tie goes to the writer that got control first. A writer at 255 does
+not take control from another writer at 255. On a virtual channel, every writer at the
+controlling authority or above it writes.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Give automations a lower authority, such as 100, so that operators can take over at 255.
 See [control authority](/reference/control/authority).
-
-</Problem.Fix>
-</Problem.Body>
-
-### An operator takes a channel from an automation, but commands do nothing
-
-<Problem.Body>
-<Problem.Cause>
-
-The automation sets a per-channel authority with no default, such as
-`authority (vent_vlv_cmd 100)`. Its index channels stay at 255. The schematic also
-writes the index channel and loses it, so Synnax drops its writes to every channel on
-that index.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Give the authority line a default: `authority (100 vent_vlv_cmd 200)`.
 
 </Problem.Fix>
 </Problem.Body>

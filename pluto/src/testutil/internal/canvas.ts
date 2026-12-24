@@ -80,6 +80,8 @@ export interface MountedCanvas {
   readonly recorder: canvasTest.Recorder;
   /** Moves the canvas to the given region, in CSS pixels. */
   resize: (region: box.Box) => void;
+  /** Loses and restores the WebGL context, which rebuilds and wipes the 2D canvases. */
+  restore: () => void;
   /** Draws the given number of animation frames. Needs a fake requestAnimationFrame. */
   frame: (count?: number) => void;
   /** Reads the render stats and clears them. Turns them on if they are off. */
@@ -143,6 +145,10 @@ export const mountCanvas = ({
     returns,
     recorder,
     resize,
+    restore: () => {
+      glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+      glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    },
     frame: (count = 1) => {
       for (let i = 0; i < count; i++) vi.advanceTimersToNextFrame();
     },

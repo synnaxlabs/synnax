@@ -74,18 +74,12 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
 							values = append(values, s)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)

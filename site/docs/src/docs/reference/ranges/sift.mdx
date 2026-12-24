@@ -280,9 +280,6 @@ How the stream task sends data:
 
 The stream task does not send this late data. Upload the range to send it:
 
-- Values of a channel that you write without its index, at old timestamps after its
-  newest value, while the task is stopped, just before it stops, or with a writer that
-  does not stream.
 - Data that you write again after you delete the newest data of a channel.
 - Data that Synnax stores less than about one second before the Core crashes.
 - Data that Synnax stores behind a client writer that streams with auto-commit off and
@@ -299,18 +296,12 @@ that status.
 
 ## Channels
 
-Sift stores the data of each channel with the timestamps of its index channel. A channel
-with no index keeps the timestamps that its samples were written with. Synnax sends the
-timestamps of each channel that you select, so you do not select index channels.
+Synnax sends the samples of each channel that you select with their timestamps.
 
 - **Virtual and calculated channels** -> cannot be sent, because Synnax does not store
   their data.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
-- **Channels written later than their index** -> when a channel is written alone, at
-  timestamps that its index channel already has, the stream task sends its values while
-  the task runs. For the values that it does not send, see the list of late data under
-  [Stream live data](#stream-live-data).
 
 <Divider.Divider x />
 

@@ -29,10 +29,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	serverType = resource.ID{Type: resource.TypeTCPServer}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var serverType = resource.ID{Type: resource.TypeTCPServer}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -52,26 +49,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any TCP server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, serverType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			serverType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, serverType)
 	}
 	deleteServer := func(ctx SpecContext, key server.Key) {
 		GinkgoHelper()

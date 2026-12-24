@@ -46,7 +46,13 @@ type Config struct {
 // after each stop that the service manager asked for, and for an error that a new start
 // cannot fix.
 func Run(ctx context.Context, cfg Config) error {
-	ins, data, configErr := readConfig(cfg.Path)
+	ins, closeLog, data, configErr := readConfig(cfg.Path)
+	defer func() {
+		// An error here would start the Core again after a stop.
+		if err := closeLog(); err != nil {
+			ins.L.Warn("failed to close the log", zap.Error(err))
+		}
+	}()
 	// The state folder and the logs are in this folder, so it closes before they open.
 	start.RestrictConfigDir(ins, cfg.Path)
 	reporter, err := installation.OpenReporter(installation.ReporterConfig{
@@ -75,21 +81,29 @@ func Run(ctx context.Context, cfg Config) error {
 }
 
 // readConfig reads the config file at path. It returns the data folder that the file
-// names also when another value in the file is wrong.
-func readConfig(path string) (alamos.Instrumentation, string, error) {
+// names also when another value in the file is wrong. The caller always calls closeLog.
+func readConfig(path string) (
+	ins alamos.Instrumentation,
+	closeLog func() error,
+	data string,
+	err error,
+) {
+	closeLog = func() error { return nil }
 	viper.SetConfigFile(path)
-	if err := viper.ReadInConfig(); err != nil {
-		return alamos.Instrumentation{}, "", errors.Mark(
+	if err = viper.ReadInConfig(); err != nil {
+		return ins, closeLog, "", errors.Mark(
 			errors.Wrap(err, "failed to read service configuration"),
 			validate.ErrValidation,
 		)
 	}
-	data, err := dataDir()
-	if err != nil {
-		return alamos.Instrumentation{}, "", err
+	if data, err = dataDir(); err != nil {
+		return ins, closeLog, "", err
 	}
-	ins, err := instrumentation.Configure()
-	return ins, data, err
+	configured, closeFile, err := instrumentation.Configure()
+	if err != nil {
+		return ins, closeLog, data, err
+	}
+	return configured, closeFile, data, nil
 }
 
 // dataDir returns the absolute path of the data folder in the config, or an empty path

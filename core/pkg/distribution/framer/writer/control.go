@@ -207,7 +207,8 @@ func (cs *controls) entriesOf(keys []cesium.ChannelKey) []*groupEntry {
 	return entries
 }
 
-// acquire returns the controller of ch, creating it with the concurrency of ch.
+// acquire returns the controller of ch, creating it with shared concurrency for a
+// virtual channel and exclusive concurrency for a stored one.
 func (cs *controls) acquire(ch channel.Channel) (*controlled, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
@@ -216,7 +217,7 @@ func (cs *controls) acquire(ch channel.Channel) (*controlled, error) {
 		c.gates++
 		return c, nil
 	}
-	concurrency := ch.Concurrency
+	concurrency := control.ConcurrencyExclusive
 	if ch.Virtual {
 		concurrency = control.ConcurrencyShared
 	}
