@@ -288,13 +288,15 @@ func WithPartSize(size telem.Size) Option {
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
-// chunk of a Next or Prev holds. The samples of an automatic span, and those of
-// variable types in a chunk of any span, also take at most 8 bytes for each sample of
-// size, so 64 MiB by default. The timestamps that come with the samples do not count,
-// and take at most as much again in an automatic span. A run of equal timestamps can
-// exceed both limits, and one large sample the bytes. Defaults to 8,388,608 samples.
-// IteratorConfig.AutoChunkSize also limits an automatic span, per channel. A read with
-// a limit reduction counts points against AutoChunkSize alone.
+// chunk of a fixed-span Next or Prev holds. The samples of variable types in a chunk of
+// any span, and those of fixed types in a chunk of an automatic span, also take at most
+// 8 bytes for each sample of size, so 64 MiB by default. In an automatic span with
+// both, the fixed types take at most half of that. The timestamps that come with the
+// samples do not count, and take at most as much as the limit of the fixed types in an
+// automatic span. A run of equal timestamps can exceed each limit, and one large sample
+// the bytes. Defaults to 8,388,608 samples. IteratorConfig.AutoChunkSize also limits an
+// automatic span, per channel. A read with a limit reduction counts the points of fixed
+// types against AutoChunkSize alone.
 func WithChunkSize(size int64) Option {
 	return func(o *options) { o.chunkSize = size }
 }

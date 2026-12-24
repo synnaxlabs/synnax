@@ -181,7 +181,12 @@ type shutdownCase struct {
 	stop  func()
 }
 
-func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
+func openShutdownDB(
+	t *testing.T,
+	dir string,
+	reads *shutdownReads,
+	chunkSize int64,
+) *cesium.DB {
 	t.Helper()
 	g := NewWithT(t)
 	disk, err := fs.Default.Sub(dir)
@@ -190,14 +195,21 @@ func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
 		t.Context(),
 		"",
 		cesium.WithFS(shutdownDisk{disk, reads}),
-		cesium.WithChunkSize(2),
+		cesium.WithChunkSize(chunkSize),
 	)
 	g.Expect(err).NotTo(HaveOccurred())
 	return db
 }
 
+// wholeRead is a chunk size that holds the samples of writeShutdownPair in one chunk.
+const wholeRead = 8
+
 // synctest needs a testing.T to wait until shutdown blocks on the active read.
-func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
+func duringShutdown(
+	t *testing.T,
+	chunkSize int64,
+	check func(*testing.T, shutdownCase),
+) {
 	t.Helper()
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
@@ -205,7 +217,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 		ctx := t.Context()
 		reads := &shutdownReads{}
 		block := reads.hold()
-		db := openShutdownDB(t, dir, reads)
+		db := openShutdownDB(t, dir, reads, chunkSize)
 		runCtx, cancel := context.WithCancel(ctx)
 		var runErr error
 		var stopped bool
@@ -233,7 +245,12 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 		var moved bool
 		go func() { moved = it.Next(ctx, cesium.AutoSpan) }()
 		synctest.Wait()
-		g.Expect(block.name).To(HavePrefix("2/"))
+		if chunkSize >= wholeRead {
+			g.Expect(block.name).To(HavePrefix("2/"))
+		} else {
+			// The end of a cut chunk is the stamp of the next sample.
+			g.Expect(block.name).To(HavePrefix("1/"))
+		}
 		stop := func() {
 			cancel()
 			synctest.Wait()
@@ -256,7 +273,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 }
 
 func TestShutdownWaitsForBothChannels(t *testing.T) {
-	duringShutdown(t, nil)
+	duringShutdown(t, wholeRead, nil)
 }
 
 func TestShutdownRefusesReads(t *testing.T) {
@@ -264,7 +281,7 @@ func TestShutdownRefusesReads(t *testing.T) {
 		"SeekFirst", "SeekLE", "Next", "Prev", "NextChunks", "PrevChunks", "SetBounds",
 	} {
 		t.Run(op, func(t *testing.T) {
-			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+			duringShutdown(t, wholeRead, func(t *testing.T, c shutdownCase) {
 				t.Helper()
 				g := NewWithT(t)
 				ctx := t.Context()
@@ -320,7 +337,11 @@ func TestShutdownRefusesReads(t *testing.T) {
 func TestShutdownFinishesAllChunks(t *testing.T) {
 	for _, op := range []string{"Next", "Prev", "AutoSpan"} {
 		t.Run(op, func(t *testing.T) {
-			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+			chunkSize := int64(2)
+			if op == "AutoSpan" {
+				chunkSize = wholeRead
+			}
+			duringShutdown(t, chunkSize, func(t *testing.T, c shutdownCase) {
 				t.Helper()
 				g := NewWithT(t)
 				ctx := t.Context()

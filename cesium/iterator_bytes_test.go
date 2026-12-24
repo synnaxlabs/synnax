@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -396,14 +397,24 @@ var _ = Describe("Chunks of a variable type", func() {
 			DataType: dt,
 			Data:     make([]byte, dt.Density().Size(int64(n))),
 		}
-		keys := make([]cesium.ChannelKey, count)
-		clock := idx
+		var (
+			keys   = make([]cesium.ChannelKey, count)
+			chs    = []testutil.Channel{withIndex(idx, idx, dt)[0]}
+			series = []telem.Series{telem.NewSeriesSecondsTSV(stamps...)}
+		)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
 			if apart {
-				clock = GenerateChannelKey()
+				store(ctx, db, GenerateChannelKey(), keys[i], data, stamps...)
+				continue
 			}
-			store(ctx, db, clock, keys[i], data, stamps...)
+			chs = append(chs, withIndex(idx, keys[i], dt)[1])
+			series = append(series, data)
+		}
+		if !apart {
+			Expect(write(ctx, db, second, telem.MultiFrame(
+				append([]cesium.ChannelKey{idx}, keys...), series,
+			), chs...)).To(Succeed())
 		}
 		return keys
 	}
@@ -465,27 +476,28 @@ var _ = Describe("Chunks of a variable type", func() {
 		chunks := auto(ctx, db, false, cesium.IteratorConfig{
 			Channels: keys,
 			Reduction: telem.Reduction{
-				Variant: telem.LimitReduction{PointLimit: 100},
+				Variant: telem.LimitReduction{
+					PointLimit:  100,
+					Aggregation: telem.AggregationAverage,
+				},
 			},
 		})
 		Expect(counts(keys[0], chunks)).To(Equal([]int{10}))
 	})
 
-	It("Should count the samples of fixed types in the bytes of the texts", func(
+	It("Should leave the bytes of the texts to them beside many fixed channels", func(
 		ctx SpecContext,
 	) {
-		const size = 64
-		db, all := open(ctx, even, stretches, cesium.WithChunkSize(size))
+		db, all := open(ctx, even, stretches, cesium.WithChunkSize(64))
+		keys := wide(ctx, db, telem.Int64T, 8, 10, true)
 		chunks := auto(ctx, db, false, cesium.IteratorConfig{
-			Channels: []cesium.ChannelKey{text, number},
+			Channels: append([]cesium.ChannelKey{text}, keys...),
 		})
 		Expect(join(chunks)).To(Equal(all))
-		for _, fr := range chunks {
-			var samples telem.Size
-			for _, s := range fr.Entries() {
-				samples += s.Size()
-			}
-			Expect(samples).To(BeNumerically("<=", 8*size))
+		// Half of the 512 bytes hold 3 samples of each of the 9 channels.
+		Expect(slices.Max(counts(text, chunks))).To(Equal(3))
+		for _, key := range keys {
+			Expect(counts(key, chunks)[:4]).To(Equal([]int{3, 3, 3, 1}))
 		}
 	})
 
