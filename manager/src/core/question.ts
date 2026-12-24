@@ -77,7 +77,6 @@ export const describeQuestion = (
   const { state, latest, file, update } = snapshot;
   const activities = state?.activities ?? [];
   const version = state?.version ?? "the old version";
-  const recording = activities.length > 0;
   switch (question) {
     case "stop":
       return installation.describeStop(activities);
