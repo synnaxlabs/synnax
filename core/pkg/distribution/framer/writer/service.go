@@ -306,8 +306,8 @@ type ServiceConfig struct {
 	// DiskFull reports whether the disk has no room for samples. While it is full, a
 	// write that streams stores nothing, and any other write fails with
 	// storage.ErrDiskFull. So does a write of a writer with Config.TimeOf, since
-	// storage
-	// holds no sample of a live source then. Each write calls it, so it must not block.
+	// storage holds no sample of a live source then. Each write calls it, so it must
+	// not block.
 	//
 	// [OPTIONAL] - Defaults to a disk that is never full.
 	DiskFull func() bool
