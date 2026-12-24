@@ -1238,10 +1238,10 @@ new fields and no break):
    with a status that names it, only a segment that fails its own checks. An open
    refused for stored data, after a retry, skips, per key, the samples up to the end of
    the stored domain that holds the open's start, never up to the key's newest sample,
-   counts them in its status, as RFC 0113 drops an overlap, and opens again at the next
-   sample, so the frames of the outage that the Core never stored still write. It writes
-   the rest of the frame's groups, so a full Core disk never loses a spooled segment and
-   a bad one never blocks the spool.
+   counts in its status each frame that loses a sample, once, as RFC 0113 drops an
+   overlap, and opens again at the next sample, so the frames of the outage that the
+   Core never stored still write. It writes the rest of the frame's groups, so a full
+   Core disk never loses a spooled segment and a bad one never blocks the spool.
 2. **Authority in the spool**: The forwarder spools the frame after the local authority
    filter, as RFC 0113 §3.3 does, and records with it the keys that the filter dropped.
    When the dropped set of a frame changes, the drainer closes its writer and opens one
