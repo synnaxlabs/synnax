@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/control/HolderButton.css";
+import "@/telem/control/parts/HolderButton.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -15,7 +15,7 @@ import { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import type { Holder } from "@/schematic/control/store";
+import type { Holder } from "@/telem/control/parts/store";
 
 const COLOR = CSS.variable("holder-color");
 
@@ -26,8 +26,8 @@ export interface HolderButtonProps extends Omit<Button.ButtonProps, "color"> {
 
 /**
  * HolderButton shows who has control as an icon, a person or an automation, in the
- * color of the holder. Its box says how firm the hold is: none for this schematic, a
- * line for another, and solid for absolute control.
+ * color of the holder. Its box says how firm the hold is: none for this view, a line
+ * for another, and solid for absolute control.
  */
 export const HolderButton = ({
   holder,

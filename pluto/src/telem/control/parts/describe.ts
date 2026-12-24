@@ -9,7 +9,7 @@
 
 import { control } from "@synnaxlabs/x";
 
-import type { Holder } from "@/schematic/control/store";
+import type { Holder } from "@/telem/control/parts/store";
 
 /** @returns whether a plain take cannot get a part from its holder. */
 export const isLocked = (holder: Holder | null): boolean =>

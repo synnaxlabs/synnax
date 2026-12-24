@@ -10,10 +10,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Command } from "@/vis/command";
 
 const setup = (target: number | null) =>
-  renderHook(({ target }) => Primitive.useDraft(target), {
+  renderHook(({ target }) => Command.useDraft(target), {
     initialProps: { target },
   });
 
@@ -24,7 +24,7 @@ const sendFive = (target: number | null) => {
   return h;
 };
 
-describe("Primitive.useDraft", () => {
+describe("Command.useDraft", () => {
   it("should follow the target without an edit or a send", () => {
     const { result, rerender } = setup(3);
     expect(result.current).toMatchObject({ value: 3, dirty: false });

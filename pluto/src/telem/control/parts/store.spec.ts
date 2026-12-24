@@ -10,8 +10,8 @@
 import { color, control } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Config, EMPTY, Store, userKeysOf } from "@/schematic/control/store";
 import type { control as aetherControl } from "@/telem/control/aether";
+import { type Config, EMPTY, Store, userKeysOf } from "@/telem/control/parts/store";
 
 const SELF = "schematic";
 const ORANGE = color.construct("#E9A23B");
@@ -41,7 +41,7 @@ const held = (
   ownAuthority: 1,
 });
 
-describe("schematic/control/Store", () => {
+describe("telem/control/parts/Store", () => {
   let store: Store;
   beforeEach(() => {
     vi.useFakeTimers();
@@ -286,7 +286,7 @@ describe("schematic/control/Store", () => {
   });
 });
 
-describe("schematic/control/userKeysOf", () => {
+describe("telem/control/parts/userKeysOf", () => {
   it("should list the user of each schematic once, and of nothing else", () => {
     const rack = { ...ADA, owner: { type: "rack", key: "65537" } };
     const script = { ...ADA, source: undefined, owner: { type: "user", key: "u3" } };

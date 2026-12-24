@@ -34,11 +34,8 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import {
-  createControl,
-  type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
+import { createControl, type TestControl } from "@/telem/control/parts/testutil";
 import { PartsMenu, srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -6477,7 +6474,7 @@ describe("Schematic editing", () => {
       );
       await control.hold({ channel: command.key, key: "purge" });
       const boxOf = (selector: string): box.Box => box.construct(query(selector));
-      const icon = (): box.Box => boxOf(".pluto-control-icon--floating");
+      const icon = (): box.Box => boxOf(".pluto-symbol-control-icon--floating");
       const a = boxOf('.react-flow__node[data-id="a"]');
       const under = await waitFor(icon);
       expect(box.top(under)).toBeGreaterThan(box.bottom(a));

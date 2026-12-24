@@ -11,7 +11,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
-import { Control as SchematicControl } from "@/schematic/control";
 import { useContext } from "@/schematic/menu/context";
 import { Control } from "@/telem/control";
 
@@ -20,15 +19,15 @@ interface PartItemsProps {
 }
 
 const PartItems = ({ part }: PartItemsProps): ReactElement | null => {
-  const { holder } = SchematicControl.useSnapshot(part);
-  const commands = SchematicControl.useRead((s) => s.has(part));
-  const { disabled, takeParts, returnParts } = SchematicControl.useActions();
+  const { holder } = Control.Parts.useSnapshot(part);
+  const commands = Control.Parts.useRead((s) => s.has(part));
+  const { disabled, takeParts, returnParts } = Control.Parts.useActions();
   if (commands !== true || disabled) return null;
   const mine = holder?.mine === true;
   const absolute = holder?.absolute === true;
   return (
     <>
-      {!mine && !SchematicControl.isLocked(holder) && (
+      {!mine && !Control.Parts.isLocked(holder) && (
         <Menu.Item itemKey="takeControl" onClick={() => takeParts([part])}>
           <Icon.Control />
           Take control

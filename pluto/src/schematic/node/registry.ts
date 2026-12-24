@@ -20,7 +20,6 @@ import {
   NAMES,
   PARTS,
 } from "@/schematic/node/builtins";
-import { withCommand } from "@/schematic/node/command";
 import { Handle } from "@/schematic/node/common/handle";
 import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
@@ -33,6 +32,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Command } from "@/vis/command";
 
 export const REGISTRY = {
   ...General.REGISTRY,
@@ -244,7 +244,7 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
   if (command == null) return next as C;
-  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+  return Command.withChannel(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**

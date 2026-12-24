@@ -14,8 +14,8 @@ import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
-import { HolderButton } from "@/schematic/control/HolderButton";
-import type { Holder } from "@/schematic/control/store";
+import { HolderButton } from "@/telem/control/parts/HolderButton";
+import type { Holder } from "@/telem/control/parts/store";
 
 const ORANGE = "#E9A23B";
 const PURGE: Holder = {
@@ -45,7 +45,7 @@ const onHover = (tone: string): string =>
 describe.each([
   ["light", Theming.SYNNAX_LIGHT],
   ["dark", Theming.SYNNAX_DARK],
-])("schematic/control/HolderButton in the %s theme", (_, theme) => {
+])("telem/control/parts/HolderButton in the %s theme", (_, theme) => {
   const mount = async (holder: Holder | null): Promise<Element> => {
     const { getByRole } = await render(
       <Theming.Provider theme={theme}>

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import * as z from "zod";
 
-import { Form } from "@/schematic/node/common/form";
+import { Command } from "@/vis/command";
 
 const schema = z.object({ onClickDelay: z.number().default(0) });
 
@@ -25,14 +25,14 @@ const Host = ({ values }: { values: z.infer<typeof schema> }): ReactElement => {
   methods = Base.use({ values, schema });
   return (
     <Base.Form<typeof schema> {...methods}>
-      <Form.ActivationDelayField />
+      <Command.DelayField />
     </Base.Form>
   );
 };
 
 const input = () => page.getByLabelText(/Delay/);
 
-describe("ActivationDelayField", () => {
+describe("DelayField", () => {
   it("should show the saved delay", async () => {
     await renderThemed(
       <Host values={{ onClickDelay: TimeSpan.milliseconds(250).nanoseconds }} />,

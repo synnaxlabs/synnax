@@ -26,6 +26,7 @@ import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
+import { Command } from "@/vis/command";
 
 interface RenderProps extends Partial<
   Omit<schematic.SetpointNodeConfig, "variant" | "label" | "scale" | "fillColor">
@@ -55,7 +56,7 @@ export const Setpoint = ({
   readback,
   inlineSize,
 }: RenderProps): ReactElement => {
-  const draft = Primitive.useDraft(value);
+  const draft = Command.useDraft(value);
   const shown = draft.value;
   // Numeric reports a value only on Enter or blur, so a keystroke marks the field
   // edited until then.

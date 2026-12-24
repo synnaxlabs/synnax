@@ -20,6 +20,7 @@ import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
+import { Command } from "@/vis/command";
 
 interface PrimitiveProps extends Partial<
   Omit<schematic.InputNodeConfig, "variant" | "label" | "scale" | "fillColor">
@@ -47,7 +48,7 @@ export const Input = ({
   inlineSize,
 }: PrimitiveProps): ReactElement => {
   // The field shows a missing value as empty, so the two compare equal.
-  const draft = Primitive.useDraft(value ?? "");
+  const draft = Command.useDraft(value ?? "");
   const shown = draft.value ?? "";
   const symbolColor = color.rgbaString(fillColor);
   const style: CSSProperties = {

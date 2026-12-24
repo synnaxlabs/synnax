@@ -21,6 +21,7 @@ import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
+import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
 
 interface RenderProps extends Partial<
@@ -57,7 +58,7 @@ export const Select = ({
   inlineSize,
   onClickDelay,
 }: RenderProps): ReactElement => {
-  const draft = Primitive.useDraft(value);
+  const draft = Command.useDraft(value);
   const matched = options.find((o) => o.key === draft.value);
   const symbolColor = color.rgbaString(fillColor);
   const style: CSSProperties = {

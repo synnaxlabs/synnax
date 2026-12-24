@@ -15,14 +15,13 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
-import { withCommand } from "@/schematic/node/command";
-import { ActivationDelayField } from "@/schematic/node/common/form/ActivationDelay";
 import { FillField, primaryFallback } from "@/schematic/node/common/form/Color";
 import { ControlIconField } from "@/schematic/node/common/form/Control";
 import { VALUE_WIDTH_INPUT_PROPS } from "@/schematic/node/common/form/input";
 import { LabelSections } from "@/schematic/node/common/form/Label";
 import { SizeField } from "@/schematic/node/common/form/Size";
 import type { FormProps } from "@/schematic/node/spec";
+import { Command as BaseCommand } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -38,7 +37,7 @@ export interface CommandProps extends FormProps {
 const CommandTelemForm = ({ stateSection }: Pick<CommandProps, "stateSection">) => {
   const { value, onChange } = Base.useField(path);
   const handleSinkChange = (v: channel.Key | null): void =>
-    onChange(withCommand(value, v ?? 0));
+    onChange(BaseCommand.withChannel(value, v ?? 0));
   return (
     <Base.Sections x>
       {stateSection}
@@ -50,7 +49,7 @@ const CommandTelemForm = ({ stateSection }: Pick<CommandProps, "stateSection">) 
             onChange={handleSinkChange}
           />
         </Input.Item>
-        <ActivationDelayField />
+        <BaseCommand.DelayField />
         <ControlIconField />
       </Base.Section>
       <Base.Section title="Staleness">

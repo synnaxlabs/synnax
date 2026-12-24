@@ -11,36 +11,8 @@ import type { channel } from "@synnaxlabs/client";
 import type { bounds } from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
-import { control } from "@/telem/control/aether";
 
 export const DEFAULT_THRESHOLD: bounds.Bounds = { lower: 0.9, upper: 1.1 };
-
-/** booleanSink builds the boolean command pipeline for a command channel. */
-export const booleanSink = (channel: channel.Key): telem.BooleanSinkSpec =>
-  telem.sinkPipeline("boolean", {
-    connections: [{ from: "setpoint", to: "setter" }],
-    segments: {
-      setter: control.setChannelValue({ channel }),
-      setpoint: telem.setpoint({ truthy: 1, falsy: 0 }),
-    },
-    inlet: "setpoint",
-  });
-
-/** numberSink builds the numeric command pipeline for a command channel. */
-export const numberSink = (channel: channel.Key): telem.NumberSinkSpec =>
-  telem.sinkPipeline("number", {
-    connections: [],
-    segments: { setter: control.setChannelValue({ channel }) },
-    inlet: "setter",
-  });
-
-/** stringSink builds the string command pipeline for a command channel. */
-export const stringSink = (channel: channel.Key): telem.StringSinkSpec =>
-  telem.sinkPipeline("string", {
-    connections: [],
-    segments: { setter: control.setChannelValue({ channel }) },
-    inlet: "setter",
-  });
 
 /** numberSource builds the numeric read pipeline for a state channel. */
 export const numberSource = (channel: channel.Key): telem.NumberSourceSpec =>

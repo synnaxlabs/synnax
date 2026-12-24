@@ -13,7 +13,7 @@ import type { channel } from "@synnaxlabs/client";
  * @returns the config with its command channel set to key. A config that can be
  * disabled is disabled with no command channel, and enabled with one.
  */
-export const withCommand = <C extends { commandChannel: channel.Key }>(
+export const withChannel = <C extends { commandChannel: channel.Key }>(
   config: C,
   key: channel.Key,
 ): C =>

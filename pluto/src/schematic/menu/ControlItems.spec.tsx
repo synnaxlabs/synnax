@@ -12,16 +12,16 @@ import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { Control } from "@/schematic/control";
+import { TestProvider } from "@/schematic/control/testutil";
+import { Menu as SchematicMenu } from "@/schematic/menu";
+import { Control } from "@/telem/control";
 import {
   click,
   createControl,
   type Held,
   SELF,
   type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
-import { Menu as SchematicMenu } from "@/schematic/menu";
+} from "@/telem/control/parts/testutil";
 import { render } from "@/testutil";
 
 const noop = (): void => {};
@@ -47,7 +47,7 @@ const CONTEXT: SchematicMenu.ContextValue = {
 };
 
 const Valve = (): null => {
-  Control.usePart("valve", "XV-1", [1]);
+  Control.Parts.usePart("valve", "XV-1", [1]);
   return null;
 };
 

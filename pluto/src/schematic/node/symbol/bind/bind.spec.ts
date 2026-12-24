@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Telem } from "@/schematic/node/common/telem";
 import { bind } from "@/schematic/node/symbol/bind";
+import { Command } from "@/vis/command";
 
 const SPEC: schematic.symbol.Spec = {
   drawing: { type: "svg", markup: "<svg></svg>" },
@@ -164,8 +165,8 @@ describe("bind.commandChannels", () => {
 describe("bind.sinks", () => {
   it("should build a number sink for each channel, by its key", () => {
     expect(bind.sinks([2, 5])).toEqual({
-      2: Telem.numberSink(2),
-      5: Telem.numberSink(5),
+      2: Command.numberSink(2),
+      5: Command.numberSink(5),
     });
   });
 });

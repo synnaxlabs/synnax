@@ -19,6 +19,7 @@ import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Button as BaseButton } from "@/vis/button";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.ButtonNodeConfig>();
@@ -55,7 +56,7 @@ const ButtonTelemForm = (): ReactElement => {
         </Base.Field>
         {/* The delay gates single-shot actuation (fire, pulse). Momentary's
             hold is the actuation, so the field is hidden there. */}
-        {value.mode !== "momentary" && <Form.ActivationDelayField />}
+        {value.mode !== "momentary" && <Command.DelayField />}
       </Base.Section>
     </Base.Sections>
   );
