@@ -249,8 +249,8 @@ before the block. The cost is 64 KB per GB.
   the limit, the segment seals as any other does.
 - **A file that starts inside a GOP**: Any other end of a segment, such as an unclean
   stop, a failed sync, or a change of clock, can come at any frame, so the next one can
-  start inside a GOP. A lookup there finds no keyframe in the segment and goes on in the
-  one before. When the frames between are lost, the picture waits for the next keyframe.
+  start inside a GOP. A lookup stays in one segment. It finds no keyframe there, and the
+  picture waits for the next one.
 - **Lookup**: A read goes to the block of the time, walks its samples, and takes
   `last_key` of the block before it when it finds no keyframe. It is one general read
   option, not a method for video (principle 4).
@@ -325,7 +325,7 @@ broken frame.
 | 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
 | 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
 | 11    | Write video in segments that start at keyframes     | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
-| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `console/src/platform/channel`                                                                                                                                                         | 11         |
+| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `console/src/platform/channel`                                                                                                                                | 11         |
 | 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 12      |
 | 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 13         |
 
