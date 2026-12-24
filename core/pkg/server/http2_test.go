@@ -69,7 +69,7 @@ var _ = Describe("HTTP/2", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost"))
+		src := MustSucceed(auto.NewSource(ca, loopbackAddress.Host))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
@@ -89,7 +89,7 @@ var _ = Describe("HTTP/2", func() {
 		}))
 		srv := run(server.Config{
 			Listeners: []server.Listener{
-				{Address: localhost, TLS: prov.TLSConfigFor(src)},
+				{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -373,7 +373,7 @@ func clientHello() []byte {
 }
 
 // serveSecure serves branches on a Core over TLS and returns its address and the trust
-// anchors of its certificate.
+// anchors of its certificate. The Core binds 127.0.0.1 alone: see loopbackAddress.
 func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 	GinkgoHelper()
 	fs := xfs.NewMem()
@@ -386,10 +386,10 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		FS:      fs,
 		KeySize: testutil.SmallKeySize,
 	}))
-	src := MustSucceed(auto.NewSource(ca, "localhost"))
+	src := MustSucceed(auto.NewSource(ca, loopbackAddress.Host))
 	srv := run(server.Config{
 		Listeners: []server.Listener{
-			{Address: localhost, TLS: prov.TLSConfigFor(src)},
+			{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,
