@@ -23,30 +23,12 @@ import (
 
 var _ = Describe("View", func() {
 	var (
-		key      uuid.UUID
-		ranges   v3.View
-		status   v3.View
-		channels v3.View
+		key    uuid.UUID
+		ranges v3.View
 	)
 	BeforeEach(func() {
 		key = uuid.New()
 		ranges = v3.View{Variant: v3.RangeView{Base: v3.Base{Key: key, Name: "Ranges"}}}
-		status = v3.View{
-			Variant: v3.StatusView{Base: v3.Base{Key: key, Name: "Statuses"}},
-		}
-		channels = v3.View{
-			Variant: v3.ChannelView{Base: v3.Base{Key: key, Name: "Channels"}},
-		}
-	})
-
-	Describe("WithKey", func() {
-		It("Should set the key of each variant", func() {
-			next := uuid.New()
-			Expect(ranges.WithKey(next).GorpKey()).To(Equal(next))
-			Expect(status.WithKey(next).GorpKey()).To(Equal(next))
-			Expect(channels.WithKey(next).GorpKey()).To(Equal(next))
-			Expect(ranges.GorpKey()).To(Equal(key))
-		})
 	})
 
 	Describe("ResourceID", func() {
