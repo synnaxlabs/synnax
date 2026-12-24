@@ -10,7 +10,15 @@
 import fs from "fs";
 import { describe, expect, it } from "vitest";
 
-import { docFiles, enumerateRoutes, locate, locateSource } from "@/util/checks/crawl";
+import {
+  docFiles,
+  enumerateRoutes,
+  locate,
+  locateSource,
+  postRefs,
+} from "@/util/checks/crawl";
+
+const DOCS_HOST = "docs.synnaxlabs.com";
 
 describe("crawl", () => {
   describe("docFiles", () => {
@@ -66,6 +74,28 @@ describe("crawl", () => {
     it("should hold each route once", () => {
       const routes = enumerateRoutes();
       expect(new Set(routes).size).toBe(routes.length);
+    });
+  });
+
+  describe("postRefs", () => {
+    it("should find every docs link of the blog posts at its line", () => {
+      const refs = postRefs().filter(({ href }) => new URL(href).host === DOCS_HOST);
+      expect(refs.length).toBeGreaterThan(0);
+      for (const { at, href } of refs) {
+        if (at == null) throw new Error(`no source for ${href}`);
+        const lines = fs.readFileSync(at.file, "utf8").split("\n");
+        expect(lines[at.line - 1]).toContain(href);
+      }
+      const files = new Set(refs.map(({ at }) => at!.file));
+      // The `guid` of a moved post is its old URL, which is an id and not a link.
+      const mentions = [...files].flatMap((file) =>
+        fs
+          .readFileSync(file, "utf8")
+          .replace(/^guid: .*$/m, "")
+          .split(`https://${DOCS_HOST}`)
+          .slice(1),
+      );
+      expect(refs).toHaveLength(mentions.length);
     });
   });
 });
