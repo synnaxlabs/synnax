@@ -13,6 +13,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "macos")]
+use serde::{Deserializer, de::Error};
 use serde_json::Value;
 
 /// What the Core on this computer does now.
@@ -102,11 +104,21 @@ pub struct Report {
     /// When that process started, in nanoseconds since 1970. Windows itself says which
     /// process is the one of the service.
     #[cfg(target_os = "macos")]
+    #[serde(deserialize_with = "read_time")]
     pub started: i64,
     #[serde(default)]
     pub addresses: Vec<Address>,
     #[serde(default)]
     cause: Option<Cause>,
+}
+
+/// Reads a time, which the Core writes as a string because JavaScript rounds a number of
+/// that size.
+#[cfg(target_os = "macos")]
+fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
+    String::deserialize(value)?
+        .parse()
+        .map_err(D::Error::custom)
 }
 
 impl Report {
@@ -245,7 +257,7 @@ mod tests {
             "phase": phase,
             "step": step,
             "process": 412,
-            "started": 1_700_000_000_000_000_000_i64,
+            "started": "1700000000000000000",
             "cause": cause.map(|kind| json!({ "type": kind, "message": "" })),
         }))
         .unwrap()
@@ -346,6 +358,22 @@ mod tests {
             };
             assert_eq!(observation.is_held(&files), want);
         }
+    }
+
+    /// The specs of the Core check that it writes this file.
+    #[test]
+    fn reads_what_the_core_writes() {
+        let state: Value =
+            serde_json::from_str(include_str!("../../../core/testdata/manager/state.json"))
+                .unwrap();
+        let report = Report::deserialize(&state).unwrap();
+        assert_eq!(report.phase, Phase::Running);
+        assert_eq!(report.process, 412);
+        #[cfg(target_os = "macos")]
+        assert_eq!(report.started, 1_766_500_000_123_000_000);
+        assert_eq!(report.addresses[0].host, "test-cell-2");
+        assert_eq!(report.addresses[0].port, 9090);
+        assert!(!report.addresses[0].secure);
     }
 
     #[test]

@@ -10,6 +10,7 @@
 package installation_test
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -52,6 +53,13 @@ var _ = Describe("Files", func() {
 			state := MustSucceed(installation.ReadState(dir))
 			Expect(state.Version).To(Equal("0.70.0"))
 			Expect(state.Process).To(BeEquivalentTo(12))
+		})
+
+		It("Should keep the form that the management tool reads", func() {
+			sample := MustSucceed(os.ReadFile("../../testdata/manager/state.json"))
+			put("core.json", string(sample))
+			state := MustSucceed(installation.ReadState(dir))
+			Expect(json.Marshal(state)).To(MatchJSON(sample))
 		})
 
 		It("Should fail on a file that is not JSON", func() {

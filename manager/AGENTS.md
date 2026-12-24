@@ -18,8 +18,9 @@ design.
   `@synnaxlabs/client`, never the client itself.
 - The pages draw with Lyra only, never Pluto.
 - A change needs the Core on the other side: the control job on macOS, a
-  `synnax service` command on Windows. `core/testdata/manager/requests.json` holds what
-  both sides must agree on, and the specs of both read it.
+  `synnax service` command on Windows.
+- `core/testdata/manager` holds what both sides must agree on: a state file and the
+  requests. The specs of both read it.
 - `core/pkg/manager` embeds the tool in the Core and installs it. A development build of
   the Core holds no tool.
 
