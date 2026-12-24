@@ -572,13 +572,13 @@ var _ = Describe("Time groups", func() {
 				"it from the time_of channel"),
 			Entry("at a time between two samples", func(w *writer.Writer) frame.Frame {
 				return samples(w, []telem.TimeStamp{10, 12}, 1, 2)
-			}, "has no sample at "+sec(12).String()),
+			}, "has no stored sample at "+sec(12).String()),
 			Entry(
 				"at a time after the last sample",
 				func(w *writer.Writer) frame.Frame {
 					return samples(w, []telem.TimeStamp{13, 14}, 1, 2)
 				},
-				"has no sample at "+sec(14).String(),
+				"has no stored sample at "+sec(14).String(),
 			),
 		)
 
@@ -657,7 +657,9 @@ var _ = Describe("Time groups", func() {
 			commit(w)
 			Expect(db.Delete([]cesium.ChannelKey{uint32(src)})).To(Succeed())
 			refused := SatisfyAll(
-				MatchError(ContainSubstring("has no sample at "+sec(11).String())),
+				MatchError(
+					ContainSubstring("has no stored sample at "+sec(11).String()),
+				),
 				MatchError(ContainSubstring(text("channel <%d>", src))),
 			)
 			Expect(w.Write(samples(w, []telem.TimeStamp{11}, 2))).Error().To(refused)

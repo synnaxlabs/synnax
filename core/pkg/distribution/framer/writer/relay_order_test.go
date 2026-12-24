@@ -251,7 +251,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			// The source has no sample at 7 seconds.
 			noSample := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("has no sample at")),
+				MatchError(ContainSubstring("has no stored sample at")),
 			)
 			Expect(w.Write(valuesAt(w, data, []telem.TimeStamp{6, 7}, 3, 4).
 				Append(channel.Key(v), telem.NewSeriesV[int64](9)))).

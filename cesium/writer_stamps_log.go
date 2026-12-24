@@ -325,10 +325,10 @@ func (p *placer) checkTimes(times telem.Series) error {
 // no sample, or no other one when the time in front of it is the same.
 func (p *placer) noSample(times telem.Series, i int) error {
 	at := times.ValueAt[telem.TimeStamp](i)
-	text := "has no sample at %v, the time of sample %d"
+	text := "has no stored sample at %v, the time of sample %d"
 	if i > 0 && times.ValueAt[telem.TimeStamp](i-1) == at {
-		text = "has no sample at %v for each time that the write holds it, up to " +
-			"sample %d"
+		text = "has no stored sample at %v for each time that the write holds it, up " +
+			"to sample %d"
 	}
 	return errors.Wrap(
 		channel.Wrap(p.source, errors.Wrapf(validate.ErrValidation, text, at, i)),

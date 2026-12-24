@@ -471,7 +471,7 @@ var _ = Describe("Writer time groups", func() {
 				SpecTimeout(30*time.Second),
 			),
 			Entry("at a time after the last sample", true,
-				"channel %q: time: channel %q: has no sample at "+
+				"channel %q: time: channel %q: has no stored sample at "+
 					(12*telem.SecondTS).String(), SpecTimeout(30*time.Second)),
 		)
 

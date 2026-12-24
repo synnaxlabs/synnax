@@ -116,7 +116,7 @@ var _ = Describe("Values at the stamps of a source", func() {
 		Expect(stored(ctx, data.Key())).To(BeZero())
 	},
 		Entry("at the second time", []telem.TimeStamp{at(0), at(1)},
-			"channel %q: has no sample at "+at(1).String()),
+			"channel %q: has no stored sample at "+at(1).String()),
 		Entry("with no time", nil,
 			`has no time in the write. Add the "time" of each sample, as you read it `+
 				"from the time_of channel: channel %q"),

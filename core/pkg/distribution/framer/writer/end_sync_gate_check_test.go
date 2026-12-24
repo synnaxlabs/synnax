@@ -688,7 +688,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				Expect(g.writeSource(next)).To(BeTrue())
 				Expect(g.writeData(next)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("has no sample at")),
+					MatchError(ContainSubstring("has no stored sample at")),
 				))
 				Expect(endGateWithin("the close", g.data.Close)).
 					To(MatchError(validate.ErrValidation))

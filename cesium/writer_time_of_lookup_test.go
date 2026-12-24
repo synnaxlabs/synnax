@@ -141,7 +141,7 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("channel <%d>", src)),
-			MatchError(ContainSubstring("has no sample at %v", t)),
+			MatchError(ContainSubstring("has no stored sample at %v", t)),
 		)
 	}
 

@@ -1292,7 +1292,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Write(ctx, values(w, []cesium.ChannelKey{a}, at(12), 3), nil)).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("channel <%d>: has no sample at", src)),
+			MatchError(ContainSubstring("channel <%d>: has no stored sample at", src)),
 		))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(11) + 1))
 		Expect(w.Close(ctx)).To(Succeed())

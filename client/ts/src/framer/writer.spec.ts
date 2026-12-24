@@ -117,7 +117,11 @@ describe("Writer", () => {
     const [one, two] = stamps(1, 2);
 
     test.each<[string, object, string]>([
-      ["a time 1 ns from a sample", { time: [one, two + 1n] }, "has no sample at"],
+      [
+        "a time 1 ns from a sample",
+        { time: [one, two + 1n] },
+        "has no stored sample at",
+      ],
       ["no time", {}, "has no time in the write"],
     ])("should refuse all of a write with %s", async (_, time, message) => {
       const source = await newStoredChannel(client);

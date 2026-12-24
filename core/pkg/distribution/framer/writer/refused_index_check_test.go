@@ -92,7 +92,7 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 			Expect(early.Write(clockedFrame(early, keys[1:], seconds...))).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("has no sample at")),
+					MatchError(ContainSubstring("has no stored sample at")),
 				))
 			Expect(early.Close()).To(MatchError(validate.ErrValidation))
 			source, values := lengths()

@@ -21,7 +21,7 @@ import (
 )
 
 var _ = Describe("Check: the time of a value in front of old data", func() {
-	noStored := MatchError(ContainSubstring("has no sample at"))
+	noStored := MatchError(ContainSubstring("has no stored sample at"))
 	DescribeTable("Should not take the time of old data after a handover",
 		func(ctx SpecContext, old, commits bool) {
 			db := openTestDB(ctx, fs.NewMem())

@@ -234,7 +234,7 @@ class TestTimeGroups:
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps[:2], source.key: [1.0, 2.0]})
         with (
-            pytest.raises(sy.ValidationError, match="has no sample at"),
+            pytest.raises(sy.ValidationError, match="has no stored sample at"),
             client.open_writer(stamps[0], derived.key, time_of=source.key) as w,
         ):
             w.write({"time": stamps, derived.key: [1.0, 2.0, 3.0]})
