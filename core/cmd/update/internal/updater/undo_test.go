@@ -170,6 +170,29 @@ var _ = Describe("Undo", func() {
 			Expect(h.update()).To(HaveValue(Equal(update)))
 		})
 
+	It("Should leave the Core stopped when its binary stays", func(ctx SpecContext) {
+		// No file can replace a folder.
+		Expect(
+			os.MkdirAll(filepath.Join(h.cfg.Installation.Binary+".swap", "x"), 0o700),
+		).
+			To(Succeed())
+		err := undo(ctx)
+		Expect(err).To(MatchError(HavePrefix(
+			"failed to put back the binary at " + h.cfg.Installation.Binary + ": ",
+		)))
+		// The newer Core would update the restored data again.
+		Expect(h.calls).To(Equal([]string{"stop 0.61.0"}))
+		Expect(h.installed()).To(Equal("0.61.0"))
+		Expect(h.dataVersion()).To(Equal("0.60.0"))
+		Expect(h.out.String()).To(HaveSuffix("Run Core 0.60.0 on the data.\n"))
+		update := record(
+			installation.UpdatePhaseFailed,
+			installation.UpdateStepInstall,
+		)
+		update.To, update.Error = nil, new(err.Error())
+		Expect(h.update()).To(HaveValue(Equal(update)))
+	})
+
 	It("Should say that the old Core did not start", func(ctx SpecContext) {
 		h.onStart = []func() error{func() error { return errPort }}
 		Expect(undo(ctx)).To(MatchError(

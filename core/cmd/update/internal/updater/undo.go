@@ -238,13 +238,18 @@ func coreToRun(b storage.Backup) string {
 	return fmt.Sprintf("Run Core %s on the data.", b.Version)
 }
 
-// putBack swaps the binary with the one of oldFor, and returns the version of that one.
+// putBack swaps the binary with the one of oldFor, and returns the version of that one,
+// or an empty string when it is not in place.
 func (c *change) putBack(ctx context.Context, v string) (string, error) {
 	old, err := c.oldFor(ctx, v)
 	if err != nil || old == "" {
 		return "", err
 	}
-	return old, swapOld(c.Installation)
+	swapped, err := swapOld(c.Installation)
+	if !swapped {
+		return "", err
+	}
+	return old, err
 }
 
 // oldFor returns the version of the binary that an update replaced, when that one is

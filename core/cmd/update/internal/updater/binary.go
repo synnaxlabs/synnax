@@ -90,14 +90,15 @@ func oldVersion(ctx context.Context, inst service.Installation) (string, error) 
 	return version.OfBinary(ctx, inst.Old())
 }
 
-// swapOld swaps the binary of inst with the one that an update replaced.
-func swapOld(inst service.Installation) error {
+// swapOld swaps the binary of inst with the one that an update replaced. swapped is
+// whether that one is in place, which is also true when only the last move failed.
+func swapOld(inst service.Installation) (swapped bool, err error) {
 	swap := inst.Binary + ".swap"
-	if err := rename(inst.Binary, swap); err != nil {
-		return err
+	if err = rename(inst.Binary, swap); err != nil {
+		return false, err
 	}
-	if err := rename(inst.Old(), inst.Binary); err != nil {
-		return errors.Combine(err, rename(swap, inst.Binary))
+	if err = rename(inst.Old(), inst.Binary); err != nil {
+		return false, errors.Combine(err, rename(swap, inst.Binary))
 	}
-	return rename(swap, inst.Old())
+	return true, rename(swap, inst.Old())
 }
