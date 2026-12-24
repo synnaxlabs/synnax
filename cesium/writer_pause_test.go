@@ -792,8 +792,8 @@ var _ = Describe("Pause moves", func() {
 					Start: next * telem.SecondTS,
 				}))
 				declared := w.Clocks()[0]
-				// stepAt writes the frame of d1 and d2 at next, and of d5 at the
-				// second at of the source.
+				// stepAt writes the frame of d1 and d2 at next, and of d5 at the second
+				// at of the source.
 				stepAt := func(at telem.TimeStamp) cesium.Frame {
 					GinkgoHelper()
 					fr := frameAt(declared, next, d1, d2).

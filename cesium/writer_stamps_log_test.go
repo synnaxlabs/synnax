@@ -196,8 +196,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			at := read(ctx, idx)[0].Alignment
 			w := openStreamed(ctx, 12*telem.SecondTS)
 			// 127 keys are the most that a filter masks in place. One more append
-			// fills the mask, and the append of the stamps then copies the
-			// frame without the excluded key, which moves each raw index down by one.
+			// fills the mask, and the append of the stamps then copies the frame
+			// without the excluded key, which moves each raw index down by one.
 			excluded, appended := GenerateChannelKey(), GenerateChannelKey()
 			others := make([]cesium.ChannelKey, 125)
 			keys := make([]cesium.ChannelKey, 0, 2+len(others))

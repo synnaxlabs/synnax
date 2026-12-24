@@ -838,10 +838,10 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   stamps, as data follows its clock (RFC 0121 §5.7), and a write that crosses a move of
   the source splits there. So a handoff or a pause move of the source starts a new
   segment of the written channels on the new clock. A write with no `"time"` fails, and
-  so does an open whose `start` is not a sample of the source, or whose source times
-  itself (hard rule 4). Until Phase 50, an open that mixes channels with and without an
-  index channel fails too: storage names each group of a writer by its clock, and both
-  groups would take the source's clock.
+  so does an open whose `start` is not a stored sample of the source, or whose source
+  times itself (hard rule 4). Until Phase 50, an open that mixes channels with and
+  without an index channel fails too: storage names each group of a writer by its clock,
+  and both groups would take the source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -1061,7 +1061,7 @@ false by default (§4.5).
 | Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups                                                                             |
 | Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present                                                                                    |
 | Time in a writer that takes none       | The writer takes its time on arrival, so a write cannot hold "time"                                                                                                             |
-| A `time_of` start that is not a sample | temperature has no sample at the start. A writer with time_of starts at a sample of that channel                                                                                |
+| A `time_of` start that is not a sample | temperature has no stored sample at the start. A writer with time_of starts at a stored sample of that channel                                                                  |
 | `"time"` in an open or read list       | "time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel's time                                                                          |
 | `frame.time` with no time              | The frame holds no time for temperature. The read marked it untimed, or its stamps are in another frame of the read. To get them in this frame, leave its index out of the read |
 | A new channel named `time`             | time is a reserved name                                                                                                                                                         |
