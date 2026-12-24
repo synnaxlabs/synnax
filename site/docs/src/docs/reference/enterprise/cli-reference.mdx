@@ -743,7 +743,9 @@ has no `update` command.
 - `--when-idle` -> download and check the new Core now, and install it once no task and
   no client records for 30 seconds. The wait goes on after a restart. A new update
   replaces the one that waits. For the Core service of Windows and macOS only.
-- `--timeout` -> how long to wait for the new Core to commit the update. Default `10m`.
+- `--timeout` -> on Linux, how long to wait for the new Core to commit the update.
+  Default `10m`. On Windows and macOS, the command waits as long as the new Core shows
+  progress.
 
 A Mac with no internet access can check `--signed`. Windows can too, when it already has
 the Microsoft root certificate that signs Synnax releases, which it gets with Windows

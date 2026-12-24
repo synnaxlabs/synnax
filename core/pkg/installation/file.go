@@ -48,7 +48,7 @@ func WriteHold(dir string, h Hold) error { return secureAndWrite(dir, holdFile, 
 func RemoveHold(dir string) error { return remove(dir, holdFile) }
 
 // ReadUpdate returns the last update in the state folder dir, or nil when it holds
-// none. The process that wrote it can be gone: see Update.Live.
+// none. The process that wrote it can be gone.
 func ReadUpdate(dir string) (*Update, error) { return read[Update](dir, updateFile) }
 
 // WriteUpdate stores u in the state folder dir, which it creates if it does not exist.
