@@ -22,9 +22,8 @@ import "schemas/x/telem"
 
 Key uint32 {
     @doc value    """
-        is a unique identifier for a channel in the Synnax database. Composed of a node
-        key (first 12 bits) and a local key (last 20 bits), enabling distributed
-        assignment while maintaining global uniqueness.
+        is a unique identifier for a channel in the Synnax database. Only a free key, or
+        a key of v0.62, holds a node in its first 12 bits.
     """
     @go output    "core/pkg/service/channel"
     @key
@@ -34,9 +33,8 @@ Key uint32 {
 LocalKey uint20 {
     @cpp omit
     @doc value """
-        is a 20-bit unsigned integer representing the locally-unique portion of a
-        channel key within a node. Combined with a node.Key to form the global channel
-        Key.
+        is the last 20 bits of a channel key. In a free key, and in a key of v0.62, it
+        is the number of the channel on the node in the first 12 bits.
     """
     @go output "core/pkg/service/channel"
     @py omit
