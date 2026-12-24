@@ -71,7 +71,7 @@ pub struct Snapshot {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum Phase {
+pub enum Phase {
     Starting,
     Running,
     Stopping,
@@ -95,7 +95,7 @@ pub struct Address {
 /// The parts of `core.json` that the tool itself reads.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Report {
-    phase: Phase,
+    pub phase: Phase,
     step: String,
     /// The ID of the process of the Core.
     pub process: u32,
@@ -172,17 +172,13 @@ fn read(path: &Path) -> Result<Option<Value>, String> {
     }
 }
 
-/// What the system says about the service of the Core. Each system says only some of
-/// these.
+/// What the service of the Core does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum Service {
     Stopped,
     Starting,
     Running,
     Stopping,
-    /// launchd does not say, so only the process of the Core counts.
-    Unsaid,
 }
 
 /// What the system says about the Core.
@@ -230,7 +226,7 @@ pub fn judge(
         }
         Service::Stopping => return (Condition::Stopping, true),
         Service::Running if !live => return (Condition::Unknown, false),
-        Service::Running | Service::Stopped | Service::Unsaid => {}
+        Service::Running | Service::Stopped => {}
     }
     if held {
         return (Condition::Held, true);
@@ -264,7 +260,7 @@ mod tests {
             ("stopping", None, Condition::Stopping),
         ] {
             let report = report(phase, "port", cause);
-            for service in [Service::Unsaid, Service::Running, Service::Starting] {
+            for service in [Service::Running, Service::Starting] {
                 assert_eq!(judge(Some(&report), true, service, false), (want, true));
             }
         }
@@ -288,11 +284,10 @@ mod tests {
             ("failed", "driver", Some("disk_full"), Condition::Crashed),
         ] {
             let report = report(phase, step, cause);
-            for service in [Service::Unsaid, Service::Stopped] {
-                assert_eq!(judge(Some(&report), false, service, false), (want, true));
+            for (held, want) in [(false, want), (true, Condition::Held)] {
                 assert_eq!(
-                    judge(Some(&report), false, service, true),
-                    (Condition::Held, true)
+                    judge(Some(&report), false, Service::Stopped, held),
+                    (want, true)
                 );
             }
         }
@@ -301,7 +296,6 @@ mod tests {
     #[test]
     fn judges_a_core_that_never_wrote() {
         for (service, held, want) in [
-            (Service::Unsaid, false, Condition::Stopped),
             (Service::Stopped, false, Condition::Stopped),
             (Service::Stopped, true, Condition::Held),
         ] {

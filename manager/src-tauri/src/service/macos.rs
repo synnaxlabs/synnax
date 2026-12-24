@@ -17,7 +17,7 @@ use security_framework::authorization::{Authorization, AuthorizationItemSetBuild
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
 use super::{Refusal, read_answer};
-use crate::snapshot::{Change, Observation, Report, Service};
+use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
 const SOCKET: &str = "/var/run/com.synnaxlabs.core.control.sock";
@@ -31,8 +31,8 @@ pub fn state_dir() -> PathBuf {
     PathBuf::from("/Library/Application Support/synnax-core/state")
 }
 
-/// Returns what launchd says about the service, and whether the process that wrote
-/// `report` still lives.
+/// Returns whether the process that wrote `report` still lives, and what the service does.
+/// launchd does not say that to every user, but a Core that lives reports it.
 pub fn observe(report: Option<&Report>) -> Result<Observation, String> {
     let live = match report {
         Some(report) => {
@@ -40,8 +40,16 @@ pub fn observe(report: Option<&Report>) -> Result<Observation, String> {
         }
         None => false,
     };
+    let service = match report {
+        Some(report) if live => match report.phase {
+            Phase::Starting => Service::Starting,
+            Phase::Stopping => Service::Stopping,
+            Phase::Running | Phase::Stopped | Phase::Failed => Service::Running,
+        },
+        _ => Service::Stopped,
+    };
     Ok(Observation {
-        service: Service::Unsaid,
+        service,
         live,
         disabled: None,
     })
