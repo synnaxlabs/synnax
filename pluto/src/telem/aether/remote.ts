@@ -914,14 +914,14 @@ export class ChannelData
   }
 
   private drop(): void {
-    this.unwatch?.();
-    this.unwatch = null;
     this.release();
     this.loading = false;
     this.failures.delete();
   }
 
   private release(): void {
+    this.unwatch?.();
+    this.unwatch = null;
     this.draw?.close();
     this.draw = null;
     this.drawStatus = undefined;
@@ -937,8 +937,6 @@ export class ChannelData
   override cleanup(): void {
     this.generation++;
     this.retryNotifier.notify();
-    this.unwatch?.();
-    this.unwatch = null;
     this.release();
     this.valid = false;
     this.loading = true;

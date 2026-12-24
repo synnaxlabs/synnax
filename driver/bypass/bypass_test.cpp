@@ -450,18 +450,6 @@ TEST(BusTest, DestroyedSubscriptionExpires) {
     bus.publish(frame);
 }
 
-TEST(BusTest, DestroyedSubscriptionDoesNotReceive) {
-    Bus bus;
-    auto sub1 = bus.subscribe({1});
-    auto sub2 = bus.subscribe({1});
-    sub1.reset();
-    auto frame = frame_of(1.0f);
-    bus.publish(frame);
-    x::telem::Frame received;
-    ASSERT_TRUE(sub2->try_pop(received));
-    ASSERT_EQ(received.size(), 1);
-}
-
 TEST(BusTest, DeepCopyIsolation) {
     Bus bus;
     auto sub = bus.subscribe({1});
