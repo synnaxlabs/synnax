@@ -44,6 +44,41 @@ func intTypeDoc(name, desc, rng string) string {
 	).Render()
 }
 
+// pathHover returns the hover of the dotted name p at pos, a channel or a member of an
+// imported module. It returns false when the word at pos hovers instead. A segment
+// alone
+// names neither.
+func (s *Server) pathHover(
+	ctx context.Context,
+	d *document,
+	pos protocol.Position,
+	p pathToken,
+) (*protocol.Hover, bool) {
+	scope := s.hoverScope(d, pos)
+	if h := s.channelHover(ctx, scope, p.name); h != nil {
+		return h, true
+	}
+	name := p.prefixAt(pos)
+	if member := copyMember(ctx, scope, name); member != nil {
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(member, name.String()),
+			},
+		}, true
+	}
+	// Only a call knows the member, so each segment hovers the parameter.
+	if param := scope.BodyInput(p.name); param != nil {
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(param, ""),
+			},
+		}, true
+	}
+	return nil, p.name.Quoted || !importsModule(ctx, scope, p.name.Head)
+}
+
 func (s *Server) Hover(
 	ctx context.Context,
 	params *protocol.HoverParams,
@@ -59,33 +94,9 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
-	// A dotted name is a channel or a member of an imported module, which the word
-	// hovers. A segment alone names neither.
 	if p, ok := d.pathAt(params.Position); ok {
-		scope := s.hoverScope(d, params.Position)
-		if h := s.channelHover(ctx, scope, p.name); h != nil {
+		if h, done := s.pathHover(ctx, d, params.Position, p); done {
 			return h, nil
-		}
-		name := p.prefixAt(params.Position)
-		if member := copyMember(ctx, scope, name); member != nil {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: s.symbolHover(member, name.String()),
-				},
-			}, nil
-		}
-		// Only a call knows the member, so each segment hovers the parameter.
-		if param := scope.BodyInput(p.name); param != nil {
-			return &protocol.Hover{
-				Contents: &protocol.MarkupContent{
-					Kind:  protocol.MarkupKindMarkdown,
-					Value: s.symbolHover(param, ""),
-				},
-			}, nil
-		}
-		if p.name.Quoted || !importsModule(ctx, scope, p.name.Head) {
-			return nil, nil
 		}
 	}
 

@@ -221,6 +221,16 @@ func (d *document) symbolAt(ctx context.Context, pos protocol.Position) *symbol.
 	return sym
 }
 
+// declaredHere returns sym, or nil when sym is nil or has its declaration in the text
+// of
+// a module.
+func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
+	if sym == nil || sym.Root() != d.IR.Symbols {
+		return nil
+	}
+	return sym
+}
+
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
@@ -230,11 +240,7 @@ func (d *document) resolveSymbolAtPosition(
 		return nil, nil
 	}
 	if param, argument := d.argumentAt(ctx, pos); argument {
-		// The declaration of a parameter of a module is in the text of the module.
-		if param == nil || param.Root() != d.IR.Symbols {
-			return nil, nil
-		}
-		return param, nil
+		return d.declaredHere(param), nil
 	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
 	if p, ok := d.pathAt(pos); ok {
@@ -247,11 +253,7 @@ func (d *document) resolveSymbolAtPosition(
 			return sym, nil
 		}
 		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
-			// The declaration of a member of a module is in the text of the module.
-			if member.Root() != d.IR.Symbols {
-				return nil, nil
-			}
-			return member, nil
+			return d.declaredHere(member), nil
 		}
 	}
 	word := d.getWordAtPosition(pos)

@@ -156,13 +156,10 @@ func SameFunction(a, b *symbol.Symbol) bool {
 	return af == bf
 }
 
-// castAndEmitConst compiles a read of a never-reassigned variable by casting
-// its initial value to the variable's type and emitting it as a constant.
-func castAndEmitConst[ASTNode antlr.ParserRuleContext](
-	ctx context.Context[ASTNode],
-	sym *symbol.Symbol,
-) (types.Type, error) {
-	t, v := sym.Type, types.DecodeValue(sym.DefaultValue, sym.Type)
+// foldConst returns v as the Go value that emitLiteralValue takes for a constant of
+// type
+// t, or nil when v is no value of t.
+func foldConst(t types.Type, v any) any {
 	var cast any
 	switch t.Kind {
 	case types.KindString:
@@ -208,6 +205,17 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
+	return cast
+}
+
+// castAndEmitConst compiles a read of a never-reassigned variable by casting
+// its initial value to the variable's type and emitting it as a constant.
+func castAndEmitConst[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	sym *symbol.Symbol,
+) (types.Type, error) {
+	t, v := sym.Type, types.DecodeValue(sym.DefaultValue, sym.Type)
+	cast := foldConst(t, v)
 	if cast == nil {
 		return types.Type{}, errors.Newf(
 			"cannot fold a %s constant from %T for '%s'", t, v, sym.Name,

@@ -703,39 +703,11 @@ func (p *printer) popBraceContext() braceContext {
 
 func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 	ctx := p.detectParenContext(idx, tokens)
-
-	// Import: 1 item collapses to bare form (no parens); 2+ items expand to
-	// a multi-line indented block; 0 items render as `()`.
+	p.parenContextStack = append(p.parenContextStack, ctx)
 	if ctx == parenContextImport {
-		items := countImportItems(idx, tokens)
-		p.parenContextStack = append(p.parenContextStack, ctx)
-		depth := len(p.parenContextStack)
-		if items == 1 && !p.hasCommentsInBlock(idx, tokens) {
-			p.importCollapseDepths.Add(depth)
-			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
-			// The suppressed LPAREN would otherwise leave the next token
-			// looking like it follows `(`; force a space so the bare
-			// rendering reads `import time`.
-			p.needsSpace = true
-			return
-		}
-		if p.needsSpaceBeforeParen(tokens[idx]) {
-			p.writeSpace()
-		}
-		if items == 0 {
-			p.emitChar("(")
-			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
-			return
-		}
-		p.multilineParens.Add(depth)
-		p.emitChar("(")
-		p.pendingBreak = true
-		p.indentLevel++
-		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
+		p.openImportParen(idx, tokens)
 		return
 	}
-
-	p.parenContextStack = append(p.parenContextStack, ctx)
 
 	switch {
 	case p.atLineStart:
@@ -746,48 +718,63 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.writeSpace()
 	}
 
-	if ctx == parenContextInputValues && !p.shouldInlineInputValues(idx, tokens) {
-		p.multilineParens.Add(len(p.parenContextStack))
-		p.emitChar("(")
-		if !p.isEmptyParenList(idx, tokens) {
-			p.pendingBreak = true
-			p.indentLevel++
-		}
-		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
-		return
-	}
-
-	// Authority paren blocks are always multiline
-	if ctx == parenContextAuthority {
-		depth := len(p.parenContextStack)
-		p.multilineParens.Add(depth)
-		p.emitChar("(")
-		if !p.isEmptyParenList(idx, tokens) {
-			p.pendingBreak = true
-			p.indentLevel++
-		}
-		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
-		return
-	}
-
-	// Check if this paren list should be multiline
-	if ctx == parenContextInputList || ctx == parenContextMultiOutput {
-		depth := len(p.parenContextStack)
-		if p.shouldMultilineParenList(idx, tokens) ||
-			p.hasCommentsInBlock(idx, tokens) {
-			p.multilineParens.Add(depth)
-			p.emitChar("(")
-			if !p.isEmptyParenList(idx, tokens) {
-				p.pendingBreak = true
-				p.indentLevel++
-			}
-			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
-			return
-		}
-	}
-
+	breaks := p.breaksParenList(ctx, idx, tokens)
 	p.emitChar("(")
 	p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
+	if !breaks {
+		return
+	}
+	p.multilineParens.Add(len(p.parenContextStack))
+	if !p.isEmptyParenList(idx, tokens) {
+		p.pendingBreak = true
+		p.indentLevel++
+	}
+}
+
+// openImportParen opens the parentheses of an import: 1 item collapses to the bare form
+// (no parens), 2 or more expand to a multi-line indented block, and 0 render as `()`.
+func (p *printer) openImportParen(idx int, tokens []antlr.Token) {
+	items := countImportItems(idx, tokens)
+	depth := len(p.parenContextStack)
+	if items == 1 && !p.hasCommentsInBlock(idx, tokens) {
+		p.importCollapseDepths.Add(depth)
+		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
+		// The suppressed LPAREN would otherwise leave the next token looking like it
+		// follows `(`; force a space so the bare rendering reads `import time`.
+		p.needsSpace = true
+		return
+	}
+	if p.needsSpaceBeforeParen(tokens[idx]) {
+		p.writeSpace()
+	}
+	p.emitChar("(")
+	p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
+	if items == 0 {
+		return
+	}
+	p.multilineParens.Add(depth)
+	p.pendingBreak = true
+	p.indentLevel++
+}
+
+// breaksParenList reports whether the list of the parenthesis at idx, in ctx, takes one
+// line for each item.
+func (p *printer) breaksParenList(
+	ctx parenContext,
+	idx int,
+	tokens []antlr.Token,
+) bool {
+	switch ctx {
+	case parenContextInputValues:
+		return !p.shouldInlineInputValues(idx, tokens)
+	case parenContextInputList, parenContextMultiOutput:
+		return p.shouldMultilineParenList(idx, tokens) ||
+			p.hasCommentsInBlock(idx, tokens)
+	case parenContextAuthority:
+		return true
+	case parenContextDefault, parenContextImport:
+	}
+	return false
 }
 
 func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
@@ -796,47 +783,38 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 	p.lastClosedParen = ctx
 	depth := len(p.parenContextStack) + 1
 
-	if ctx == parenContextImport {
-		if p.importCollapseDepths.Contains(depth) {
-			p.importCollapseDepths.Remove(depth)
-			return
-		}
-		if p.multilineParens.Contains(depth) {
-			p.multilineParens.Remove(depth)
-			p.flushPendingTrailingComment()
-			p.indentLevel--
-			if p.indentLevel < 0 {
-				p.indentLevel = 0
-			}
-			if !p.atLineStart {
-				p.writeNewline()
-			}
-			p.writeIndent()
-			p.emitChar(")")
-			return
-		}
-		p.emitChar(")")
+	if ctx == parenContextImport && p.importCollapseDepths.Contains(depth) {
+		p.importCollapseDepths.Remove(depth)
 		return
 	}
-
 	if p.multilineParens.Contains(depth) {
 		p.multilineParens.Remove(depth)
-		isEmptyList := idx > 0 &&
-			tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN &&
-			!p.commentOnOpenLine(idx-1, tokens)
-		if !isEmptyList {
-			p.flushPendingTrailingComment()
-			p.indentLevel--
-			if p.indentLevel < 0 {
-				p.indentLevel = 0
-			}
-			if !p.atLineStart {
-				p.writeNewline()
-			}
-			p.writeIndent()
+		if ctx == parenContextImport || !p.closesEmptyList(idx, tokens) {
+			p.dedentLine()
 		}
 	}
 	p.emitChar(")")
+}
+
+// closesEmptyList reports whether the parenthesis at idx closes a list with no item and
+// no comment.
+func (p *printer) closesEmptyList(idx int, tokens []antlr.Token) bool {
+	return idx > 0 &&
+		tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN &&
+		!p.commentOnOpenLine(idx-1, tokens)
+}
+
+// dedentLine ends an indented block and starts the line of its closing delimiter.
+func (p *printer) dedentLine() {
+	p.flushPendingTrailingComment()
+	p.indentLevel--
+	if p.indentLevel < 0 {
+		p.indentLevel = 0
+	}
+	if !p.atLineStart {
+		p.writeNewline()
+	}
+	p.writeIndent()
 }
 
 func (p *printer) detectParenContext(idx int, tokens []antlr.Token) parenContext {

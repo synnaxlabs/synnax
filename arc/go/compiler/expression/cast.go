@@ -175,7 +175,11 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 		emitFloatToInt(ctx, fromWasm, toWasm, to)
 		return nil
 	}
-	ctx.Writer.WriteOpcode(convertOpcode(fromWasm, toWasm, from.IsSignedInteger()))
+	ctx.Writer.WriteOpcode(convertOpcode(conversion{
+		from:   fromWasm,
+		to:     toWasm,
+		signed: from.IsSignedInteger(),
+	}))
 	ctx.Writer.WriteNarrow(to)
 	return nil
 }
@@ -206,61 +210,40 @@ func emitStringCast[ASTNode antlr.ParserRuleContext](
 	)
 }
 
-// convertOpcode returns the opcode that converts between two different WASM value
-// types, except for float to integer conversions.
-func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
-	switch from {
-	case wasm.I32:
-		switch to {
-		case wasm.I64:
-			return lo.Ternary(fromSigned, wasm.OpI64ExtendI32S, wasm.OpI64ExtendI32U)
-		case wasm.F32:
-			return lo.Ternary(fromSigned, wasm.OpF32ConvertI32S, wasm.OpF32ConvertI32U)
-		case wasm.F64:
-			return lo.Ternary(fromSigned, wasm.OpF64ConvertI32S, wasm.OpF64ConvertI32U)
-		case wasm.I32:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.I64:
-		switch to {
-		case wasm.I32:
-			return wasm.OpI32WrapI64
-		case wasm.F32:
-			return lo.Ternary(fromSigned, wasm.OpF32ConvertI64S, wasm.OpF32ConvertI64U)
-		case wasm.F64:
-			return lo.Ternary(fromSigned, wasm.OpF64ConvertI64S, wasm.OpF64ConvertI64U)
-		case wasm.I64:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.F32:
-		switch to {
-		case wasm.F64:
-			return wasm.OpF64PromoteF32
-		case wasm.I32, wasm.I64:
-			panic("float to integer casts saturate through emitFloatToInt")
-		case wasm.F32:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.F64:
-		switch to {
-		case wasm.F32:
-			return wasm.OpF32DemoteF64
-		case wasm.I32, wasm.I64:
-			panic("float to integer casts saturate through emitFloatToInt")
-		case wasm.F64:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	default:
-		panic(fmt.Sprintf("unknown wasm type %d", from))
+// conversion is a conversion between two WASM value types. signed reports whether the
+// source is a signed integer.
+type conversion struct {
+	from, to wasm.ValueType
+	signed   bool
+}
+
+// conversionOpcodes holds the opcode of each conversion between two different WASM
+// value
+// types, except for float to integer conversions, which emitFloatToInt saturates.
+var conversionOpcodes = map[conversion]wasm.Opcode{
+	{from: wasm.I32, to: wasm.I64}:               wasm.OpI64ExtendI32U,
+	{from: wasm.I32, to: wasm.I64, signed: true}: wasm.OpI64ExtendI32S,
+	{from: wasm.I32, to: wasm.F32}:               wasm.OpF32ConvertI32U,
+	{from: wasm.I32, to: wasm.F32, signed: true}: wasm.OpF32ConvertI32S,
+	{from: wasm.I32, to: wasm.F64}:               wasm.OpF64ConvertI32U,
+	{from: wasm.I32, to: wasm.F64, signed: true}: wasm.OpF64ConvertI32S,
+	{from: wasm.I64, to: wasm.I32}:               wasm.OpI32WrapI64,
+	{from: wasm.I64, to: wasm.I32, signed: true}: wasm.OpI32WrapI64,
+	{from: wasm.I64, to: wasm.F32}:               wasm.OpF32ConvertI64U,
+	{from: wasm.I64, to: wasm.F32, signed: true}: wasm.OpF32ConvertI64S,
+	{from: wasm.I64, to: wasm.F64}:               wasm.OpF64ConvertI64U,
+	{from: wasm.I64, to: wasm.F64, signed: true}: wasm.OpF64ConvertI64S,
+	{from: wasm.F32, to: wasm.F64}:               wasm.OpF64PromoteF32,
+	{from: wasm.F64, to: wasm.F32}:               wasm.OpF32DemoteF64,
+}
+
+// convertOpcode returns the opcode of c, and panics when no single opcode converts it.
+func convertOpcode(c conversion) wasm.Opcode {
+	op, ok := conversionOpcodes[c]
+	if !ok {
+		panic(fmt.Sprintf("no opcode converts wasm type %d to %d", c.from, c.to))
 	}
+	return op
 }
 
 // emitFloatToInt truncates the float on the stack toward zero and saturates it at the

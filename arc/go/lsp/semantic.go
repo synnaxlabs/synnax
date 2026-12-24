@@ -113,8 +113,6 @@ func extractSemanticTokens(
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
 	var tokens []lsp.Token
-	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
-	// control.set_authority).
 	for i, t := range allTokens {
 		if t.GetTokenType() == antlr.TokenEOF {
 			continue
@@ -144,27 +142,7 @@ func extractSemanticTokens(
 			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeStage)
 			continue
 		}
-		var prevType, nextType int
-		if i > 0 {
-			prevType = allTokens[i-1].GetTokenType()
-		}
-		if i+1 < len(allTokens) {
-			nextType = allTokens[i+1].GetTokenType()
-		}
-		qualifier := ""
-		if prevType == parser.ArcLexerDOT && i >= 2 {
-			qualifier = allTokens[i-2].GetText()
-		}
-		tokenType := classifyToken(
-			ctx,
-			t,
-			prevType,
-			nextType,
-			text.CalleeAt(allTokens, i),
-			importIdents.Contains(i),
-			docIR,
-			qualifier,
-		)
+		tokenType := classifyTokenIn(ctx, allTokens, i, importIdents.Contains(i), docIR)
 		if tokenType == nil {
 			continue
 		}
@@ -172,6 +150,39 @@ func extractSemanticTokens(
 	}
 	toUTF16(tokens, content)
 	return lsp.EncodeSemanticTokens(tokens)
+}
+
+// classifyTokenIn returns the semantic type of token i of allTokens, or nil when it has
+// none. It passes the types of the tokens around i to classifyToken, which needs them
+// for a qualified name such as control.set_authority.
+func classifyTokenIn(
+	ctx context.Context,
+	allTokens []antlr.Token,
+	i int,
+	inImport bool,
+	docIR ir.IR,
+) *uint32 {
+	var prevType, nextType int
+	if i > 0 {
+		prevType = allTokens[i-1].GetTokenType()
+	}
+	if i+1 < len(allTokens) {
+		nextType = allTokens[i+1].GetTokenType()
+	}
+	qualifier := ""
+	if prevType == parser.ArcLexerDOT && i >= 2 {
+		qualifier = allTokens[i-2].GetText()
+	}
+	return classifyToken(
+		ctx,
+		allTokens[i],
+		prevType,
+		nextType,
+		text.CalleeAt(allTokens, i),
+		inImport,
+		docIR,
+		qualifier,
+	)
 }
 
 // toUTF16 converts the columns and lengths of tokens from the runes of content, as
