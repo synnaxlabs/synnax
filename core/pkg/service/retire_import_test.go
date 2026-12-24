@@ -86,19 +86,14 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			{local: 46, index: 46, name: "own_time"},
 			{local: 47, index: 46, name: "own_a"},
 		}
-		alloc := lo.Times(47, func(i int) distchannel.Channel {
-			return distchannel.Channel{Name: fmt.Sprintf("spare_%d", i)}
-		})
-		keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
 		channels = make(map[string]channelv1.Channel, len(records))
 		w := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
 		for _, r := range records {
-			key := keys[r.local-1]
-			Expect(key.LocalKey).To(Equal(r.local))
+			key := hostKeyV062(n, r.local)
 			ch := channelv1.Channel{
 				Name:        r.name,
-				Leaseholder: key.Leaseholder,
-				LocalKey:    key.LocalKey,
+				Leaseholder: key.Lease(),
+				LocalKey:    r.local,
 				LocalIndex:  r.index,
 				DataType:    telem.Float32T,
 			}
@@ -218,8 +213,8 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		GinkgoHelper()
 		paths := pathsOf(ctx)
 		for _, ch := range channels {
-			if _, ok := paths[channel.Key(ch.Key())]; !ok {
-				paths[channel.Key(ch.Key())] = "gone"
+			if _, ok := paths[ch.Key()]; !ok {
+				paths[ch.Key()] = "gone"
 			}
 		}
 		keys := lo.Keys(paths)
@@ -588,7 +583,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 				return e.Record
 			})
 			entryOf := func(path string) impact.Entry {
-				return entries[channel.ResourceID(channel.Key(channels[path].Key()))]
+				return entries[channel.ResourceID(channels[path].Key())]
 			}
 			for _, path := range moved {
 				Expect(entryOf(path).Effect).To(Equal(impact.EffectRetarget))

@@ -390,7 +390,8 @@ var _ = Describe("Split of a task with two times", func() {
 			typ, name, message string,
 		) {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
-			records := []resource.ID{
+			reads := []resource.ID{
+				{Type: resource.TypeChannel},
 				{Type: resource.TypeTask},
 				{Type: resource.TypeStatus},
 				{Type: resource.TypeICD},
@@ -399,10 +400,8 @@ var _ = Describe("Split of a task with two times", func() {
 			importThroughRoute(
 				ctx, node, layer, file(ctx, layer), `{"filename":"file.json"}`,
 				map[access.Action][]resource.ID{
-					access.ActionCreate: records,
-					access.ActionRetrieve: append(
-						records, resource.ID{Type: resource.TypeChannel},
-					),
+					access.ActionCreate:   reads[1:],
+					access.ActionRetrieve: reads,
 				},
 			)
 			Expect(retrieveTasks(ctx, node, layer, typ)).To(HaveKey(name))
