@@ -46,8 +46,6 @@ use super::{Refusal, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
-/// The Core, which stands beside the folder of the tool.
-const PROGRAM: &str = "synnax-server.exe";
 const ANSWER_SIZE: u32 = 4096;
 
 /// Returns the text at `text`, which Windows made for the caller, and frees it.
@@ -82,17 +80,17 @@ impl Drop for Handle {
     }
 }
 
-fn open(access: u32) -> windows::core::Result<Handle> {
-    // SAFETY: The texts are constants, and each handle closes with its owner.
+fn open(name: PCWSTR, access: u32) -> windows::core::Result<Handle> {
+    // SAFETY: Each name is a constant, and each handle closes with its owner.
     unsafe {
         let manager = Handle(OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?);
-        OpenServiceW(manager.0, NAME, access).map(Handle)
+        OpenServiceW(manager.0, name, access).map(Handle)
     }
 }
 
 /// Returns what Windows says about the service, and whether its process wrote `report`.
 pub fn observe(report: Option<&Report>) -> Result<Observation, String> {
-    let (status, disabled) = open(SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
+    let (status, disabled) = open(NAME, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
         .and_then(|service| Ok((status(&service)?, is_disabled(&service)?)))
         .map_err(|e| e.to_string())?;
     let service = match status.dwCurrentState {
@@ -128,7 +126,11 @@ fn status(service: &Handle) -> windows::core::Result<SERVICE_STATUS_PROCESS> {
     }
 }
 
-fn is_disabled(service: &Handle) -> windows::core::Result<bool> {
+/// Gives `read` the configuration of the service, which only an administrator can change.
+fn config<T>(
+    service: &Handle,
+    read: impl FnOnce(&QUERY_SERVICE_CONFIGW) -> T,
+) -> windows::core::Result<T> {
     // The largest answer that Windows gives, with the alignment of the pointers in it.
     let mut buffer = [0_u64; 1024];
     let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
@@ -141,8 +143,30 @@ fn is_disabled(service: &Handle) -> windows::core::Result<bool> {
             size_of_val(&buffer) as u32,
             &raw mut needed,
         )?;
-        Ok((*config).dwStartType == SERVICE_DISABLED)
+        Ok(read(&*config))
     }
+}
+
+fn is_disabled(service: &Handle) -> windows::core::Result<bool> {
+    config(service, |config| config.dwStartType == SERVICE_DISABLED)
+}
+
+/// Returns the path of the program that the service starts.
+fn program(service: &Handle) -> Result<String, Refusal> {
+    // SAFETY: Windows wrote the text, which lives as long as the configuration.
+    let command = config(service, |config| unsafe {
+        config.lpBinaryPathName.to_string()
+    })??;
+    Ok(program_of(&command).to_owned())
+}
+
+/// Returns the program in the command of a service, which quotes a path with spaces.
+fn program_of(command: &str) -> &str {
+    let (rest, end) = match command.strip_prefix('"') {
+        Some(rest) => (rest, '"'),
+        None => (command, ' '),
+    };
+    rest.split_once(end).map_or(rest, |(program, _)| program)
 }
 
 /// Makes the change. It blocks until the change is done, and asks for an administrator
@@ -151,7 +175,7 @@ pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
     match change {
         Change::Start if !held => {
             // SAFETY: The service has the right to start, and gets no arguments.
-            unsafe { StartServiceW(open(SERVICE_START)?.0, None) }.map_err(refuse_start)
+            unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) }.map_err(refuse_start)
         }
         Change::Start => elevate("start"),
         Change::Stop => elevate("stop --hold"),
@@ -175,15 +199,11 @@ fn refuse_start(e: windows::core::Error) -> Refusal {
 /// Does a `synnax service` command as an administrator, which Windows asks for, and
 /// returns the answer that the command sends through a pipe.
 fn elevate(command: &str) -> Result<(), Refusal> {
-    let program = std::env::current_exe()?
-        .parent()
-        .and_then(Path::parent)
-        .map(|folder| folder.join(PROGRAM))
-        .ok_or_else(|| Refusal::Failed("the Core is not beside this tool".into()))?;
+    // The program of the Core has the name that its installer or its user gave it.
+    let program = HSTRING::from(program(&open(NAME, SERVICE_QUERY_CONFIG)?)?);
     let id = format!("{:032x}", random()?);
     let mut pipe = open_pipe(&id)?;
     let arguments = HSTRING::from(format!("service {command} --answer {id}"));
-    let program = HSTRING::from(program.as_path());
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -329,6 +349,35 @@ mod tests {
             reason,
             "the Core is turned off in Windows Services, where an administrator can turn it on"
         );
+    }
+
+    #[test]
+    fn finds_the_program_in_the_command_of_a_service() {
+        for (command, want) in [
+            (
+                r#""C:\Program Files\Synnax\synnax-server.exe""#,
+                r"C:\Program Files\Synnax\synnax-server.exe",
+            ),
+            (
+                r#""C:\My Tools\synnax-v0.63.0-windows.exe" service run"#,
+                r"C:\My Tools\synnax-v0.63.0-windows.exe",
+            ),
+            (
+                r"C:\synnax\synnax-v0.63.0-windows.exe",
+                r"C:\synnax\synnax-v0.63.0-windows.exe",
+            ),
+            (r"C:\synnax\core.exe service run", r"C:\synnax\core.exe"),
+        ] {
+            assert_eq!(program_of(command), want);
+        }
+    }
+
+    #[test]
+    fn asks_windows_for_the_program_of_a_service() {
+        // Each Windows computer has this service, whose command has arguments.
+        let service = open(w!("EventLog"), SERVICE_QUERY_CONFIG).unwrap();
+        let program = program(&service).unwrap().to_lowercase();
+        assert!(program.ends_with(r"\system32\svchost.exe"), "{program}");
     }
 
     #[test]
