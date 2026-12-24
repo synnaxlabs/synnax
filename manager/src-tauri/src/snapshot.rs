@@ -194,10 +194,10 @@ pub struct Observation {
 
 impl Observation {
     /// Returns whether an administrator holds the Core. On Windows, `hold.json` can stay
-    /// after its hold, because another program keeps it open, so only the start type of
-    /// the service counts there.
+    /// after its hold, because another program keeps it open. And a disabled service has
+    /// no such file when someone disabled it in the Services program.
     pub fn is_held(&self, files: &Files) -> bool {
-        self.disabled.unwrap_or(files.hold.is_some())
+        self.disabled != Some(false) && files.hold.is_some()
     }
 }
 
@@ -329,17 +329,17 @@ mod tests {
     }
 
     #[test]
-    fn counts_a_hold_on_windows_only_while_the_service_is_disabled() {
-        let leftover = || Files {
+    fn counts_a_hold_on_windows_only_with_its_file_and_a_disabled_service() {
+        let recorded = || Files {
             hold: Some(json!({ "user": "ana" })),
             ..Files::default()
         };
         for (files, disabled, want) in [
-            (leftover(), Some(false), false),
-            (leftover(), Some(true), true),
-            (Files::default(), Some(true), true),
+            (recorded(), Some(true), true),
+            (recorded(), Some(false), false),
+            (Files::default(), Some(true), false),
             (Files::default(), Some(false), false),
-            (leftover(), None, true),
+            (recorded(), None, true),
             (Files::default(), None, false),
         ] {
             let observation = Observation {

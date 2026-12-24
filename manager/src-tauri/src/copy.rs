@@ -35,7 +35,8 @@ fn version_path(program: &Path) -> Option<PathBuf> {
 pub struct Successor(Mutex<Option<Command>>);
 
 impl Successor {
-    fn set(&self, command: Command) {
+    /// Makes the next copy start with `command`.
+    pub fn set(&self, command: Command) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(command);
     }
 

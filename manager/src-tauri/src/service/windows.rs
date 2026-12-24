@@ -13,7 +13,9 @@ use std::io::Read;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_CANCELLED, ERROR_SERVICE_DISABLED, HANDLE, HLOCAL, LocalFree,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -149,14 +151,25 @@ pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
     match change {
         Change::Start if !held => {
             // SAFETY: The service has the right to start, and gets no arguments.
-            unsafe { StartServiceW(open(SERVICE_START)?.0, None)? };
-            Ok(())
+            unsafe { StartServiceW(open(SERVICE_START)?.0, None) }.map_err(refuse_start)
         }
         Change::Start => elevate("start"),
         Change::Stop => elevate("stop --hold"),
         Change::Restart => elevate("restart"),
         Change::SetPort { port } => elevate(&format!("set port {port}")),
     }
+}
+
+/// Says why Windows did not start the service.
+fn refuse_start(e: windows::core::Error) -> Refusal {
+    if e.code() == ERROR_SERVICE_DISABLED.to_hresult() {
+        // A hold also disables the service, but then the tool does not ask Windows.
+        return Refusal::Failed(
+            "the Core is turned off in Windows Services, where an administrator can turn it on"
+                .into(),
+        );
+    }
+    e.into()
 }
 
 /// Does a `synnax service` command as an administrator, which Windows asks for, and
@@ -305,6 +318,18 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn says_that_the_service_is_turned_off() {
+        let refusal = refuse_start(ERROR_SERVICE_DISABLED.to_hresult().into());
+        let Refusal::Failed(reason) = refusal else {
+            panic!("{refusal:?} is a failure");
+        };
+        assert_eq!(
+            reason,
+            "the Core is turned off in Windows Services, where an administrator can turn it on"
+        );
+    }
 
     #[test]
     fn reads_an_answer_that_came_before() {

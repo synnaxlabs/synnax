@@ -18,6 +18,8 @@ mod setup;
 mod snapshot;
 mod tray;
 mod watch;
+#[cfg(windows)]
+mod webview;
 mod window;
 
 use std::path::{Path, PathBuf};
@@ -88,7 +90,12 @@ fn open(background: bool) {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
             app.manage(copy::Successor::default());
             app.manage(Question::default());
-            app.manage(Panel::new(app)?);
+            #[cfg(windows)]
+            app.manage(webview::Notice::default());
+            // Only a Windows computer can lack the part that draws the pages.
+            if tauri::webview_version().is_ok() {
+                app.manage(Panel::new(app)?);
+            }
             tray::open(app)?;
             Watcher::start(app, hidden_path(app)?.exists());
             if !background {

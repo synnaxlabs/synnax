@@ -113,7 +113,12 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                icon.app_handle().state::<Panel>().toggle(rect);
+                let app = icon.app_handle();
+                #[cfg(windows)]
+                if crate::webview::is_missing(app) {
+                    return crate::webview::explain(app);
+                }
+                app.state::<Panel>().toggle(rect);
             }
         })
         .build(app)?;

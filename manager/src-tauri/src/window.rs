@@ -17,6 +17,11 @@ const HEIGHT: f64 = 540.0;
 
 /// Opens the window, or brings it to the front when it is open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    #[cfg(windows)]
+    if crate::webview::is_missing(app) {
+        crate::webview::explain(app);
+        return Ok(());
+    }
     // Without this, macOS shows the window in no window switcher.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
