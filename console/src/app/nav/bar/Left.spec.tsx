@@ -40,7 +40,14 @@ describe("app/nav/bar/Left", () => {
   describe("rendering", () => {
     it("should render a nav button for each access-granted toolbar", async () => {
       const { container } = await renderBar(<Bar.Left />, withActiveProject());
-      for (const icon of ["device", "task", "arc", "range", "channel", "visualize"])
+      for (const icon of [
+        "device",
+        "task",
+        "arc",
+        "range",
+        "channel",
+        "visualizations",
+      ])
         await findItem(container, icon);
     });
 

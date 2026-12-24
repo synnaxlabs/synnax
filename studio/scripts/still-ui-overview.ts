@@ -24,7 +24,7 @@ export const driver = true;
 const TOOLBARS = {
   channel: "channel",
   range: "range",
-  workspace: "visualize",
+  workspace: "visualizations",
   device: "device",
   task: "task",
   arc: "arc",

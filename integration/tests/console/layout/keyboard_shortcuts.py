@@ -31,7 +31,7 @@ class KeyboardShortcuts(ConsoleCase):
         ("r", "range", "Ranges"),
         ("s", "status", "Statuses"),
         ("t", "task", "Tasks"),
-        ("w", "visualize", "Visualizations"),
+        ("w", "visualizations", "Visualizations"),
     ]
 
     def run(self) -> None:

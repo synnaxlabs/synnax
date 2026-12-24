@@ -23,7 +23,7 @@ const Selector = Base.create({
 
 const VisualizationSelector = Base.create({
   sections: VIS_SECTIONS,
-  icon: <Icon.Visualize />,
+  icon: <Icon.Visualizations />,
   tabTitle: "Create visualization",
   text: "Create visualization",
   searchPlaceholder: "Search visualizations",
