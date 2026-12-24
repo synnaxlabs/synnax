@@ -133,7 +133,7 @@ public:
 /// @brief the cost of a write that hands its frame to the writer, as the acquisition
 /// pipeline does. Each iteration fills the frame with new series. Args: channels per
 /// frame, control updates per second, whether a subscriber reads, and whether the
-/// channels share an index and write as one time group with one time per frame.
+/// channels write as one time group with one time per frame.
 BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();

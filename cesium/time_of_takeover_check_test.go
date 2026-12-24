@@ -136,7 +136,7 @@ var _ = Describe("Check: a writer timed by a source whose first takeover goes to
 				Expect(db.Takeover(ctx, from, refused, src)).To(SatisfyAll(
 					MatchError(errors.ErrUnsupported),
 					MatchError(ContainSubstring("is bounded")),
-					beMarked(cesium.ErrHandoffRefused),
+					beMarked(cesium.ErrTakeoverRefused),
 				))
 				Expect(refused.Close(ctx)).To(Succeed())
 				Expect(later.Close(ctx)).To(Succeed())

@@ -559,7 +559,6 @@ func createFixtureTargets(
 		if indexes.Contains(key) {
 			created[i].DataType = telem.TimestampT
 			created[i].Virtual = false
-			created[i].IsIndex = true
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -315,9 +315,8 @@ describe("WriteFrameAdapter", () => {
       dataType: DataType.INT64,
       virtual: true,
     });
-    const res = await adapter.adapt({
-      [bigIntCh.key]: 12,
-    });
+    const adapter = await WriteAdapter.open(retrieveChannels, [bigIntCh.key]);
+    const res = await adapter.adapt({ [bigIntCh.key]: 12 });
     expect(res.get(bigIntCh.key).at(0)).toEqual(12n);
   });
 

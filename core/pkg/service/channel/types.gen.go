@@ -30,9 +30,8 @@ type Name = versions.Name
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 type Channel = versions.Channel
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -46,6 +45,14 @@ type Where = versions.Where
 // storage is gone. Each start drops the storage of every pending drop left, then clears
 // it.
 type PendingDrop = versions.PendingDrop
+
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock = versions.RetiredClock
 
 // Direction is how a record uses a channel.
 type Direction string

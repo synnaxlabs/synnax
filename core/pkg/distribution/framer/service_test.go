@@ -109,17 +109,15 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
 				resolved := records{key: {
-					Leaseholder: node.KeyFree,
-					LocalKey:    1,
-					Virtual:     true,
-					DataType:    telem.TimestampT,
+					RawKey:   key,
+					Virtual:  true,
+					DataType: telem.TimestampT,
 				}}
 				if stored {
 					key = channel.NewKey(1, 1)
 					resolved = records{key: {
-						Leaseholder: 1,
-						LocalKey:    1,
-						DataType:    telem.TimestampT,
+						RawKey:   key,
+						DataType: telem.TimestampT,
 					}}
 				}
 				svc.SetChannelResolver(resolved)
@@ -168,9 +166,8 @@ var _ = Describe("Service", func() {
 				)
 				key := channel.NewKey(1, 1)
 				svc.SetChannelResolver(records{key: {
-					Leaseholder: 1,
-					LocalKey:    key.LocalKey(),
-					DataType:    telem.Int64T,
+					RawKey:   key,
+					DataType: telem.Int64T,
 				}})
 				StartRun(svc.Run)
 				w, picked := MustSucceed2(svc.NewTimedStreamWriter(
@@ -207,14 +204,12 @@ var _ = Describe("Service", func() {
 		BeforeEach(func() {
 			svc.SetChannelResolver(records{
 				a: {
-					Leaseholder: 1,
-					LocalKey:    a.LocalKey(),
-					DataType:    telem.Float64T,
+					RawKey:   a,
+					DataType: telem.Float64T,
 				},
 				b: {
-					Leaseholder: 1,
-					LocalKey:    b.LocalKey(),
-					DataType:    telem.Int64T,
+					RawKey:   b,
+					DataType: telem.Int64T,
 				},
 			})
 		})
@@ -282,10 +277,9 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func() {
 				svc.SetChannelResolver(records{v: {
-					Leaseholder: 1,
-					LocalKey:    3,
-					Virtual:     true,
-					DataType:    telem.Float64T,
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
 				}})
 			})
 			openLeased := func(ctx context.Context) (*framer.Writer, error) {

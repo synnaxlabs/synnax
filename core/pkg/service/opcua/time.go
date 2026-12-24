@@ -52,7 +52,8 @@ func timeParts(
 	return parts
 }
 
-// entryFacts returns the index fact of each channel of entries that exists, by key.
+// entryFacts returns the v0.62 index fact of each channel of entries that exists, or
+// that was an index channel until the upgrade, by key.
 func entryFacts(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -64,7 +65,7 @@ func entryFacts(
 			keys = append(keys, e.channel)
 		}
 	}
-	return channel.IndexFactsOf(ctx, tx, keys)
+	return channel.ImportFactsOf(ctx, tx, keys)
 }
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
@@ -155,8 +156,8 @@ func restoreTimeEntry(
 
 // reconcileTime gives c the time node of the entry that gives the one time of its read,
 // as readIndexMigration and the v3 migration do for stored configs. It covers imports
-// and the configs that tasks held inline, which skip those steps. A config with a time
-// node keeps it, and one with more than one time does not change.
+// of v0.62 files and the configs that tasks held inline, which skip those steps. A
+// config with a time node keeps it, and one with more than one time does not change.
 func reconcileTime(
 	ctx context.Context,
 	tx gorp.Tx,

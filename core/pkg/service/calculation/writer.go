@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -135,11 +134,11 @@ func (w Writer) CreateOutput(
 		return nil, err
 	}
 	output = channel.Channel{
+		RawKey:      channel.FreeKey,
 		Name:        output.Name,
 		Group:       output.Group,
 		Description: output.Description,
 		Virtual:     true,
-		Leaseholder: node.KeyFree,
 	}
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx,
@@ -175,8 +174,7 @@ func withoutPosition(err error) error {
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
-// stores its samples, is an index or a built-in channel, or has a record that writes
-// it.
+// stores its samples, is a built-in channel, or has a record that writes it.
 func (w Writer) checkOutput(
 	ctx context.Context,
 	key channel.Key,
@@ -192,11 +190,6 @@ func (w Writer) checkOutput(
 	case !ch.Virtual:
 		return channel.Channel{}, outputError(
 			"channel %s stores its samples, so no calculation writes it",
-			ch,
-		)
-	case ch.IsIndex:
-		return channel.Channel{}, outputError(
-			"channel %s is an index, so no calculation writes it",
 			ch,
 		)
 	case w.channels.IsBuiltin(key):

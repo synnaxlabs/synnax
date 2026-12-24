@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
@@ -394,7 +395,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			sourceBatches, dataBatches int,
 		) {
 			const gates = 6
-			fs := xfs.NewMem()
+			fs := WrapFaultyFS(xfs.NewMem())
 			db := openEndGateDB(ctx, fs, xtime.Real, cesium.WithFileSizeCap(endGateCap))
 			src, data := db.createStored(ctx, telem.Int64T), db.createStored(
 				ctx,
@@ -454,9 +455,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 			}
 			finished(deletes)
 
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			reopened := mustOpenLogDBOnFS(ctx, image)
+			reopened := mustOpenLogDBOnFS(ctx, crashImage(fs))
 			want := func(batches int) []int64 {
 				var out []int64
 				for i := 1; i < endGateOlds; i += 2 {
@@ -554,14 +553,12 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 		expectStored := func(
 			ctx context.Context,
 			db *testDB,
-			fs xfs.FS,
+			fs *FaultyFS,
 			g *endGate,
 			want []int64,
 		) {
 			GinkgoHelper()
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, image)} {
+			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, crashImage(fs))} {
 				for _, key := range []channel.Key{g.src, g.key} {
 					expectEndGate(ctx, from, uint32(key), want)
 				}
@@ -574,7 +571,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 		DescribeTable("Should store no sample at a stamp that the failed close of the "+
 			"session of the source lost, and report each loss",
 			func(ctx SpecContext, mode writer.Mode, during bool) {
-				fs, hold := xfs.NewMem(), newSyncHold()
+				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
 				reports := &endGateReports{}
 				hold.fault = errEndGateFault
 				db, g := openHeld(
@@ -615,7 +612,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 		goOn := func(
 			ctx context.Context,
 			db *testDB,
-			fs xfs.FS,
+			fs *FaultyFS,
 			g *endGate,
 			source, data []int64,
 		) {
@@ -627,9 +624,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				)
 			})).To(Succeed())
 			next := endGateValues(endGateNext, endGateBatch)
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, image)} {
+			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, crashImage(fs))} {
 				expectEndGate(ctx, from, keys[0], slices.Concat(source, next))
 				expectEndGate(ctx, from, keys[1], slices.Concat(data, next))
 			}
@@ -650,7 +645,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				"when the failed close of the session of the source lost the stamps of "+
 				"committed samples",
 			func(ctx SpecContext, mode writer.Mode, syncs, again bool) {
-				fs, hold := xfs.NewMem(), newSyncHold()
+				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
 				now := timetestutil.NewClock(time.Now())
 				hold.fault = errEndGateFault
 				// Each write of both sessions commits, and nothing syncs yet.
@@ -722,7 +717,8 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 		DescribeTable("Should close, and report each sample that it drops, while the "+
 			"session of the source has not committed the stamps",
 			func(ctx SpecContext, mode writer.Mode, commits bool) {
-				fs, hold, reports := xfs.NewMem(), newSyncHold(), &endGateReports{}
+				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
+				reports := &endGateReports{}
 				db, g := openHeld(
 					ctx, fs, hold, xtime.Real, mode, false, true, reports.option(),
 				)
@@ -757,7 +753,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 
 		DescribeTable("Should close while deletes of its range come in",
 			func(ctx SpecContext, mode writer.Mode) {
-				fs, hold := xfs.NewMem(), newSyncHold()
+				fs, hold := WrapFaultyFS(xfs.NewMem()), newSyncHold()
 				db, g := openHeld(ctx, fs, hold, xtime.Real, mode, true, true)
 				hold.free()
 				remove := func() error {

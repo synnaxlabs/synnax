@@ -676,6 +676,35 @@ describe("Streamer", () => {
         },
       );
 
+      it("should stream each sample of a timestamp channel once beside a calculation of it", async () => {
+        const times = await newStoredChannel(client, DataType.TIMESTAMP);
+        const calc = await newCalculatedChannel(client, `return ${times.name}`);
+        const streamer = await client.openStreamer([times.key, calc.key]);
+        const start = TimeStamp.now();
+        const writer = await client.openWriter({ start, channels: times.key });
+        const sent = Array.from({ length: 20 }, (_, i) =>
+          start.add(TimeSpan.seconds(i)).valueOf(),
+        );
+        const received: bigint[] = [];
+        const calculated: bigint[] = [];
+        try {
+          for (const stamp of sent) {
+            await writer.write({ time: [stamp], [times.key]: [stamp] });
+            await sleep.sleep(TimeSpan.milliseconds(2));
+          }
+          while (calculated.at(-1) !== sent.at(-1)) {
+            const frame = await streamer.read();
+            received.push(...(Array.from(frame.get(times.key)) as bigint[]));
+            calculated.push(...(Array.from(frame.get(calc.key)) as bigint[]));
+          }
+          expect(received).toEqual(sent);
+          expect(calculated).toEqual(sent);
+        } finally {
+          await writer.close();
+          streamer.close();
+        }
+      });
+
       test("calculated channel with constant", async () => {
         const baseChannel = await newStoredChannel(client);
 

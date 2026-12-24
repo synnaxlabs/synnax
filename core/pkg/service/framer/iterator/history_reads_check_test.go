@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -527,10 +528,9 @@ func createTurned(
 	ch := channel.Channel{Name: name, DataType: telem.Float32T}
 	if old {
 		index := channel.Channel{
-			Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+			Name: name + "_time", DataType: telem.TimestampT,
 		}
 		channeltestutil.Create(ctx, node.DB, svc, &index)
-		ch.LocalIndex = index.LocalKey
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &ch)
 	return ch
@@ -546,7 +546,13 @@ func storeOldTurns(
 	turns []readTurn,
 ) {
 	GinkgoHelper()
-	clock, key := uint32(ch.Index()), uint32(ch.Key())
+	var index channel.Channel
+	Expect(gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+		Where(gorp.Match(func(_ gorp.Context, c *channel.Channel) (bool, error) {
+			return c.Name == ch.Name+"_time", nil
+		})), &index).
+		Exec(ctx, node.DB)).To(Succeed())
+	clock, key := uint32(index.Key()), uint32(ch.Key())
 	keys := []cesium.ChannelKey{clock, key}
 	for _, t := range turns {
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{

@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -360,14 +361,13 @@ var _ = Describe("Paths over stored duplicates", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &dir)
 		})).To(Succeed())
 		atTop := channel.Channel{
-			Name:        "pt_01",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_01",
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		inFolder := atTop
-		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		inFolder.RawKey, inFolder.Group = distchannel.NewKey(node.KeyFree, 8), &dir.Key
 		createStored(ctx, fresh.DB, atTop, inFolder)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		at := func(path string) []channel.Key {
@@ -395,14 +395,13 @@ var _ = Describe("PathRename", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &dir)
 		})).To(Succeed())
 		atTop := channel.Channel{
-			Name:        "pt_01",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_01",
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		inFolder := atTop
-		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		inFolder.RawKey, inFolder.Group = distchannel.NewKey(node.KeyFree, 8), &dir.Key
 		createStored(ctx, fresh.DB, atTop, inFolder)
 		renames := MustSucceed(channel.PathRename(
 			ctx,
@@ -445,11 +444,10 @@ var _ = Describe("ImportRename", func() {
 	stored := func(ctx SpecContext, localKey channel.LocalKey, folder *group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:        "pt_01",
-			Leaseholder: node.KeyFree,
-			LocalKey:    localKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_01",
+			RawKey:   distchannel.NewKey(node.KeyFree, localKey),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		if folder != nil {
 			ch.Group = &folder.Key
@@ -526,14 +524,13 @@ var _ = Describe("Create over stored duplicates", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &dir)
 		})).To(Succeed())
 		atTop = channel.Channel{
-			Name:        "pt_01",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_01",
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		inFolder = atTop
-		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		inFolder.RawKey, inFolder.Group = distchannel.NewKey(node.KeyFree, 8), &dir.Key
 		createStored(ctx, db, atTop, inFolder)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
@@ -554,7 +551,7 @@ var _ = Describe("Create over stored duplicates", func() {
 		byKey.Group = nil
 		Expect(retrieveOrCreate(byKey)).To(Equal(inFolder.Key()))
 		byName := byKey
-		byName.LocalKey = 0
+		byName.RawKey = channel.FreeKey
 		Expect(retrieveOrCreate(byName)).To(Equal(atTop.Key()))
 	})
 
@@ -563,7 +560,7 @@ var _ = Describe("Create over stored duplicates", func() {
 		byKey := inFolder
 		byKey.Group = nil
 		byName := byKey
-		byName.LocalKey = 0
+		byName.RawKey = channel.FreeKey
 		chs := []channel.Channel{byKey, byName}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).

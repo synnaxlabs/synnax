@@ -35,7 +35,6 @@ class _Request(BaseModel):
     untimed_keys: list[channel.Key] = []
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
-    timestamps_included: bool = False
     contiguous: bool = False
 
 
@@ -76,7 +75,6 @@ class Reader:
         adapter = ReadFrameAdapter(
             self._retriever,
             reduction=reduction,
-            read_clock=None if untimed else self.read_clock,
         )
         adapter.update(channels)
         req = _Request(
@@ -93,16 +91,6 @@ class Reader:
                 scope_alignments(pld.series)
                 frame.append(Frame(channels=pld.keys, series=pld.series))
         return adapter.adapt(frame)
-
-    def read_clock(self, clock: channel.Key) -> None:
-        """Reads no samples of a clock, to learn whether the caller may read it.
-
-        :raises AccessDenied: If the caller may not read the clock.
-        """
-        req = _Request(keys=[clock], time_ranges=[TimeRange(0, 0)])
-        with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
-            for _ in _records(body, self._registry):
-                pass
 
     def read_csv(
         self,
@@ -168,7 +156,6 @@ class Reader:
             keys=adapter.keys,
             time_ranges=_time_ranges(tr),
             reduction=reduction,
-            timestamps_included=True,
         )
         self._file.download(_ENDPOINT, req, dest=dest)
 

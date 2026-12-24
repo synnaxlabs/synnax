@@ -712,7 +712,6 @@ describe("Writer", () => {
         key: 1,
         name: "time",
         dataType: DataType.TIMESTAMP,
-        isIndex: true,
       });
       // A writer whose stream answers only the open, and ends as the spec says.
       const openEndable = async () => {
@@ -913,7 +912,6 @@ describe("Writer", () => {
         key: 1,
         name: "time",
         dataType: DataType.TIMESTAMP,
-        isIndex: true,
       });
 
       test("should throw the error the Core closed the writer with", async () => {

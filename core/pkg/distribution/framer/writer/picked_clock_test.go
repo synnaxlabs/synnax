@@ -25,6 +25,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -34,11 +35,11 @@ import (
 
 var _ = Describe("The clock that storage picks", func() {
 	var (
-		fsys fs.FS
+		fsys *FaultyFS
 		db   *testDB
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fsys = fs.NewMem()
+		fsys = WrapFaultyFS(fs.NewMem())
 		db = openTestDB(ctx, fsys)
 	})
 	data := func(ctx SpecContext) channel.Key {
@@ -106,12 +107,10 @@ var _ = Describe("The clock that storage picks", func() {
 	// reads, as a restart does.
 	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
 		GinkgoHelper()
-		image := fs.NewMem()
-		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 		probe := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(image),
+			cesium.WithFS(crashImage(fsys)),
 			cesium.WithIdentity(db.Identity().DB),
 			cesium.WithLogFileSize(logFileSize),
 		))
@@ -684,12 +683,10 @@ var _ = Describe("The clock that storage picks", func() {
 		// reopened returns the series of key in a DB on a copy of the files.
 		reopened := func(ctx SpecContext, key channel.Key) []telem.Series {
 			GinkgoHelper()
-			image := fs.NewMem()
-			Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 			probe := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(image),
+				cesium.WithFS(crashImage(fsys)),
 				cesium.WithIdentity(db.Identity().DB),
 				cesium.WithLogFileSize(logFileSize),
 			))

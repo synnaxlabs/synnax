@@ -34,7 +34,7 @@ import (
 //
 // Each clock of from moves its keys as one event. After an error, the keys of an
 // earlier clock have moved, and those of the failed clock have not. An error that is
-// marked with ErrHandoffRefused is one of from: the caller closes from, and the next
+// marked with ErrTakeoverRefused is one of from: the caller closes from, and the next
 // write of to claims the keys. Takeover fails with a validation error when one of the
 // writers stores no samples or when both write a key on one clock, and with an error
 // that wraps errors.ErrUnsupported when from is bounded, or when a group of either
@@ -53,7 +53,7 @@ func (db *DB) Takeover(
 		return errors.Mark(errors.Wrap(
 			validate.ErrValidation,
 			"a writer does not take over its own keys",
-		), ErrHandoffRefused)
+		), ErrTakeoverRefused)
 	}
 	for {
 		var found bool
@@ -62,7 +62,7 @@ func (db *DB) Takeover(
 				return nil, nil, err
 			}
 			if err = from.check(); err != nil {
-				return nil, nil, errors.Mark(err, ErrHandoffRefused)
+				return nil, nil, errors.Mark(err, ErrTakeoverRefused)
 			}
 			old, next, err = crossing(from, to, keys)
 			if found = old != nil; !found {
@@ -149,7 +149,7 @@ func crossing(
 				continue
 			}
 			// Two groups with TimeOf of one source also share a clock.
-			if err = timeOfHandoff(old, next, key); err != nil {
+			if err = timeOfTakeover(old, next, key); err != nil {
 				return nil, nil, err
 			}
 			if old.clock == next.clock || old.unstored || next.unstored {
@@ -200,13 +200,13 @@ func (db *DB) takeover(
 		}
 	}
 	if _, err := old.commitVisible(ctx, nil); err != nil {
-		return errors.Mark(from.fail(err), ErrHandoffRefused)
+		return errors.Mark(from.fail(err), ErrTakeoverRefused)
 	}
 	err := old.syncStored(ctx)
 	if errors.Is(err, state.ErrStampsNotDurable) {
 		return err
 	} else if err != nil {
-		return errors.Mark(from.fail(err), ErrHandoffRefused)
+		return errors.Mark(from.fail(err), ErrTakeoverRefused)
 	}
 	old.dropUnstamped(moved)
 	moving := make([]ChannelKey, len(moved))
@@ -222,7 +222,7 @@ func (db *DB) takeover(
 			errors.ErrUnsupported,
 			"the writer of clock %d is bounded",
 			old.clock,
-		), ErrHandoffRefused)
+		), ErrTakeoverRefused)
 	}
 	taken := make([]*logKey, len(moved))
 	for i, lk := range moved {
