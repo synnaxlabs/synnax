@@ -193,6 +193,21 @@ var _ = Describe("Undo", func() {
 		Expect(h.update()).To(HaveValue(Equal(update)))
 	})
 
+	It("Should replace an update that waits", func(ctx SpecContext) {
+		next := h.cfg.Installation.Waiting()
+		versiontest.WriteBinary(next, "0.62.0")
+		Expect(installation.WriteUpdate(h.cfg.StateDir, installation.Update{
+			From:     "0.61.0",
+			To:       new("0.62.0"),
+			Phase:    installation.UpdatePhaseWaiting,
+			Step:     installation.UpdateStepDownload,
+			WhenIdle: true,
+		})).To(Succeed())
+		Expect(undo(ctx)).To(Succeed())
+		Expect(h.installed()).To(Equal("0.60.0"))
+		Expect(next).ToNot(BeAnExistingFile())
+	})
+
 	It("Should say that the old Core did not start", func(ctx SpecContext) {
 		h.onStart = []func() error{func() error { return errPort }}
 		Expect(undo(ctx)).To(MatchError(

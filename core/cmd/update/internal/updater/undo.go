@@ -67,6 +67,10 @@ func (u Updater) Undo(ctx context.Context, undo Undo) (err error) {
 	if old, err := oldVersion(ctx, inst); err == nil && old != "" {
 		c.update.To = &old
 	}
+	// An undo replaces an update that waits, as a new update does.
+	if err = removeBinary(inst.Waiting()); err != nil {
+		return err
+	}
 	return c.finish(ctx, c.undoService(ctx, undo))
 }
 
