@@ -103,8 +103,8 @@ type MoveFunc func(
 // MoveTargets moves the targets of e as move says, through the Retarget and the Detach
 // of each reference. It writes nothing, so call it before a create of e. It skips each
 // reference with no Retarget, and does nothing when move is nil. It fails with the
-// error
-// of move or of a Retarget, and when a target must leave a reference with no Detach.
+// error of move or of a Retarget, and when a target must leave a reference with no
+// Detach.
 func (t *Table[K, E]) MoveTargets(
 	ctx context.Context,
 	tx Tx,

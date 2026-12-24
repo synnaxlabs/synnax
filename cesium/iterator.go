@@ -665,7 +665,7 @@ func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
 			continue
 		}
 		held := f.byClock[clock]
-		if !held.cover(s) {
+		if !held.find(s) {
 			held.series = append(held.series, s)
 			held.upper = max(held.upper, s.AlignmentBounds().Upper)
 			f.frame = f.frame.Append(clock, s)
@@ -677,8 +677,8 @@ func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
 	}
 }
 
-// cover reports whether a series of c covers s, and moves next after that series.
-func (c *clockStamps) cover(s telem.Series) bool {
+// find reports whether a series of c covers s, and moves next after that series.
+func (c *clockStamps) find(s telem.Series) bool {
 	if s.AlignmentBounds().Upper > c.upper {
 		return false
 	}

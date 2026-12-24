@@ -52,9 +52,8 @@ struct RetrieveRequest;
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
-/// @brief Key is a unique identifier for a channel in the Synnax database. Composed of
-/// a node key (first 12 bits) and a local key (last 20 bits), enabling distributed
-/// assignment while maintaining global uniqueness.
+/// @brief Key is a unique identifier for a channel in the Synnax database. Only a free
+/// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
 using Name = std::string;
