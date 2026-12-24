@@ -106,6 +106,33 @@ var _ = Describe("Pointers", func() {
 		Expect(ok).To(BeFalse())
 	})
 
+	Describe("Joined", func() {
+		// on returns the pointer of n samples and n bytes from index and offset off.
+		on := func(domain, index, off, n uint32) state.Pointer {
+			return pointer(domain, index, int64(off), int64(off+n-1), off, n, n)
+		}
+		var (
+			first  = on(1, 0, 0, 10)
+			second = on(1, 10, 10, 10)
+			// A stretch of the clock starts after second.
+			third = on(2, 0, 20, 10)
+			// Ten bytes and samples between third and gapped went away.
+			gapped = on(2, 20, 40, 10)
+			last   = on(2, 30, 50, 10)
+			ps     = state.NewPointers(first, second, third, gapped, last)
+		)
+
+		DescribeTable("Should give the pointers with no gap up to one",
+			func(p state.Pointer, want ...state.Pointer) {
+				Expect(ps.Joined(p)).To(Equal(want))
+			},
+			Entry("of the first one", first, first),
+			Entry("over the start of a stretch", third, first, second, third),
+			Entry("after a gap", gapped, gapped),
+			Entry("up to a gap", last, gapped, last),
+		)
+	})
+
 	It("Should keep its pointers when the slice it was made of changes", func() {
 		in := []state.Pointer{a, b, c}
 		ps := state.NewPointers(in...)

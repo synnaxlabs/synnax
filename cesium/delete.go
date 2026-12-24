@@ -196,6 +196,11 @@ func (db *DB) Clocks(
 // channels, reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight
 // on one of its channels.
 //
+// In a channel of a type with keyframes, the delete can end before tr does: at the
+// keyframe that the first sample after tr needs. The delete of the clock of that
+// channel then ends there too, and a delete with nothing left before that keyframe
+// takes no sample of the channel.
+//
 // DeleteTimeRange also deletes, in the same entry, the parts of tr in the stamps of
 // each of clocks, a clock with no channel, that no key outside keys uses. Clocks
 // returns the clocks to pass, and nil passes none. The reach of a writer claim, and

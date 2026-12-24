@@ -258,13 +258,15 @@ var _ = Describe("Video files", func() {
 	var (
 		fs                xfs.FS
 		idx, video, other cesium.ChannelKey
+		// step is the time from one frame to the next.
+		step telem.TimeStamp
 	)
 	BeforeEach(func() {
-		fs = xfs.NewMem()
+		fs, step = xfs.NewMem(), telem.SecondTS
 		idx, video, other = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
 	})
-	stamp := func(n int) telem.TimeStamp { return telem.TimeStamp(n+1) * telem.SecondTS }
+	stamp := func(n int) telem.TimeStamp { return telem.TimeStamp(n+1) * step }
 	// open opens a database on fs, and returns it with a function that closes it.
 	open := func(
 		ctx context.Context,
@@ -560,6 +562,8 @@ var _ = Describe("Video files", func() {
 		db := mustOpenDBOnFS(ctx, fs)
 		old := openWriter(ctx, db, 0, idx, video)
 		frames := recording(0, pointers+4, pointers+3)
+		// A delete ends only at a keyframe.
+		frames[2].key = true
 		write(ctx, old, 0, frames[:3]...)
 		for _, f := range frames[3 : pointers+2] {
 			MustSucceed(old.EndDomain(ctx, nil))
@@ -720,9 +724,10 @@ var _ = Describe("Video files", func() {
 				nil,
 				stamp(3).Range(stamp(13)),
 			)).To(Succeed())
-			left := slices.Delete(slices.Clone(frames), 3, 13)
+			// The delete ends at the keyframe of the first frame that it leaves.
+			left := slices.Delete(slices.Clone(frames), 3, 11)
 			Expect(stored(ctx, db, video)).To(Equal(left))
-			copied := slices.Delete(slices.Clone(before[0]), 3, 13)
+			copied := slices.Delete(slices.Clone(before[0]), 3, 11)
 			Eventually(func(g Gomega) {
 				clock.Advance(48 * time.Hour)
 				files := videoFiles(fs, video)
@@ -848,5 +853,304 @@ var _ = Describe("Video files", func() {
 			Expect(stored(ctx, db, video)).To(Equal(append(got, next)), "image %d", i)
 			closeDB()
 		}
+	})
+
+	Describe("Deletes", func() {
+		// remove deletes the time from frame first to frame end from keys.
+		remove := func(
+			ctx context.Context,
+			db *cesium.DB,
+			first, end int,
+			keys ...cesium.ChannelKey,
+		) error {
+			return db.DeleteTimeRange(ctx, keys, nil, stamp(first).Range(stamp(end)))
+		}
+		// record writes frames in commits of batch frames each.
+		record := func(
+			ctx context.Context,
+			db *cesium.DB,
+			size, batch int,
+			frames []videoFrame,
+		) {
+			GinkgoHelper()
+			w := openWriter(ctx, db, frames[0].n, idx, video)
+			for b := range slices.Chunk(frames, batch) {
+				write(ctx, w, size, b...)
+				commit(ctx, w)
+			}
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		// filesOf returns the number of segment files of key.
+		filesOf := func(key cesium.ChannelKey) (n int) {
+			GinkgoHelper()
+			for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
+				if strings.HasSuffix(e.Name(), ".seg") {
+					n++
+				}
+			}
+			return n
+		}
+		// without returns frames with those from first to before end left out.
+		without := func(frames []videoFrame, first, end int) (left []videoFrame) {
+			for _, f := range frames {
+				if f.n < first || f.n >= end {
+					left = append(left, f)
+				}
+			}
+			return left
+		}
+
+		DescribeTable("Should keep the frames that the first frame after it needs",
+			func(ctx SpecContext, first, end, until int) {
+				db := mustOpenDBOnFS(ctx, fs)
+				frames := recording(0, 60, 10)
+				record(ctx, db, size, 7, frames)
+				Expect(remove(ctx, db, first, end, video)).To(Succeed())
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, first, until)))
+			},
+			Entry("when it ends inside a group", 3, 25, 20),
+			Entry("when it ends at the last frame of a group", 3, 29, 20),
+			Entry("when it ends at a keyframe", 3, 20, 20),
+			Entry("when it ends after a keyframe", 3, 21, 20),
+			Entry("when it starts at a keyframe", 20, 47, 40),
+			Entry("when it lies inside one group", 12, 18, 12),
+			Entry("when it starts at the keyframe that it must keep", 20, 25, 20),
+			Entry("when it ends inside the first group", 0, 5, 0),
+			Entry("when no frame comes after it", 33, 60, 60),
+			Entry("when it ends after the last frame", 33, 90, 60),
+			Entry("when it takes every frame", 0, 60, 60),
+		)
+
+		It("Should keep them over the ends of domains", func(ctx SpecContext) {
+			// Each end of a domain starts a pointer, so a group spans two or three.
+			frames := recording(0, 40, 15)
+			for end := 6; end < 40; end++ {
+				fs = xfs.NewMem()
+				db, closeDB := open(ctx, fs, telem.Megabyte)
+				w := openWriter(ctx, db, 0, idx, video)
+				for b := range slices.Chunk(frames, 7) {
+					write(ctx, w, size, b...)
+					MustSucceed(w.EndDomain(ctx, nil))
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(filesOf(video)).To(Equal(1))
+				Expect(remove(ctx, db, 5, end, video)).To(Succeed())
+				Expect(stored(ctx, db, video)).
+					To(Equal(without(frames, 5, end/15*15)), "end %d", end)
+				closeDB()
+			}
+		})
+
+		It("Should keep them over new segments of the clock", func(ctx SpecContext) {
+			// A segment holds seven days. The clock starts a new one inside a group,
+			// and
+			// the video waits for the next keyframe.
+			step = telem.DayTS
+			frames := recording(0, 40, 15)
+			for end := 6; end < 40; end++ {
+				fs = xfs.NewMem()
+				db, closeDB := open(ctx, fs, telem.Megabyte)
+				record(ctx, db, size, 1, frames)
+				Expect(filesOf(idx)).To(BeNumerically(">=", 5))
+				Expect(filesOf(video)).To(Equal(3))
+				Expect(remove(ctx, db, 5, end, video)).To(Succeed())
+				Expect(stored(ctx, db, video)).
+					To(Equal(without(frames, 5, end/15*15)), "end %d", end)
+				closeDB()
+			}
+		})
+
+		It("Should leave each frame with its keyframe over random deletes", func(
+			ctx SpecContext,
+		) {
+			for runKey := range uint64(Sweep(12, 200)) {
+				r := rand.New(rand.NewPCG(runKey, 5))
+				fs = xfs.NewMem()
+				// A file holds at least two groups, so each file starts at a keyframe.
+				gop, body := 1+r.IntN(30), r.IntN(200)
+				maxSize := telem.Size(2*gop*(14+body) + r.IntN(4000))
+				db, closeDB := open(ctx, fs, maxSize)
+				frames := recording(0, 150, gop)
+				w := openWriter(ctx, db, 0, idx, video)
+				for b := range slices.Chunk(frames, 1+r.IntN(12)) {
+					write(ctx, w, body, b...)
+					commit(ctx, w)
+					if r.IntN(4) == 0 {
+						MustSucceed(w.EndDomain(ctx, nil))
+					}
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				for range 12 {
+					first := r.IntN(150)
+					end := first + 1 + r.IntN(60)
+					until := end
+					i := slices.IndexFunc(frames, func(f videoFrame) bool {
+						return f.n >= end
+					})
+					if i >= 0 {
+						until = min(end, frames[i].n/gop*gop)
+					}
+					frames = without(frames, first, until)
+					Expect(remove(ctx, db, first, end, video)).To(Succeed())
+					Expect(stored(ctx, db, video)).To(
+						Equal(frames), "run key %d, from %d to %d", runKey, first, end,
+					)
+					if r.IntN(4) == 0 {
+						closeDB()
+						db, closeDB = open(ctx, fs, maxSize)
+					}
+				}
+				closeDB()
+			}
+		})
+
+		Describe("With other channels on the clock", func() {
+			var (
+				db     *cesium.DB
+				sensor cesium.ChannelKey
+				frames []videoFrame
+			)
+			// writeAll writes frames to the clock, to video, and to other, whose groups
+			// have 4 frames, and the number of each to sensor.
+			BeforeEach(func(ctx SpecContext) {
+				db = mustOpenDBOnFS(ctx, fs)
+				sensor = GenerateChannelKey()
+				frames = recording(0, 60, 10)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, video, other, sensor},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						idx: telem.TimestampT, video: telem.VideoT,
+						other: telem.VideoT, sensor: telem.Int64T,
+					},
+					Clock: idx, Start: stamp(0),
+				}))
+				values := make([]int64, len(frames))
+				for i := range values {
+					values[i] = int64(i)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, video, other, sensor},
+					[]telem.Series{
+						stampsOf(frames),
+						{DataType: telem.VideoT, Data: encodeVideo(size, frames...)},
+						{
+							DataType: telem.VideoT,
+							Data:     encodeVideo(size, recording(0, 60, 4)...),
+						},
+						telem.NewSeries(values),
+					},
+				), nil))
+				commit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+			// values returns the numbers that key holds, a channel of 64-bit samples.
+			values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
+				GinkgoHelper()
+				var out []int64
+				for _, s := range MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, key),
+				).Get(key).Series {
+					if key == idx {
+						for _, ts := range s.Unmarshal[telem.TimeStamp]() {
+							out = append(out, int64(ts/telem.SecondTS)-1)
+						}
+						continue
+					}
+					out = append(out, s.Unmarshal[int64]()...)
+				}
+				return out
+			}
+			// numbers returns the numbers below 60 with those from first to before end
+			// left out.
+			numbers := func(first, end int) []int64 {
+				var out []int64
+				for _, f := range without(recording(0, 60, 10), first, end) {
+					out = append(out, int64(f.n))
+				}
+				return out
+			}
+
+			It("Should end the delete of each channel at its own keyframe", func(
+				ctx SpecContext,
+			) {
+				var changes []cesium.HistoryChange
+				DeferCleanup(db.OnHistoryChange(
+					func(_ context.Context, c cesium.HistoryChange) {
+						changes = append(changes, c)
+					},
+				))
+				Expect(remove(ctx, db, 3, 27, video, other, sensor)).To(Succeed())
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
+				Expect(stored(ctx, db, other)).
+					To(Equal(without(recording(0, 60, 4), 3, 24)))
+				Expect(values(ctx, sensor)).To(Equal(numbers(3, 27)))
+				Expect(changes).To(ConsistOf(
+					cesium.HistoryChange{
+						Key: video, TimeRange: stamp(3).Range(stamp(20)),
+					},
+					cesium.HistoryChange{
+						Key: other, TimeRange: stamp(3).Range(stamp(24)),
+					},
+					cesium.HistoryChange{
+						Key: sensor, TimeRange: stamp(3).Range(stamp(27)),
+					},
+				))
+			})
+
+			It("Should report no change of a channel that it takes nothing from", func(
+				ctx SpecContext,
+			) {
+				var changes []cesium.HistoryChange
+				DeferCleanup(db.OnHistoryChange(
+					func(_ context.Context, c cesium.HistoryChange) {
+						changes = append(changes, c)
+					},
+				))
+				Expect(remove(ctx, db, 22, 27, video, sensor)).To(Succeed())
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(values(ctx, sensor)).To(Equal(numbers(22, 27)))
+				Expect(changes).To(ConsistOf(cesium.HistoryChange{
+					Key: sensor, TimeRange: stamp(22).Range(stamp(27)),
+				}))
+			})
+
+			It("Should keep the stamps of the frames that it keeps", func(
+				ctx SpecContext,
+			) {
+				Expect(remove(ctx, db, 3, 27, idx, video, other, sensor)).To(Succeed())
+				Expect(values(ctx, idx)).To(Equal(numbers(3, 20)))
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
+				Expect(stored(ctx, db, other)).
+					To(Equal(without(recording(0, 60, 4), 3, 24)))
+			})
+
+			It("Should keep those stamps on a clock with no channel", func(
+				ctx SpecContext,
+			) {
+				db.SetRecordedClocks([]cesium.ChannelKey{video, other, sensor})
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{video, other, sensor},
+					[]cesium.ChannelKey{idx},
+					stamp(3).Range(stamp(27)),
+				)).To(Succeed())
+				Expect(values(ctx, idx)).To(Equal(numbers(3, 20)))
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
+			})
+
+			It(
+				"Should delete from no channel when a writer holds the time of one",
+				func(
+					ctx SpecContext,
+				) {
+					w := openWriter(ctx, db, 60, idx, video)
+					Expect(remove(ctx, db, 3, 90, sensor, video)).
+						To(MatchError(claim.ErrHeld))
+					Expect(values(ctx, sensor)).To(Equal(numbers(0, 0)))
+					Expect(stored(ctx, db, video)).To(Equal(frames))
+					Expect(w.Close(ctx)).To(Succeed())
+				},
+			)
+		})
 	})
 })

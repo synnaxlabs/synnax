@@ -600,6 +600,9 @@ type Ends struct {
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
 	Left, Right *Edge
+	// Next is the durable pointer after the range that continues the last one in it, or
+	// nil when Right is not nil or no pointer does.
+	Next *Ref
 }
 
 // ends returns the ends of the range from start to end in c, and false when no durable
@@ -618,11 +621,15 @@ func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
 // end.
 func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool {
 	found := false
+	var last Pointer
 	for _, p := range ptrs.All() {
+		if p.First >= end && found && e.Right == nil && p.Continues(last) {
+			e.Next = &Ref{Segment: seg, Pointer: p}
+		}
 		if p.First >= end || p.Last < start {
 			continue
 		}
-		found = true
+		found, last = true, p
 		if p.First < start {
 			e.Left = &Edge{Segment: seg, Pointer: p}
 		}
@@ -705,10 +712,12 @@ type Delete struct {
 	// logged is the first record of the entry of the delete, which the owner matches to
 	// the entry once the log takes or refuses it.
 	logged log.Record
-	// keys and clocks are those of the begin, and start and end bound its range.
+	// keys and clocks are those of the begin, and start and end bound its range. ends
+	// holds the end of each key whose range ends before end.
 	keys       set.Set[uint32]
 	clocks     []uint32
 	start, end telem.TimeStamp
+	ends       map[uint32]telem.TimeStamp
 	// whole is set for a delete of BeginIntents, whose entry gives a delete intent to
 	// each of intents, the keys in the order of the begin.
 	whole   bool
@@ -739,6 +748,8 @@ type beginDeleteRequest struct {
 	clocks     []uint32
 	drops      uint64
 	start, end telem.TimeStamp
+	// ends holds the end of the range of each key that ends before end.
+	ends map[uint32]telem.TimeStamp
 	// released is that of the delete claim that the begin waits for, or nil when the
 	// begin claimed its keys.
 	released <-chan struct{}
@@ -763,7 +774,7 @@ func (r *beginDeleteRequest) run(s *State) {
 		if ch == nil {
 			continue
 		}
-		if r.refuse(s, key, ch, last) {
+		if r.refuse(s, key, ch) {
 			return
 		}
 		pl, _ := r.d.pre.of(ch, r.start, last)
@@ -802,7 +813,7 @@ func (r *beginDeleteRequest) claim(
 	free []Free,
 ) {
 	for i, ch := range entries {
-		ch.claims = append(ch.claims, r.d.c)
+		ch.claims = append(ch.claims, r.d.claimOf(ch.key))
 		if pres[i] != nil {
 			s.core.putBack(ch, pres[i].Segments)
 		}
@@ -832,18 +843,15 @@ func (r *beginDeleteRequest) claim(
 
 // refuse answers the begin and returns true when the claim of another writer or delete,
 // or samples of another writer that are not durable, block the delete of key, whose
-// entry is ch, up to last. A claim that cuts makes the begin wait for its release.
-func (r *beginDeleteRequest) refuse(
-	s *State,
-	key uint32,
-	ch *keyEntry,
-	last telem.TimeStamp,
-) bool {
+// entry is ch. A claim that cuts makes the begin wait for its release.
+func (r *beginDeleteRequest) refuse(s *State, key uint32, ch *keyEntry) bool {
+	own := r.d.claimOf(key)
+	tr := telem.TimeRange{Start: r.start, End: r.d.EndOf(key)}
 	for _, cl := range ch.claims {
 		if cl.w != nil && cl.w == r.own {
 			continue
 		}
-		if !cl.blocks(r.d.c) {
+		if !cl.blocks(own) {
 			continue
 		}
 		if cl.cuts {
@@ -852,17 +860,17 @@ func (r *beginDeleteRequest) refuse(
 			return true
 		}
 		r.d.done <- errors.Wrapf(
-			cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
+			cl.held(key, tr, false),
 			"delete of key %d from %d to %d reaches the claim of %s from %d",
 			key,
-			r.start,
-			r.end,
+			tr.Start,
+			tr.End,
 			cl.owner(),
 			cl.start,
 		)
 		return true
 	}
-	w, sp, ok := s.pending(ch, r.start, last)
+	w, sp, ok := s.pending(ch, tr.Start, tr.End-1)
 	if !ok {
 		return false
 	}
@@ -871,14 +879,14 @@ func (r *beginDeleteRequest) refuse(
 			w,
 			key,
 			claimed(sp.first, sp.last),
-			telem.TimeRange{Start: r.start, End: r.end},
+			tr,
 			false,
 		),
 		"delete of key %d from %d to %d reaches samples of another writer that "+
 			"are not durable, from %d",
 		key,
-		r.start,
-		r.end,
+		tr.Start,
+		tr.End,
 		sp.first,
 	)
 	return true
@@ -951,14 +959,14 @@ func (r *beginDeleteRequest) bounds(
 		free []Free
 	)
 	for i, ch := range entries {
-		if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
+		if e, ok := ch.ends(r.start, r.d.EndOf(ch.key), pres[i]); ok {
 			s.addStamps(&r.d.pre, e.Left)
 			s.addStamps(&r.d.pre, e.Right)
 			ends = append(ends, e)
 		}
 	}
 	for i, ch := range clocks {
-		parts := s.freeParts(ch, r.d.keys, users, r.start, last)
+		parts := s.freeParts(ch, r.d, users, r.start, last)
 		for _, sp := range slices.Backward(parts) {
 			e, ok := ch.ends(sp.first, sp.last+1, pres[len(entries)+i])
 			if !ok {
@@ -1009,13 +1017,14 @@ func (s *State) usesClock(
 }
 
 // freeParts returns, in rising order, the spans from start to last of the stamps of
-// clock ch that no key outside keys uses. A pointer of another key in memory or in
-// users, the records in parts of the begin, uses its stamps. So does the reach of each
-// writer claim of ch that is not idle. A pin reaches each stamp from its start on,
-// since its writer can commit against each one.
+// clock ch that no key uses once d applies. A pointer of a key outside d in memory or
+// in users, the records in parts of the begin, uses its stamps, and one of a key of d
+// uses those from the end of its range on. So does the reach of each writer claim of ch
+// that is not idle. A pin reaches each stamp from its start on, since its writer can
+// commit against each one.
 func (s *State) freeParts(
 	ch *keyEntry,
-	keys set.Set[uint32],
+	d *Delete,
 	users map[uint32][]Segment,
 	start, last telem.TimeStamp,
 ) []span {
@@ -1029,21 +1038,27 @@ func (s *State) freeParts(
 			used = append(used, span{first: cl.start, last: cl.end})
 		}
 	}
-	addPointers := func(ptrs Pointers) {
+	addPointers := func(key uint32, ptrs Pointers) {
+		from := telem.TimeStampMin
+		if d.keys.Contains(key) {
+			from = d.EndOf(key)
+		}
 		for _, p := range ptrs.All() {
-			used = append(used, span{first: p.First, last: p.Last})
+			if p.Last >= from {
+				used = append(used, span{first: max(p.First, from), last: p.Last})
+			}
 		}
 	}
 	for seg := range s.core.clocks[ch.key] {
-		if seg.key != ch.key && !keys.Contains(seg.key) {
-			addPointers(seg.vis.Pointers)
-			addPointers(seg.dur.pointers)
+		if seg.key != ch.key {
+			addPointers(seg.key, seg.vis.Pointers)
+			addPointers(seg.key, seg.dur.pointers)
 		}
 	}
 	for key, records := range users {
 		for _, seg := range records {
-			if seg.Clock == ch.key && !keys.Contains(key) {
-				addPointers(seg.Pointers)
+			if seg.Clock == ch.key {
+				addPointers(key, seg.Pointers)
 			}
 		}
 	}
@@ -1103,7 +1118,27 @@ func (s *State) BeginDelete(
 	start, end telem.TimeStamp,
 	clocks ...uint32,
 ) (*Delete, error) {
-	return s.beginDelete(nil, keys, clocks, drops, start, end, false, false)
+	return s.BeginDeleteTo(keys, nil, drops, start, end, clocks...)
+}
+
+// BeginDeleteTo is BeginDelete with an end of its own, after start and before end, for
+// the range of each key of ends, which keys holds. The claim and the Tombstone of such
+// a key end there, and the stamps of its samples from there on are not free.
+func (s *State) BeginDeleteTo(
+	keys []uint32,
+	ends map[uint32]telem.TimeStamp,
+	drops uint64,
+	start, end telem.TimeStamp,
+	clocks ...uint32,
+) (*Delete, error) {
+	return s.beginDelete(beginDeleteRequest{
+		keys:   keys,
+		ends:   ends,
+		clocks: clocks,
+		drops:  drops,
+		start:  start,
+		end:    end,
+	}, false, false)
 }
 
 // BeginIntents begins a delete of all of the data of keys through their delete
@@ -1113,16 +1148,12 @@ func (s *State) BeginDelete(
 // writer and keeps no writer waiting. LogIntents then logs the entry. keys holds no key
 // twice.
 func (s *State) BeginIntents(keys, clocks []uint32) (*Delete, error) {
-	return s.beginDelete(
-		nil,
-		keys,
-		clocks,
-		0,
-		telem.TimeStampMin,
-		telem.TimeStampMax,
-		false,
-		true,
-	)
+	return s.beginDelete(beginDeleteRequest{
+		keys:   keys,
+		clocks: clocks,
+		start:  telem.TimeStampMin,
+		end:    telem.TimeStampMax,
+	}, false, true)
 }
 
 // BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
@@ -1132,7 +1163,13 @@ func (w *Writer) BeginDelete(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
-	return w.s.beginDelete(w, keys, nil, drops, start, end, false, false)
+	return w.s.beginDelete(beginDeleteRequest{
+		own:   w,
+		keys:  keys,
+		drops: drops,
+		start: start,
+		end:   end,
+	}, false, false)
 }
 
 // BeginCuts claims the time range from start to end of each of keys as BeginDelete
@@ -1147,47 +1184,44 @@ func (s *State) BeginCuts(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
-	return s.beginDelete(nil, keys, nil, drops, start, end, true, false)
+	return s.beginDelete(beginDeleteRequest{
+		keys:  keys,
+		drops: drops,
+		start: start,
+		end:   end,
+	}, true, false)
 }
 
+// beginDelete begins the delete that r describes, whose d and released it sets.
 func (s *State) beginDelete(
-	own *Writer,
-	keys, clocks []uint32,
-	drops uint64,
-	start, end telem.TimeStamp,
+	r beginDeleteRequest,
 	cuts, whole bool,
 ) (*Delete, error) {
 	d := &Delete{
 		s:    s,
 		done: make(chan error, 1),
 		c: &claim{
-			start:    start,
-			end:      end - 1,
+			start:    r.start,
+			end:      r.end - 1,
 			bounded:  true,
 			cuts:     cuts,
 			released: make(chan struct{}),
 		},
-		keys:   set.New(keys...),
-		clocks: clocks,
-		start:  start,
-		end:    end,
+		keys:   set.New(r.keys...),
+		clocks: r.clocks,
+		start:  r.start,
+		end:    r.end,
+		ends:   r.ends,
 		whole:  whole,
 	}
 	if whole {
-		d.intents = keys
+		d.intents = r.keys
 	}
+	r.d = d
 	for {
-		r := &beginDeleteRequest{
-			d:      d,
-			own:    own,
-			keys:   keys,
-			clocks: clocks,
-			drops:  drops,
-			start:  start,
-			end:    end,
-		}
+		r.released = nil
 		if err := s.preloaded(&d.pre, func() error {
-			if err := s.enqueue(r); err != nil {
+			if err := s.enqueue(&r); err != nil {
 				return err
 			}
 			return wait(s, d.done)
@@ -1293,8 +1327,9 @@ func (d *Delete) keeps(key uint32, ptrs Pointers) bool {
 	if !d.keys.Contains(key) {
 		return true
 	}
+	end := d.EndOf(key)
 	for _, p := range ptrs.All() {
-		if p.First < d.start || p.Last >= d.end {
+		if p.First < d.start || p.Last >= end {
 			return true
 		}
 	}
@@ -1367,6 +1402,24 @@ func (d *Delete) claimAll(ch *keyEntry) {
 		bounded:  true,
 		released: d.c.released,
 	})
+}
+
+// EndOf returns the end of the range of key, one of the keys of d.
+func (d *Delete) EndOf(key uint32) telem.TimeStamp {
+	if end, ok := d.ends[key]; ok {
+		return end
+	}
+	return d.end
+}
+
+// claimOf returns the claim of d for key, one of its keys.
+func (d *Delete) claimOf(key uint32) *claim {
+	if _, ok := d.ends[key]; !ok {
+		return d.c
+	}
+	c := *d.c
+	c.end = d.EndOf(key) - 1
+	return &c
 }
 
 // owns reports whether c is a claim of d.
