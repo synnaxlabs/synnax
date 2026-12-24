@@ -492,14 +492,8 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
-	allows        func(access.Action, resource.ID) bool
-}
-
-// WithAllows returns b with allows as the imex.ImportOptions.Allows of the import of
-// each member.
-func (b Bundle) WithAllows(allows func(access.Action, resource.ID) bool) Bundle {
-	b.allows = allows
-	return b
+	// allows is the imex.ImportOptions.Allows of the import of each member.
+	allows func(access.Action, resource.ID) bool
 }
 
 type legacyMember struct {
@@ -520,17 +514,20 @@ type legacyMember struct {
 // members and resolves every channel path against one snapshot of the DB, which waits
 // for each open transaction and holds off each new one until Decode returns, so a
 // caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx.
+// ends, and returns the error of ctx. The Import of the bundle takes allows as the
+// imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
 	file string,
 	readable func(resource.ID) bool,
+	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
 	b, err := s.read(files, file)
 	if err != nil {
 		return Bundle{}, err
 	}
+	b.allows = allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {

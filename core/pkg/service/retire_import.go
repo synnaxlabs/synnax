@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -241,41 +242,74 @@ func (m importMove) replace(
 	if p.key == 0 && p.problem == "" {
 		p.key, err = m.calculations.NewWriter(tx).CreateTimeOf(
 			ctx,
-			p.source,
+			p.source.Key,
 			channel.Channel{Name: p.place.Name, Group: p.place.Group},
 		)
-		if errors.Is(err, validate.ErrValidation) {
+		if err == nil {
+			err = m.warnShared(ctx, tx, clock, p.source)
+		} else if errors.Is(err, validate.ErrValidation) {
 			p.problem = "The import could not create the channel of its times: " +
 				err.Error()
-		} else if err != nil {
+			err = nil
+		}
+		if err != nil {
 			return gorp.Target{}, false, err
 		}
 	}
 	if p.problem != "" {
-		return gorp.Target{}, true, m.warn(ctx, tx, clock, p.problem)
+		return gorp.Target{}, true, m.warnDetached(ctx, tx, clock, p.problem)
 	}
 	return gorp.NewTarget(string(resource.TypeChannel), p.key), true, nil
 }
 
-// warn tells a person that the record lost its link to the channel of clock. It logs
-// the warning when the importer may not create a status, since the import must not
-// fail.
-func (m importMove) warn(
+// warnDetached tells a person that the record lost its link to the channel of clock.
+func (m importMove) warnDetached(
 	ctx context.Context,
 	tx gorp.Tx,
 	clock channel.RetiredClock,
 	problem string,
 ) error {
+	return m.warn(ctx, tx, "Imported without a time channel", fmt.Sprintf(
+		"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
+			"since each channel now has its own times. %s",
+		m.label(clock),
+		problem,
+	))
+}
+
+// warnShared tells a person that the new channel has the times of source only, as
+// retirePass.warnShared does. It does nothing when clock timed one channel.
+func (m importMove) warnShared(
+	ctx context.Context,
+	tx gorp.Tx,
+	clock channel.RetiredClock,
+	source retired.User,
+) error {
+	if len(clock.Users) < 2 {
+		return nil
+	}
+	return m.warn(ctx, tx, "Imported with the times of one channel", fmt.Sprintf(
+		"The file reads the time channel %s, which timed several channels before the "+
+			"upgrade to v0.63. Each channel now has its own times, so the import "+
+			"made a calculated channel of the times of `%s`. A time at which only "+
+			"another channel had a sample is not in it.",
+		m.label(clock),
+		source.Path[strings.LastIndexByte(source.Path, channel.PathSeparator)+1:],
+	))
+}
+
+// warn stores a warning about the record. It logs the warning when the importer may not
+// create a status, since the import must not fail.
+func (m importMove) warn(
+	ctx context.Context,
+	tx gorp.Tx,
+	message, description string,
+) error {
 	return m.opts.Report(ctx, tx, m.statuses, m.ins, status.Status[any]{
-		Name:    m.name,
-		Variant: status.VariantWarning,
-		Message: "Imported without a time channel",
-		Description: fmt.Sprintf(
-			"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
-				"since each channel now has its own times. %s",
-			m.label(clock),
-			problem,
-		),
+		Name:        m.name,
+		Variant:     status.VariantWarning,
+		Message:     message,
+		Description: description,
 	})
 }
 
@@ -298,7 +332,7 @@ type importPlan struct {
 	// importer cannot retrieve a folder on it.
 	path string
 	// source and place are those of the channel to make.
-	source channel.Key
+	source retired.User
 	place  channel.Place
 	// problem says why the link leaves the record, and is empty when it moves.
 	problem string
@@ -340,7 +374,7 @@ func (i indexImport) plan(
 				"Pick a channel in the imported record.",
 		}, nil
 	}
-	p := importPlan{source: source.Key}
+	p := importPlan{source: source}
 	// A folder that is gone leaves the channel beside its source.
 	for _, at := range []string{
 		clock.Path, sibling(source.Path, indexChannel(clock).Name),
