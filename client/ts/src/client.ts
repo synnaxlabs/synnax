@@ -705,6 +705,7 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+      node: () => this.conn.status.details.nodeKey,
     });
     this.forPluto = inspector.createTools({
       cache,

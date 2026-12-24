@@ -95,6 +95,7 @@ const createFake = async () => {
     writer: new channel.Writer(unary),
     cache,
     batch: batches,
+    node: () => 1,
     groups: new group.Client({
       unary,
       cache,
