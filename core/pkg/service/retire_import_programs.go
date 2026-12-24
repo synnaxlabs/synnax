@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -314,10 +315,11 @@ func (p importPass) standing(
 	return stand, others, nil
 }
 
-// convert moves a off the index channels (retired.Convert), and reports what changed
-// and what a person must change, as the upgrade did. When it cannot plan the move, or
-// the Core refuses a new channel, a stays as it was, with a warning. It fails when a
-// write fails for another reason.
+// convert moves a off the index channels (retired.Convert), writes its graph as text
+// (arc.Service.ConvertGraph), and reports what changed and what a person must change,
+// as the upgrade did. When it cannot plan the move, or the Core refuses a new channel,
+// a stays as it was, with a warning. It fails when a write fails for another reason, or
+// when a read fails while it writes the text.
 func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	name := a.Base().Name
 	m, err := p.plan(ctx, *a)
@@ -346,7 +348,13 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 			return err
 		}
 	}
-	return p.reportUnknown(ctx, arcProgram(p.arcs, *a))
+	if err = p.reportUnknown(ctx, arcProgram(p.arcs, *a)); err != nil {
+		return err
+	}
+	if err = p.arcs.ConvertGraph(ctx, p.tx, a); errors.Is(err, graph.ErrNoText) {
+		return p.tell(ctx, keptGraphStatus(name, err))
+	}
+	return err
 }
 
 // programMove is how the import moves an Arc.
