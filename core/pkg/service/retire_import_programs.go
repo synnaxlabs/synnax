@@ -92,9 +92,8 @@ func (i programImport) open(
 }
 
 // clocks returns the entries of channel.RetiredClocks, except those of the time
-// channels
-// that the upgrade made calculated channels under their own key. An Arc uses such a
-// channel like any other.
+// channels that the upgrade made calculated channels under their own key. An Arc uses
+// such a channel like any other.
 func (i programImport) clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -336,9 +335,8 @@ type programMove struct {
 }
 
 // target returns the path of the one channel that each use of the index channel with
-// key
-// moves to, or "" when there are several or the importer may not retrieve a folder on
-// it. It returns false when nothing that reads or writes the index channel moves.
+// key moves to, or "" when there are several or the importer may not retrieve a folder
+// on it. It returns false when nothing that reads or writes the index channel moves.
 func (m programMove) target(
 	ctx context.Context,
 	p importPass,
