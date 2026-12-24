@@ -36,7 +36,7 @@ var _ = Describe("PortInUseError", func() {
 			}},
 		})
 		Expect(s).To(BeNil())
-		inUse := MustBeOk(errors.AsType[*server.PortInUseError](err))
+		inUse := MustBeOK(errors.AsType[*server.PortInUseError](err))
 		Expect(inUse.Port).To(Equal(port))
 		Expect(inUse.Program).ToNot(BeEmpty())
 		self := filepath.Base(MustSucceed(os.Executable()))
@@ -45,7 +45,7 @@ var _ = Describe("PortInUseError", func() {
 			ContainSubstring("port %d is in use by %s: ", port, inUse.Program),
 			ContainSubstring("bind"),
 		)))
-		Expect(MustBeOk(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
+		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
 			To(Equal("listen"))
 	})
 

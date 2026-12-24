@@ -145,7 +145,7 @@ var _ = Describe("Core", func() {
 			Expect(ok).To(BeTrue())
 			viper.Set(listener.FlagListen, fmt.Sprintf("127.0.0.1:%d", addr.Port))
 			err := newCore(start.CoreConfig{Reporter: reporter}).Run(ctx)
-			Expect(MustBeOk(errors.AsType[*server.PortInUseError](err)).Port).
+			Expect(MustBeOK(errors.AsType[*server.PortInUseError](err)).Port).
 				To(BeEquivalentTo(addr.Port))
 			reporter.Close(exit.Cause(err))
 			state := MustSucceed(installation.ReadState(dir))
