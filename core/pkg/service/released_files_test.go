@@ -223,7 +223,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 
 		It("Should bind the channels of a project bundle", func(ctx SpecContext) {
 			b := MustSucceed(l.Bundle.Decode(
-				ctx, LoadBundle(released("project")), "Stand.zip", readAll,
+				ctx, LoadBundle(released("project")), "Stand.zip", readAll, nil,
 			))
 			tx := DeferClose(db.OpenTx())
 			imported := MustSucceed(l.Bundle.Import(ctx, tx, b))

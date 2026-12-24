@@ -32,10 +32,31 @@ func (w Writer) ClearX(ctx context.Context, channels channel.Keys) error {
 			return p.Channels.X1 != nil && cleared.Contains(*p.Channels.X1), nil
 		})).
 		ChangeErr(func(_ gorp.Context, p *LinePlot) (*LinePlot, error) {
-			p.Channels.X1 = nil
-			p.Lines = v11.ReconcileLines(p.Key, p.Channels, p.Lines)
+			clearX(p)
 			next, _, err := w.synced(ctx, *p, true)
 			return &next, err
 		}).
 		Exec(ctx, w.tx)
+}
+
+// clearRetiredX clears the x1 channel of p when it is an index channel that no longer
+// times its channels.
+func clearRetiredX(ctx context.Context, snap gorp.Snapshot, p *LinePlot) error {
+	if p.Channels.X1 == nil {
+		return nil
+	}
+	clocks, err := channel.RetiredClocks(ctx, snap)
+	if err != nil {
+		return err
+	}
+	if _, ok := clocks[*p.Channels.X1]; ok {
+		clearX(p)
+	}
+	return nil
+}
+
+// clearX removes the x1 channel of p, so that its lines plot against time.
+func clearX(p *LinePlot) {
+	p.Channels.X1 = nil
+	p.Lines = v11.ReconcileLines(p.Key, p.Channels, p.Lines)
 }

@@ -19,6 +19,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 )
 
 // IndexFact is how a channel of a v0.62 Core took its time: as an index channel, by its
@@ -57,9 +58,13 @@ func IndexFactsOf(
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	staged, err := stagedIndexFacts(snap)
-	if err != nil {
-		return nil, err
+	staged := make(map[Key]v3.StagedIndexFact, len(keys))
+	for _, key := range keys {
+		fact, err := stagedIndexFact(snap, key)
+		if err != nil {
+			return nil, err
+		}
+		staged[key] = fact
 	}
 	return indexFacts(ctx, snap, gorp.NewRetrieve[Key, *Channel]().
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
@@ -118,6 +123,26 @@ func (w Writer) DeleteIndexFacts(ctx context.Context) error {
 }
 
 func indexFactKey(key Key) []byte { return []byte(v3.IndexFactKVPrefix + key.String()) }
+
+// stagedIndexFact returns the staged fact of key, or an empty one when none is staged.
+func stagedIndexFact(
+	snap gorp.Snapshot,
+	key Key,
+) (v3.StagedIndexFact, error) {
+	b, closer, err := snap.Get(indexFactKey(key))
+	if errors.Is(err, query.ErrNotFound) {
+		return v3.StagedIndexFact{}, nil
+	}
+	if err != nil {
+		return v3.StagedIndexFact{}, err
+	}
+	var fact v3.StagedIndexFact
+	err = json.Unmarshal(b, &fact)
+	if err = errors.Combine(err, closer.Close()); err != nil {
+		return v3.StagedIndexFact{}, err
+	}
+	return fact, nil
+}
 
 // stagedIndexFacts returns the facts that the migration chain staged and no migration
 // deleted, by channel key.

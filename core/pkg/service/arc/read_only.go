@@ -11,19 +11,16 @@ package arc
 
 import (
 	"context"
-	"regexp"
 
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
-
-// timeOf matches an expression that calls time.of.
-var timeOf = regexp.MustCompile(`\btime\s*\.\s*of\s*\(`)
 
 // readOnlyTimes resolves channels as its Resolver does, and marks as read-only each one
 // whose calculation calls time.of, since that channel keeps the time of another one. An
@@ -72,7 +69,7 @@ func (r readOnlyTimes) mark(
 		Exec(ctx, r.snap); err != nil {
 		return sym, errors.Skip(err, query.ErrNotFound)
 	}
-	if !timeOf.MatchString(c.Expression) {
+	if !compiler.CallsTimeOf(c.Expression) {
 		return sym, nil
 	}
 	marked := *sym

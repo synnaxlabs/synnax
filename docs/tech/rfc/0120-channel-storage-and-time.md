@@ -1305,11 +1305,12 @@ only, except for the copy of extra times in step 3.
    For each index that timed a channel, also one that stays or that the upgrade deletes,
    the step writes an entry to the retired index table (NEW, `RetiredClock` in
    `core/pkg/service/channel`): its key, its path, the channels that it timed, and the
-   channel that its extra times still go to. Imports read the entries later. A start
-   deletes an entry once storage does not name its key, no copy is owed, and none of its
-   channels has a record. No API shows the table. The records go through
-   `channel.Writer.RetireIndexes` with no storage delete: Cesium keeps the stamps, and
-   the key stays a clock until its last user ends it (RFC 0121 §4.1).
+   channel of its extra times. The entry keeps that channel, and `copied` says whether
+   the copy to it is done. Imports read the entries later. A start deletes an entry once
+   storage does not name its key, no copy is owed, and none of its channels has a
+   record. No API shows the table. The records go through `channel.Writer.RetireIndexes`
+   with no storage delete: Cesium keeps the stamps, and the key stays a clock until its
+   last user ends it (RFC 0121 §4.1).
 
 3. **Extra times**: An index can hold stamps that time no sample: event marks, or the
    times of a deleted channel. When it holds any, the upgrade makes a channel

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -1014,12 +1015,15 @@ var _ = Describe("Service", func() {
 			upgrade   func(*arctask.Config)
 			// migrated holds the old entry that each call of MigrateEntry got.
 			migrated []msgpack.EncodedJSON
-			// imported holds the name that each call of ImportEntry got.
-			imported  []string
+			// imported holds the name that each call of ImportEntry for an older
+			// file got.
+			imported []string
+			// latest holds the name of each call for a file of the latest version.
+			latest    []string
 			importErr error
 		)
 		BeforeEach(func(ctx SpecContext) {
-			migrated, imported, importErr = nil, nil, nil
+			migrated, imported, latest, importErr = nil, nil, nil, nil
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				return errors.New("ran the reconcile hook in Decode")
@@ -1057,8 +1061,14 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Tx,
 						name string,
+						_ imex.ImportOptions,
+						older bool,
 						c *arctask.Config,
 					) error {
+						if !older {
+							latest = append(latest, name)
+							return nil
+						}
 						imported = append(imported, name)
 						c.Performance = arctask.PerformanceLow
 						return importErr
@@ -1090,7 +1100,7 @@ var _ = Describe("Service", func() {
 			Expect(decoded.Normalize(ctx, db)).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceHigh)))
 			Expect(imported).To(BeEmpty())
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceLow)))
 			Expect(imported).To(Equal([]string{"Tank farm"}))
 		})
@@ -1106,7 +1116,7 @@ var _ = Describe("Service", func() {
 				"module": arcKey,
 			}))
 			MustSucceed(older.Normalize(ctx, db))
-			MustSucceed(older.Import(ctx, db, "Tank farm"))
+			MustSucceed(older.Import(ctx, db, "Tank farm", imex.ImportOptions{}))
 			Expect(migrated).To(HaveExactElements(
 				HaveKeyWithValue("arc_key", arcKey),
 				HaveKeyWithValue("arc_key", arcKey),
@@ -1120,17 +1130,18 @@ var _ = Describe("Service", func() {
 			decoded := MustSucceed(decoding.Decode(
 				ctx, arcversions.Latest, msgpack.EncodedJSON{},
 			))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(Equal(MustSucceed(decoded.Normalize(ctx, db))))
 			Expect(migrated).To(BeEmpty())
 			Expect(imported).To(BeEmpty())
+			Expect(latest).To(Equal([]string{"Tank farm"}))
 		})
 
 		It("Should return the error of an import", func(ctx SpecContext) {
 			reconcile = infallible(func(*arctask.Config) {})
 			importErr = errors.New("no import")
 			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				Error().To(MatchError(importErr))
 		})
 
@@ -1396,6 +1407,8 @@ var _ = Describe("With a detach reference", func() {
 						_ context.Context,
 						_ gorp.Tx,
 						_ string,
+						_ imex.ImportOptions,
+						_ bool,
 						c *arctask.Config,
 					) error {
 						read = append(read, c.ArcKey)
@@ -1414,7 +1427,9 @@ var _ = Describe("With a detach reference", func() {
 			}
 			dropped := HaveKeyWithValue("arc_key", uuid.Nil().String())
 			Expect(older().Normalize(ctx, ldb)).To(dropped)
-			Expect(older().Import(ctx, ldb, "Tank farm")).To(dropped)
+			Expect(
+				older().Import(ctx, ldb, "Tank farm", imex.ImportOptions{}),
+			).To(dropped)
 			Expect(read).To(HaveExactElements(key, key, key))
 		})
 	})

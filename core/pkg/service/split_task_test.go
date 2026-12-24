@@ -18,8 +18,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
@@ -129,7 +133,32 @@ func importFile(
 	if err = errors.Combine(err, imp.Err()); err != nil {
 		return resource.ID{}, err
 	}
-	return write(ctx, tx, imex.ImportOptions{})
+	return write(ctx, tx, imex.ImportOptions{
+		Allows: func(access.Action, resource.ID) bool { return true },
+	})
+}
+
+// importThroughRoute imports env through the import route with params, as a user who
+// may do each action to the objects of grants.
+func importThroughRoute(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	env imex.Envelope,
+	params string,
+	grants map[access.Action][]resource.ID,
+) resource.ID {
+	GinkgoHelper()
+	u := CreateUser(ctx, n.DB, l)
+	for action, objects := range grants {
+		Grant(ctx, n.DB, l, u, []access.Action{action}, objects...)
+	}
+	fctx := AuthedCtx(ctx, u)
+	fctx.Set("params", params)
+	svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx: l.ImEx, Channel: l.Channel,
+	}))
+	return MustSucceed(bind.WriteRights(NewBinder(n.DB, l), svc.Import)(fctx, env))
 }
 
 // retrieveWarnings returns the warning statuses of l with message.
@@ -325,6 +354,85 @@ var _ = Describe("Split of a task with two times", func() {
 		Expect(expectSplit(MustOpenContext(svclayer.Open(ctx, node)))).To(Equal(tasks))
 	})
 
+	// weatherFile returns a v0.62 file of an HTTP task with two times on one endpoint.
+	weatherFile := func() (env imex.Envelope) {
+		GinkgoHelper()
+		cfg := timedReadConfig(chs, false)
+		delete(cfg, "device")
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
+			cfg,
+		))), &env)).To(Succeed())
+		return env
+	}
+	// pressFile returns a v0.62 file of an OPC UA task with two time nodes.
+	pressFile := func() (env imex.Envelope) {
+		GinkgoHelper()
+		entries := make([]any, 4)
+		for i, name := range []string{"T1", "v1", "T2", "v2"} {
+			entries[i] = map[string]any{
+				"key": name, "node_id": "ns=2;s=" + name, "channel": chs[i].Key(),
+				"is_index": i%2 == 0,
+			}
+		}
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
+			"version": 2, "type": "opc_read", "name": "Press", "sample_rate": 50,
+			"stream_rate": 25, "sampling": map[string]any{"type": "unary"},
+			"channels": entries,
+		})), &env)).To(Succeed())
+		return env
+	}
+
+	DescribeTable("Should store the warning of a task that a person imports",
+		func(
+			ctx SpecContext,
+			file func(context.Context, *service.Layer) imex.Envelope,
+			typ, name, message string,
+		) {
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			reads := []resource.ID{
+				{Type: resource.TypeChannel},
+				{Type: resource.TypeTask},
+				{Type: resource.TypeStatus},
+				{Type: resource.TypeICD},
+				{Type: resource.TypeEnumeration},
+			}
+			importThroughRoute(
+				ctx, node, layer, file(ctx, layer), `{"filename":"file.json"}`,
+				map[access.Action][]resource.ID{
+					access.ActionCreate:   reads[1:],
+					access.ActionRetrieve: reads,
+				},
+			)
+			Expect(retrieveTasks(ctx, node, layer, typ)).To(HaveKey(name))
+			Expect(retrieveWarnings(ctx, node, layer, message)).
+				To(HaveExactElements(HaveField("Name", name)))
+		},
+		Entry("over HTTP", func(context.Context, *service.Layer) imex.Envelope {
+			return weatherFile()
+		}, "http_read", "Weather", "Imported a task without some of its fields"),
+		Entry("over HTTP, from a file of this version that holds inline fields", func(
+			ctx context.Context, l *service.Layer,
+		) (env imex.Envelope) {
+			GinkgoHelper()
+			cfg := timedReadConfig(chs, false)
+			delete(cfg, "device")
+			data := MustSucceed(MustSucceed(l.HTTP.Read.Decode(ctx, 4, cfg)).
+				Normalize(ctx, node.DB))
+			Expect(data).To(HaveKey("inline"))
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any(data), map[string]any{
+					"version": l.HTTP.Read.Version(), "type": "http_read",
+					"name": "Weather",
+				},
+			))), &env)).To(Succeed())
+			return env
+		}, "http_read", "Weather", "Imported a task without some of its fields"),
+		Entry("over OPC UA", func(context.Context, *service.Layer) imex.Envelope {
+			return pressFile()
+		}, "opc_read", "Press", "Imported a task with some channels disabled"),
+	)
+
 	DescribeTable(
 		"Should import one task and name each field that it does not read",
 		func(
@@ -335,13 +443,7 @@ var _ = Describe("Split of a task with two times", func() {
 				Expect(MustSucceed(svclayer.Open(ctx, node)).Close(ctx)).To(Succeed())
 			}
 			layer := MustOpenContext(svclayer.Open(ctx, node))
-			cfg := timedReadConfig(chs, false)
-			delete(cfg, "device")
-			var env imex.Envelope
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
-				map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
-				cfg,
-			))), &env)).To(Succeed())
+			env := weatherFile()
 			var id resource.ID
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = importFile(ctx, tx, layer, env)
@@ -427,19 +529,7 @@ var _ = Describe("Split of a task with two times", func() {
 			Expect(MustSucceed(svclayer.Open(ctx, node)).Close(ctx)).To(Succeed())
 		}
 		layer := MustOpenContext(svclayer.Open(ctx, node))
-		entries := make([]any, 4)
-		for i, name := range []string{"T1", "v1", "T2", "v2"} {
-			entries[i] = map[string]any{
-				"key": name, "node_id": "ns=2;s=" + name, "channel": chs[i].Key(),
-				"is_index": i%2 == 0,
-			}
-		}
-		var env imex.Envelope
-		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
-			"version": 2, "type": "opc_read", "name": "Press", "sample_rate": 50,
-			"stream_rate": 25, "sampling": map[string]any{"type": "unary"},
-			"channels": entries,
-		})), &env)).To(Succeed())
+		env := pressFile()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := importFile(ctx, tx, layer, env)
 			return err
