@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
@@ -24,11 +25,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// matchInvalid matches an error with the mark of validate.ErrValidation.
+func matchInvalid() types.GomegaMatcher {
+	return MatchError(func(err error) bool {
+		return errors.Is(err, validate.ErrValidation)
+	}, "is a validation error")
+}
+
 var _ = Describe("Parse", func() {
 	DescribeTable("Should refuse a change that is not in the list",
 		func(name, value, message string) {
 			Expect(setting.Parse(name, value)).Error().To(And(
-				MatchError(validate.ErrValidation),
+				matchInvalid(),
 				MatchError(ContainSubstring(message)),
 			))
 		},
@@ -146,7 +154,7 @@ var _ = Describe("Change", func() {
 	It("Should refuse the port that the Core has", func(ctx SpecContext) {
 		write("listen: localhost:9090\n")
 		Expect(set(ctx, 9090)).To(And(
-			MatchError(validate.ErrValidation),
+			matchInvalid(),
 			MatchError(ContainSubstring("has port 9090 already")),
 		))
 		Expect(restarts).To(BeEmpty())
@@ -155,7 +163,7 @@ var _ = Describe("Change", func() {
 	It("Should refuse a port in use before it saves", func(ctx SpecContext) {
 		const config = "listen: localhost:9090\n"
 		write(config)
-		held := DeferClose(MustSucceed(net.Listen("tcp", ":0")))
+		held := DeferClose(MustSucceed(net.ListenTCP("tcp", nil)))
 		addr, ok := held.Addr().(*net.TCPAddr)
 		Expect(ok).To(BeTrue())
 		cfg.Save = func([]byte) error {
@@ -228,9 +236,10 @@ var _ = Describe("Change", func() {
 				return save(data)
 			}
 			Expect(set(ctx, freePort())).To(MatchError(And(
-				ContainSubstring("no license"),
-				ContainSubstring("failed to put port 9090 back in "+path),
-				ContainSubstring("the disk is full"),
+				HavePrefix(
+					"failed to put port 9090 back in "+path+": the disk is full. ",
+				),
+				HaveSuffix(": no license"),
 			)))
 			Expect(restarts).To(HaveLen(1))
 		})

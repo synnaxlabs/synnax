@@ -108,12 +108,13 @@ func (c Change) Apply(ctx context.Context, cfg Config) error {
 	}
 	err = errors.Wrapf(err, "the restart with port %d failed", c.port)
 	if saveErr := cfg.Save(old); saveErr != nil {
-		return errors.Combine(err, errors.Wrapf(
-			saveErr,
-			"failed to put port %d back in %s",
+		return errors.Wrapf(
+			err,
+			"failed to put port %d back in %s: %s. Before that",
 			before,
 			cfg.Path,
-		))
+			saveErr.Error(),
+		)
 	}
 	if backErr := cfg.Restart(); backErr != nil {
 		return errors.Wrapf(
