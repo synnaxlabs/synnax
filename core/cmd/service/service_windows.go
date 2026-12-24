@@ -162,11 +162,12 @@ func Is() (bool, error) { return svc.IsWindowsService() }
 func Run() error {
 	return svc.Run(name, scm.Handler{
 		Ready: func(ctx context.Context) error {
-			tool, err := tool()
-			if err == nil {
-				err = tool.Update(ctx)
+			err := core().Configure()
+			tool, toolErr := tool()
+			if toolErr == nil {
+				toolErr = tool.Update(ctx)
 			}
-			return errors.Combine(core().Configure(), err)
+			return errors.Combine(err, toolErr)
 		},
 		ConfigPath: ConfigPath(),
 		StateDir:   installation.StateDir(),
