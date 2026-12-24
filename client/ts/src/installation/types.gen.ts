@@ -56,8 +56,10 @@ export interface BaseActivityZ extends BaseActivityZSchema {}
 export const baseActivityZ: BaseActivityZ = baseActivityZSchema;
 export interface BaseActivity extends z.infer<typeof baseActivityZ> {}
 const addressZSchema = z.object({
-  /** host is the host and port that the Core listens on. */
+  /** host is the host that the Core listens on. */
   host: z.string(),
+  /** port is the port that the Core listens on. */
+  port: zod.uint16,
   /** secure is whether the address serves TLS. */
   secure: z.boolean(),
 });
@@ -218,8 +220,8 @@ export const CAUSE_SCHEMAS: {
 const taskActivityZSchema = baseActivityZ.extend({
   type: z.literal("task"),
   /**
-   * autoStart is whether the task starts again by itself when its Driver starts. A type
-   * with no such setting, such as a scan, always does.
+   * autoStart is whether the task starts again by itself when its Driver starts. It is
+   * false when the config of the task has no such setting.
    */
   autoStart: z.boolean(),
 });
