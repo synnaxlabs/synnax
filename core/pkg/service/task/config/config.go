@@ -295,7 +295,7 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
 	// ImportEntry changes an entry that Decode decoded from a file, after
-	// ReconcileEntry. name is the name of the imported task, and opts.Warn tells a
+	// ReconcileEntry. name is the name of the imported task, and opts.Report tells a
 	// person of a change that they must know. older is true for a file of a version
 	// older than Ladder.Latest. Import runs it. Normalize does not, since a stored
 	// config takes the same change from a migration.

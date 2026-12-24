@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -48,6 +49,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -583,19 +585,84 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			Expect(recorded(ctx)).To(Equal(extra))
 		})
 
-		It("Should fail the import when storage cannot take it", func(ctx SpecContext) {
+		It("Should leave the record when a copy to a deleted one is still to do", func(
+			ctx SpecContext,
+		) {
 			l := upgrade(ctx)
-			full := errors.New("no space left")
+			importText(ctx, l, before, marks)
+			old := *recorded(ctx)
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return errors.Combine(
+					gorp.NewDelete[channel.Key, *channel.Channel]().
+						Where(gorp.MatchKeys[channel.Key, *channel.Channel](old)).
+						Exec(ctx, tx),
+					gorp.NewUpdate[channel.Key, *channel.RetiredClock]().
+						Where(gorp.MatchKeys[channel.Key, *channel.RetiredClock](
+							daqTime.Key(),
+						)).
+						Change(func(
+							_ gorp.Context, c *channel.RetiredClock,
+						) *channel.RetiredClock {
+							c.Copied = false
+							return c
+						}).
+						Exec(ctx, tx),
+				)
+			})).To(Succeed())
+			Expect(importText(ctx, l, before, marks)).
+				To(Equal("stamp_in -> daq_time_extra"))
+			Expect(MustSucceed(channel.RetiredClocks(ctx, n.DB))[daqTime.Key()]).
+				To(SatisfyAll(
+					HaveField("Extra", HaveValue(Equal(old))),
+					HaveField("Copied", BeFalse()),
+				))
+		})
+
+		// importFull imports a file of marks in a transaction in which each write of a
+		// channel fails with full.
+		importFull := func(ctx context.Context, l *service.Layer, full error) (
+			id resource.ID, err error,
+		) {
+			err = n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				tx = fullTx{Tx: tx, err: full}
 				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
 				write, err := imp.Decode(fileOf(before, textOf(marks)), "pump.json")
 				if err = errors.Combine(err, imp.Err()); err != nil {
 					return err
 				}
-				_, err = write(ctx, tx, imex.ImportOptions{Allows: allows})
+				id, err = write(ctx, tx, imex.ImportOptions{Allows: allows})
 				return err
-			})).To(MatchError(full))
+			})
+			return id, err
+		}
+
+		DescribeTable(
+			"Should keep the text, with a warning, when the Core refuses it",
+			func(ctx SpecContext, refusal error) {
+				l := upgrade(ctx)
+				id := MustSucceed(importFull(ctx, l, refusal))
+				Expect(sourceOf(ctx, n, uuid.MustParse(id.Key))).To(Equal(marks))
+				Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField(
+						"Message",
+						"Failed to move to the time of a data channel",
+					),
+					HaveField("Description", HaveSuffix("The cause: "+refusal.Error())),
+				)))
+				Expect(names(ctx, l)).ToNot(ContainElement("daq_time_extra"))
+			},
+			Entry(
+				"for the license",
+				errors.Wrap(license.ErrLicense, "too many channels"),
+			),
+			Entry("for its name", errors.Wrap(validate.ErrValidation, "name is taken")),
+		)
+
+		It("Should fail the import when storage cannot take it", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			full := errors.New("no space left")
+			Expect(importFull(ctx, l, full)).Error().To(MatchError(full))
 			Expect(told(ctx, l, "pump")).To(BeEmpty())
 		})
 	})

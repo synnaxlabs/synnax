@@ -590,9 +590,9 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 
 	DescribeTable("Should move the command channel of a task that writes to a device",
 		func(ctx SpecContext, name, command string) {
-			text := string(MustSucceed(os.ReadFile(filepath.Join(
+			text := string(MustSucceed(os.ReadFile(filepath.Clean(filepath.Join(
 				"task", "testdata", "released", "v0.59.2", name+".json",
-			))))
+			)))))
 			Expect(strings.Count(text, command)).To(Equal(1))
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(strings.Replace(

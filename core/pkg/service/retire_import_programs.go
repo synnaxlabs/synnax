@@ -547,8 +547,9 @@ func (p importPass) extra(
 }
 
 // create creates each of extra that has no key, and returns the key of each. It records
-// each new channel, so the next import finds it. A clock keeps a recorded channel that
-// only the importer may not see, or that a copy still goes to.
+// each new channel, so the next import finds it. It leaves the record as it is when the
+// recorded channel still holds times but the importer may not see it, or when a copy to
+// it is still to do.
 func (p importPass) create(
 	ctx context.Context,
 	extra map[channel.Key]channel.Channel,
