@@ -1,7 +1,8 @@
 ---
-title: "Control hardware from a schematic"
+title: "Control hardware by hand"
 description:
-  "Take control, command valves and buttons, and release control from a schematic."
+  "Take control, command valves and buttons, and release control from a schematic or a
+  table."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -13,9 +14,11 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An operator commands hardware by clicking symbols on a
-[schematic](/reference/visualize/schematics). The schematic writes to the command
-channel of each symbol, and a write task sends the command to the device. Schematics are
-the only place in the Console where you control hardware by hand.
+[schematic](/reference/visualize/schematics), or cells in a
+[table](/reference/visualize/tables#command-hardware-from-a-cell). The schematic or the
+table writes to the command channel, and a write task sends the command to the device.
+This page describes a schematic. [Tables](#control-hardware-from-a-table) work the same
+way, with fewer options.
 
 Before you start:
 
@@ -47,7 +50,8 @@ See [users and roles](/reference/enterprise/users#roles).
 ## Take control and command a valve
 
 1. Move the pointer over the schematic, then click the control button (<Icon.Circle />)
-   in the top-right corner. Its tooltip is **Acquire control**.
+   in the top-right corner. Its tooltip is **Acquire control**. The button shows only
+   when a symbol on the schematic has a command channel.
 
    Editing turns off, and the schematic takes control of the command channel of each
    symbol that no other writer controls. A blue person icon, its
@@ -148,15 +152,15 @@ option that matches the value. When no new sample arrives within the staleness
 
 ## What each symbol writes
 
-| Symbol                         | Writes                                                       | When                   |
-| ------------------------------ | ------------------------------------------------------------ | ---------------------- |
-| Valve, pump, and other toggles | `1` when the symbol shows inactive, `0` when it shows active | On click               |
-| Button, Fire mode              | `1`                                                          | On release             |
-| Button, Momentary mode         | `1` on press, then `0` on release                            | On press and release   |
-| Button, Pulse mode             | `1`, then `0` at once                                        | On press               |
-| Setpoint                       | The number you type                                          | When you click **Set** |
-| Select                         | The number mapped to the option you choose, not its label    | When you click **Set** |
-| Text input                     | The text you type                                            | When you click **Set** |
+| Symbol                                       | Writes                                                       | When                   |
+| -------------------------------------------- | ------------------------------------------------------------ | ---------------------- |
+| Valve, pump, other toggles, and switch cells | `1` when the symbol shows inactive, `0` when it shows active | On click               |
+| Button, Fire mode                            | `1`                                                          | On release             |
+| Button, Momentary mode                       | `1` on press, then `0` on release                            | On press and release   |
+| Button, Pulse mode                           | `1`, then `0` at once                                        | On press               |
+| Setpoint                                     | The number you type                                          | When you click **Set** |
+| Select                                       | The number mapped to the option you choose, not its label    | When you click **Set** |
+| Text input                                   | The text you type                                            | When you click **Set** |
 
 A toggle shows as active when its state channel has a value of at least 0.9 and less
 than 1.1. When the toggle cannot tell its state, a click opens a menu of its two
@@ -189,6 +193,22 @@ takes control of a symbol from you, a ring stays around its icon until you point
 To hide the icon of a symbol, turn off the **Control icon** switch in the control tab of
 the symbol. A hidden icon still shows in the **Controls** lens, and for 3 seconds after
 you click a symbol that a different writer controls.
+
+<Divider.Divider x />
+
+## Control hardware from a table
+
+Button, switch, setpoint, and select cells of a
+[table](/reference/visualize/tables#command-hardware-from-a-cell) take control, send
+commands, and show who has control as symbols do. These parts differ:
+
+- A table always writes at authority 1. A click on the icon of a cell takes control of
+  that cell above the writer that has it, as on a schematic.
+- A table has no lenses and no control legend, and you cannot hide the icon of a cell.
+- A switch cell writes what a toggle writes. When it has no state channel, or its state
+  is not known, its knob rests in the middle, and a click opens a menu of **Off** and
+  **On**.
+- The state of a setpoint or a select shows beside the field, not under it.
 
 <Divider.Divider x />
 
