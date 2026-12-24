@@ -36,6 +36,16 @@ export interface ColoredState extends control.State {
   subjectColor: color.Color;
 }
 
+/** What picks the color of a subject. */
+export type ColoredSubject = Pick<control.Subject, "key" | "source">;
+
+/**
+ * @returns the key that a color picked for the subject is filed by. The key of a
+ * subject lasts only as long as its writer, so a picked color belongs to the source,
+ * such as a schematic, and to the subject itself only when it has none.
+ */
+export const colorKey = ({ key, source }: ColoredSubject): string => source?.key ?? key;
+
 /**
  * Colors assigns each control subject a series color, so that a reader can tell
  * subjects apart at a glance. A subject takes the first series color no other subject
@@ -54,7 +64,7 @@ export class Colors extends aether.Composite<typeof colorsStateZ, InternalState>
    * the series color at its number, wrapping around.
    */
   private readonly assigned = new Map<string, number>();
-  /** User-specified color overrides from the legend UI. */
+  /** The colors picked in the legend, by {@link colorKey}. */
   private readonly overrides = new Map<string, color.Color>();
   private readonly obs = new observe.Observer<void>();
   private disconnect?: destructor.Destructor;
@@ -100,15 +110,16 @@ export class Colors extends aether.Composite<typeof colorsStateZ, InternalState>
   }
 
   /** The color of the given subject, or the default color when it has none. */
-  get(subject: string): color.Color {
+  get(subject: ColoredSubject): color.Color {
     const { defaultColor, palette } = this.internal;
-    const override = this.overrides.get(subject);
+    const override = this.overrides.get(colorKey(subject));
     if (override != null) return override;
-    const n = this.assigned.get(subject);
+    const n = this.assigned.get(subject.key);
     if (n == null || palette.length === 0) return defaultColor;
     return palette[n % palette.length];
   }
 
+  /** Replaces the picked colors, which are filed by {@link colorKey}. */
   setOverrides(overrides: Record<string, color.Color>): void {
     const entries = Object.entries(overrides);
     if (
