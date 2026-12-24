@@ -65,7 +65,7 @@ var _ = Describe("Places", func() {
 		out := MustSucceed(v14.MigrateSchematic(ctx, v13.Schematic{
 			Nodes: []v13.Node{{Key: "n", Config: v13.NodeConfig{Variant: cfg}}},
 		}))
-		return MustBeOk(reflect.TypeAssert[v14.LabeledConfig](
+		return MustBeOK(reflect.TypeAssert[v14.LabeledConfig](
 			reflect.ValueOf(out.Nodes[0].Config.Variant).FieldByName("LabeledConfig"),
 		)).Places
 	}

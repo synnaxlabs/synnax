@@ -10,6 +10,8 @@
 import {
   type channel,
   framer,
+  type resource,
+  schematic,
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
@@ -23,7 +25,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { color, DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { color, DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -36,6 +38,7 @@ const client = createTestClient();
 
 const CONTROLLER_KEY = "controller-1";
 const CONTROLLER_NAME = "Valve Controller";
+const SOURCE = schematic.resourceID(uuid.create());
 const AUTHORITY = 200;
 const POLL = { timeout: 5000 };
 // Each test creates channels, connects a client, and takes control, so the default
@@ -61,22 +64,26 @@ const createStored = async (): Promise<channel.Channel> =>
   await newStoredChannel(client, DataType.FLOAT32);
 
 interface Holder {
-  subject: string;
+  subject: control.ColoredSubject & { name: string };
   release: () => Promise<void>;
 }
 
-/** Takes control of the channel under the given subject. Any writer left open at the
- * end of the test is closed. */
-const hold = async (key: channel.Key, subject: string): Promise<Holder> => {
+/** Takes control of the channel for the source under the given name. Any writer left
+ * open at the end of the test is closed. */
+const hold = async (
+  key: channel.Key,
+  name: string,
+  source?: resource.ID,
+): Promise<Holder> => {
   const w = await client.openWriter({
     start: TimeStamp.now(),
     channels: [key],
-    controlSubject: { key: subject, name: subject },
+    controlSubject: { name, source },
     authorities: AUTHORITY,
   });
   openWriters.push(w);
   return {
-    subject,
+    subject: { key: w.subjectKey, name, source },
     release: async () => {
       openWriters.splice(openWriters.indexOf(w), 1);
       await w.close();
@@ -223,6 +230,18 @@ const gateWriter = () => {
   };
 };
 
+/** A writer factory that opens on the Core, then holds the reply until `finishOpen` is
+ * called. */
+const gateReply = () => {
+  const { promise: gate, resolve: finishOpen } = Promise.withResolvers<void>();
+  const openWriter: control.OpenWriter = async (client, config) => {
+    const w = await client.openWriter(config);
+    await gate;
+    return w;
+  };
+  return { openWriter, finishOpen: () => finishOpen() };
+};
+
 /**
  * A writer factory whose writers close for real on the Core, then throw the error that
  * `createError` returns from `close`.
@@ -299,14 +318,35 @@ describe("control/aether/Controller", SUITE, () => {
     expect(controller.state.status).toBeUndefined();
   });
 
-  it("should take control as a person", async () => {
+  it("should name its source and learn the key of its subject", async () => {
+    const ch = await createStored();
+    const { controller, setState } = await setup([ch.key]);
+    setState({ source: SOURCE });
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    const [state] = await client.control.retrieve([ch.key]);
+    expect(state.subject).toMatchObject({
+      key: controller.state.subjectKey,
+      name: CONTROLLER_NAME,
+      source: SOURCE,
+    });
+  });
+
+  // The control state can report the release after the writer closed.
+  it("should know the subject of its last writer until it opens another", async () => {
     const ch = await createStored();
     const { controller } = await setup([ch.key]);
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
-    const [state] = await client.control.retrieve([ch.key]);
-    expect(state.subject).toMatchObject({ key: controller.key, person: true });
+    const [{ subject }] = await client.control.retrieve([ch.key]);
+    controller.release();
+    await expect.poll(() => controller.state.status, POLL).toEqual("released");
+    expect(controller.holds(subject)).toBe(true);
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    expect(controller.holds(subject)).toBe(false);
   });
 
   it("should open a single writer when acquire is called twice", async () => {
@@ -792,7 +832,7 @@ describe("control/aether/Controller", SUITE, () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "arc", name: "Arc" },
+        controlSubject: { name: "Arc" },
         authorities: 255,
       });
       openWriters.push(w);
@@ -1002,7 +1042,35 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     expect(source.value().data.message).toEqual(`Controlled by ${CONTROLLER_NAME}`);
-    expect(source.value().data.key).toEqual(controller.key);
+    expect(source.value().data.key).toEqual(controller.state.subjectKey);
+  });
+
+  // The control state can name the new writer before the reply to its open does.
+  it("should count a holder with its source as itself only while it opens", async () => {
+    const ch = await createStored();
+    const { openWriter, finishOpen } = gateReply();
+    const { source, controller, setState } = await setup([ch.key], openWriter);
+    setState({ source: SOURCE });
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    expect(controller.state.status).toBeUndefined();
+    const other = await hold(ch.key, "other_window", SOURCE);
+    await expect.poll(() => source.value().data.key, POLL).toEqual(other.subject.key);
+    expect(source.value().data.variant).toEqual("success");
+    const notified = vi.fn();
+    source.onChange(notified);
+    finishOpen();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
+    expect(notified).toHaveBeenCalled();
+  });
+
+  it("should error when another writer of its source holds the channel", async () => {
+    const ch = await createVirtual();
+    const { source, setState } = await setup([ch.key]);
+    setState({ source: SOURCE });
+    await hold(ch.key, "other_window", SOURCE);
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
   });
 
   it("should error when another subject holds the channel", async () => {
@@ -1010,8 +1078,8 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     const { source } = await setup([ch.key]);
     const { subject } = await hold(ch.key, "another_operator");
     await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
-    expect(source.value().data.message).toEqual(`Controlled by ${subject}`);
-    expect(source.value().data.key).toEqual(subject);
+    expect(source.value().data.message).toEqual(`Controlled by ${subject.name}`);
+    expect(source.value().data.key).toEqual(subject.key);
   });
 
   it("should carry the holder's authority and assigned color", async () => {
@@ -1033,7 +1101,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     const holder = await hold(b.key, "another_operator");
     await expect
       .poll(() => source.value().data.message, POLL)
-      .toEqual(`Controlled by ${holder.subject}`);
+      .toEqual(`Controlled by ${holder.subject.name}`);
     expect(source.value().data.variant).toEqual("error");
     await holder.release();
     await expect.poll(() => source.value().data.message, POLL).toEqual("Uncontrolled");
@@ -1056,7 +1124,7 @@ describe("control/aether/AuthoritySource", SUITE, () => {
     const holder = await hold(ch.key, "another_operator");
     await expect
       .poll(() => source.value().data.message, POLL)
-      .toEqual(`Controlled by ${holder.subject}`);
+      .toEqual(`Controlled by ${holder.subject.name}`);
     await holder.release();
     await expect.poll(() => source.value().data.message, POLL).toEqual("Uncontrolled");
   });

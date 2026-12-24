@@ -407,7 +407,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
@@ -1151,49 +1151,47 @@ jobs:
 
   # Signs a statement of each Core and Driver binary of the release with the Ed25519
   # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
-  # the release add. Each leg reads only its own key and runs only the signing tool of
-  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
-  # a rerun signs no signature file.
-  sign-statements:
-    name: Sign binaries with ${{ matrix.alg }}
-    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
-    if: >-
+  # the release add. Each key has its own job, which names only that key and runs only
+  # the signing tool of the checkout, so no job holds both keys. A matrix would need
+  # secrets[matrix.secret], which gives each leg every secret. The jobs download the
+  # binaries by exact name, so a rerun signs no signature file.
+  sign-ed25519:
+    name: Sign binaries with Ed25519
+    needs: &sign_needs [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    if: &sign_if >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
     timeout-minutes: 15
-    permissions:
+    permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - alg: Ed25519
-            ext: ed25519
-            secret: RELEASE_ED25519_KEY
-          - alg: ML-DSA-87
-            ext: mldsa
-            secret: RELEASE_ML_DSA_KEY
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: Ed25519
+      EXT: ed25519
     steps:
-      - name: Checkout repository
+      - &sign_checkout
+        name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up Go
+      - &sign_go
+        name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
           cache: false
 
-      - name: Build the signing tool
+      - &sign_tool
+        name: Build the signing tool
         working-directory: core
         run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
 
-      - name: Download binaries
+      - &sign_download
+        name: Download binaries
         env:
           CORE: ${{ inputs.core }}
           DRIVER: ${{ inputs.driver }}
@@ -1220,14 +1218,12 @@ jobs:
           done
 
       # The seed goes to the tool on stdin, since the name of its variable depends on
-      # the leg.
+      # the job.
       - name: Sign binaries
         env:
-          ALG: ${{ matrix.alg }}
-          EXT: ${{ matrix.ext }}
-          SECRET: ${{ matrix.secret }}
-          SEED: ${{ secrets[matrix.secret] }}
-        run: |
+          SECRET: RELEASE_ED25519_KEY
+          SEED: ${{ secrets.RELEASE_ED25519_KEY }}
+        run: &sign_run |
           if [ -z "$SEED" ]; then
             echo "::error::release-signing has no $SECRET"
             exit 1
@@ -1237,10 +1233,34 @@ jobs:
               -version "$VERSION" "$FILE" > "$FILE.$EXT"
           done
 
-      - name: Upload signatures
-        env:
-          EXT: ${{ matrix.ext }}
+      - &sign_upload
+        name: Upload signatures
         run: gh release upload --clobber "$RELEASE_TAG" files/*."$EXT"
+
+  sign-ml-dsa:
+    name: Sign binaries with ML-DSA-87
+    needs: *sign_needs
+    if: *sign_if
+    environment: release-signing
+    timeout-minutes: 15
+    permissions: *sign_permissions
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: ML-DSA-87
+      EXT: mldsa
+    steps:
+      - *sign_checkout
+      - *sign_go
+      - *sign_tool
+      - *sign_download
+      - name: Sign binaries
+        env:
+          SECRET: RELEASE_ML_DSA_KEY
+          SEED: ${{ secrets.RELEASE_ML_DSA_KEY }}
+        run: *sign_run
+      - *sign_upload
 
   republish:
     name: Republish cached (${{ matrix.os-name }})

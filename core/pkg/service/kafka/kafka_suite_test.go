@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -85,6 +86,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	kafkaSvc       *kafka.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	cluster        *kfake.Cluster
@@ -122,6 +124,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 	clocks.Bind(node.Channel)
 	db = node.DB
+	controlSvc = node.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -570,7 +573,7 @@ func storedTimes(ctx context.Context, key channel.Key) []telem.TimeStamp {
 		fr := it.Value()
 		for i, k := range fr.RawKeys() {
 			if k == key && !fr.ShouldExcludeRaw(i) {
-				s := MustBeOk(fr.Time(i))
+				s := MustBeOK(fr.Time(i))
 				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
 			}
 		}

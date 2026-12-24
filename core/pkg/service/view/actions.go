@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -68,6 +69,12 @@ type rangeDocument struct {
 	Layout RangeLayout `json:"layout"`
 }
 
+// statusDocument is the part of a status view that path actions edit.
+type statusDocument struct {
+	document[status.Where]
+	Sort StatusSort `json:"sort"`
+}
+
 // channelDocument is the part of a channel view that path actions edit.
 type channelDocument struct {
 	document[channel.Where]
@@ -94,11 +101,18 @@ func edit(v View, a patch.Action) (View, error) {
 		variant.Sort, variant.Layout = d.Sort, d.Layout
 		return View{Variant: variant}, nil
 	case StatusView:
-		d, err := patch.Edit(newDocument(variant.Base, variant.Where), a)
+		d, err := patch.Edit(
+			statusDocument{
+				document: newDocument(variant.Base, variant.Where),
+				Sort:     variant.Sort,
+			},
+			a,
+		)
 		if err != nil {
 			return View{}, err
 		}
 		variant.Base, variant.Where = d.base(variant.Key), d.Where
+		variant.Sort = d.Sort
 		return View{Variant: variant}, nil
 	case ChannelView:
 		d, err := patch.Edit(

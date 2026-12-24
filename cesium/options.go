@@ -66,6 +66,9 @@ type options struct {
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
 	identityStore func(id uint64) error
+	// conversionProgress receives the progress of a conversion of the old layout. It is
+	// nil without WithConversionProgress.
+	conversionProgress func(done, total int) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -118,34 +121,8 @@ func mergeAndValidateOptions(o *options) error {
 	if o.identityStore == nil {
 		o.identityStore = func(uint64) error { return nil }
 	}
-	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
-	o.logDeleteReserve = override.Numeric(
-		int64(log.DeleteReserve),
-		o.logDeleteReserve,
-	)
-	if o.logDeleteReserve < log.MinDeleteReserve ||
-		o.logDeleteReserve > log.MaxDeleteReserve ||
-		o.logDeleteReserve%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
-				"to %d bytes",
-			o.logDeleteReserve,
-			log.BlockSize,
-			log.MinDeleteReserve,
-			log.MaxDeleteReserve,
-		)
-	}
-	least := log.MinFileSizeAt(o.logDeleteReserve)
-	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
-				"bytes",
-			o.logFileSize,
-			log.BlockSize,
-			least,
-		)
+	if err := mergeLogSizes(o); err != nil {
+		return err
 	}
 	gcCfg := GCConfig{
 		TryInterval: 30 * time.Second,
@@ -177,6 +154,41 @@ func mergeAndValidateOptions(o *options) error {
 	v.Positive("chunk_size", o.chunkSize)
 	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
+}
+
+// mergeLogSizes sets the defaults of the log file size and delete reserve of o, and
+// validates them.
+func mergeLogSizes(o *options) error {
+	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
+	o.logDeleteReserve = override.Numeric(
+		int64(log.DeleteReserve),
+		o.logDeleteReserve,
+	)
+	if o.logDeleteReserve < log.MinDeleteReserve ||
+		o.logDeleteReserve > log.MaxDeleteReserve ||
+		o.logDeleteReserve%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
+				"to %d bytes",
+			o.logDeleteReserve,
+			log.BlockSize,
+			log.MinDeleteReserve,
+			log.MaxDeleteReserve,
+		)
+	}
+	least := log.MinFileSizeAt(o.logDeleteReserve)
+	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
+				"bytes",
+			o.logFileSize,
+			log.BlockSize,
+			least,
+		)
+	}
+	return nil
 }
 
 // WithFS sets the file system that Cesium will use to store data. This defaults to the
@@ -212,6 +224,15 @@ func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id 
 // nothing, and the caller reads DB.Identity.
 func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
+}
+
+// WithConversionProgress sets the function that receives the progress of an Open that
+// converts the old layout: the count of channels done, and their total. Open calls it
+// first with done at 0, then after each channel, and never twice at once. The count can
+// start at 0 again. An error of progress ends the conversion, and Open returns it. An
+// Open that converts nothing does not call it.
+func WithConversionProgress(progress func(done, total int) error) Option {
+	return func(o *options) { o.conversionProgress = progress }
 }
 
 // WithClockKeys sets take as the source of new clock keys. OpenWriter calls it with the

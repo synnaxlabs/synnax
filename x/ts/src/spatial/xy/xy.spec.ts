@@ -11,6 +11,7 @@ import { describe, expect, it, test } from "vitest";
 
 import { location } from "@/spatial/location";
 import { xy } from "@/spatial/xy";
+import { mustAt } from "@/testutil";
 
 describe("XY", () => {
   describe("construction", () => {
@@ -176,7 +177,7 @@ describe("XY", () => {
     ])("should keep the offset from both segments at %s", (_, next) => {
       const prev = { x: 0, y: 0 };
       const curr = { x: 10, y: 0 };
-      const miter = xy.calculateMiters([prev, curr, next], 2)[1]!;
+      const miter = mustAt(xy.calculateMiters([prev, curr, next], 2), 1);
       const prevNormal = xy.normal(xy.sub(curr, prev));
       const nextNormal = xy.normal(xy.sub(next, curr));
       expect(xy.dot(miter, prevNormal)).toBeCloseTo(2);

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
 import { bounds, color, math, notation, type numeric } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -38,8 +37,6 @@ export class TransformerFactory implements Factory {
         return new WithinBounds(spec.props);
       case Mean.TYPE:
         return new Mean(spec.props);
-      case BooleanStatus.TYPE:
-        return new BooleanStatus(spec.props);
       case StringifyNumber.TYPE:
         return new StringifyNumber(spec.props);
       case RollingAverage.TYPE:
@@ -122,24 +119,6 @@ export const mean = (props: z.input<typeof meanProps>): BooleanSourceSpec => ({
   variant: "source",
   valueType: "boolean",
 });
-
-export const booleanStatusProps = z.object({
-  trueVariant: status.variantZ.default("success"),
-});
-
-export class BooleanStatus extends UnarySourceTransformer<
-  status.Status,
-  boolean,
-  typeof booleanStatusProps
-> {
-  static readonly TYPE = "boolean-status";
-  static readonly propsZ = booleanStatusProps;
-  schema = BooleanStatus.propsZ;
-
-  protected transform(value: status.Status): boolean {
-    return value.variant === this.props.trueVariant;
-  }
-}
 
 export const stringifyNumberProps = z.object({
   precision: z.number().default(2),

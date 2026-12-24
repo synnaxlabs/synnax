@@ -61,8 +61,7 @@ synnax::channel::Channel create_virtual_channel(
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
 
-/// @brief creates a channel that the Core stores, with no index channel. A writer gives
-/// its time by group.
+/// @brief creates a channel that the Core stores. A writer gives its time by group.
 synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T

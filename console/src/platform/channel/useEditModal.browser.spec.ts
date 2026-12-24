@@ -428,6 +428,31 @@ describe("useEditModal", () => {
       });
     });
 
+    it("should change a virtual channel to video", async () => {
+      const ch = await createChannel();
+      await openModal(ch);
+      fireEvent.click(trigger("float32"));
+      fireEvent.click(await screen.findByText("Video"));
+      await act(async () => {
+        fireEvent.click(findButton("Save"));
+      });
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored.dataType.equals(DataType.VIDEO)).toBe(true);
+      });
+    });
+
+    it("should not offer video for a stored channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.FLOAT32,
+      });
+      await openModal(ch);
+      fireEvent.click(trigger("float32"));
+      await screen.findByText("Timestamp");
+      expect(screen.queryByText("Video")).toBeNull();
+    });
+
     it("should lock the data type of a calculated channel and say why", async () => {
       const ch = await createTestCalculatedChannel(client);
       await openModal(ch);

@@ -45,7 +45,7 @@ export interface LegendProps extends Omit<
 }
 
 export const Legend = (props: LegendProps): ReactElement | null => {
-  const { key: contextKey, needsControlOf } = useContext();
+  const { subjectKey, needsControlOf } = useContext();
   const { colors = {}, onColorsChange, ...restProps } = props;
 
   const [, { states }, setState] = Aether.use({
@@ -77,12 +77,14 @@ export const Legend = (props: LegendProps): ReactElement | null => {
   const data = subjects.map((s) => {
     const d = states.find((s2) => s2.subject.key === s);
     if (d == null) throw new UnexpectedError("Legend subject not found");
+    const colorKey = control.colorKey(d.subject);
     return {
       key: d.subject.key,
+      colorKey,
       name: d.subject.name,
-      color: colors[d.subject.key],
+      color: colors[colorKey],
       fallback: d.subjectColor,
-      isSelf: d.subject.key === contextKey,
+      isSelf: d.subject.key === subjectKey,
     };
   });
 
@@ -107,7 +109,7 @@ export const Legend = (props: LegendProps): ReactElement | null => {
       {data.map((d) => (
         <LegendEntry
           key={d.key}
-          itemKey={d.key}
+          colorKey={d.colorKey}
           name={d.name}
           color={d.color}
           fallback={d.fallback}
@@ -121,7 +123,7 @@ export const Legend = (props: LegendProps): ReactElement | null => {
 };
 
 interface LegendEntryProps {
-  itemKey: string;
+  colorKey: string;
   name: string;
   color?: color.Color;
   /** The color the subject paints while no color is picked for it. */
@@ -132,7 +134,7 @@ interface LegendEntryProps {
 }
 
 const LegendEntry = ({
-  itemKey,
+  colorKey,
   name,
   color: entryColor,
   fallback,
@@ -141,7 +143,7 @@ const LegendEntry = ({
   onColorPickerVisibleChange,
 }: LegendEntryProps): ReactElement => {
   const parsed = parseSubjectName(name);
-  const handleColorChange = (c?: color.Color) => onColorChange(itemKey, c);
+  const handleColorChange = (c?: color.Color) => onColorChange(colorKey, c);
   return (
     <Flex.Box
       align="center"

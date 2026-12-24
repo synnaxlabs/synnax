@@ -749,6 +749,43 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOfASlaveWithUnknownModules) {
     EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
 }
 
+/// @brief it should share the names of a model whose slaves list the most modules that
+/// an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOnceForTheMostModules) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    const std::vector<uint32_t> modules(254, 0x1001);
+    set_modules(this->mock->slave_infos[0], modules);
+    set_modules(this->mock->slave_infos[1], modules);
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Status");
+}
+
+/// @brief it should treat the modules of a slave as unknown when the slave counts more
+/// than an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryRefusesAModuleCountAboveTheMaximum) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    for (auto &slave: this->mock->slave_infos) {
+        set_modules(slave, std::vector<uint32_t>(255, 0x1001));
+        slave.sdo_objects[{0xF050, 0}] = 1000;
+    }
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+    this->mock->slave_infos[1].oe_entries = {{{0x6000, 1}, {"Value", 0x0003}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Value");
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
+}
+
 /// @brief it should give each slave of a model the synchronization modes that it read
 /// from the SII of the first one.
 TEST_F(SOEMMasterTest, ScanReadsTheOpModesOfAModelOnce) {

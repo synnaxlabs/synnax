@@ -108,7 +108,8 @@ Prints the help message for the `start` command.
 A JSON, YAML, or TOML file that sets the Core's configuration in place of flags or
 environment variables. See [Configuration files](#configuration-files). The Core stops
 with exit code 78 when the file cannot be read or does not parse. A missing file at the
-default path is ignored, but a missing file passed with `--config` stops the Core.
+default path is ignored, but a missing file passed with `--config` stops the Core. On
+Windows, there is no default path.
 
 </Field.Item>
 
@@ -143,7 +144,8 @@ Lets the CA key that `--auto-cert` uses sign more than one certificate.
 
 <Field.Item name="--certs-dir" type="path" default='"/usr/local/synnax/certs"' env="SYNNAX_CERTS_DIR">
 
-The folder that holds the TLS certificates of the Core.
+The folder that holds the TLS certificates of the Core. On Windows, the default is
+`%LOCALAPPDATA%\Synnax\certs`.
 
 </Field.Item>
 
@@ -425,8 +427,10 @@ Compresses old log files on disk.
 The Core also reads a configuration file in JSON, YAML, or TOML. Each key has the name
 of its flag. Environment variables and flags take precedence over the file.
 
-By default, the Core reads `/usr/local/synnax/config.yaml`. To use a different file, set
-`--config`. The `SYNNAX_CONFIG` environment variable has no effect.
+By default, the Core reads `/usr/local/synnax/config.yaml` on Linux and macOS, and no
+file on Windows. To use a different file, set `--config`. The `SYNNAX_CONFIG`
+environment variable has no effect. The [service](/reference/enterprise/service) reads
+its own file.
 
 Example files:
 
@@ -802,12 +806,11 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress,
-when a key is the index of a channel that keeps its data, or when a key is a clock that
-holds the timestamps of other channels. Purge an index channel together with the
-channels that use it. A key with no data stays as it is, and the command names it. The
-command also removes each clock with no channel record when the channels that it removes
-were the last channels to use the clock.
+The command removes nothing when a key has a channel record or a delete in progress, or
+when a key is a clock that holds the timestamps of other channels. A key with no data
+stays as it is, and the command names it. The command also removes each clock with no
+channel record when the channels that it removes were the last channels to use the
+clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.

@@ -66,7 +66,7 @@ var _ = Describe("Request", func() {
 			types.Request(MustGenerateRequest(source, "thing", loader)),
 		)
 		where := prepared.Resolutions.MustGet("thing.Where")
-		field := MustBeOk(resolution.MustForm[resolution.StructForm](where).Field(name))
+		field := MustBeOK(resolution.MustForm[resolution.StructForm](where).Field(name))
 		Expect(field.Type.TypeArgs).To(HaveLen(1))
 		return field.Type.TypeArgs[0]
 	}
@@ -91,8 +91,8 @@ var _ = Describe("Request", func() {
 		form := resolution.MustForm[resolution.StructForm](
 			prepared.Resolutions.MustGet("thing.Where"),
 		)
-		Expect(MustBeOk(form.Field("name")).Type.TypeArgs).To(BeEmpty())
-		Expect(MustBeOk(form.Field("overlaps")).Type.Name).To(Equal("thing.Span"))
+		Expect(MustBeOK(form.Field("name")).Type.TypeArgs).To(BeEmpty())
+		Expect(MustBeOK(form.Field("overlaps")).Type.Name).To(Equal("thing.Span"))
 	})
 
 	It("Should read the @ts type of the record that the response holds", func() {

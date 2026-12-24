@@ -109,7 +109,7 @@ synnax::framer::WriterConfig absolute_writer_config(
         .channels = keys,
         .start = start,
         .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
-        .subject = x::control::Subject{subject},
+        .subject = x::control::WriterSubject{subject},
     };
 }
 

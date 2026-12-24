@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	signal "github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
@@ -57,6 +58,11 @@ func ConfigDir() string {
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
+func makeConfigDir(dir string) error {
+	_, err := xfs.RestrictDir(dir)
+	return err
+}
+
 // Is returns true if the current process is running as a Windows Service.
 func Is() (bool, error) { return svc.IsWindowsService() }
 
@@ -72,11 +78,11 @@ func install() (err error) {
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
-		return errors.Wrap(err, "failed to write config")
-	}
 
 	return withManager(func(m *mgr.Mgr) (err error) {
+		if err = WriteConfig(ConfigPath()); err != nil {
+			return errors.Wrap(err, "failed to write config")
+		}
 		autoStart := viper.GetBool(flagAutoStart)
 		delayedStart := viper.GetBool(flagDelayedStart)
 
@@ -154,8 +160,8 @@ func Stop() error {
 	})
 }
 
-// Lookup returns the Core service on this host, or false when none is installed. It
-// asks only for read access, so it works without administrator rights.
+// Lookup returns the Core service on this host, or false when none is installed. With
+// a service, it needs administrator rights, because it reads the config file.
 func Lookup() (_ Installation, _ bool, err error) {
 	h, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
@@ -198,7 +204,7 @@ func Lookup() (_ Installation, _ bool, err error) {
 	if err = v.ReadInConfig(); err != nil {
 		return Installation{}, false, errors.Wrap(
 			err,
-			"failed to read service configuration",
+			"failed to read service configuration (are you running as administrator?)",
 		)
 	}
 	return Installation{
@@ -325,8 +331,10 @@ func (s *synnaxService) Execute(
 ) (bool, uint32) {
 	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	defer func() { changes <- svc.Status{State: svc.Stopped} }()
+	// The first start of a new version can take minutes, so a start accepts a stop too.
 	status := svc.Status{
 		State:    svc.StartPending,
+		Accepts:  accepts,
 		WaitHint: uint32((3 * startCheckpointInterval).Milliseconds()),
 	}
 	changes <- status
@@ -411,15 +419,16 @@ func (s *synnaxService) fail(err error) (bool, uint32) {
 }
 
 // Run runs Synnax as a Windows Service.
-func Run() error {
+func Run() (err error) {
 	viper.SetConfigFile(ConfigPath())
-	if err := viper.ReadInConfig(); err != nil {
+	if err = viper.ReadInConfig(); err != nil {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
-	ins, err := cmdinst.Configure()
+	ins, closeLog, err := cmdinst.Configure()
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Combine(err, closeLog()) }()
 	return svc.Run(name, &synnaxService{ins: ins})
 }
 

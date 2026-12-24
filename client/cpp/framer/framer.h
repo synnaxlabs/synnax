@@ -190,8 +190,6 @@ class Codec {
         /// clock.
         std::int64_t index;
         const x::telem::Series *series;
-        /// @brief the time group of a time, or NO_GROUP for a channel series.
-        std::uint32_t group;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
@@ -317,9 +315,7 @@ public:
     /// @brief blocks until the next frame is received from the Synnax cluster. This
     /// frame is not guaranteed to contain series for all channels specified when
     /// opening the streamer, but it is guaranteed to contain data for at least one
-    /// channel and not contain data for any channels not specified. The stamps of a
-    /// calculation come as the time of its samples, and not a second time under the
-    /// index channel that they repeat.
+    /// channel and not contain data for any channels not specified.
     /// @returns the next frame of telemetry received from the Synnax cluster and an
     /// error. If error.ok() is false, then the streamer has failed and must be
     /// closed.
@@ -358,8 +354,6 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
-    /// @brief the end alignment of the newest stamps that read gave under each index.
-    std::unordered_map<channel::Key, x::telem::Alignment> shown;
     /// @brief guards cfg.channels, which set_channels replaces while read filters by
     /// it.
     std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
@@ -369,11 +363,6 @@ private:
 
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
-
-    /// @brief removes from the channels of frame each index whose stamps in frame read
-    /// already gave, such as those beside a calculation. They stay the time of the
-    /// samples of the frame.
-    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame);
 
     /// @returns err with the versions of the Core and this client.
     [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
@@ -551,8 +540,7 @@ struct WriterConfig {
     /// @brief sets where the time range that the writer claims begins. The claim keeps
     /// late data and deletes of other callers out. With no start, the writer claims no
     /// time until its first write, in every mode. A writer fails to open when stored
-    /// data on any of its channels holds start. A writer that writes data channels
-    /// without their index needs a start, and it must be a sample of that index.
+    /// data on any of its channels holds start.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
@@ -561,9 +549,10 @@ struct WriterConfig {
     /// is empty, then all writes are executed with AUTHORITY_ABSOLUTE authority.
     std::vector<x::control::Authority> authorities;
 
-    /// @brief sets identifying information for the writer. The subject's key and
-    /// name will be used to identify the writer in control transfer scenarios.
-    x::control::Subject subject;
+    /// @brief says what opens the writer: a name, and the resource that it writes for
+    /// as source. Control states and transfers show both. The Core makes the key of the
+    /// subject.
+    x::control::WriterSubject subject;
 
     /// @brief sets whether the writer is configured to persist data, stream it, or
     /// both. Options are:
@@ -590,15 +579,14 @@ struct WriterConfig {
 
     /// @brief splits the channels of the writer into groups that each take one time.
     /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
-    /// position of the group in this list. The time of a group is stored under the
-    /// index channel of its channels or, for channels with no index channel, under a
-    /// clock that storage picks. Groups linked through shared index channels, directly
-    /// or through a group that spans both, share a clock. They must hold equal times in
-    /// a frame, and the writer then sends that time once.
+    /// position of the group in this list. The Core picks the clock that stores the
+    /// time of a group.
     std::vector<std::vector<channel::Key>> time_groups;
 
     /// @brief the channel whose stored stamps the channels of the writer take. Zero
-    /// names no channel.
+    /// names no channel. The channels of the writer are then time group 0, and each
+    /// frame holds its time: the stamps of stored samples of time_of. The Core refuses
+    /// a write with a time at which time_of has no stored sample.
     channel::Key time_of = 0;
 
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
@@ -606,8 +594,7 @@ struct WriterConfig {
     bool arrival_timed = false;
 
     /// @brief the data type that the writer writes for each channel, by key. A channel
-    /// with no entry takes the type it has when the writer opens. The type of an index
-    /// channel must be its own.
+    /// with no entry takes the type it has when the writer opens.
     std::unordered_map<channel::Key, x::telem::DataType> data_types;
 
     /// @brief when set, a write whose time does not fit no longer fails the writer: a
@@ -632,7 +619,7 @@ private:
 
 /// @brief the result of a commit.
 struct CommitResult {
-    /// @brief the end of the committed time range, the latest across the writer's index
+    /// @brief the end of the committed time range, the latest across the writer's time
     /// groups. When a refused write landed in no channel of a group, the next commit
     /// commits nothing in that group, and that group counts the end of its last commit.
     x::telem::Timestamp end;
@@ -668,13 +655,11 @@ public:
     /// 1. The frame must have at most 1 series per channel.
     /// 2. The frame may not have series for any channel not specified in the
     /// WriterConfig when opening the writer.
-    /// 3. All series' that are written to the same index must have the same number
-    /// of samples.
-    /// 4. When writing to an index, the series' for the index must have
-    /// monotonically increasing int64 unix epoch timestamps.
-    /// 5. A time added with x::telem::Frame::emplace_time must name a group of
-    /// WriterConfig::time_groups by its position, once per frame, and hold timestamp
-    /// or int64 samples. The time follows rules 3 and 4 for the index of its group.
+    /// 3. A time added with x::telem::Frame::emplace_time must name a group of
+    /// WriterConfig::time_groups by its position, or 0 for a writer with
+    /// WriterConfig::time_of, once per frame, and hold timestamp or int64 samples that
+    /// increase.
+    /// 4. The time and each series of a group must have the same number of samples.
     ///
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
@@ -725,6 +710,13 @@ public:
     /// it can regain control.
     [[nodiscard]] std::pair<CommitResult, x::errors::Error> commit_result();
 
+    /// @brief the key that the Core made for the control subject of the writer. The
+    /// writer holds a channel when the subject in the control state of the channel has
+    /// this key. Empty for a writer that did not open.
+    [[nodiscard]] const std::string &subject_key() const {
+        return this->opened_subject_key;
+    }
+
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
     /// Later calls to write, commit, and set_authority return the close error, or
@@ -762,13 +754,15 @@ private:
 
     /// @brief the configuration used to open the writer.
     WriterConfig cfg;
+    /// @brief the key of the control subject, from the reply to the open.
+    std::string opened_subject_key;
 
     /// @brief the custom synnax frame codec for encoding/decoding frames.
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
-    /// @brief the clock of each time group of cfg, by position, from the reply to the
-    /// open. Empty when cfg declares no time groups.
+    /// @brief the clock of each time group of cfg, by position, or the one clock of a
+    /// writer with time_of, from the reply to the open. Empty for any other writer.
     std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.

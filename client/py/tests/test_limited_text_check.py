@@ -16,9 +16,9 @@ from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import RetrieveResponse
 from synnax.framer.adapter import ReadFrameAdapter
 
-_INDEX = Payload(key=1, name="t", data_type=sy.DataType.TIMESTAMP, is_index=True)
-_NUMBER = Payload(key=2, name="n", data_type=sy.DataType.FLOAT64, index=1)
-_TEXT = Payload(key=3, name="s", data_type=sy.DataType.STRING, index=1)
+_INDEX = Payload(key=1, name="t", data_type=sy.DataType.TIMESTAMP)
+_NUMBER = Payload(key=2, name="n", data_type=sy.DataType.FLOAT64)
+_TEXT = Payload(key=3, name="s", data_type=sy.DataType.STRING)
 
 
 @pytest.mark.framer

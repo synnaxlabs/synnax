@@ -1,0 +1,69 @@
+{
+  "edges": [],
+  "name": "button on the index",
+  "nodes": [
+    {
+      "key": "b",
+      "position": {
+        "x": 100,
+        "y": 100
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "button",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "size": "medium",
+        "on_click_delay": "0",
+        "command_channel": 1048622,
+        "mode": "fire",
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        }
+      }
+    },
+    {
+      "key": "v",
+      "position": {
+        "x": 100,
+        "y": 250
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "switch",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 1048622,
+        "command_channel": 1048623,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

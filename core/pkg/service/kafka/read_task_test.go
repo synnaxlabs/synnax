@@ -16,12 +16,14 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -164,6 +166,22 @@ var _ = Describe("Read task", func() {
 		rec := &kgo.Record{Topic: topic, Value: value}
 		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
 	}
+
+	It("Should control its channels as the task", func(ctx SpecContext) {
+		data := createChannel(ctx, telem.Float64T)
+		dev := createCluster(ctx, clusterProperties())
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key),
+			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
+		})
+		start(ctx, dt, t)
+		Eventually(func() ([]distcontrol.State, error) {
+			return controlSvc.Retrieve(ctx, data.Key())
+		}).Should(ConsistOf(HaveField("Subject", And(
+			HaveField("Name", t.Name),
+			HaveField("Source", framer.SubjectReference(t.ResourceID())),
+		))))
+	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
 		level := icd.TextField{Variant: icd.DelimitedTextField{
@@ -410,9 +428,10 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
-	// holdWrite holds the first write to fs until release is called or the spec ends.
-	// The returned channel closes once that write is held.
-	holdWrite := func(fs *FaultyFS) (<-chan struct{}, func()) {
+	// holdWrite holds the first write of samples of key until release is called or the
+	// spec ends. The returned channel closes once that write is held. Other writes
+	// pass, since Cesium also writes its log after a writer opens.
+	holdWrite := func(key channel.Key) (<-chan struct{}, func()) {
 		GinkgoHelper()
 		var (
 			writing = make(chan struct{})
@@ -425,8 +444,13 @@ var _ = Describe("Read task", func() {
 			})
 			release = sync.OnceFunc(func() { close(resume) })
 		)
-		fs.SetOptions(WithBeforeWrite(hold))
-		DeferCleanup(func() { fs.SetOptions() })
+		faultyFS.SetOptions(WithBeforeWrite(func(name string) {
+			if strings.HasPrefix(name, key.String()+"/") &&
+				strings.HasSuffix(name, ".seg") {
+				hold()
+			}
+		}))
+		DeferCleanup(func() { faultyFS.SetOptions() })
 		DeferCleanup(release)
 		return writing, release
 	}
@@ -444,7 +468,7 @@ var _ = Describe("Read task", func() {
 				Group:  group,
 			})
 			start(ctx, dt, t)
-			writing, release := holdWrite(faultyFS)
+			writing, release := holdWrite(data.Key())
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 2.5})
 			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
 			stopped := make(chan error, 1)
@@ -458,7 +482,7 @@ var _ = Describe("Read task", func() {
 			Expect(floats(stored(ctx, data.Key()))).To(Equal([]float64{2.5}))
 			res := MustSucceed(kadm.NewClient(producer).
 				FetchOffsetsForTopics(ctx, group, topic))
-			Expect(MustBeOk(res.Lookup(topic, 0)).At).To(Equal(int64(1)))
+			Expect(MustBeOK(res.Lookup(topic, 0)).At).To(Equal(int64(1)))
 		},
 	)
 

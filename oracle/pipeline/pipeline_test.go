@@ -115,7 +115,7 @@ Thing struct {
 		}))
 
 		Expect(result.Diagnostics.Ok()).To(BeTrue())
-		thing := MustBeOk(result.Resolutions.Get("widget.Thing"))
+		thing := MustBeOK(result.Resolutions.Get("widget.Thing"))
 		Expect(thing.Name).To(Equal("Thing"))
 		paths := set.New[string]()
 		for _, f := range result.Outputs["stub"] {
