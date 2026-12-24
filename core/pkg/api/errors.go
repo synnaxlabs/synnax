@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -34,6 +35,7 @@ func NewErrorCodec() *errors.Codec {
 		query.ErrorProvider(),
 		oidc.ErrorProvider(),
 		cesium.ErrorProvider(),
+		storage.ErrorProvider(),
 		// A held time range can also be a validation error, and must encode as held.
 		control.ErrorProvider(),
 		validate.ErrorProvider(),

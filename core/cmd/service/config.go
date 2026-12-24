@@ -28,12 +28,17 @@ import (
 // These are either service-specific (not needed at runtime) or internal.
 var configKeysToExclude = set.New("auto-start", "delayed-start")
 
+// configKeysIfSet contains keys whose default depends on the host. With no line in the
+// config file, the Core picks the value at each start: FIPS from the mode of the
+// system, and the disk reserve from the size of the disk.
+var configKeysIfSet = set.New(cmdstart.FlagFIPS, cmdstart.FlagDiskReserve)
+
 // WriteConfig writes the current viper configuration to the config file at path.
 // This captures all the core configuration flags set during service installation,
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
-// only when a flag, an environment variable, or a config file sets it. If a config
-// file already exists, it is preserved to avoid overwriting user-customized settings
-// during reinstallation.
+// and disk-reserve only when a flag, an environment variable, or a config file sets
+// them. If a config file already exists, it is preserved to avoid overwriting
+// user-customized settings during reinstallation.
 //
 // On Windows, only SYSTEM, the local Administrators group, and the user of this process
 // can open the folder of path after WriteConfig, also when the file exists, and the
@@ -60,8 +65,7 @@ func WriteConfig(out io.Writer, path string) error {
 		if configKeysToExclude.Contains(key) {
 			continue
 		}
-		// The Core follows the system FIPS mode when the file has no fips line.
-		if key == cmdstart.FlagFIPS && !viper.IsSet(key) {
+		if configKeysIfSet.Contains(key) && !viper.IsSet(key) {
 			continue
 		}
 		settings[key] = viper.Get(key)

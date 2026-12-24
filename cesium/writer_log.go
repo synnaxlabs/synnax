@@ -264,6 +264,15 @@ func (db *DB) openLogWriters(
 	named := cfg.Clock
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
+		if g.Clock != 0 {
+			cfg.Clock, cfg.Channels = g.Clock, lo.Uniq(
+				append([]ChannelKey{g.Clock}, g.Keys...),
+			)
+			cfg.Types = lo.Assign(
+				cfg.Types,
+				map[ChannelKey]telem.DataType{g.Clock: telem.TimestampT},
+			)
+		}
 		var err error
 		if cfg.Clock, err = db.groupClock(cfg, g.TimeOf, start, i); err != nil {
 			return nil, err
