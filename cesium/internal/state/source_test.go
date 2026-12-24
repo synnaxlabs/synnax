@@ -78,7 +78,7 @@ var _ = Describe("Source", func() {
 		durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
 	})
 
-	Describe("WaitStampsOn", func() {
+	Describe("WaitStamps", func() {
 		var (
 			other  *state.Writer
 			seg    uint64
@@ -102,12 +102,12 @@ var _ = Describe("Source", func() {
 			"are durable", func() {
 			waited := make(chan error, 1)
 			go func() {
-				waited <- data.WaitStampsOn(context.Background(), 7, need)
+				waited <- data.WaitStamps(context.Background(), 7, need)
 			}()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			durable(create(seg, 7, 7), stamps)
 			Eventually(waited).Should(Receive(BeNil()))
-			Expect(data.WaitStamps(context.Background(), need)).To(SatisfyAll(
+			Expect(data.WaitStamps(context.Background(), 5, need)).To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("clock 5 took back the stamps")),
 			))
@@ -116,7 +116,7 @@ var _ = Describe("Source", func() {
 		It("Should fail the wait when the other clock takes its stamps back", func() {
 			waited := make(chan error, 1)
 			go func() {
-				waited <- data.WaitStampsOn(context.Background(), 7, need)
+				waited <- data.WaitStamps(context.Background(), 7, need)
 			}()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			MustSucceed2(other.TakeBack())
@@ -135,14 +135,14 @@ var _ = Describe("Source", func() {
 				50*time.Millisecond,
 			)
 			defer cancel()
-			Expect(data.WaitStampsOn(ctx, 7, need)).To(SatisfyAll(
+			Expect(data.WaitStamps(ctx, 7, need)).To(SatisfyAll(
 				MatchError(context.DeadlineExceeded),
 				MatchError(ContainSubstring(
 					"clock 7 has not made the stamps from 210 to 210 durable",
 				)),
 			))
 			durable(create(seg, 7, 7), stamps)
-			Expect(data.WaitStampsOn(context.Background(), 7, need)).To(Succeed())
+			Expect(data.WaitStamps(context.Background(), 7, need)).To(Succeed())
 			Expect(data.Close()).To(Succeed())
 		})
 	})

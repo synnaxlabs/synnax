@@ -2108,10 +2108,10 @@ var _ = Describe("Writer", func() {
 				To(Succeed())
 			inner := commit(1, n, 1, 110, 110, slot(id, 8))
 			Expect(data.Commit(nil, inner)).Error().To(Succeed())
-			Expect(data.StampsDurable(inner)).To(Succeed())
+			Expect(data.StampsDurable(5, inner)).To(Succeed())
 			extended := commit(2, n, 2, 120, 130, slot(id, 24))
 			Expect(data.Commit(nil, extended)).Error().To(Succeed())
-			Expect(data.StampsDurable(extended)).To(SatisfyAll(
+			Expect(data.StampsDurable(5, extended)).To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring(
 					"clock 5 has not made the stamps from 120 to 130 durable",
@@ -2131,13 +2131,13 @@ var _ = Describe("Writer", func() {
 			undurable := MatchError(ContainSubstring(
 				"clock 5 has not made the stamps from 110 to 110 durable",
 			))
-			Expect(data.WaitStamps(ctx, c)).
+			Expect(data.WaitStamps(ctx, 5, c)).
 				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
-			Expect(data.StampsDurable(c)).
+			Expect(data.StampsDurable(5, c)).
 				To(SatisfyAll(MatchError(state.ErrStampsNotDurable), undurable))
 			durable(create(clockID, 5, 5), clockStamp)
-			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
-			Expect(data.StampsDurable(c)).To(Succeed())
+			Expect(data.WaitStamps(context.Background(), 5, c)).To(Succeed())
+			Expect(data.StampsDurable(5, c)).To(Succeed())
 		})
 
 		It("Should end a parked wait for stamps at the durable apply of the clock's "+
@@ -2145,7 +2145,7 @@ var _ = Describe("Writer", func() {
 			c := commit(1, n, 1, 110, 110, slot(id, 8))
 			Expect(data.Commit(nil, c)).Error().To(Succeed())
 			waited := make(chan error, 1)
-			go func() { waited <- data.WaitStamps(context.Background(), c) }()
+			go func() { waited <- data.WaitStamps(context.Background(), 5, c) }()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			durable(create(clockID, 5, 5), clockStamp)
 			Eventually(waited).Should(Receive(BeNil()))
@@ -2156,7 +2156,7 @@ var _ = Describe("Writer", func() {
 			c := commit(1, n, 1, 110, 110, slot(id, 8))
 			Expect(data.Commit(nil, c)).Error().To(Succeed())
 			waited := make(chan error, 1)
-			go func() { waited <- data.WaitStamps(context.Background(), c) }()
+			go func() { waited <- data.WaitStamps(context.Background(), 5, c) }()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			MustSucceed2(clock.TakeBack())
 			Expect(segments(s.Channel(6))).To(ContainElement(
@@ -2170,7 +2170,7 @@ var _ = Describe("Writer", func() {
 				),
 			)
 			Eventually(waited).Should(Receive(tookBack))
-			Expect(data.StampsDurable(c)).To(tookBack)
+			Expect(data.StampsDurable(5, c)).To(tookBack)
 		})
 
 		It("Should return as taken the visible data whose stamps the clock takes "+
@@ -3586,7 +3586,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
 			Expect(w.Continue(0, 0)).Error().To(MatchError(s.Err()))
-			Expect(w.StampsDurable(&log.Commit{})).To(MatchError(s.Err()))
+			Expect(w.StampsDurable(5, &log.Commit{})).To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
 	})

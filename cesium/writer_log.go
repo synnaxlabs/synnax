@@ -1776,7 +1776,7 @@ func (w *logWriter) movable(to *logWriter, keys []ChannelKey) []*logKey {
 // state.ErrStampsNotDurable, and syncs nothing, while the stamps that its commits need
 // are not durable.
 func (w *logWriter) syncStored(ctx context.Context) error {
-	err := w.st.StampsDurable(w.needStamps()...)
+	err := w.st.StampsDurable(w.clock, w.needStamps()...)
 	if errors.Is(err, state.ErrStampsNotDurable) {
 		return err
 	}
@@ -1931,7 +1931,7 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 		if len(needs) == 0 {
 			return nil
 		}
-		err := w.st.StampsDurable(needs...)
+		err := w.st.StampsDurable(w.clock, needs...)
 		if err == nil {
 			return nil
 		}
@@ -1942,8 +1942,10 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 		if !errors.Is(err, state.ErrStampsNotDurable) || (hook == nil && !wait) {
 			return errors.Join(err, syncErr)
 		}
-		// Another writer can fill the commits again once the lock is released.
-		commits := make([]*log.Commit, len(needs))
+		// Another writer can fill the commits again once the lock is released, and w
+		// can
+		// move to another clock.
+		clock, commits := w.clock, make([]*log.Commit, len(needs))
 		for i, c := range needs {
 			commits[i] = &log.Commit{
 				Alignment: c.Alignment,
@@ -1959,11 +1961,13 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 			}
 			if wait {
 				err = w.parkForStamps(ctx, func(ctx context.Context) error {
-					return w.st.WaitStamps(ctx, commits...)
+					return w.st.WaitStamps(ctx, clock, commits...)
 				})
 			}
 		})
-		if err != nil {
+		// After any other error, the next StampsDurable tells if a commit that w still
+		// has lacks its stamps. The commits of the wait can be durable by now.
+		if waitEnded(err) || errors.Is(err, ErrDBClosed) {
 			return errors.Join(err, syncErr)
 		}
 	}

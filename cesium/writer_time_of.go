@@ -140,7 +140,7 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 		}
 		for i, p := range waits {
 			err = w.parkForStamps(ctx, func(ctx context.Context) error {
-				return w.st.WaitStampsOn(ctx, p.clock, needs[i])
+				return w.st.WaitStamps(ctx, p.clock, needs[i])
 			})
 			if err != nil {
 				return

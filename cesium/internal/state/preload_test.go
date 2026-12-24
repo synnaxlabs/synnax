@@ -359,11 +359,11 @@ var _ = Describe("Preloads", func() {
 		It("Should check the durable stamps of a clock against its preloaded records",
 			func() {
 				records[5] = nil
-				Expect(w.StampsDurable(inner())).To(MatchError(
+				Expect(w.StampsDurable(5, inner())).To(MatchError(
 					ContainSubstring("clock 5 took back the stamps from 20 to 20"),
 				))
 				after = func() { parted(6); records[5] = []state.Segment{five} }
-				Expect(w.StampsDurable(inner())).To(Succeed())
+				Expect(w.StampsDurable(5, inner())).To(Succeed())
 				Expect(loads).To(HaveExactElements(
 					needs(20, 5), needs(20, 5), needs(20, 5),
 				))
@@ -371,7 +371,7 @@ var _ = Describe("Preloads", func() {
 
 		It("Should load the stamps of every commit, in any order", func() {
 			later := commit(2, 2, 0, 40, 50, slot(id, 8))
-			Expect(w.StampsDurable(later, inner())).To(Succeed())
+			Expect(w.StampsDurable(5, later, inner())).To(Succeed())
 			Expect(loads).To(HaveExactElements(
 				state.Needs{Keys: []uint32{5}, First: 20, Last: 50},
 			))
@@ -403,7 +403,7 @@ var _ = Describe("Preloads", func() {
 				loaded := make(chan struct{})
 				after = func() { close(loaded) }
 				waited := make(chan error, 1)
-				go func() { waited <- w.WaitStamps(context.Background(), both) }()
+				go func() { waited <- w.WaitStamps(context.Background(), 5, both) }()
 				Eventually(loaded).Should(BeClosed())
 				Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 				// A wait that does not load again finds the stamps of first gone.
