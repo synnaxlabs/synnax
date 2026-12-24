@@ -1255,6 +1255,16 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	})
 
+	It("Should refuse a recorded channel in a group whose source it timed, once its "+
+		"own newer samples are data", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		w := openData(ctx, 20)
+		writeData(ctx, w, 20, 21)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(db.OpenWriter(ctx, timeOf(10, idx))).Error().
+			To(matchTimesAnother("groups.0.keys"))
+	})
+
 	It("Should not continue a recorded channel as the clock of a channel that it "+
 		"times", func(ctx SpecContext) {
 		writeSource(ctx, 10, 11)
