@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -42,16 +41,14 @@ var _ = Describe("Check: the Arcs of an empty time channel", func() {
 		) {
 			cs[1].DataType = telem.TimestampT
 		})
-		key := MustSucceed(first.Channel.Allocate(
-			ctx, []distchannel.Channel{{Name: "abort_time"}},
-		))[0]
+		key := hostKeyV062(first, 1)
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](first.DB).Set(
 			ctx,
 			&channelv1.Channel{
 				Name:        "abort_time",
-				Leaseholder: key.Leaseholder,
-				LocalKey:    key.LocalKey,
-				LocalIndex:  key.LocalKey,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  key.LocalKey(),
 				DataType:    telem.TimestampT,
 				IsIndex:     true,
 			},
@@ -59,12 +56,9 @@ var _ = Describe("Check: the Arcs of an empty time channel", func() {
 		arcKey := storeArcV062(ctx, first, raw)
 		Expect(first.Storage.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		index := channel.Channel{
-			Name:        "abort_time",
-			Leaseholder: key.Leaseholder,
-			LocalKey:    key.LocalKey,
-			LocalIndex:  key.LocalKey,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
+			Name:     "abort_time",
+			RawKey:   key,
+			DataType: telem.TimestampT,
 		}
 		// v0.62 makes the directory of a stored channel at its create.
 		Expect(oldlayout.Write(

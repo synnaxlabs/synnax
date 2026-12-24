@@ -43,14 +43,14 @@ const HISTORY_CHANGE_KEY = NODE << 20;
 const INDEX_KEY = HISTORY_CHANGE_KEY + 1;
 
 export interface SyntheticCoreProps {
-  /** The rate of the index channel. */
+  /** The rate of the time channel. */
   rate: CrudeRate;
   /** The time of the first sample. */
   start: TimeStamp;
   /** The time on the Core's clock. Every sample before it is written. */
   now: TimeStamp;
   /**
-   * The number of float32 channels sampled on the index.
+   * The number of float32 channels sampled on the time channel.
    * @default 1
    */
   channels?: number;
@@ -58,7 +58,7 @@ export interface SyntheticCoreProps {
   derived?: boolean;
   /** How long the Core takes to ack a stream update after it applies the keys. */
   ackDelay?: TimeSpan;
-  /** Streams the data samples in a frame after the frame of their index samples. */
+  /** Streams the data samples in a frame after the frame of their times. */
   dataFramedApart?: boolean;
   /** Streams data series with no time range. */
   dataUntimed?: boolean;
@@ -75,8 +75,8 @@ export interface SyntheticCoreProps {
   /** When the writer stops, as when a test ends. No sample at or after it exists. */
   end?: TimeStamp;
   /**
-   * Gives the data channels no index channel. Their samples stream and read on the
-   * clock of the index's stamps, and the index is no channel a client can retrieve.
+   * Hides the time channel from a client that retrieves channels. The data channels
+   * keep its clock.
    */
   clockOnly?: boolean;
 }
@@ -96,7 +96,7 @@ interface Pause {
 }
 
 /**
- * A Core in memory that serves one index channel and float32 channels sampled on it at
+ * A Core in memory that serves one time channel and float32 channels sampled on it at
  * a fixed rate. Reads follow the Core's group sizes, group anchors, alignments, and
  * time ranges, but reduced points of a data channel are not reductions of its raw
  * samples. A read costs time in proportion to the points it returns, so years of
@@ -106,11 +106,11 @@ export class SyntheticCore {
   readonly index: channel.Channel;
   readonly data: channel.Channel[];
   /**
-   * A calculated channel of data_0, when derived channels were asked for. It has no
-   * index: the Core stamps its series with the clock of data_0.
+   * A calculated channel of data_0, when derived channels were asked for. The Core
+   * stamps its series with the clock of data_0.
    */
   readonly calculated?: channel.Channel;
-  /** A virtual channel with no index, when derived channels were asked for. */
+  /** A virtual channel with no clock, when derived channels were asked for. */
   readonly virtual?: channel.Channel;
   /** The channel history changes stream on. */
   readonly historyChange: channel.Channel;
@@ -194,7 +194,6 @@ export class SyntheticCore {
       key: INDEX_KEY,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
       leaseholder: NODE,
     });
     this.data = Array.from(
@@ -204,7 +203,6 @@ export class SyntheticCore {
           key: INDEX_KEY + 1 + i,
           name: `data_${i}`,
           dataType: DataType.FLOAT32,
-          index: clockOnly ? 0 : INDEX_KEY,
           leaseholder: NODE,
         }),
     );
@@ -368,7 +366,7 @@ export class SyntheticCore {
 
     if (this.virtual != null) {
       const { key } = this.virtual;
-      // The Core streams each frame of a free channel with no index at alignment 0.
+      // The Core streams each frame of a free channel at alignment 0.
       this.raw(key, from, to).forEach((s) =>
         index.push(key, new Series({ ...seriesProps(s), alignment: 0n })),
       );
@@ -588,8 +586,9 @@ export class SyntheticCore {
     return this.all().filter((c) => !this.clockOnly || c !== this.index);
   }
 
-  private isIndex(key: channel.Key): boolean {
-    return key === this.index.key;
+  private dataTypeOf(key: channel.Key): DataType {
+    if (key === this.index.key) return DataType.TIMESTAMP;
+    return this.dataTypes.get(key) ?? DataType.FLOAT32;
   }
 
   private value(key: channel.Key, i: number): number {
@@ -692,7 +691,7 @@ export class SyntheticCore {
       const next = this.restarts.find((r) => r > lo);
       const hi = next == null ? to : Math.min(next, to);
       const first = domain === 0 ? 0 : this.restarts[domain - 1];
-      // A calculation and its index take the alignments of the primary input, data_0.
+      // A calculation takes the alignments of the primary input, data_0.
       const alignment = DOMAIN * BigInt(domain + 1) + BigInt(lo - first);
       const timeRange =
         view == null
@@ -729,9 +728,7 @@ export class SyntheticCore {
       | BigInt64Array<ArrayBuffer>
       | Float32Array<ArrayBuffer>
       | Float64Array<ArrayBuffer>;
-    const dataType = this.isIndex(key)
-      ? DataType.TIMESTAMP
-      : (this.dataTypes.get(key) ?? DataType.FLOAT32);
+    const dataType = this.dataTypeOf(key);
     if (dataType.equals(DataType.TIMESTAMP)) {
       const times = new BigInt64Array(n);
       for (let i = 0; i < n; i++) times[i] = this.time(from + i);
@@ -752,14 +749,11 @@ export class SyntheticCore {
     });
   }
 
-  // Returns the clock that the Core stamps the series of key with: its index, or the
-  // index of data_0 for the calculated channel.
+  // Returns the clock that the Core stamps the series of key with, or 0 for a channel
+  // whose samples have no stored time.
   private clockOf(key: channel.Key): number {
-    const ch = this.all().find((c) => c.key === key);
-    if (ch == null) return 0;
-    if (ch === this.calculated || (this.clockOnly && this.data.includes(ch)))
-      return this.index.key;
-    return ch.isIndex ? ch.key : ch.index;
+    const timed = [this.index, ...this.data, this.calculated];
+    return timed.some((c) => c?.key === key) ? this.index.key : 0;
   }
 
   // reduced returns the samples in [first, last) in groups of size samples anchored at
@@ -778,8 +772,7 @@ export class SyntheticCore {
     const perGroup = minMax ? 2 : 1;
     const head = Math.floor(first / size);
     const groups = Math.floor((last - 1) / size) - head + 1;
-    const isTime =
-      this.isIndex(key) || this.dataTypes.get(key)?.equals(DataType.TIMESTAMP) === true;
+    const isTime = this.dataTypeOf(key).equals(DataType.TIMESTAMP);
     const times = isTime ? new BigInt64Array(groups * perGroup) : null;
     const values = isTime ? null : new Float32Array(groups * perGroup);
     for (let g = 0; g < groups; g++) {

@@ -133,12 +133,10 @@ class TestWriteTime:
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
         assert _times(client, data) == [int(t) for t in stamps]
 
-    def test_channel_with_no_index(self, client: sy.Synnax) -> None:
-        """Should store and read back the time of a data channel that has no index
-        channel."""
+    def test_stored_channel(self, client: sy.Synnax) -> None:
+        """Should store and read back the time of a data channel."""
         data = client.channels.create(name=random_name(), data_type=sy.DataType.FLOAT64)
         assert not data.virtual
-        assert data.index == 0
         stamps = seconds_linspace(1, count=3)
         with client.open_writer(stamps[0], data.key) as w:
             w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})

@@ -365,15 +365,13 @@ var _ = Describe("Cutover", func() {
 			index = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 				return e.channels.NewWriter(tx).Create(ctx, &index)
 			})).To(Succeed())
 			temp = channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			valve = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -385,6 +383,7 @@ var _ = Describe("Cutover", func() {
 				if err := w.Create(ctx, &temp); err != nil {
 					return err
 				}
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), temp.Key())
 				return w.Create(ctx, &valve)
 			})).To(Succeed())
 		})
@@ -804,19 +803,18 @@ var _ = Describe("Cutover", func() {
 					idx := channel.Channel{
 						Name:     channeltestutil.UniqueChannelName(),
 						DataType: telem.TimestampT,
-						IsIndex:  true,
 					}
 					if err := w.Create(ctx, &idx); err != nil {
 						return err
 					}
 					data := channel.Channel{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float64T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
 					}
 					if err := w.Create(ctx, &data); err != nil {
 						return err
 					}
+					channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), data.Key())
 					keys[name] = idx.Key()
 					keys[strings.ToLower(name)] = data.Key()
 				}

@@ -59,7 +59,7 @@ func (n Node) CreateChannels(
 	if err != nil {
 		return nil, err
 	}
-	n.records.add(n.Storage.TS, allocated)
+	n.records.add(allocated)
 	return allocated, nil
 }
 
@@ -106,6 +106,9 @@ func openNode(
 			},
 		})
 		n.Storage, n.ownedStorage = owned.Layer, owned
+		// A new store records no index channel. The channel service of a whole Core
+		// tells storage so, and a write of a stored channel fails until then.
+		n.Storage.TS.SetRecordedClocks(nil)
 	}
 	addr := address.Address("localhost:0")
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}

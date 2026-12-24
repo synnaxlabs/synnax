@@ -67,11 +67,11 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Takeover because the first writer cannot give
-	// its keys: when it failed, closed, or is bounded, or when the commit or the sync
-	// of the move breaks it. Takeover moved no key of the clock that failed. Once that
-	// writer closes, a write of the next writer claims its keys.
-	ErrHandoffRefused = errors.New("refused to hand off the writer")
+	// ErrTakeoverRefused marks an error of Takeover because the first writer cannot
+	// give its keys: when it failed, closed, or is bounded, or when the commit or the
+	// sync of the move breaks it. Takeover moved no key of the clock that failed. Once
+	// that writer closes, a write of the next writer claims its keys.
+	ErrTakeoverRefused = errors.New("refused the takeover of the writer")
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")

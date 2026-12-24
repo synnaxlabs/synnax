@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -99,25 +100,25 @@ func (s *sourceStore) createChannels(
 		s.times[g] = channel.Channel{
 			Name:     fmt.Sprintf("time_%d", g),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		if err := w.Create(ctx, &s.times[g]); err != nil {
 			return err
 		}
 	}
 	for g := range s.datas {
-		index := s.times[g].LocalKey
+		index := s.times[g].Key()
 		if moved && g == 0 {
-			index = s.times[1].LocalKey
+			index = s.times[1].Key()
 		}
 		s.datas[g] = channel.Channel{
-			Name:       fmt.Sprintf("data_%d", g),
-			DataType:   telem.Float32T,
-			LocalIndex: index,
+			Name:     fmt.Sprintf("data_%d", g),
+			DataType: telem.Float32T,
 		}
 		if err := w.Create(ctx, &s.datas[g]); err != nil {
 			return err
 		}
+		channeltestutil.StageIndexFacts(ctx, tx, s.times[g].Key())
+		channeltestutil.StageIndexFacts(ctx, tx, index, s.datas[g].Key())
 	}
 	return nil
 }
@@ -304,7 +305,6 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 		l, n := s.open(ctx)
 		stays := at(ctx, l, n, s.times[0].Name)
 		Expect(stays.Key()).To(Equal(s.times[0].Key()))
-		Expect(stays.IsIndex).To(BeFalse())
 		Expect(readTimes(ctx, l, stays.Key())).To(Equal(stamps[0]))
 		kept := at(ctx, l, n, s.times[1].Name).Key()
 		Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
@@ -322,7 +322,8 @@ func oldDirectory(
 	stamps []telem.TimeStamp,
 ) oldlayout.Key {
 	data := telem.NewSeries(stamps).Data
-	if !ch.IsIndex {
+	isIndex := ch.Key() == index
+	if !isIndex {
 		data = telem.NewSeries(lo.Times(len(stamps), func(i int) float32 {
 			return float32(i)
 		})).Data
@@ -334,7 +335,7 @@ func oldDirectory(
 			DataType: ch.DataType,
 			Key:      uint32(ch.Key()),
 			Index:    uint32(index),
-			IsIndex:  ch.IsIndex,
+			IsIndex:  isIndex,
 			Version:  3,
 		},
 		Pointers: lo.Map(stamps, func(s telem.TimeStamp, i int) oldlayout.Pointer {

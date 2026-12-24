@@ -22,10 +22,10 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -54,7 +54,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 			kv:   vfs.NewCrashableMem(),
 			times: []channel.Channel{
 				index,
-				{Name: "marks", DataType: telem.TimestampT, IsIndex: true},
+				{Name: "marks", DataType: telem.TimestampT},
 			},
 		}
 		first := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -66,6 +66,9 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 		Expect(first.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := old.Channel.NewWriter(tx).CreateMany(ctx, &s.times); err != nil {
 				return err
+			}
+			for _, ch := range s.times {
+				channeltestutil.StageIndexFacts(ctx, tx, ch.Key())
 			}
 			if !logged {
 				return nil
@@ -113,9 +116,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 		)
 	}
 
-	stored := channel.Channel{
-		Name: "lonely_time", DataType: telem.TimestampT, IsIndex: true,
-	}
+	stored := channel.Channel{Name: "lonely_time", DataType: telem.TimestampT}
 
 	It("Should delete a stored one with its directory", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, stored, false, nil, nil)
@@ -127,11 +128,10 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 	})
 	It("Should delete a free virtual one", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, channel.Channel{
-			Name:        "free_time",
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     "free_time",
+			RawKey:   channel.FreeKey,
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}, false, nil, nil)
 		Expect(retrieve(ctx, l, n, key)).To(MatchError(query.ErrNotFound))
 	})

@@ -57,7 +57,6 @@ var _ = Describe("Recorded clocks", func() {
 		ix := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		d := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
@@ -68,7 +67,6 @@ var _ = Describe("Recorded clocks", func() {
 			if err := w.Create(ctx, &ix); err != nil {
 				return err
 			}
-			d.LocalIndex = ix.LocalKey
 			return w.Create(ctx, &d)
 		})).To(Succeed())
 		return ix.Key(), d.Key()

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -162,6 +163,48 @@ func (h *restrictingHolder) DecodeOrc(r *orc.Reader) error {
 	return err
 }
 
+// openRestricting opens a table whose records refuse the delete of the channel that
+// they hold.
+func openRestricting(
+	ctx context.Context,
+	db *gorp.DB,
+) (*gorp.Table[string, *restrictingHolder], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[string, *restrictingHolder]{
+		DB:   db,
+		Name: "restricting_holder",
+		References: []gorp.Reference[string, *restrictingHolder]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[
+				string,
+				*restrictingHolder,
+				channel.Key,
+			]{
+				Name:     "channel",
+				Table:    "channel",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Use,
+				Targets: func(h *restrictingHolder) []channel.Key {
+					return []channel.Key{h.Channel}
+				},
+			}),
+		},
+	})
+}
+
+// restrict stores a record in db that refuses the delete of the channel with key, and
+// returns the error of that delete.
+func restrict(ctx context.Context, db *gorp.DB, key channel.Key) gorp.RestrictError {
+	GinkgoHelper()
+	holders := MustOpen(openRestricting(ctx, db))
+	Expect(holders.NewCreate().
+		Entry(&restrictingHolder{Key: "h", Channel: key}).
+		Exec(ctx, db)).To(Succeed())
+	return gorp.RestrictError{
+		Target:    gorp.NewTarget("channel", key),
+		Holder:    gorp.NewTarget("restricting_holder", "h"),
+		Reference: "channel",
+	}
+}
+
 var _ = Describe("RetireIndexes", func() {
 	var (
 		node   testutil.Node
@@ -229,24 +272,25 @@ var _ = Describe("RetireIndexes", func() {
 				Name:     "clock",
 				Group:    &folder,
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
-			empty = channel.Channel{
-				Name: "empty_time", DataType: telem.TimestampT, IsIndex: true,
-			}
+			empty = channel.Channel{Name: "empty_time", DataType: telem.TimestampT}
 			if err := errors.Join(
 				w.Create(ctx, &index),
 				w.Create(ctx, &empty),
 			); err != nil {
 				return err
 			}
-			data = channel.Channel{
-				Name: "ai_0", DataType: telem.Float64T, LocalIndex: index.LocalKey,
+			data = channel.Channel{Name: "ai_0", DataType: telem.Float64T}
+			bare = channel.Channel{Name: "ai_1", DataType: telem.Float64T}
+			if err := errors.Join(
+				w.Create(ctx, &data),
+				w.Create(ctx, &bare),
+			); err != nil {
+				return err
 			}
-			bare = channel.Channel{
-				Name: "ai_1", DataType: telem.Float64T, LocalIndex: empty.LocalKey,
-			}
-			return errors.Join(w.Create(ctx, &data), w.Create(ctx, &bare))
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			channeltestutil.StageIndexFacts(ctx, tx, empty.Key(), bare.Key())
+			return nil
 		})).To(Succeed())
 		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -273,7 +317,8 @@ var _ = Describe("RetireIndexes", func() {
 		Expect(svc.NewRetrieve().Entries(&left).Exec(ctx, node.DB)).To(Succeed())
 		Expect(channel.KeysFromChannels(left)).
 			To(ConsistOf(data.Key(), bare.Key()))
-		Expect(left).To(HaveEach(HaveField("LocalIndex", BeZero())))
+		Expect(channel.IndexFacts(ctx, node.DB)).
+			To(HaveEach(HaveField("Index", BeZero())))
 		Expect(retired(ctx)).To(Equal(map[channel.Key]channel.RetiredClock{
 			index.Key(): {
 				Key:   index.Key(),
@@ -398,11 +443,12 @@ var _ = Describe("RetireIndexes", func() {
 					for j, name := range []string{first, second} {
 						ch := channel.Channel{
 							Name: fmt.Sprintf("clock_%d", j), Group: in,
-							DataType: telem.TimestampT, IsIndex: true,
+							DataType: telem.TimestampT,
 						}
 						if err := w.Create(ctx, &ch); err != nil {
 							return err
 						}
+						channeltestutil.StageIndexFacts(ctx, tx, ch.Key())
 						// A v0.62 store can hold a name that a create now refuses.
 						ch.Name = name
 						if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
@@ -489,45 +535,17 @@ var _ = Describe("RetireIndexes", func() {
 		})).To(MatchError(failed))
 		Expect(retired(ctx)).To(BeEmpty())
 		Expect(svc.CountLimited()).To(Equal(before))
-		var kept channel.Channel
-		Expect(svc.NewRetrieve().Where(channel.MatchKeys(data.Key())).Entry(&kept).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(kept.LocalIndex).To(Equal(index.LocalKey))
+		facts := MustSucceed(
+			channel.IndexFactsOf(ctx, node.DB, channel.Keys{data.Key()}),
+		)
+		Expect(facts[data.Key()].Index).To(Equal(index.Key()))
 	})
 
 	It("Should fail when a record that refuses the delete still holds an index", func(
 		ctx SpecContext,
 	) {
-		holders := MustOpen(gorp.OpenTable(
-			ctx,
-			gorp.TableConfig[string, *restrictingHolder]{
-				DB:   node.DB,
-				Name: "restricting_holder",
-				References: []gorp.Reference[string, *restrictingHolder]{
-					gorp.NewKeyReference(gorp.KeyReferenceConfig[
-						string,
-						*restrictingHolder,
-						channel.Key,
-					]{
-						Name:     "channel",
-						Table:    "channel",
-						OnDelete: gorp.Restrict,
-						Kind:     gorp.Use,
-						Targets: func(h *restrictingHolder) []channel.Key {
-							return []channel.Key{h.Channel}
-						},
-					}),
-				},
-			},
-		))
-		Expect(holders.NewCreate().
-			Entry(&restrictingHolder{Key: "h", Channel: index.Key()}).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(retire(ctx, index.Key())).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("channel", index.Key()),
-			Holder:    gorp.NewTarget("restricting_holder", "h"),
-			Reference: "channel",
-		}))
+		restricted := restrict(ctx, node.DB, index.Key())
+		Expect(retire(ctx, index.Key())).To(MatchError(restricted))
 		Expect(retired(ctx)).To(BeEmpty())
 	})
 
@@ -651,7 +669,6 @@ var _ = Describe("RetireIndexes", func() {
 					HaveField("Group", HaveValue(Equal(folder))),
 					HaveField("DataType", telem.TimestampT),
 					HaveField("Virtual", BeFalse()),
-					HaveField("IsIndex", BeFalse()),
 				))
 				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
 				samples, _ := read(ctx)
@@ -784,7 +801,11 @@ var _ = Describe("RetireIndexes", func() {
 					HaveField(
 						"Message", "Failed to copy the times of old time channels",
 					),
-					HaveField("Description", ContainSubstring("clock`: ")),
+					HaveField("Description", SatisfyAll(
+						ContainSubstring("takes no writes and no deletes until"),
+						ContainSubstring("`daq.clock`: "),
+						HaveSuffix(". Start the Core again to copy them."),
+					)),
 				))
 				Expect(inTx(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, data.Key(), false)

@@ -63,11 +63,14 @@ func Purge(
 	if err = checkClocks(stored, removed); err != nil {
 		return nil, err
 	}
-	// A purge runs with no channel service, so it gives storage the recorded clocks
-	// that the delete must not end.
-	if err = setRecordedClocks(ctx, db, ts); err != nil {
+	// The delete must not end a clock that has a channel record. Only the keys are
+	// read, since a store that no Core of this version opened holds records of an older
+	// shape.
+	recorded, err := recordedKeys(ctx, db, storedKeys(stored))
+	if err != nil {
 		return nil, err
 	}
+	ts.SetRecordedClocks(Keys(lo.Keys(recorded)).Uint32())
 	if err = deleteKeys(ctx, db, ts, removed); err != nil {
 		return nil, err
 	}
@@ -193,19 +196,15 @@ func unaccounted(
 	db *gorp.DB,
 	stored []cesium.StoredKey,
 ) ([]cesium.StoredKey, error) {
-	keys := storedKeys(stored)
-	var records []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys(), &records).
-		Exec(ctx, db); err != nil {
-		return nil, err
-	}
-	accounted, err := pendingKeys(ctx, db)
+	accounted, err := recordedKeys(ctx, db, storedKeys(stored))
 	if err != nil {
 		return nil, err
 	}
-	accounted.Add(KeysFromChannels(records)...)
+	pending, err := pendingKeys(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	accounted.Add(slices.Collect(maps.Keys(pending))...)
 	retired, err := RetiredClocks(ctx, db)
 	if err != nil {
 		return nil, err

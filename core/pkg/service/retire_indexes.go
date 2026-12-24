@@ -77,6 +77,7 @@ var programTables = set.New(
 //     since storage deletes them with the last channel that it timed.
 //
 // It runs after calculation.Service.ClockMigration, which moves records onto indexes.
+// It is the last reader of the index facts (channel.IndexFacts), so it deletes them.
 func (r indexRetirement) migration() gorp.Migration {
 	return migrate.New(
 		"v63_retire_indexes",
@@ -85,10 +86,11 @@ func (r indexRetirement) migration() gorp.Migration {
 			if err != nil {
 				return err
 			}
+			end := r.channels.NewWriter(tx).DeleteIndexFacts
 			if !lo.SomeBy(lo.Values(facts), func(f channel.IndexFact) bool {
 				return f.IsIndex
 			}) {
-				return nil
+				return end(ctx)
 			}
 			stored, err := r.storage.Keys()
 			if err != nil {
@@ -107,7 +109,12 @@ func (r indexRetirement) migration() gorp.Migration {
 				owed:            make(map[channel.Key]channel.Key),
 				retired:         make(map[channel.Key]retired.Channel),
 			}
-			return p.exec(ctx, channel.RetiringIndexes(facts, stored), stored)
+			if err = p.exec(
+				ctx, channel.RetiringIndexes(facts, stored), stored,
+			); err != nil {
+				return err
+			}
+			return end(ctx)
 		},
 	)
 }
@@ -207,7 +214,6 @@ func (p *retirePass) exec(
 func (p *retirePass) reads(e gorp.DeleteEffect) bool {
 	d, ok := channel.DirectionOfTag(e.Tag)
 	return ok && d == channel.DirectionRead &&
-		e.Holder.Table != string(resource.TypeChannel) &&
 		!programTables.Contains(e.Holder.Table) &&
 		referenceOf(e) != p.stream
 }

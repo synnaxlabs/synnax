@@ -162,17 +162,15 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 			Expect(u.Commit()).To(Succeed())
 		}
 		storeV062(ctx, c.Node, []string{"trig"}, func([]channelv1.Channel) {})
-		keys := MustSucceed(c.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"},
-		}))
+		clockKey, dataKey := hostKeyV062(c.Node, 1), hostKeyV062(c.Node, 2)
 		daqTime = channelv1.Channel{
-			Name: "daq_time", Leaseholder: keys[0].Leaseholder,
-			LocalKey: keys[0].LocalKey, LocalIndex: keys[0].LocalKey,
+			Name: "daq_time", Leaseholder: clockKey.Lease(),
+			LocalKey: clockKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
 			DataType: telem.TimestampT, IsIndex: true,
 		}
 		ai0 = channelv1.Channel{
-			Name: "ai_0", Leaseholder: keys[1].Leaseholder,
-			LocalKey: keys[1].LocalKey, LocalIndex: keys[0].LocalKey,
+			Name: "ai_0", Leaseholder: dataKey.Lease(),
+			LocalKey: dataKey.LocalKey(), LocalIndex: clockKey.LocalKey(),
 			DataType: telem.Float32T,
 		}
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](c.DB).

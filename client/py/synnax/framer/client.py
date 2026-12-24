@@ -171,12 +171,10 @@ class Client:
         :param auto_index_persist_interval: interval at which commits to the index will
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
-        :param time_groups: The channels that share their times. Each item is one group,
-        and each data channel with no index channel is in exactly one group. A write
-        holds all or none of the channels of a group. A channel with an index channel
-        that is in no group takes the times of its index channel. Without it, the
-        channels of one index channel are a group, and the channels with no index
-        channel share one time, and a write can hold some of them.
+        :param time_groups: The channels that share their times, as a list of groups.
+        Each data channel is in one group, and a write holds all or none of the channels
+        of a group. Without `time_groups`, all the channels of the writer share one
+        time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The

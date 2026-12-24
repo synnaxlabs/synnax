@@ -3044,20 +3044,28 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
         nodes.front() = on_node("read_a", JOINED);
         nodes.back().inputs.back() = channel_param(over);
         nodes.back().channels.write = {{over, "channel"}};
-        // The join of over waits for a late result only while its own read is pending.
-        std::promise<void> release, release_own;
+        // The read of B lands between two computes. The read of over_both lands after
+        // JOINED comes: once it lands, over_both passes each stamp that has no JOINED.
+        std::promise<void> release, release_over;
+        const auto landed = std::make_shared<std::promise<void>>();
         auto calculator = load_joined(
             {join_calculation(B), calculation(other, NEGATED, "neg"), over_both},
             std::make_shared<Heard>(),
-            [released = release.get_future().share(),
-             own_released = release_own.get_future().share()](
+            [landed,
+             released = release.get_future().share(),
+             over_released = release_over.get_future().share()](
                 const ::arc::runtime::state::ChannelDigest &ch,
                 x::telem::Timestamp,
                 x::telem::Timestamp,
                 size_t
             ) {
-                (ch.key == B ? released : own_released).wait();
-                if (ch.key != B) return std::pair{x::telem::Frame(), x::errors::NIL};
+                if (ch.key != B) {
+                    over_released.wait();
+                    return std::pair{x::telem::Frame(), x::errors::NIL};
+                }
+                released.wait();
+                // The thread gives the result to the join before it exits.
+                landed->set_value_at_thread_exit();
                 return std::pair{b_stored({7}, {1}), x::errors::NIL};
             },
             {{.key = over,
@@ -3111,20 +3119,25 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
         for (int i = 0; i < 10; i++)
             EXPECT_FALSE(live(i));
         release.set_value();
-        const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
-        auto late = false;
-        while (!late && Calculator::now() < end) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            late = compute(x::telem::Frame());
+        if (landed->get_future().wait_for(std::chrono::seconds(30)) !=
+            std::future_status::ready) {
+            ADD_FAILURE() << "the read of the stored samples of B did not land";
+            release_over.set_value();
+            return all;
         }
-        release_own.set_value();
-        EXPECT_TRUE(late);
+        // A sample of B, which no stamp of A reaches, gives JOINED its turn.
+        x::telem::Frame late(1);
+        add(late, B, B_CLOCK, {8}, {100}, 1);
+        EXPECT_TRUE(compute(std::move(late)));
         for (int i = 10; i < 40; i++)
             EXPECT_TRUE(live(i));
+        release_over.set_value();
         return all;
     };
     const auto want = outputs(false);
-    EXPECT_GE(want.size(), 30U);
+    // Each sample of both results but the first of JOINED makes an output.
+    ASSERT_EQ(want.size(), 79U);
+    EXPECT_EQ(want.front(), std::pair(-10.5, secs(10.5)));
     EXPECT_EQ(outputs(true), want);
 }
 

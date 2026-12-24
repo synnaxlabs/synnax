@@ -216,15 +216,14 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
 		})
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
-		}))
-		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+		names := []string{"daq_time", "ai_0", "ai_1"}
+		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Leaseholder,
-				LocalKey:    k.LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  1,
 				DataType:    telem.Float32T,
 			}
 		})
@@ -873,7 +872,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			channels := channelsOf(ctx, first)
 			Expect(channels).To(ContainElement(SatisfyAll(
 				HaveField("Name", "daq_time_2"),
-				HaveField("LocalKey", daqTime.LocalKey),
+				HaveField("RawKey", daqTime.Key()),
 			)))
 			Expect(first.Close(ctx)).To(Succeed())
 
@@ -903,19 +902,17 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			marks := storeNamedArcV062(ctx, n, "marks", arcv4.Source{
 				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(raw)}},
 			})
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "daq_time_extra"}, {Name: "ai_2"},
-			}))
+			clock, timed := hostKeyV062(n, 101), hostKeyV062(n, 102)
 			// The task writes daqTime.
 			daqTime = channelv1.Channel{
-				Name: "daq_time_extra", Leaseholder: keys[0].Leaseholder,
-				LocalKey: keys[0].LocalKey, LocalIndex: keys[0].LocalKey,
+				Name: "daq_time_extra", Leaseholder: clock.Lease(),
+				LocalKey: clock.LocalKey(), LocalIndex: clock.LocalKey(),
 				DataType: telem.TimestampT, IsIndex: true,
 			}
 			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
 				Set(ctx, &daqTime, &channelv1.Channel{
-					Name: "ai_2", Leaseholder: keys[1].Leaseholder,
-					LocalKey: keys[1].LocalKey, LocalIndex: keys[0].LocalKey,
+					Name: "ai_2", Leaseholder: timed.Lease(),
+					LocalKey: timed.LocalKey(), LocalIndex: clock.LocalKey(),
 					DataType: telem.Float32T,
 				})).To(Succeed())
 			storeKafkaRead(ctx)
@@ -928,7 +925,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(channelsOf(ctx, l)).To(ContainElement(SatisfyAll(
 				HaveField("Name", "daq_time_extra_3"),
-				HaveField("LocalKey", daqTime.LocalKey),
+				HaveField("RawKey", daqTime.Key()),
 			)))
 			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_extra_3 -> stamp_in"))
 			Expect(sourceOf(ctx, n, marks)).To(Equal(want))

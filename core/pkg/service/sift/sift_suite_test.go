@@ -341,18 +341,15 @@ func createData(ctx context.Context) channel.Channel {
 	return ch
 }
 
-// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
-func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
+// createIndex stores an index channel, as a v0.62 Core left it, that timed the channels
+// of timed.
+func createIndex(ctx context.Context, timed ...channel.Key) channel.Channel {
 	GinkgoHelper()
 	idx := createData(ctx)
 	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
-	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
-	for _, ch := range channels {
-		ch.LocalIndex = idx.LocalKey
-	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-			Set(ctx, append(channels, &idx)...)
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), timed...)
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, &idx)
 	})).To(Succeed())
 	return idx
 }

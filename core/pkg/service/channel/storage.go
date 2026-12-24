@@ -105,14 +105,8 @@ func unheld(
 	db *gorp.DB,
 	clocks []cesium.ChannelKey,
 ) ([]cesium.ChannelKey, error) {
-	if len(clocks) == 0 {
-		return nil, nil
-	}
-	var records []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(clocks)...)).
-		SkipMissingKeys(), &records).
-		Exec(ctx, db); err != nil {
+	recorded, err := recordedKeys(ctx, db, KeysFromUint32(clocks))
+	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
 	var retired []RetiredClock
@@ -122,15 +116,32 @@ func unheld(
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
-	held := set.New(KeysFromChannels(records)...)
 	for _, c := range retired {
 		if c.Extra != nil {
-			held.Add(c.Key)
+			recorded.Add(c.Key)
 		}
 	}
 	return lo.Reject(clocks, func(c cesium.ChannelKey, _ int) bool {
-		return held.Contains(Key(c))
+		return recorded.Contains(Key(c))
 	}), nil
+}
+
+// recordedKeys returns the keys of keys that have a channel record in db. It decodes no
+// record, so it also reads the table of a store that no Core of this version opened.
+func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], error) {
+	recorded := make(set.Set[Key], len(keys))
+	for _, k := range keys {
+		ok, err := gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.MatchKeys[Key, *Channel](k)).
+			Exists(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			recorded.Add(k)
+		}
+	}
+	return recorded, nil
 }
 
 // syncRecordedClocks calls setRecordedClocks for the table of s. recordedMu orders the

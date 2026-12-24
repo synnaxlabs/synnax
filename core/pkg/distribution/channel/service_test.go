@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -103,9 +102,9 @@ var _ = Describe("Service key cap", func() {
 	It("Should fail the allocation that passes the cap while another is flushing",
 		func(ctx SpecContext) {
 			cfg := validServiceConfig(ctx)
-			key := []byte(cfg.HostKey.String() + ".distribution.channel.leasedCounter")
+			key := []byte(cfg.HostKey.String() + ".distribution.channel.counter.clock")
 			var buf [8]byte
-			binary.LittleEndian.PutUint64(buf[:], uint64(math.MaxUint20-1))
+			binary.LittleEndian.PutUint64(buf[:], uint64(channel.FreeKey-2))
 			Expect(cfg.KV.Set(ctx, key, buf[:])).To(Succeed())
 			blocking := &blockingKV{
 				ReadWriter: cfg.KV,
@@ -116,7 +115,7 @@ var _ = Describe("Service key cap", func() {
 			svc := MustSucceed(channel.NewService(ctx, cfg))
 			allocate := func() error {
 				_, err := svc.Allocate(ctx, []channel.Channel{
-					{Name: "capped", DataType: telem.TimestampT, IsIndex: true},
+					{Name: "capped", DataType: telem.TimestampT},
 				})
 				return err
 			}
@@ -127,8 +126,6 @@ var _ = Describe("Service key cap", func() {
 			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
 			close(blocking.release)
 			Eventually(first).Should(Receive(BeNil()))
-			Eventually(second).Should(
-				Receive(MatchError(ContainSubstring("maximum number of channels"))),
-			)
+			Eventually(second).Should(Receive(MatchError(channel.ErrKeysUsedUp)))
 		})
 })

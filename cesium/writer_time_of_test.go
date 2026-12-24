@@ -1255,6 +1255,16 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	})
 
+	It("Should refuse a recorded channel in a group whose source it timed, once its "+
+		"own newer samples are data", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		w := openData(ctx, 20)
+		writeData(ctx, w, 20, 21)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(db.OpenWriter(ctx, timeOf(10, idx))).Error().
+			To(matchTimesAnother("groups.0.keys"))
+	})
+
 	It("Should not continue a recorded channel as the clock of a channel that it "+
 		"times", func(ctx SpecContext) {
 		writeSource(ctx, 10, 11)
@@ -1404,14 +1414,14 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0].Alignment).To(Equal(source.Alignment))
 	})
 
-	// refused matches the refusal of a handoff of a, with source src.
+	// refused matches the refusal of a takeover of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
 			MatchError(errors.ErrUnsupported),
 			MatchError(ContainSubstring(
-				"a handoff moves no key into or out of a group with a source",
+				"a takeover moves no key into or out of a group with a source",
 			)),
-			Not(MatchError(cesium.ErrHandoffRefused)),
+			Not(MatchError(cesium.ErrTakeoverRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),
 		)
