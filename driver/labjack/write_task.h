@@ -80,6 +80,13 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             }
             const auto cmd = ch->cfg.cmd_channel;
             const auto state = ch->cfg.state_channel;
+            if (state_to_cmd.contains(state)) {
+                parser.field_err(
+                    "channels." + std::to_string(i) + ".state_channel",
+                    "another channel in the task writes its state to it"
+                );
+                continue;
+            }
             if (!this->outputs.try_emplace(cmd, std::move(ch)).second) {
                 parser.field_err(
                     "channels." + std::to_string(i) + ".cmd_channel",

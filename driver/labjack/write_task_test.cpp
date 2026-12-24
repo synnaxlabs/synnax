@@ -254,6 +254,36 @@ TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
     })) << errs.dump();
 }
 
+/// @brief it should refuse two enabled outputs that share one state channel.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto output = [](const std::string &port, const int cmd) {
+        return x::json::json{
+            {"type", "analog"},
+            {"key", port},
+            {"port", port},
+            {"disabled", false},
+            {"cmd_channel", cmd},
+            {"state_channel", 1}
+        };
+    };
+    auto p = x::json::Parser(
+        x::json::json{
+            {"device", dev.key.to_string()},
+            {"state_rate", 10},
+            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
+        }
+    );
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
+        return e["path"] == "channels.1.state_channel";
+    })) << errs.dump();
+}
+
 /// @brief it should fail to parse a config whose device key is not a UUID.
 TEST(WriteTaskConfigTest, testRejectsDeviceKeyThatIsNotAUUID) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
