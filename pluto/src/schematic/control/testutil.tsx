@@ -38,6 +38,8 @@ export interface TestControl {
   returns: channel.Key[][];
   /** hold sets who has control of each channel. A channel not listed is free. */
   hold: (...held: Held[]) => Promise<void>;
+  /** setStatus sets the status of the writer of the schematic. */
+  setStatus: (status: control.Status) => Promise<void>;
 }
 
 /**
@@ -49,6 +51,8 @@ export const createControl = (): TestControl => {
   const returns: channel.Key[][] = [];
   let held: Held[] = [];
   let publish = (): void => {};
+  let status: control.Status | undefined;
+  let publishStatus = (): void => {};
 
   class Controller
     extends aether.Composite<
@@ -61,6 +65,11 @@ export const createControl = (): TestControl => {
   {
     override schema = control.controllerStateZ;
     override methods = control.controllerMethodsZ;
+
+    override afterUpdate(): void {
+      publishStatus = () => this.setState((prev) => ({ ...prev, status }));
+      if (status != null && this.state.status !== status) publishStatus();
+    }
 
     acquire(): void {}
     release(): void {}
@@ -105,6 +114,10 @@ export const createControl = (): TestControl => {
     hold: async (...next) => {
       held = next;
       await act(async () => publish());
+    },
+    setStatus: async (next) => {
+      status = next;
+      await act(async () => publishStatus());
     },
   };
 };

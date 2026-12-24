@@ -23,6 +23,7 @@ import {
   TestProvider,
 } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
+import type { control } from "@/telem/control/aether";
 import { render, type RenderResult } from "@/testutil";
 
 const VALVE = 1;
@@ -254,6 +255,27 @@ describe("schematic/control/Icon", () => {
   });
 
   describe("loss", () => {
+    it.each<control.Status>(["released", "failed"])(
+      "should not count a part as taken when its writer is %s",
+      async (status) => {
+        const { icon } = mount();
+        await control.setStatus("acquired");
+        await control.hold({ ...PURGE, key: SELF });
+        await control.hold(PURGE);
+        expect(icon()?.classList).toContain("pluto-control-icon--lost");
+        await control.setStatus(status);
+        expect(icon()?.classList).not.toContain("pluto-control-icon--lost");
+        expect(labelOf(icon())).toEqual(
+          "Purge sequence has control. Click to take control.",
+        );
+        await control.setStatus("acquired");
+        await control.hold({ ...PURGE, key: SELF });
+        await control.setStatus(status);
+        await control.hold(PURGE);
+        expect(icon()?.classList).not.toContain("pluto-control-icon--lost");
+      },
+    );
+
     it("should show a part that another took until a person reads it", async () => {
       vi.useFakeTimers();
       const { icon, getByTestId } = mount();

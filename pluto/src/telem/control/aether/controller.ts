@@ -327,7 +327,7 @@ export class Controller
     const held = top?.authority ?? control.ZERO_AUTHORITY;
     const authority = absolute
       ? control.ABSOLUTE_AUTHORITY
-      : Math.max(this.state.authority, Math.min(held + 1, MAX_TAKE_AUTHORITY));
+      : Math.min(Math.max(this.state.authority, held + 1), MAX_TAKE_AUTHORITY);
     // On equal authority the Core keeps the writer that opened first, which can be this
     // one, so the Core alone does not protect a holder with absolute control.
     if (authority <= held)

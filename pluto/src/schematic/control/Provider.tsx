@@ -91,9 +91,10 @@ export const Provider = ({
       virtual && concurrency === xControl.Concurrency.shared;
     store.setShared((channels ?? []).filter(isShared).map((ch) => ch.key));
   }, [store, channels]);
-  // A release from anywhere, such as the toolbar, is not a loss.
+  // Nobody took a part when this schematic released it, as from the toolbar, or when
+  // its writer ended.
   useEffect(() => {
-    if (status !== "released") return;
+    if (status !== "released" && status !== "failed") return;
     store.expectReturn();
     store.acknowledge();
   }, [store, status]);

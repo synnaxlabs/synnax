@@ -30,10 +30,18 @@ const PURGE: Omit<Held, "channel"> = { key: "purge", name: "Purge sequence" };
 interface PartProps {
   part: string;
   channel: number;
+  name?: string;
+  lost?: boolean;
 }
 
-const Part = ({ part, channel }: PartProps): ReactElement => {
-  Control.usePart(part, part.toUpperCase(), [channel]);
+const Part = ({
+  part,
+  channel,
+  name = part.toUpperCase(),
+  lost,
+}: PartProps): ReactElement => {
+  Control.usePart(part, name, [channel]);
+  Lens.useReport(part, { control: true, lost });
   return (
     <div data-testid={part} data-faded={Lens.useFaded(part)}>
       <Control.Icon
@@ -63,6 +71,7 @@ describe("schematic/control/Legend", () => {
   const mount = (
     props: Partial<Control.LegendProps> = {},
     disabled?: boolean,
+    third: Partial<PartProps> = {},
   ): Mounted => {
     const result = render(
       <Menu.Menu>
@@ -71,7 +80,7 @@ describe("schematic/control/Legend", () => {
             <Control.Focus />
             <Part part="xv1" channel={1} />
             <Part part="xv2" channel={2} />
-            <Part part="xv3" channel={3} />
+            <Part part="xv3" channel={3} {...third} />
           </Lens.Provider>
           <Control.Legend {...props} />
         </TestProvider>
@@ -155,6 +164,22 @@ describe("schematic/control/Legend", () => {
     expect(faded()).toEqual([false, true, true]);
     fireEvent.pointerLeave(lines()[1]);
     expect(faded()).toEqual([false, false, false]);
+  });
+
+  it("should not fade a part that lost its data", async () => {
+    const { lines, getByTestId } = mount({}, false, { lost: true });
+    await control.hold({ ...PURGE, channel: 1 });
+    fireEvent.pointerEnter(lines()[0]);
+    expect(getByTestId("xv2").dataset.faded).toEqual("true");
+    expect(getByTestId("xv3").dataset.faded).toEqual("false");
+  });
+
+  it("should name no symbol in the line of one with no name", async () => {
+    const { iconOf } = mount({}, false, { name: "" });
+    await control.hold({ ...PURGE, channel: 3 });
+    expect(iconOf(0).getAttribute("aria-label")).toEqual(
+      "Purge sequence has control. Click to take it.",
+    );
   });
 
   it("should mark the line of the icon under the pointer", async () => {

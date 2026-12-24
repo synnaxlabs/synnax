@@ -243,9 +243,10 @@
   button that takes and returns control. It is 20 px: a person or an automation (`<>`)
   in the color of the holder. Yours has no box, another's has a thin line box, and
   absolute control fills the box.
-- A click takes control of only that symbol, one step above the holder and at most 254.
-  A second click returns it. No dialog and no hover card opens. The word is "Return",
-  never "Give back".
+- A click takes control of only that symbol, one step above the holder, or at the
+  authority of the schematic when that is higher, and at most 254. A second click
+  returns it. No dialog and no hover card opens. The word is "Return", never "Give
+  back".
 - Nobody can take control from a holder with absolute control.
 - The one tooltip is the standard one, below the icon, in two sentences: who has
   control, then what a click does. "Purge sequence has control. Click to take control."
@@ -264,7 +265,8 @@
   click on a line's icon takes or returns all of its symbols. A click on its name opens
   the color picker.
 - The context menu of a symbol holds Take control, Take absolute control, and Return
-  control. The control button of the schematic takes and releases everything.
+  control. The control button of the schematic takes everything. While the schematic has
+  control of any symbol, the button shows that, and a click releases all of them.
 
 ## Readouts
 

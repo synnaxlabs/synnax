@@ -846,6 +846,13 @@ describe("control/aether/Controller", SUITE, () => {
       await expect.poll(() => authorityOn(a), POLL).toEqual(101);
     });
 
+    it("should leave absolute control to an absolute take", async () => {
+      const { controller, a, authorityOn } = await setupPair();
+      controller.setState((p) => ({ ...p, authority: 255 }));
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(() => authorityOn(a), POLL).toEqual(254);
+    });
+
     it("should take absolute control", async () => {
       const { controller, a, authorityOn } = await setupPair();
       await holdAt(a.key, 254);

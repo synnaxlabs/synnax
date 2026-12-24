@@ -82,8 +82,12 @@ first.
 2. To return control, click the icon again. The writer with the next highest authority
    gets control.
 
-The click takes control at one authority above the writer that has it. If that writer
-raises its authority later, it takes control back.
+The click takes control at one authority above the writer that has it, or at the
+schematic authority if that is higher, but never above 254. If that writer raises its
+authority later, it takes control back.
+
+While the schematic has control of any symbol, the tooltip of its control button is
+**Release control**. To take the rest of the symbols too, click the button twice.
 
 ### Take absolute control
 

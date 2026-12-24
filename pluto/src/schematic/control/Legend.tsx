@@ -41,7 +41,10 @@ interface EntryProps {
 /** @returns the sentence about the parts of a line, and what its icon does to them. */
 const describeEntry = ({ holder, items }: Group, idle: boolean): string => {
   const one = items.length === 1;
-  const sentence = `${describe(holder).slice(0, -1)} of ${one ? items[0].name : items.length}.`;
+  const parts = one ? items[0].name : `${items.length}`;
+  const state = describe(holder);
+  // A symbol can have no name.
+  const sentence = parts === "" ? state : `${state.slice(0, -1)} of ${parts}.`;
   if (idle) return sentence;
   const which = one ? "it" : `all ${items.length}`;
   if (holder.mine) return `${sentence} Click to return ${which}.`;

@@ -59,10 +59,14 @@ export class Store {
   readonly subscribe = (onChange: () => void): (() => void) =>
     this.observer.onChange(onChange);
 
-  /** @returns whether the part draws faded. The part under the pointer never does. */
+  /**
+   * @returns whether the part draws faded. The part under the pointer never does, nor
+   * does one that lost its data.
+   */
   isFaded(key: string): boolean {
+    if (this.hovered === key || this.facts.get(key)?.lost === true) return false;
     if (this.focus != null) return !this.focus.has(key);
-    return this.lens !== "all" && this.hovered !== key && !this.kept.has(key);
+    return this.lens !== "all" && !this.kept.has(key);
   }
 
   /** @returns the keys among keys that draw faded. */
@@ -101,7 +105,9 @@ export class Store {
   }
 
   report(key: string, facts: Facts): void {
+    const wasLost = this.facts.get(key)?.lost === true;
     this.facts.set(key, facts);
+    if (this.focus != null && wasLost !== (facts.lost === true)) this.observer.notify();
     if (KEEPS[this.lens](facts)) {
       this.wake(key);
       if (this.kept.has(key)) return;

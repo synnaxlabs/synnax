@@ -34,7 +34,10 @@
 .pluto-control-legend__name {
     height: 100%;
     padding: 0;
-    background: none;
+
+    --pluto-bg: transparent;
+    --pluto-hover-bg: transparent;
+    --pluto-active-bg: transparent;
 }
 
 .pluto-control-legend__count {
