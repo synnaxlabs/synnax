@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v3
+package v4
 
 // WithKey returns a copy of the view with its key set to key.
 func (v View) WithKey(key Key) View {

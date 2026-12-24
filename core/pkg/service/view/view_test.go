@@ -48,7 +48,10 @@ func channelView(name string) view.View {
 
 func statusView(name string) view.View {
 	return view.View{
-		Variant: view.StatusView{Base: view.Base{Key: uuid.New(), Name: name}},
+		Variant: view.StatusView{
+			Base: view.Base{Key: uuid.New(), Name: name},
+			Sort: view.StatusSortNewest,
+		},
 	}
 }
 
@@ -96,6 +99,7 @@ var _ = Describe("View", func() {
 								In: []status.Variant{"bogus"},
 							}},
 						}},
+						Sort: view.StatusSortNewest,
 					}}
 					Expect(w.Create(ctx, &s)).To(MatchError(ContainSubstring(
 						`where.or.0.variant.in.0: invalid variant "bogus"`,
@@ -189,11 +193,21 @@ var _ = Describe("View", func() {
 					w.Create(ctx, &s),
 				).To(MatchError(ContainSubstring("name: required")))
 			})
+			It("Should reject a status view with an invalid sort", func(
+				ctx SpecContext,
+			) {
+				s := view.View{Variant: view.StatusView{
+					Base: view.Base{Name: "Bogus"}, Sort: "random",
+				}}
+				Expect(w.Create(ctx, &s)).
+					To(MatchError(ContainSubstring("sort: invalid sort: random")))
+			})
 			It("Should refuse a view whose key exists", func(ctx SpecContext) {
 				stored := rangeView("Test View")
 				Expect(w.Create(ctx, &stored)).To(Succeed())
 				again := view.View{Variant: view.StatusView{
 					Base: view.Base{Key: stored.GorpKey(), Name: "Updated Name"},
+					Sort: view.StatusSortNewest,
 				}}
 				Expect(w.Create(ctx, &again)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -236,6 +250,7 @@ var _ = Describe("View", func() {
 						Where: &status.Where{Variant: &filter.Set[status.Variant]{
 							In: []status.Variant{status.VariantSuccess},
 						}},
+						Sort: view.StatusSortName,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
 					Expect(w.Rename(ctx, s.GorpKey(), "After")).To(Succeed())

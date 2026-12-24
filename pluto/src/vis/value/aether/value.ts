@@ -168,7 +168,7 @@ interface Layout extends render.BoxedLayout {
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
-  /** True when the sparkline has no samples to draw. */
+  /** Why the sparkline has no line. Undefined while it has one, or is absent. */
   missing?: Missing;
 }
 
