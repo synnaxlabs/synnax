@@ -1947,6 +1947,41 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				))
 			})
 
+			DescribeTable("Should take the clock at a stamped write in an unstored "+
+				"writer, and store nothing", func(
+				ctx SpecContext,
+				held bool,
+			) {
+				var skip func(cesium.ChannelKey) bool
+				bSeries := 1
+				if held {
+					skip, bSeries = skipB, 0
+				}
+				w := openData(ctx, true)
+				MustSucceed2(w.Write(
+					ctx,
+					frame(nil, []int64{1, 2}, []int64{5, 6}),
+					nil,
+				))
+				written, skipped := MustSucceed2(w.Write(
+					ctx,
+					frame([]telem.TimeStamp{20}, []int64{4}, []int64{8}),
+					skip,
+				))
+				Expect(skipped).To(Equal(held))
+				Expect(written.Get(idx).Series).To(HaveLen(1))
+				Expect(written.Get(a).Series).To(HaveLen(1))
+				Expect(written.Get(b).Series).To(HaveLen(bSeries))
+				Expect(MustSucceed2(w.Commit(ctx, nil))).
+					To(Equal(20*telem.SecondTS + 1))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(read(ctx, a)).To(BeEmpty())
+				Expect(read(ctx, b)).To(BeEmpty())
+			},
+				Entry("with no channel held", false),
+				Entry("with skip holding a channel of data", true),
+			)
+
 			It("Should return no error and a frame that holds the clock when the "+
 				"writer takes its clock", func(ctx SpecContext) {
 				w := openData(ctx, false)
