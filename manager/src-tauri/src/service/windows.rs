@@ -9,12 +9,14 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 
+use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, ERROR_SERVICE_DISABLED, HANDLE, HLOCAL, LocalFree,
+    CloseHandle, ERROR_CANCELLED, ERROR_PIPE_LISTENING, ERROR_SERVICE_DISABLED, HANDLE, HLOCAL,
+    LocalFree, STATUS_INFO_LENGTH_MISMATCH, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -23,7 +25,9 @@ use windows::Win32::Security::{
     GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
     TokenUser,
 };
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, PIPE_ACCESS_INBOUND,
+};
 use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE};
 use windows::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
@@ -34,6 +38,7 @@ use windows::Win32::System::Services::{
 use windows::Win32::System::Threading::{
     GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
 };
+use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use windows::Win32::UI::Shell::{
     FOLDERID_ProgramData, KF_FLAG_DEFAULT, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     SHGetKnownFolderPath, ShellExecuteExW, ShellExecuteW,
@@ -42,13 +47,17 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Refusal, read_answer};
+use super::{Content, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
 /// The name of each pipe for an answer, before its ID.
 const PIPE: &str = r"\\.\pipe\synnax-core-";
 const ANSWER_SIZE: u32 = 4096;
+/// How much of a file waits in a pipe for the command.
+const CONTENT_SIZE: u32 = 1 << 20;
+/// The time between two looks for a command that opens the pipe, in milliseconds.
+const OPEN_INTERVAL: u32 = 50;
 
 /// Returns the text at `text`, which Windows made for the caller, and frees it.
 ///
@@ -128,6 +137,58 @@ fn status(service: &Handle) -> windows::core::Result<SERVICE_STATUS_PROCESS> {
     }
 }
 
+/// Returns when the process started, as the Core writes it, or None when it is gone. It
+/// reads the list of all processes, because only an administrator can open the process of
+/// an updater.
+pub fn process_start(process: u32) -> windows::core::Result<Option<i64>> {
+    // Each entry has the alignment of a pointer.
+    let mut buffer = vec![0_u64; 1 << 16];
+    loop {
+        let mut size = size_of_val(buffer.as_slice()) as u32;
+        // SAFETY: The buffer has the size that goes with it.
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SystemProcessInformation,
+                buffer.as_mut_ptr().cast(),
+                size,
+                &raw mut size,
+            )
+        };
+        if status != STATUS_INFO_LENGTH_MISMATCH {
+            status.ok()?;
+            break;
+        }
+        buffer = vec![0; 2 * buffer.len()];
+    }
+    let mut at = 0;
+    loop {
+        // SAFETY: Windows wrote an entry at each offset that it gives.
+        let entry = unsafe {
+            &*buffer
+                .as_ptr()
+                .byte_add(at)
+                .cast::<SYSTEM_PROCESS_INFORMATION>()
+        };
+        if entry.UniqueProcessId.0 as usize == process as usize {
+            return Ok(Some(started(&entry.Reserved1)));
+        }
+        if entry.NextEntryOffset == 0 {
+            return Ok(None);
+        }
+        at += entry.NextEntryOffset as usize;
+    }
+}
+
+/// Returns when a process started, in nanoseconds since 1970, from the part of its entry
+/// that the documentation of Windows leaves out. The Core reads the same field.
+fn started(entry: &[u8; 48]) -> i64 {
+    /// 1970 as Windows counts it, in units of 100 ns since 1601.
+    const EPOCH: i64 = 116_444_736_000_000_000;
+    let mut created = [0; 8];
+    created.copy_from_slice(&entry[24..32]);
+    (i64::from_le_bytes(created) - EPOCH) * 100
+}
+
 /// Gives `read` the configuration of the service, which only an administrator can change.
 fn config<T>(
     service: &Handle,
@@ -172,23 +233,38 @@ fn program_of(command: &str) -> &str {
 }
 
 /// Makes the change. It blocks until the change is done, and asks for an administrator
-/// first when the change needs one.
-pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
+/// first when the change needs one. `file` is the file that the person chose last.
+pub fn change(change: Change, held: bool, file: Option<&Path>) -> Result<(), Refusal> {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
         return unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) }.map_err(refuse_start);
     }
-    elevate(&command(change))
+    elevate(&command(change), open_content(change, file)?)
 }
 
-/// Returns the `synnax service` command that makes the change as an administrator.
+/// Returns the `synnax` command that makes the change as an administrator.
 fn command(change: Change) -> String {
     match change {
-        Change::Start => "start".to_owned(),
-        Change::Stop => "stop --hold".to_owned(),
-        Change::Restart => "restart".to_owned(),
-        Change::SetPort { port } => format!("set port {port}"),
+        Change::Start => "service start".to_owned(),
+        Change::Stop => "service stop --hold".to_owned(),
+        Change::Restart => "service restart".to_owned(),
+        Change::SetPort { port } => format!("service set port {port}"),
+        Change::Update { version, when_idle } => {
+            format!("update {version}{}", when_idle_flag(when_idle))
+        }
+        // The pipe of the answer also carries the file.
+        Change::UpdateFile { when_idle } => {
+            format!("update --file -{}", when_idle_flag(when_idle))
+        }
+        Change::ResumeUpdate => "update resume".to_owned(),
+        Change::CancelUpdate => "update cancel".to_owned(),
+        // The window asked what the command would ask.
+        Change::GoBack => "update undo --yes".to_owned(),
     }
+}
+
+fn when_idle_flag(when_idle: bool) -> &'static str {
+    if when_idle { " --when-idle" } else { "" }
 }
 
 /// Says why Windows did not start the service.
@@ -203,14 +279,14 @@ fn refuse_start(e: windows::core::Error) -> Refusal {
     e.into()
 }
 
-/// Does a `synnax service` command as an administrator, which Windows asks for, and
-/// returns the answer that the command sends through a pipe.
-fn elevate(command: &str) -> Result<(), Refusal> {
+/// Does a `synnax` command as an administrator, which Windows asks for, and returns the
+/// answer that the command sends through a pipe. The same pipe gives it the content.
+fn elevate(command: &str, content: Option<Content>) -> Result<(), Refusal> {
     // The program of the Core has the name that its installer or its user gave it.
     let program = HSTRING::from(program(&open(NAME, SERVICE_QUERY_CONFIG)?)?);
     let id = format!("{:032x}", random()?);
-    let mut pipe = open_pipe(&id)?;
-    let arguments = HSTRING::from(format!("service {command} --answer {id}"));
+    let mut pipe = open_pipe(&id, content.is_some())?;
+    let arguments = HSTRING::from(format!("{command} --answer {id}"));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -230,6 +306,15 @@ fn elevate(command: &str) -> Result<(), Refusal> {
                 e.into()
             }
         })?;
+    }
+    // The command can refuse before it reads the file, and its answer says why.
+    if let Some(content) = content
+        && let Err(e) = send(&mut pipe, info.hProcess, content)
+    {
+        eprintln!("failed to send the file: {e}");
+    }
+    // SAFETY: Windows gave the handle to this function, which uses it no more.
+    unsafe {
         WaitForSingleObject(info.hProcess, INFINITE);
         CloseHandle(info.hProcess)?;
     }
@@ -241,13 +326,33 @@ fn elevate(command: &str) -> Result<(), Refusal> {
     read_answer(&answer)
 }
 
+/// Sends the content once the command opens the pipe, unless the command ends first.
+fn send(pipe: &mut File, command: HANDLE, content: Content) -> std::io::Result<()> {
+    let listening = ERROR_PIPE_LISTENING.0.cast_signed();
+    while let Err(e) = pipe.write_all(&content.size) {
+        if e.raw_os_error() != Some(listening) {
+            return Err(e);
+        }
+        // SAFETY: The caller closes the handle after this.
+        if unsafe { WaitForSingleObject(command, OPEN_INTERVAL) } != WAIT_TIMEOUT {
+            return Ok(());
+        }
+    }
+    content.send(pipe)
+}
+
 fn random() -> Result<u128, Refusal> {
     Ok(windows::core::GUID::new()?.to_u128())
 }
 
 /// Makes the pipe with the given ID. Only this user, SYSTEM, and administrators can open
-/// it, and only on this computer.
-fn open_pipe(id: &str) -> Result<File, Refusal> {
+/// it, and only on this computer. This tool can write to it only when it `sends` a file.
+fn open_pipe(id: &str, sends: bool) -> Result<File, Refusal> {
+    let (access_mode, size) = if sends {
+        (PIPE_ACCESS_DUPLEX, CONTENT_SIZE)
+    } else {
+        (PIPE_ACCESS_INBOUND, 0)
+    };
     let access = HSTRING::from(format!("D:P(A;;GA;;;{})(A;;GA;;;SY)(A;;GA;;;BA)", user()?));
     let name = HSTRING::from(format!("{PIPE}{id}"));
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -267,10 +372,10 @@ fn open_pipe(id: &str) -> Result<File, Refusal> {
         };
         let pipe = CreateNamedPipeW(
             &name,
-            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            access_mode | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
             1,
-            0,
+            size,
             ANSWER_SIZE,
             0,
             Some(&raw const attributes),
@@ -342,17 +447,14 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
-    use super::super::tests::contract;
+    use super::super::testutil::{changes, contract};
     use super::*;
 
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["windows"];
         assert_eq!(contract["pipe"], PIPE);
-        let port = Change::SetPort { port: 9091 };
-        let commands = [Change::Start, Change::Stop, Change::Restart, port].map(command);
+        let commands = changes().map(command);
         assert_eq!(contract["commands"], serde_json::json!(commands));
     }
 
@@ -400,7 +502,7 @@ mod tests {
     #[test]
     fn reads_an_answer_that_came_before() {
         let id = format!("{:032x}", random().unwrap());
-        let mut pipe = open_pipe(&id).unwrap();
+        let mut pipe = open_pipe(&id, false).unwrap();
         let name = format!("{PIPE}{id}");
         let mut command = std::fs::OpenOptions::new().write(true).open(&name).unwrap();
         command.write_all(b"no license\n").unwrap();
@@ -408,11 +510,86 @@ mod tests {
         let mut answer = String::new();
         pipe.read_to_string(&mut answer).unwrap();
         assert_eq!(answer, "no license\n");
+        // A command cannot read from a tool that sends nothing.
+        let id = format!("{:032x}", random().unwrap());
+        let _pipe = open_pipe(&id, false).unwrap();
+        assert!(File::open(format!("{PIPE}{id}")).is_err());
+    }
+
+    /// Returns the content of a new file.
+    fn content(data: &[u8]) -> Content {
+        let path = std::env::temp_dir().join(format!("synnax-{:032x}", random().unwrap()));
+        std::fs::write(&path, data).unwrap();
+        Content::open(&path).unwrap()
+    }
+
+    #[test]
+    fn sends_a_file_and_then_reads_the_answer() {
+        let id = format!("{:032x}", random().unwrap());
+        let mut pipe = open_pipe(&id, true).unwrap();
+        let data: Vec<u8> = (0..3 << 20).map(|i: u32| (i % 251) as u8).collect();
+        let want = data.clone();
+        let command = std::thread::spawn(move || {
+            // The command opens the pipe a while after its start.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let mut pipe = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(format!("{PIPE}{id}"))
+                .unwrap();
+            let mut size = [0; 8];
+            pipe.read_exact(&mut size).unwrap();
+            let mut read = vec![0; usize::try_from(u64::from_be_bytes(size)).unwrap()];
+            pipe.read_exact(&mut read).unwrap();
+            pipe.write_all(b"ok\n").unwrap();
+            read
+        });
+        // SAFETY: This process does not end while it tests.
+        let process = unsafe { GetCurrentProcess() };
+        send(&mut pipe, process, content(&data)).unwrap();
+        assert!(command.join().unwrap() == want);
+        let mut answer = String::new();
+        pipe.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "ok\n");
+    }
+
+    #[test]
+    fn does_not_wait_for_a_command_that_ended() {
+        use std::os::windows::io::AsRawHandle;
+
+        let mut pipe = open_pipe(&format!("{:032x}", random().unwrap()), true).unwrap();
+        let mut command = std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
+        command.wait().unwrap();
+        send(
+            &mut pipe,
+            HANDLE(command.as_raw_handle()),
+            content(b"a Core"),
+        )
+        .unwrap();
+        assert!(pipe.read_to_string(&mut String::new()).is_err());
+    }
+
+    #[test]
+    fn reads_when_a_process_started() {
+        let started = process_start(std::process::id()).unwrap().unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as i64;
+        let hour = 3_600_000_000_000;
+        assert!(started > now - hour && started <= now, "{started} {now}");
+        // The process with ID 4 is Windows itself.
+        assert!(process_start(4).unwrap().is_some());
+        // The ID of a process is a multiple of 4.
+        assert_eq!(process_start(99_999_999).unwrap(), None);
     }
 
     #[test]
     fn does_not_wait_for_an_answer_that_never_came() {
-        let mut pipe = open_pipe(&format!("{:032x}", random().unwrap())).unwrap();
+        let mut pipe = open_pipe(&format!("{:032x}", random().unwrap()), false).unwrap();
         assert!(pipe.read_to_string(&mut String::new()).is_err());
     }
 }
