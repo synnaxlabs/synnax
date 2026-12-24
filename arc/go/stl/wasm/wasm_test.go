@@ -121,7 +121,8 @@ func newHarnessOn(
 ) *testHarness {
 	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
-	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
+	parsed := MustSucceed(graph.Parse(g))
+	analyzed, diagnostics := graph.Analyze(ctx, parsed, NewGraphRoot(nil, chans...))
 	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 
