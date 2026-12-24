@@ -19,16 +19,19 @@ const ROOT = join(import.meta.dirname, "..");
 const LOGO = join(ROOT, "../lyra/static/logo/icon-black-transparent.svg");
 const [, MARK] = /\sd="([^"]+)"/.exec(readFileSync(LOGO, "utf8")) ?? [];
 const ERROR = "#f5242e";
-// The center of the badge, in the 24 by 24 units of a frame.
-const X = 19.2;
-const Y = 5.2;
+// A frame is 24 by 24 units, with a margin of 2. The mark has the same size and place in
+// each one, and the badge cuts its shape and a gap out of the top right corner.
+const PLACE = "translate(2 2.6) scale(0.1)";
+const GAP = 1.5;
+const X = 18.8;
+const TOP = 2;
 
 /** The dots, with the one that is faint in this frame. */
 const dots = (faint: number): string =>
-  [X - 4.7, X - 0.75, X + 3.2]
+  [14.4, 17.5, 20.6]
     .map(
       (x, i) =>
-        `<circle cx="${x}" cy="${Y}" r="1.6" opacity="${i === faint ? 0.25 : 1}"/>`,
+        `<circle cx="${x}" cy="${TOP + 1.4}" r="1.2" ${i === faint ? 'class="faint"' : ""}/>`,
     )
     .join("");
 
@@ -45,26 +48,25 @@ const FRAMES: Frame[] = [
   { badge: dots(1) },
   { badge: dots(2) },
   {
-    badge: `<rect x="${X - 3.6}" y="${Y - 3.6}" width="7.2" height="7.2" rx="1"/>`,
+    badge: `<rect x="${X - 3.2}" y="${TOP}" width="6.4" height="6.4" rx="0.9"/>`,
     mark: 0.6,
   },
   {
-    badge: `<rect x="${X - 1.3}" y="${Y - 5}" width="2.6" height="6" rx="0.8"/><rect x="${X - 1.3}" y="${Y + 2.4}" width="2.6" height="2.6" rx="0.8"/>`,
+    badge: `<rect x="${X - 1.25}" y="${TOP}" width="2.5" height="5.6" rx="0.8"/><rect x="${X - 1.25}" y="${TOP + 6.7}" width="2.5" height="2.5" rx="0.8"/>`,
     error: true,
   },
   {
-    badge: `<path d="M${X - 2.6},${Y - 2} a2.7,2.7 0 1 1 3.9,2.4 q-1.3,0.7 -1.3,1.9 M${X},${Y + 4.7} v0.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+    badge: `<path d="M${X - 2.2},${TOP + 2.9} a2.2,2.2 0 1 1 3.3,1.9 q-1.1,0.6 -1.1,1.6 M${X},${TOP + 8.2} v0.1" class="line"/>`,
     mark: 0.45,
   },
 ];
 
-const draw = ({ badge, mark = 1, error }: Frame, i: number, tinted: boolean): string =>
-  badge == null
-    ? `<g transform="translate(${24 * i})"><path d="${MARK}" transform="translate(1.3 1.9) scale(0.107)"/></g>`
-    : `<g transform="translate(${24 * i})">
-        <g mask="url(#cut)"><path d="${MARK}" opacity="${mark}" transform="translate(0.3 5.6) scale(0.096)"/></g>
-        <g ${tinted && error ? `color="${ERROR}" fill="${ERROR}"` : ""}>${badge}</g>
-      </g>`;
+const draw = ({ badge = "", mark = 1, error }: Frame, i: number, tinted: boolean) =>
+  `<g transform="translate(${24 * i})">
+    <mask id="cut-${i}"><rect width="24" height="24" fill="white"/><g class="cut">${badge}</g></mask>
+    <g mask="url(#cut-${i})"><path d="${MARK}" opacity="${mark}" transform="${PLACE}"/></g>
+    <g ${tinted && error ? `color="${ERROR}" fill="${ERROR}"` : ""}>${badge}</g>
+  </g>`;
 
 const SHEETS = [
   // macOS gives a template image the color of the menu bar.
@@ -81,9 +83,15 @@ for (const { name, size, color, tinted } of SHEETS) {
   const width = FRAMES.length * size;
   await page.setViewportSize({ width, height: size });
   await page.setContent(`
-    <style>body { margin: 0; color: ${color}; } svg { display: block; }</style>
+    <style>
+      body { margin: 0; color: ${color}; }
+      svg { display: block; }
+      .faint { opacity: 0.25; }
+      .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+      .cut * { fill: black; stroke: black; stroke-width: ${2 * GAP}; opacity: 1; }
+      .cut .line { fill: none; stroke-width: ${1.8 + 2 * GAP}; }
+    </style>
     <svg viewBox="0 0 ${24 * FRAMES.length} 24" width="${width}" height="${size}" fill="currentColor">
-      <mask id="cut"><rect width="24" height="24" fill="white"/><circle cx="${X}" cy="${Y}" r="5.9" fill="black"/></mask>
       ${FRAMES.map((frame, i) => draw(frame, i, tinted)).join("")}
     </svg>`);
   await page.screenshot({
