@@ -37,8 +37,9 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
     Warn warn = nullptr
 );
 
+/// @brief creates the streamer factory of the task with the given name.
 std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(
     const std::shared_ptr<task::Context> &ctx,
-    const x::control::Subject &subject
+    const std::string &name
 );
 }

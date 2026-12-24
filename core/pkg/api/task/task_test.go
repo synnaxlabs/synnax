@@ -828,10 +828,8 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)...)
 		ch := channel.Channel{
-			Name:        "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)

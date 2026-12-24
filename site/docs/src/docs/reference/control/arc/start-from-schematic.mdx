@@ -28,9 +28,9 @@ Before you start, you need:
 
 - **`start_cmd`** -> A virtual `uint8` channel. The button writes to it. Only the live
   value matters, so Synnax does not need to store it.
-- **`press_stage`** -> A `uint8` channel with an index. The sequence writes a number for
-  each stage to it. Because Synnax stores it, the schematic shows the last stage when
-  you open it.
+- **`press_stage`** -> A `uint8` data channel. The sequence writes a number for each
+  stage to it. Because Synnax stores it, the schematic shows the last stage when you
+  open it.
 
 <Divider.Divider x />
 

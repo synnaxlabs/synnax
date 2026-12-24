@@ -36,12 +36,13 @@ See each sub-command's help for details on how to use them.`,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
+			ins, closeLog, err := instrumentation.Configure()
 			if err != nil {
 				return err
 			}
+			defer func() { err = errors.Combine(err, closeLog()) }()
 			cfg := BuildCertFactoryConfig(ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
@@ -61,12 +62,13 @@ See each sub-command's help for details on how to use them.`,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, hosts []string) error {
+		RunE: func(cmd *cobra.Command, hosts []string) (err error) {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
+			ins, closeLog, err := instrumentation.Configure()
 			if err != nil {
 				return err
 			}
+			defer func() { err = errors.Combine(err, closeLog()) }()
 			cfg := BuildCertFactoryConfig(ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err

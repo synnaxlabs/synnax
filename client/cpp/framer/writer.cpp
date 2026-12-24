@@ -48,16 +48,21 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (!net_writer->send(req).ok()) net_writer->close_send();
     auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
-    if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
-    const auto groups = cfg.time_groups.size();
+    writer.opened_subject_key = res.subject_key();
+    const bool sourced = cfg.time_of != 0;
+    if (res_exc || (cfg.time_groups.empty() && !sourced))
+        return {std::move(writer), res_exc};
+    const auto groups = sourced ? 1 : cfg.time_groups.size();
     const auto clocks = static_cast<std::size_t>(res.clocks_size());
     if (clocks != groups) {
         auto err = writer.close(
             x::errors::Error(
                 x::errors::VALIDATION,
-                "the writer declares " + std::to_string(groups) +
-                    " time groups, but the Core sent " + std::to_string(clocks) +
-                    " clocks. A Core older than this client cannot take time groups"
+                "the writer declares " +
+                    (sourced ? "time_of" : std::to_string(groups) + " time groups") +
+                    ", but the Core sent " + std::to_string(clocks) +
+                    " clocks. A Core older than this client cannot take " +
+                    (sourced ? "time_of" : "time groups")
             )
         );
         return {std::move(writer), err};

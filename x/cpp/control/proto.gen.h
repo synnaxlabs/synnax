@@ -60,13 +60,38 @@ concurrency_from_pb(::x::control::pb::Concurrency pb) {
     }
 }
 
+inline std::pair<::x::control::pb::Reference, x::errors::Error>
+Reference::to_proto() const {
+    ::x::control::pb::Reference pb;
+    pb.set_type(this->type);
+    pb.set_key(this->key);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Reference, x::errors::Error>
+Reference::from_proto(const ::x::control::pb::Reference &pb) {
+    Reference cpp;
+    cpp.type = pb.type();
+    cpp.key = pb.key();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::x::control::pb::Subject, x::errors::Error>
 Subject::to_proto() const {
     ::x::control::pb::Subject pb;
     pb.set_key(this->key);
     pb.set_name(this->name);
     pb.set_group(this->group);
-    pb.set_person(this->person);
+    if (this->source.has_value()) {
+        auto [v, err] = this->source->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_source() = v;
+    }
+    if (this->owner.has_value()) {
+        auto [v, err] = this->owner->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_owner() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -76,7 +101,42 @@ Subject::from_proto(const ::x::control::pb::Subject &pb) {
     cpp.key = pb.key();
     cpp.name = pb.name();
     cpp.group = pb.group();
-    cpp.person = pb.person();
+    if (pb.has_source()) {
+        auto [v, err] = Reference::from_proto(pb.source());
+        if (err) return {{}, err};
+        cpp.source = v;
+    }
+    if (pb.has_owner()) {
+        auto [v, err] = Reference::from_proto(pb.owner());
+        if (err) return {{}, err};
+        cpp.owner = v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::x::control::pb::WriterSubject, x::errors::Error>
+WriterSubject::to_proto() const {
+    ::x::control::pb::WriterSubject pb;
+    pb.set_name(this->name);
+    pb.set_group(this->group);
+    if (this->source.has_value()) {
+        auto [v, err] = this->source->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_source() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<WriterSubject, x::errors::Error>
+WriterSubject::from_proto(const ::x::control::pb::WriterSubject &pb) {
+    WriterSubject cpp;
+    cpp.name = pb.name();
+    cpp.group = pb.group();
+    if (pb.has_source()) {
+        auto [v, err] = Reference::from_proto(pb.source());
+        if (err) return {{}, err};
+        cpp.source = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

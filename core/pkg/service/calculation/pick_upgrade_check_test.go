@@ -17,10 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -113,10 +113,10 @@ func (u pickUpgrade) create(
 func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 	GinkgoHelper()
 	idx := channel.Channel{
-		Name:        out.Name + "_time",
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Leaseholder: node.KeyFree,
+		Name:     out.Name + "_time",
+		DataType: telem.Float32T,
+		Virtual:  true,
+		RawKey:   channel.FreeKey,
 	}
 	holder := drift.Record{Task: uuid.New()}
 	Expect(u.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -124,17 +124,14 @@ func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 			return err
 		}
 		idx.DataType = telem.TimestampT
-		idx.IsIndex = true
-		idx.LocalIndex = idx.LocalKey
-		out.LocalIndex = idx.LocalKey
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), out.Key())
 		if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-			Set(ctx, &idx, &out); err != nil {
+			Set(ctx, &idx); err != nil {
 			return err
 		}
 		holder.Reads = []channel.Key{idx.Key()}
 		return u.holders.NewCreate().Entry(&holder).Exec(ctx, tx)
 	})).To(Succeed())
-	Expect(out.Index()).To(Equal(idx.Key()))
 	return holder.Task
 }
 
@@ -153,6 +150,14 @@ func (u pickUpgrade) migration() gorp.Migration {
 		Status: u.statuses,
 		Views:  set.New(pickHolderReference),
 	})
+}
+
+// index returns the index that ch had in v0.62.
+func (u pickUpgrade) index(ctx context.Context, ch channel.Channel) channel.Key {
+	GinkgoHelper()
+	return MustSucceed(
+		channel.IndexFactsOf(ctx, u.db, channel.Keys{ch.Key()}),
+	)[ch.Key()].Index
 }
 
 // held returns the channel that the record with key holds.

@@ -59,7 +59,7 @@ protected:
             .cluster = cluster,
             .channels = {this->data.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "drainer_test", .name = "drainer_test"},
+            .subject = {.name = "drainer_test"},
             .time_groups = {{this->data.key}},
         };
     }
@@ -84,6 +84,20 @@ protected:
 
     void write_segment(const std::vector<x::telem::Timestamp> &times) const {
         this->write_segment(times, this->cluster);
+    }
+
+    /// @brief changes one byte of the last frame of the only segment, which is closed.
+    void damage_last_frame() const {
+        const auto key = this->spool->segments().at(0);
+        std::fstream file(
+            this->dir / (std::to_string(key) + ".seg"),
+            std::ios::in | std::ios::out | std::ios::binary
+        );
+        file.seekg(-20, std::ios::end);
+        const auto byte = file.get();
+        file.seekp(-20, std::ios::end);
+        file.put(static_cast<char>(byte ^ 0xFF));
+        ASSERT_TRUE(file.good());
     }
 
     /// @brief a channel key that the Core does not have, as after a delete.
@@ -628,7 +642,7 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const std::vector times{start, start + x::telem::SECOND};
     this->write_segment(times);
@@ -653,7 +667,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {x::control::AUTHORITY_ABSOLUTE},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     this->write_segment({start});
     const auto other = create_stored_channel(*this->client);
@@ -662,7 +676,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
             .cluster = this->cluster,
             .channels = {other.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "other", .name = "other"},
+            .subject = {.name = "other"},
             .time_groups = {{other.key}},
         }));
         ASSERT_NIL(writer->write(frame_at(other, start, 1.5f)));
@@ -709,7 +723,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
             .cluster = this->cluster,
             .channels = {this->data.key, own.key},
             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-            .subject = {.key = own.name, .name = own.name},
+            .subject = {.name = own.name},
             .time_groups = {{this->data.key, own.key}},
         }));
         for (const auto &t: times) {
@@ -725,7 +739,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
         .channels = {second_only.key},
         .start = at(2),
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const auto drainer = this->drainer();
     const auto other = this->spool->order().owner();
@@ -768,7 +782,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->data.key},
         .start = at(0),
-        .subject = {.key = "forwarder", .name = "forwarder"},
+        .subject = {.name = "forwarder"},
         .enable_auto_commit = false,
         .time_groups = {{this->data.key}},
     }));
@@ -1135,13 +1149,7 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
 /// @brief it should set aside a segment that fails its checks.
 TEST_F(DrainerTest, SetsAsideABadSegment) {
     this->write_segment({x::telem::Timestamp::now() - x::telem::HOUR});
-    const auto key = this->spool->segments().at(0);
-    const auto path = this->dir / (std::to_string(key) + ".seg");
-    {
-        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     auto reported = std::make_shared<std::atomic<std::size_t>>(0);
     const Drainer drainer({
         .spool = this->spool,
@@ -1233,15 +1241,7 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
         start + 2 * x::telem::SECOND
     };
     this->write_segment(times);
-    const auto key = this->spool->segments().at(0);
-    {
-        std::fstream file(
-            this->dir / (std::to_string(key) + ".seg"),
-            std::ios::in | std::ios::out | std::ios::binary
-        );
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
