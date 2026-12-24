@@ -61,7 +61,7 @@ var _ = Describe("Input with a numeric to f64 constraint", func() {
 	}
 	DescribeTable("Should reject only an i64 ns value",
 		func(ctx SpecContext, source string) {
-			Expect(analyze(ctx, source, types.I64()).Ok()).To(BeTrue())
+			Expect(analyze(ctx, source, types.I64())).To(BeEmpty())
 			diags := analyze(ctx, source, types.TimeStamp())
 			Expect(diags).To(HaveLen(1))
 			Expect(diags[0].Code).To(Equal(codes.TypeMismatch.Code))
@@ -73,7 +73,7 @@ sensor -> route() -> {
     high: smooth()
 }`),
 		Entry("in a single invocation", `
-sequence main {
+sequence main() {
     stage first {
         smooth(input=sensor)
     }
