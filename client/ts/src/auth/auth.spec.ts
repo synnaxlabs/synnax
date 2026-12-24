@@ -260,6 +260,22 @@ describe("auth", () => {
   });
 
   describe("redeemInviteWithPassword", () => {
+    it("should refuse a short password before it sends the invite", async () => {
+      await expect(
+        auth.redeemInviteWithPassword(
+          auth.createTokenlessClient({
+            host: testClientParams().host,
+            port: Number(testClientParams().port),
+            insecure: true,
+          }),
+          {
+            token: "syi_token",
+            credentials: { username: id.create(), password: "short" },
+          },
+        ),
+      ).rejects.toThrow("Password must be at least 15 characters long");
+    });
+
     it("should give one error for a token that redeems nothing", async () => {
       await expect(
         auth.redeemInviteWithPassword(

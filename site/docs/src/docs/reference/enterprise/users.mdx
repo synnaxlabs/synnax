@@ -471,7 +471,9 @@ A Core starts with one root user, `synnax` by default. The root user always has 
 - With `--password`, sets the root password back to that value. A changed root password
   then lasts only until the next start. The Core does not start when it must set a
   password that breaks the [password rules](#password-rules). A shorter value that is
-  already the root password still works.
+  already the root password still works. The exception is a Core with `--fips` whose
+  root password has an Argon2id or bcrypt hash from an earlier version: start it once
+  without `--fips`, or set a longer password.
 - Logs a warning when the root password is `seldon`, the default of earlier versions.
 
 When you start the Core with a different `--username`, the previous root user stops

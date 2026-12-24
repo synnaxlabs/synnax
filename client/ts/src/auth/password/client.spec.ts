@@ -87,6 +87,16 @@ describe("password", () => {
       expect(text).not.toContain(value);
     });
 
+    it.each(["a".repeat(14), "a".repeat(257)])(
+      "should refuse a first password outside the limits",
+      async (value) => {
+        const { passwords } = createTestClient().auth;
+        await expect(
+          passwords.create({ username: id.create(), password: value }),
+        ).rejects.toThrow(/Password must be at (least 15|most 256) characters long/);
+      },
+    );
+
     it("should switch to a new session when setting its own password", async () => {
       const { username } = await createUser();
       const successes: string[] = [];

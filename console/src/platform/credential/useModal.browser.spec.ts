@@ -659,6 +659,12 @@ describe("useModal", () => {
     await openModal(Credential.useModal, { client, params: { subject: id } });
     const username = uniqueName("user");
     await type("Username", username);
+    await screen.findByText("Use 15 to 256 characters");
+    await type("Password", "short");
+    expect(
+      await screen.findAllByText("Password must be at least 15 characters long"),
+    ).not.toHaveLength(0);
+    expect(findButton("Create password").getAttribute("aria-disabled")).toBe("true");
     await type("Password", "created-password");
     fireEvent.click(findButton("Create password"));
     await screen.findByLabelText(/^New password/);
