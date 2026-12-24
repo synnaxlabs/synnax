@@ -101,5 +101,16 @@ var _ = Describe("Cmd", func() {
 			root.SetArgs([]string{"version"})
 			Expect(root.Execute()).To(Succeed())
 		})
+
+		It("Should read no file when the path is empty", func() {
+			home := GinkgoT().TempDir()
+			Expect(os.WriteFile(
+				filepath.Join(home, ".synnax.yaml"), []byte("insecure: [true"), 0o600,
+			)).To(Succeed())
+			GinkgoT().Setenv("HOME", home)
+			GinkgoT().Setenv("USERPROFILE", home)
+			root.SetArgs([]string{"version", "--config", ""})
+			Expect(root.Execute()).To(Succeed())
+		})
 	})
 })
