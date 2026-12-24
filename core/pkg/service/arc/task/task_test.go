@@ -3271,13 +3271,20 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
 				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
-				a := openHolder(ctx, first, named("Schematic 1"), 150)
+				third := createVirtualCh(ctx, "blocked_third", telem.Uint8T)
+				a := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{first.Key(), third.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{150},
+					ControlSubject: named("Schematic 1"),
+				}))
 				b := openHolder(ctx, second, named("Schematic 2"), 200)
 				defer func() { Expect(b.Close()).To(Succeed()) }()
-				key, _ := startIdle(ctx, 100, "", "", first, second)
+				key, _ := startIdle(ctx, 100, "", "", first, second, third)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. Schematic 2 controls %s[200]. %s",
-					first.Name, second.Name, advice,
+					"Schematic 1 controls %s[150], %s[150]. "+
+						"Schematic 2 controls %s[200]. %s",
+					first.Name, third.Name, second.Name, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(

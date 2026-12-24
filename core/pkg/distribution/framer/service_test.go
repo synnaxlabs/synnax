@@ -198,7 +198,7 @@ var _ = Describe("Service", func() {
 			b    = channel.NewKey(1, 2)
 			keys = channel.Keys{a, b}
 			low  = control.Subject{
-				Key: "low", Name: "Low", Group: 3,
+				Key: "low", Name: "Low",
 				Source: &control.Reference{Type: "schematic", Key: "1"},
 				Owner:  &control.Reference{Type: "user", Key: "2"},
 			}

@@ -833,9 +833,9 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
-		// holderName opens a writer with no subject name under session, and returns the
-		// name of the subject that holds control of its channel.
-		holderName := func(ctx SpecContext, session auth.Session) string {
+		// holder opens a writer with no subject name under session, and returns the
+		// subject that holds control of its channel.
+		holder := func(ctx SpecContext, session auth.Session) control.Subject {
 			GinkgoHelper()
 			c := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -855,18 +855,24 @@ var _ = Describe("Framer", func() {
 				To(HaveField("Command", svcframer.WriterCommandOpen))
 			states := MustSucceed(dist.Control.Retrieve(ctx, c.Key()))
 			Expect(states).To(HaveLen(1))
-			name := states[0].Subject.Name
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			return name
+			return states[0].Subject
+		}
+		// ownedBy matches a subject with name whose owner is id.
+		ownedBy := func(name string, id resource.ID) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Name", name),
+				HaveField("Owner", svcframer.SubjectReference(id)),
+			)
 		}
 
 		It("Should name an unnamed subject after a user and its username", func(
 			ctx SpecContext,
 		) {
 			session := auth.Session{Subject: root.ResourceID(), Credential: uuid.New()}
-			Expect(holderName(ctx, session)).
-				To(Equal(root.Name + " (" + rootUsername + ")"))
+			Expect(holder(ctx, session)).
+				To(ownedBy(root.Name+" ("+rootUsername+")", root.ResourceID()))
 		})
 
 		It("Should name an unnamed subject after a user with no password", func(
@@ -879,7 +885,7 @@ var _ = Describe("Framer", func() {
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: u.ResourceID(), Credential: uuid.New()}
-			Expect(holderName(ctx, session)).To(Equal(u.Name))
+			Expect(holder(ctx, session)).To(ownedBy(u.Name, u.ResourceID()))
 		})
 
 		It("Should name an unnamed subject after a user and its API key", func(
@@ -892,7 +898,8 @@ var _ = Describe("Framer", func() {
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
-			Expect(holderName(ctx, session)).To(Equal(root.Name + " (Test stand)"))
+			Expect(holder(ctx, session)).
+				To(ownedBy(root.Name+" (Test stand)", root.ResourceID()))
 		})
 
 		It("Should name an unnamed subject after a rack and its API key", func(
@@ -909,7 +916,8 @@ var _ = Describe("Framer", func() {
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: r.ResourceID(), Credential: key.Key}
-			Expect(holderName(ctx, session)).To(Equal("Bench rack (Driver)"))
+			Expect(holder(ctx, session)).
+				To(ownedBy("Bench rack (Driver)", r.ResourceID()))
 		})
 
 		// openedClock receives the reply to an open command, and returns the one clock
@@ -1128,7 +1136,6 @@ var _ = Describe("Framer", func() {
 				HaveField("Subject", control.Subject{
 					Key:    opened.SubjectKey,
 					Name:   "Engine (ana)",
-					Group:  3,
 					Source: &source,
 					Owner:  svcframer.SubjectReference(root.ResourceID()),
 				}),
