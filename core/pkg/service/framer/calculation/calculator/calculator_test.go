@@ -1131,7 +1131,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]telem.TimeStamp{1, 2, 3},
 				[]int64{11, 22, 33},
 			)
-			wait := MustBeOk(g.Wait())
+			wait := MustBeOK(g.Wait())
 			// An input has stopped once more than Stop passed.
 			Expect(wait).To(Equal(arcjoin.Stop + 1))
 			now = now.Add(wait)
@@ -1258,7 +1258,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 			// The last sample of the second input waits for the first one, which sends
 			// each second, so it stops after three of them.
-			Expect(MustBeOk(g.Wait())).To(
+			Expect(MustBeOK(g.Wait())).To(
 				BeNumerically("~", 3*telem.Second, telem.Millisecond),
 			)
 		})

@@ -141,11 +141,11 @@ var _ = Describe("Actions", func() {
 			Eventually(received.Outlet(), 5*time.Second).Should(Receive(&res))
 			sample := slices.Collect(SeriesAt(res.Frame, 0).Samples())[0]
 			record := sigs.Records()[ch.Key()]
-			check := MustBeOk(record.Check(sample))
+			check := MustBeOK(record.Check(sample))
 			Expect(
 				check(func(id resource.ID) bool { return id == marker }),
 			).To(BeTrue())
-			Expect(MustBeOk(record.Check(sample))(
+			Expect(MustBeOK(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))

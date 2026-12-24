@@ -111,7 +111,7 @@ func (r readResolver) importInline(
 	if err != nil || !ok {
 		return err
 	}
-	if err = r.create(ctx, tx, l); err != nil {
+	if err := r.create(ctx, tx, l); err != nil {
 		return err
 	}
 	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {

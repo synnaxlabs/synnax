@@ -653,7 +653,7 @@ var _ = Describe("ProgramState", func() {
 	Describe("Ingest", func() {
 		It("Should buffer ingested frame data for later reads", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.5, 2.5)))
-			ser := MustBeOk(s.ReadValue(1))
+			ser := MustBeOK(s.ReadValue(1))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](1.5, 2.5)))
 		})
 
@@ -813,17 +813,17 @@ var _ = Describe("ProgramState", func() {
 			fr = fr.Append(1, telem.NewSeriesV[float32](10.0))
 			fr = fr.Append(3, telem.NewSeriesV[int32](42))
 			s.Ingest(fr)
-			Expect(MustBeOk(s.ReadValue(1))).To(
+			Expect(MustBeOK(s.ReadValue(1))).To(
 				MatchSeries(telem.NewSeriesV[float32](10.0)),
 			)
-			Expect(MustBeOk(s.ReadValue(3))).To(
+			Expect(MustBeOK(s.ReadValue(3))).To(
 				MatchSeries(telem.NewSeriesV[int32](42)),
 			)
 		})
 
 		It("Should handle ingestion of channels not in digests", func() {
 			s.Ingest(telem.UnaryFrame[uint32](999, telem.NewSeriesV(1.0)))
-			ser := MustBeOk(s.ReadValue(999))
+			ser := MustBeOK(s.ReadValue(999))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV(1.0)))
 		})
 
@@ -985,13 +985,13 @@ var _ = Describe("ProgramState", func() {
 					math.Inf(-1),
 				),
 			))
-			ser := MustBeOk(s.ReadValue(5))
+			ser := MustBeOK(s.ReadValue(5))
 			Expect(ser.Len()).To(Equal(int64(4)))
 		})
 
 		It("Should handle series with NaN values", func() {
 			s.Ingest(telem.UnaryFrame[uint32](5, telem.NewSeriesV(math.NaN())))
-			ser := MustBeOk(s.ReadValue(5))
+			ser := MustBeOK(s.ReadValue(5))
 			Expect(ser.Len()).To(Equal(int64(1)))
 			Expect(math.IsNaN(ser.ValueAt[float64](0))).To(BeTrue())
 		})
@@ -1000,7 +1000,7 @@ var _ = Describe("ProgramState", func() {
 			s.Ingest(telem.UnaryFrame[uint32](
 				3, telem.NewSeriesV[int32](math.MaxInt32, math.MinInt32, 0),
 			))
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(math.MaxInt32)))
 			Expect(ser.ValueAt[int32](1)).To(Equal(int32(math.MinInt32)))
 			Expect(ser.ValueAt[int32](2)).To(Equal(int32(0)))
@@ -1008,7 +1008,7 @@ var _ = Describe("ProgramState", func() {
 
 		It("Should handle empty series", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32]()))
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.Len()).To(Equal(int64(0)))
 		})
 	})
@@ -1016,13 +1016,13 @@ var _ = Describe("ProgramState", func() {
 	Describe("ReadValue", func() {
 		It("Should return an empty series ingested for a channel", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.Series{}))
-			Expect(MustBeOk(s.ReadValue(3)).Len()).To(BeZero())
+			Expect(MustBeOK(s.ReadValue(3)).Len()).To(BeZero())
 		})
 
 		It("Should return the last series from the read buffer", func() {
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)))
 			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](2.0)))
-			ser := MustBeOk(s.ReadValue(1))
+			ser := MustBeOK(s.ReadValue(1))
 			Expect(ser).To(MatchSeries(telem.NewSeriesV[float32](2.0)))
 		})
 
@@ -1046,7 +1046,7 @@ var _ = Describe("ProgramState", func() {
 			for i := range 100 {
 				s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV(int32(i))))
 			}
-			ser := MustBeOk(s.ReadValue(3))
+			ser := MustBeOK(s.ReadValue(3))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(99)))
 		})
 	})
@@ -1072,11 +1072,11 @@ var _ = Describe("ProgramState", func() {
 			}
 			write(8, 1, 2)
 			write(9, 1)
-			MustBeOk(s.ReadValue(8))
+			MustBeOK(s.ReadValue(8))
 			write(9, 2)
 			_, ok := s.ReadValue(8)
 			Expect(ok).To(BeFalse())
-			MustBeOk(s.ReadValue(9))
+			MustBeOK(s.ReadValue(9))
 		})
 	})
 
@@ -2029,7 +2029,7 @@ var _ = Describe("ProgramState", func() {
 		It("Should not cross-contaminate reads and writes", func() {
 			s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](10)))
 			writeValue(s, 3, telem.NewSeriesV[int32](20))
-			readSer := MustBeOk(s.ReadValue(3))
+			readSer := MustBeOK(s.ReadValue(3))
 			Expect(readSer.ValueAt[int32](0)).To(Equal(int32(10)))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(3).Series[0].ValueAt[int32](0)).To(Equal(int32(20)))

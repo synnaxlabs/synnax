@@ -276,7 +276,9 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// MigrateEntry finishes the change of an entry that Decode decoded from a version
 	// older than Ladder.Latest, where the change needs resources read through tx. old
 	// is the entry before the change, in the shape of a version that Ladder decodes.
-	// Normalize and Import run it before ReconcileEntry.
+	// Normalize and Import run it before ReconcileEntry. They move or drop each
+	// reference with no target after all the steps of such an entry, so the steps can
+	// read its key.
 	//
 	// [OPTIONAL] - nil when Ladder makes the whole change.
 	MigrateEntry func(
@@ -778,36 +780,41 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	normalize := func(ctx context.Context, tx gorp.Tx, move gorp.MoveFunc) error {
-		if err := s.moveTargets(ctx, tx, e, move); err != nil {
-			return err
-		}
-		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
-			return err
-		}
-		if older && s.cfg.MigrateEntry != nil {
-			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-				return err
-			}
-		}
-		if s.cfg.ReconcileEntry != nil {
-			return s.cfg.ReconcileEntry(ctx, tx, e)
-		}
-		return nil
-	}
-	// encodeChecked encodes e. MigrateEntry can put a reference back that has no
-	// target, for the steps after it, so an entry from an older version moves and drops
-	// those again.
-	encodeChecked := func(
+	migrate := older && s.cfg.MigrateEntry != nil
+	// convert returns e in its stored form, after change when change is not nil. It
+	// moves the targets of e as move says before it drops those that do not exist.
+	convert := func(
 		ctx context.Context,
 		tx gorp.Tx,
 		move gorp.MoveFunc,
+		change func() error,
 	) (msgpack.EncodedJSON, error) {
-		if older {
+		settle := func() error {
 			if err := s.moveTargets(ctx, tx, e, move); err != nil {
+				return err
+			}
+			_, err := s.table.DropDangling(ctx, tx, e)
+			return err
+		}
+		if migrate {
+			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
 				return nil, err
 			}
-			if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
+		} else if err := settle(); err != nil {
+			return nil, err
+		}
+		if s.cfg.ReconcileEntry != nil {
+			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
+				return nil, err
+			}
+		}
+		if change != nil {
+			if err := change(); err != nil {
+				return nil, err
+			}
+		}
+		if migrate {
+			if err := settle(); err != nil {
 				return nil, err
 			}
 		}
@@ -815,10 +822,7 @@ func (s *Service[T, E]) Decode(
 	}
 	return Decoded{
 		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx, nil); err != nil {
-				return nil, err
-			}
-			return encodeChecked(ctx, tx, nil)
+			return convert(ctx, tx, nil, nil)
 		},
 		importAs: func(
 			ctx context.Context,
@@ -826,15 +830,12 @@ func (s *Service[T, E]) Decode(
 			name string,
 			opts imex.ImportOptions,
 		) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx, opts.Move); err != nil {
-				return nil, err
+			if s.cfg.ImportEntry == nil {
+				return convert(ctx, tx, opts.Move, nil)
 			}
-			if s.cfg.ImportEntry != nil {
-				if err := s.cfg.ImportEntry(ctx, tx, name, opts, older, e); err != nil {
-					return nil, err
-				}
-			}
-			return encodeChecked(ctx, tx, opts.Move)
+			return convert(ctx, tx, opts.Move, func() error {
+				return s.cfg.ImportEntry(ctx, tx, name, opts, older, e)
+			})
 		},
 	}, nil
 }

@@ -1264,7 +1264,7 @@ var _ = Describe("Registry", func() {
 		It("Should route each store by its type", func() {
 			reg := MustSucceed(config.NewRegistry(store))
 			Expect(reg.IsZero()).To(BeFalse())
-			Expect(MustBeOk(reg.Store(testType))).To(BeIdenticalTo(store))
+			Expect(MustBeOK(reg.Store(testType))).To(BeIdenticalTo(store))
 			Expect(reg.Types()).To(ConsistOf(testType))
 		})
 
@@ -1328,11 +1328,14 @@ var _ = Describe("With a detach reference", func() {
 			},
 		)
 	}
-	openService := func(ctx SpecContext) *config.Service[arctask.Config, *arctask.Config] {
+	openService := func(
+		ctx SpecContext,
+		cfgs ...config.ServiceConfig[arctask.Config, *arctask.Config],
+	) *config.Service[arctask.Config, *arctask.Config] {
 		GinkgoHelper()
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config, *arctask.Config]{
+			append([]config.ServiceConfig[arctask.Config, *arctask.Config]{{
 				DB:          ldb,
 				Type:        testType,
 				Ladder:      arcversions.ConfigLadder,
@@ -1342,7 +1345,7 @@ var _ = Describe("With a detach reference", func() {
 				References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 					reference(),
 				},
-			},
+			}}, cfgs...)...,
 		))
 	}
 	createTarget := func(ctx SpecContext) target {
@@ -1382,6 +1385,52 @@ var _ = Describe("With a detach reference", func() {
 		It("Should keep a reference whose target exists", func(ctx SpecContext) {
 			t := createTarget(ctx)
 			Expect(normalize(ctx, t.Key)["arc_key"]).To(Equal(t.Key.String()))
+		})
+
+		It("Should drop a reference with no target after the steps that read it", func(
+			ctx SpecContext,
+		) {
+			var read []uuid.UUID
+			svc := openService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					MigrateEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ msgpack.EncodedJSON,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+					ImportEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ string,
+						_ imex.ImportOptions,
+						_ bool,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+				},
+			)
+			key := uuid.New()
+			older := func() config.Decoded {
+				GinkgoHelper()
+				return MustSucceed(svc.Decode(
+					ctx,
+					arcversions.ConfigLadder.First-1,
+					msgpack.EncodedJSON{"arc_key": key.String()},
+				))
+			}
+			dropped := HaveKeyWithValue("arc_key", uuid.Nil().String())
+			Expect(older().Normalize(ctx, ldb)).To(dropped)
+			Expect(
+				older().Import(ctx, ldb, "Tank farm", imex.ImportOptions{}),
+			).To(dropped)
+			Expect(read).To(HaveExactElements(key, key, key))
 		})
 	})
 
@@ -1734,13 +1783,13 @@ var _ = Describe("Holders", func() {
 
 	It("Should return the task whose config record a target names", func() {
 		key := uuid.New()
-		id := MustBeOk(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
+		id := MustBeOK(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
 		Expect(id).To(Equal(task.ResourceID(key)))
 	})
 
 	It("Should return the task whose record in a named table a target names", func() {
 		key := uuid.New()
-		Expect(MustBeOk(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
+		Expect(MustBeOK(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
 			To(Equal(task.ResourceID(key)))
 	})
 

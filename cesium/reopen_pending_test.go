@@ -226,7 +226,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(first.Close(ctx)).To(Succeed())
 		dir = MustSucceed(root.Sub("db"))
 		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		at := int64(log.FramesStart)
 		for {
 			off := log.NextMagic(b, 0, at)
@@ -257,7 +257,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 	fillLog := func() (uint64, int64) {
 		GinkgoHelper()
 		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		size := int64(len(b))
 		for off := fault.offset; off < size; off += log.BlockSize {
 			clean.PrevCRC = clean.CRC
@@ -319,7 +319,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			// Leave room for the entire entry so only the frame limit can stop it.
 			const capacity = log.FramesStart + log.MaxFrame + log.BlockSize
 			Expect(size + log.FramesStart).To(BeNumerically("<", capacity))
-			id := MustBeOk(log.HeaderDB(MustSucceed(xfs.ReadFile(dir, log.Name(1)))))
+			id := MustBeOK(log.HeaderDB(MustSucceed(xfs.ReadFile(dir, log.Name(1)))))
 			Expect(log.Prepare(dir, 2, capacity)).To(Succeed())
 			file := MustSucceed(dir.Open(log.Name(2), os.O_RDWR))
 			Expect(log.WriteHeader(file, log.Header{
@@ -427,7 +427,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			),
 		)
 		read(ctx, next)
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		header := MustSucceed(log.DecodeHeader(b, id, 2, 0))
 		b = MustSucceed(xfs.ReadFile(dir, log.Name(2)))
 		plain := MustSucceed(
@@ -725,7 +725,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			Eventually(done).Should(Receive(BeNil()))
 			Expect(fault.writes.Load()).To(Equal(int32(2)))
 			b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-			id := MustBeOk(log.HeaderDB(b))
+			id := MustBeOK(log.HeaderDB(b))
 			at := fault.offset + log.BlockSize
 			last := MustSucceed(log.DecodeFrame(b[at:], id, 1, uint64(at)))
 			Expect(last.Clean).To(BeTrue())

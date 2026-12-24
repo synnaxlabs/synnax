@@ -87,7 +87,7 @@ var _ = Describe("Rewriter", func() {
 
 		DescribeTable("Should bind and analyze each form",
 			func(ctx SpecContext, src v1.Source, shift, line, column int) {
-				a := MustBeOk(MustSucceed2(w.Analyze(ctx, src, names)))
+				a := MustBeOK(MustSucceed2(w.Analyze(ctx, src, names)))
 				Expect(a.Shift).To(Equal(shift))
 				Expect(a.AST).ToNot(BeNil())
 				Expect(a.Diagnostics.Errors()).To(BeEmpty())
@@ -102,7 +102,7 @@ var _ = Describe("Rewriter", func() {
 		)
 
 		It("Should give the errors of the text", func(ctx SpecContext) {
-			a := MustBeOk(
+			a := MustBeOK(
 				MustSucceed2(w.Analyze(ctx, program("Gone -> Metrics"), names)),
 			)
 			Expect(a.Diagnostics.Errors()).ToNot(BeEmpty())

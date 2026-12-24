@@ -1315,7 +1315,9 @@ only, except for the copy of extra times in step 3.
    times of a deleted channel. When it holds any, the upgrade makes a channel
    `<name>_extra`, and a warning says why. The stamps copy there after the commit and
    before a writer opens. The entry holds that the copy is owed, so a start after a
-   crash ends it, with no stamp twice.
+   crash ends it, with no stamp twice. A copy that fails raises a warning status, and
+   the next start tries again. Until it succeeds, the Core refuses writes to, deletes
+   of, and time range deletes of `<name>_extra`.
 4. **Start check**: After the migrations, a clock that has a Core record must never take
    a write. The Core starts with an error status that names the channel, the framer
    refuses writes to that channel, and continuation never picks its key: the Core names

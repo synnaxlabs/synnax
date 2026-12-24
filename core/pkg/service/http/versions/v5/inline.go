@@ -168,7 +168,7 @@ func ResolveReadConfig(
 		return ResolvedRead{}, false, err
 	}
 	liftFills(ic, lifted, staged, inline, paths, timed, note)
-	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
+	if err := icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
 		return ResolvedRead{}, false, err
 	}
 	replies := ic.Messages
