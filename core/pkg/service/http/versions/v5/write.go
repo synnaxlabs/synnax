@@ -64,14 +64,11 @@ func ResolveWriteConfig(
 	}
 	names := make(set.Set[string])
 	for i, e := range staged {
-		at := slices.IndexFunc(cfg.Endpoints, func(ep WriteEndpoint) bool {
-			return ep.Key == e.Key
+		at, err := stagedIndex(cfg.Endpoints, e.Key, func(ep WriteEndpoint) string {
+			return ep.Key
 		})
-		if at < 0 {
-			return icd.ICD{}, false, errors.Newf(
-				"staged endpoint %s is not an endpoint of the config",
-				e.Key,
-			)
+		if err != nil {
+			return icd.ICD{}, false, err
 		}
 		ep := &cfg.Endpoints[at]
 		path := "endpoints." + strconv.Itoa(at)
@@ -102,6 +99,19 @@ func ResolveWriteConfig(
 	}
 	cfg.Inline = nil
 	return ic, true, nil
+}
+
+// stagedIndex returns the index in endpoints of the endpoint whose key is key, the key
+// of a staged endpoint, or an error when there is none.
+func stagedIndex[E any](endpoints []E, key string, keyOf func(E) string) (int, error) {
+	at := slices.IndexFunc(endpoints, func(ep E) bool { return keyOf(ep) == key })
+	if at < 0 {
+		return 0, errors.Newf(
+			"staged endpoint %s is not an endpoint of the config",
+			key,
+		)
+	}
+	return at, nil
 }
 
 // inlineWrite returns the write of e, which sends request, for the lift. path is the
