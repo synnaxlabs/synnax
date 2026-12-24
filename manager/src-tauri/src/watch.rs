@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::service::{self, Refusal};
-use crate::snapshot::{Address, Change, Condition, Files, Report, Request, Snapshot, judge};
+use crate::snapshot::{
+    Address, Change, Condition, Files, Observation, Report, Request, Snapshot, judge,
+};
 use crate::{copy, tray};
 
 /// The event that carries each new snapshot, and the command that returns the last one.
@@ -42,6 +44,7 @@ fn pretend_dir() -> Option<PathBuf> {
 struct Source {
     /// The folder with its state.
     dir: PathBuf,
+    observe: fn(Option<&Report>) -> Result<Observation, String>,
     change: fn(Change, bool) -> Result<(), Refusal>,
 }
 
@@ -52,10 +55,12 @@ impl Source {
         match pretend {
             Some(dir) => Self {
                 dir,
+                observe: service::observe,
                 change: |_, _| Err(Refusal::Failed("this Core is a pretend one".into())),
             },
             None => Self {
                 dir: service::state_dir(),
+                observe: service::observe,
                 change: service::change,
             },
         }
@@ -135,7 +140,7 @@ impl Watcher {
     /// Reads the state of the Core.
     fn read(&self) -> Snapshot {
         let result = Files::read(&self.source.dir)
-            .and_then(|files| Ok((service::observe(files.report.as_ref())?, files)));
+            .and_then(|files| Ok(((self.source.observe)(files.report.as_ref())?, files)));
         let mut inner = self.inner();
         match result {
             Ok((seen, files)) => {
@@ -189,20 +194,8 @@ impl Watcher {
 
     /// Asks the system for the change, unless it works on another one.
     pub fn change(&self, app: &AppHandle, change: Change) {
-        let (held, process) = {
-            let mut inner = self.inner();
-            if matches!(&inner.snapshot.request, Some(Request { error: None, .. })) {
-                return;
-            }
-            inner.failed_in = None;
-            inner.snapshot.request = Some(Request {
-                change,
-                error: None,
-            });
-            (
-                inner.held,
-                inner.report.as_ref().map(|report| report.process),
-            )
+        let Some((held, process)) = self.begin(change) else {
+            return;
         };
         self.check();
         let app = app.clone();
@@ -215,6 +208,23 @@ impl Watcher {
             }
             watcher.finish(change, result);
         });
+    }
+
+    /// Begins a request for the change. Returns whether only an administrator can start
+    /// the Core, and the process that wrote its state last. It returns None while the
+    /// system works on another change.
+    fn begin(&self, change: Change) -> Option<(bool, Option<u32>)> {
+        let mut inner = self.inner();
+        if matches!(&inner.snapshot.request, Some(Request { error: None, .. })) {
+            return None;
+        }
+        inner.failed_in = None;
+        inner.snapshot.request = Some(Request {
+            change,
+            error: None,
+        });
+        let process = inner.report.as_ref().map(|report| report.process);
+        Some((inner.held, process))
     }
 
     /// Waits until a process other than `before` writes the state of the Core. The
@@ -264,7 +274,152 @@ fn console_url(address: &Address) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::snapshot::{Phase, Service};
+
+    /// A Core with only a state folder, which goes away with this value.
+    struct Pretend(Watcher);
+
+    impl Pretend {
+        /// Makes a Core that runs. Each spec needs its own name.
+        fn new(name: &str) -> Self {
+            let dir = format!("synnax-watch-{name}-{}", std::process::id());
+            let dir = std::env::temp_dir().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let core = Self(Watcher {
+                inner: Mutex::new(Inner {
+                    snapshot: Snapshot {
+                        host: "test-cell-2".into(),
+                        condition: Condition::Unknown,
+                        state: None,
+                        hold: None,
+                        request: None,
+                        icon_hidden: false,
+                        file_vault: false,
+                    },
+                    report: None,
+                    held: false,
+                    failed_in: None,
+                }),
+                source: Source {
+                    dir,
+                    observe: |report| {
+                        let live = report.is_some_and(|r| r.phase == Phase::Running);
+                        Ok(Observation {
+                            service: if live {
+                                Service::Running
+                            } else {
+                                Service::Stopped
+                            },
+                            live,
+                            disabled: None,
+                        })
+                    },
+                    change: |_, _| Ok(()),
+                },
+                wake: sync_channel(1).0,
+            });
+            core.write("running", 412);
+            assert_eq!(core.0.read().condition, Condition::Running);
+            core
+        }
+
+        fn write(&self, phase: &str, process: u32) {
+            let state = json!({
+                "phase": phase,
+                "step": "driver",
+                "process": process,
+                "started": "1700000000000000000",
+            });
+            std::fs::write(self.0.source.dir.join("core.json"), state.to_string()).unwrap();
+        }
+
+        fn request(&self) -> Option<Request> {
+            self.0.read().request
+        }
+    }
+
+    impl Drop for Pretend {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0.source.dir);
+        }
+    }
+
+    fn request(change: Change, error: Option<&str>) -> Option<Request> {
+        Some(Request {
+            change,
+            error: error.map(Into::into),
+        })
+    }
+
+    #[test]
+    fn makes_one_change_at_a_time() {
+        let core = Pretend::new("one");
+        assert_eq!(core.0.begin(Change::Stop), Some((false, Some(412))));
+        assert_eq!(core.0.begin(Change::Restart), None);
+        assert_eq!(core.request(), request(Change::Stop, None));
+        core.0.finish(Change::Stop, Ok(()));
+        assert_eq!(core.request(), None);
+        assert_eq!(core.0.begin(Change::Restart), Some((false, Some(412))));
+    }
+
+    #[test]
+    fn tells_a_change_that_only_an_administrator_can_start_the_core() {
+        let core = Pretend::new("held");
+        core.write("stopped", 412);
+        std::fs::write(core.0.source.dir.join("hold.json"), "{}").unwrap();
+        assert_eq!(core.0.read().condition, Condition::Held);
+        assert_eq!(core.0.begin(Change::Start), Some((true, Some(412))));
+    }
+
+    #[test]
+    fn shows_a_failed_change_until_the_core_does_something_else() {
+        let core = Pretend::new("failed");
+        core.0.begin(Change::Stop);
+        core.0
+            .finish(Change::Stop, Err(Refusal::Failed("no answer".into())));
+        assert_eq!(core.request(), request(Change::Stop, Some("no answer")));
+        assert_eq!(core.request(), request(Change::Stop, Some("no answer")));
+        core.write("stopped", 412);
+        assert_eq!(core.request(), None);
+    }
+
+    #[test]
+    fn makes_a_change_after_one_that_failed() {
+        let core = Pretend::new("again");
+        core.0.begin(Change::Stop);
+        core.0
+            .finish(Change::Stop, Err(Refusal::Failed("no answer".into())));
+        assert!(core.0.begin(Change::Restart).is_some());
+        // The end of the old failure does not end the new request.
+        core.write("stopped", 412);
+        assert_eq!(core.request(), request(Change::Restart, None));
+    }
+
+    #[test]
+    fn forgets_a_change_that_the_person_declined() {
+        let core = Pretend::new("declined");
+        core.0.begin(Change::Stop);
+        core.0.finish(Change::Stop, Err(Refusal::Declined));
+        assert_eq!(core.request(), None);
+    }
+
+    #[test]
+    fn waits_for_the_state_of_a_new_core() {
+        let core = Pretend::new("start");
+        core.write("stopped", 412);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(300));
+                core.write("running", 413);
+            });
+            core.0.wait_for_start(Some(412));
+        });
+        assert_eq!(core.0.snapshot().condition, Condition::Running);
+        assert_eq!(core.0.inner().report.as_ref().unwrap().process, 413);
+    }
 
     #[test]
     fn opens_the_console_on_this_computer() {
