@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
@@ -69,7 +70,7 @@ func (i programImport) open(
 	snap gorp.Snapshot,
 	opts imex.ImportOptions,
 ) (importPass, error) {
-	clocks, err := channel.RetiredClocks(ctx, snap)
+	clocks, err := i.clocks(ctx, snap)
 	allows := allowsOf(opts)
 	return importPass{
 		programImport: i,
@@ -88,6 +89,31 @@ func (i programImport) open(
 			return allows(access.ActionRetrieve, id)
 		},
 	}, err
+}
+
+// clocks returns the entries of channel.RetiredClocks, except those of the time
+// channels
+// that the upgrade made calculated channels under their own key. An Arc uses such a
+// channel like any other.
+func (i programImport) clocks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) (map[channel.Key]channel.RetiredClock, error) {
+	clocks, err := channel.RetiredClocks(ctx, snap)
+	if err != nil || len(clocks) == 0 {
+		return clocks, err
+	}
+	var calcs []calculation.Calculation
+	if err = i.calculations.NewRetrieve().
+		Where(calculation.MatchOutputs(slices.Collect(maps.Keys(clocks))...)).
+		Entries(&calcs).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	for _, c := range calcs {
+		delete(clocks, c.Output)
+	}
+	return clocks, nil
 }
 
 // planMove implements imex.ServiceConfig.PlanMove. A node of a graph Arc that uses an

@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"encoding/json/v2"
+	"path/filepath"
 	"strconv"
 	"uuid"
 
@@ -35,7 +36,9 @@ import (
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -56,6 +59,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		n testutil.Node
 		// daqTime timed ai0 and ai1.
 		daqTime, ai0, ai1 channelv1.Channel
+		// doubledTime is the time channel that v0.62 gave the calculation doubled.
+		doubledTime channelv1.Channel
 		// allows are the rights of the importer.
 		allows func(access.Action, resource.ID) bool
 		// files counts the files of a spec.
@@ -89,12 +94,12 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		files = 0
 		n = testutil.NewNode(ctx)
 		channels := []string{"trig", "stamp_in", "doubled_time", "doubled"}
-		storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
+		doubledTime = storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
 			cs[2].DataType, cs[2].IsIndex = telem.TimestampT, true
 			cs[2].LocalIndex, cs[3].LocalIndex = cs[2].LocalKey, cs[2].LocalKey
 			cs[3].Expression = "return trig * 2"
-		})
+		})[2]
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
 		}))
@@ -164,6 +169,25 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	textOf := func(raw string) map[string]any {
 		return map[string]any{"mode": "text", "text": map[string]any{"raw": raw}}
 	}
+	// importInto imports env into parent.
+	importInto := func(
+		ctx context.Context,
+		l *service.Layer,
+		parent resource.ID,
+		env imex.Envelope,
+	) (id resource.ID) {
+		GinkgoHelper()
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+			write, err := imp.Decode(env, "pump.json")
+			if err = errors.Combine(err, imp.Err()); err != nil {
+				return err
+			}
+			id, err = write(ctx, tx, imex.ImportOptions{Parent: parent, Allows: allows})
+			return err
+		})).To(Succeed())
+		return id
+	}
 	// importSource imports a file of version with an Arc of source.
 	importSource := func(
 		ctx context.Context,
@@ -172,21 +196,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		source any,
 	) svcarc.Key {
 		GinkgoHelper()
-		env := fileOf(version, source)
-		var key svcarc.Key
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
-			write, err := imp.Decode(env, "pump.json")
-			if err = errors.Combine(err, imp.Err()); err != nil {
-				return err
-			}
-			id, err := write(ctx, tx, imex.ImportOptions{Allows: allows})
-			if err == nil {
-				key = uuid.MustParse(id.Key)
-			}
-			return err
-		})).To(Succeed())
-		return key
+		id := importInto(ctx, l, resource.ID{}, fileOf(version, source))
+		return uuid.MustParse(id.Key)
 	}
 	importText := func(
 		ctx context.Context,
@@ -544,6 +555,40 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(names(ctx, l)).ToNot(ContainElement("doubled_time"))
 		Expect(importText(ctx, l, before, "doubled_time -> stamp_in")).
 			To(Equal("import time\n\ntime.of(doubled) -> stamp_in"))
+	})
+
+	It("Should keep a time channel that the upgrade made a calculated channel", func(
+		ctx SpecContext,
+	) {
+		const raw = "doubled_time -> stamp_in"
+		stored := storeArcV062(ctx, n, raw)
+		l := upgrade(ctx)
+		Expect(sourceOf(ctx, n, stored)).To(Equal(raw))
+		channels := names(ctx, l)
+		Expect(channels).To(ContainElement("doubled_time"))
+		Expect(importText(ctx, l, before, raw)).To(Equal(raw))
+		Expect(told(ctx, l, "pump")).To(BeEmpty())
+
+		proj := project.Project{Name: "Stand"}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		env := LoadEnvelope(filepath.Join(
+			"testdata", "released", "v0.62.1", "log_index_log.json",
+		))
+		body := MustSucceed(env.Decode[map[string]any]())
+		entries := body["channels"].([]any)
+		entries[0].(map[string]any)["channel"] = uint32(doubledTime.Key())
+		body["channels"] = entries[:1]
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &env)).To(Succeed())
+		id := importInto(ctx, l, project.ResourceID(proj.Key), env)
+		uses := MustSucceed(
+			l.Channel.Uses(ctx, n.DB, channel.Keys{doubledTime.Key()}),
+		)
+		Expect(uses[0]).To(ContainElement(
+			HaveField("Holder.Key", id.Key),
+		))
+		Expect(names(ctx, l)).To(ConsistOf(channels))
 	})
 
 	It("Should name no channel that the importer may not retrieve", func(
