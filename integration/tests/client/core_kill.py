@@ -84,13 +84,13 @@ class CoreKill(TestCase):
         frame = client.read(sy.TimeRange(start, sy.Timestamp.MAX), CHANNELS)
         for name, sign in zip(CHANNELS, (1, -1), strict=True):
             values = frame[name].to_numpy()
-            times = frame.time(name).to_numpy().astype(np.int64)
             self.log(f"{name} holds {len(values)} samples")
             if len(values) < self._acknowledged:
                 self.fail(
                     f"{name} holds {len(values)} of {self._acknowledged} "
                     "acknowledged samples"
                 )
+            times = frame.time(name).to_numpy().astype(np.int64)
             samples = np.arange(len(values))
             np.testing.assert_array_equal(values, sign * samples, name)
             np.testing.assert_array_equal(

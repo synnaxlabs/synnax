@@ -866,18 +866,24 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
 		})
 
-		It("Should finish a copy that a crash ended, with no stamp twice", func(
-			ctx SpecContext,
-		) {
-			extra := mark(ctx, index.Key())
-			stamp(ctx, extra.Key(), 5)
-			Expect(svc.Close()).To(Succeed())
-			svc = open(ctx)
-			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
-			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
-			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
-			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
-		})
+		DescribeTable("Should finish a copy that a crash ended, with no stamp twice",
+			func(ctx SpecContext, copied ...telem.TimeStamp) {
+				extra := mark(ctx, index.Key())
+				stamp(ctx, extra.Key(), copied...)
+				Expect(svc.Close()).To(Succeed())
+				svc = open(ctx)
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(owed(ctx, index.Key())).To(BeNil())
+				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
+			},
+			Entry("a part of the copy", telem.TimeStamp(5)),
+			Entry(
+				"the whole copy, before its mark",
+				telem.TimeStamp(5), telem.TimeStamp(7),
+			),
+		)
 
 		It("Should leave the copy to do when its context ends", func(ctx SpecContext) {
 			extra := mark(ctx, index.Key())
