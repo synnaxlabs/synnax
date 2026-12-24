@@ -56,5 +56,26 @@ describe("ranger.Client", () => {
       land({ pairs: [pair] });
       expect(await retrieved).toEqual([changed]);
     });
+
+    it("should read a pair that was deleted and then set again", async () => {
+      const pair: ranger.kv.Pair = {
+        range: uuid.create(),
+        key: "operator",
+        value: "first",
+      };
+      const again = { ...pair, value: "second" };
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ pairs: [pair] })
+        .mockResolvedValue({ pairs: [again] });
+      const { ranges, push } = await createStreamedClient(send);
+      expect(await ranges.kv.retrieve(pair.range)).toEqual([pair]);
+      await push(
+        new framer.Frame({
+          [ranger.kv.DELETE_CHANNEL_NAME]: new Series([ranger.kv.createPairKey(pair)]),
+        }),
+      );
+      expect(await ranges.kv.retrieve(pair.range)).toEqual([again]);
+    });
   });
 });

@@ -99,6 +99,7 @@ const createTables = (
 
   const kvPairs = cache.createTable<string, kv.Pair>({
     name: "range metadata",
+    revivable: true, // A pair that is deleted and set again keeps its key.
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),
