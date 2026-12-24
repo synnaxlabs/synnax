@@ -43,7 +43,7 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
-	// Instrumentation logs each search that Watch repeats after an error.
+	// Instrumentation logs the first error of each series of searches that fail.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
@@ -295,8 +295,8 @@ func (s *Service) writersOpened(tasks []task.Task) map[string]telem.TimeStamp {
 
 // Watch calls report with what a stop of the Core interrupts, at once and then after
 // each change, until ctx ends: the tasks by name, then the writers by name. Writers
-// with the same name count as one. Watch logs an error and tries again after the
-// interval.
+// with the same name count as one. After an error, Watch tries again after the
+// interval, and it logs only the first error of a series.
 func (s *Service) Watch(
 	ctx context.Context,
 	report func([]installation.Activity),
@@ -335,6 +335,7 @@ func (s *Service) Watch(
 		}
 	})
 	defer disconnectStatuses()
+	failed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -343,9 +344,13 @@ func (s *Service) Watch(
 		}
 		activities, err := s.retrieve(ctx, starts)
 		if err == nil {
+			failed = false
 			report(activities)
 		} else if ctx.Err() == nil {
-			s.cfg.L.Warn("failed to find what a stop interrupts", zap.Error(err))
+			if !failed {
+				s.cfg.L.Warn("failed to find what a stop interrupts", zap.Error(err))
+			}
+			failed = true
 			signal()
 		}
 		if !s.wait(ctx) {
