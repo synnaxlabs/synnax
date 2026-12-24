@@ -2242,13 +2242,14 @@ def _writer(
     clocks: list[int] | None = None,
     groups: list[Any] | None = None,
     strict: bool = False,
+    time_of: int | None = None,
 ) -> WriteFrameAdapter:
     """Returns the adapter of a writer open on channels. Any later lookup fails."""
     client = MockUnaryClient(responses=[RetrieveResponse(channels=found)])
     adapter = WriteFrameAdapter(
         retriever=Retriever(client=client), strict_data_types=strict
     )
-    adapter.update(channels, time_groups=groups)
+    adapter.update(channels, time_groups=groups, time_of=time_of)
     adapter.set_clocks(clocks or [])
     return adapter
 
@@ -2341,6 +2342,51 @@ class TestWriteTime:
         frame = adapter.adapt(written)
         assert [list(s) for s in frame[1].series] == [[5], [6]]
 
+    @pytest.mark.parametrize("parts", [0, 1, 2])
+    @pytest.mark.parametrize("is_array", [False, True])
+    def test_read_with_gaps(self, parts: int, is_array: bool) -> None:
+        """Should send the time and the samples of a read as one series each, for a read
+        of no samples and of several series too."""
+        adapter = _writer([3], [_data(3)], clocks=[1], strict=True)
+        time = sy.MultiSeries(
+            [
+                sy.Series([sy.Timestamp(2 * i), sy.Timestamp(2 * i + 1)], clock=77)
+                for i in range(parts)
+            ]
+        )
+        samples = sy.MultiSeries(
+            [sy.Series([2.0 * i, 2.0 * i + 1], clock=77) for i in range(parts)]
+        )
+        frame = adapter.adapt(
+            _data_of({"time": time, 3: samples.to_numpy() if is_array else samples})
+        )
+        want = list(range(2 * parts))
+        assert _columns(frame) == {3: want, 1: want}
+        assert frame.series[frame.channels.index(1)].clock == 1
+        adapter.codec.encode(frame)
+
+    def test_text_with_gaps(self) -> None:
+        """Should join samples of variable length."""
+        text = ChannelPayload(key=3, name="d3", data_type=sy.DataType.STRING)
+        adapter = _writer([3], [text], clocks=[1])
+        samples = sy.MultiSeries([sy.Series(["a", "bcd"]), sy.Series(["ef"])])
+        frame = adapter.adapt(_data_of({"time": [5, 6, 7], 3: samples}))
+        assert list(frame[3]) == ["a", "bcd", "ef"]
+
+    @pytest.mark.parametrize("column", ["time", 3])
+    def test_series_of_several_types(self, column: int | str) -> None:
+        """Should refuse to widen the series of one column, which can change a time."""
+        adapter = _writer([3], [_data(3)], clocks=[1])
+        data: dict[int | str, Any] = {"time": [5, 6], 3: [1.0, 2.0]}
+        data[column] = sy.MultiSeries(
+            [
+                sy.Series([1], data_type=sy.DataType.INT64),
+                sy.Series([2], data_type=sy.DataType.FLOAT64),
+            ]
+        )
+        with pytest.raises(sy.ValidationError, match="several data types: int64, flo"):
+            adapter.adapt(data)
+
     @pytest.mark.parametrize(
         ("data", "want"),
         [
@@ -2388,6 +2434,12 @@ class TestWriteTime:
         frame = adapter.adapt(pd.DataFrame({"d3": [1.0, 2.0]}, index=index))
         assert _columns(frame) == {3: [1.0, 2.0], 1: [5000, 6000]}
         adapter.codec.encode(frame)
+
+    def test_datetime_index_with_time_of(self) -> None:
+        """Should send the DatetimeIndex when the writer opened with time_of."""
+        adapter = _writer([3], [_data(3), _data(7)], clocks=[1], time_of=7)
+        df = pd.DataFrame({3: [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6]))
+        assert _columns(adapter.adapt(df)) == {3: [1.0, 2.0], 1: [5, 6]}
 
     def test_datetime_index_beside_a_time_column(self) -> None:
         """Should send the time column of a DataFrame, not its DatetimeIndex."""
