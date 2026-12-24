@@ -35,7 +35,8 @@ func Description(res Result) string {
 		lines = append(lines, stopText(group))
 	}
 	if len(res.Stops) > 0 && res.Program.Graph != nil {
-		lines = append(lines, "You can also write the Arc again as text.")
+		lines = append(lines, "The Console can no longer edit a graph, so make this "+
+			"change in a new Arc that you write as text.")
 	}
 	for _, l := range res.Limits {
 		was := ""

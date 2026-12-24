@@ -1472,7 +1472,8 @@ var _ = Describe("Convert", func() {
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
-					"`rig.ai 1` in its place. You can also write the Arc again as text.",
+					"`rig.ai 1` in its place. The Console can no longer edit a graph, "+
+						"so make this change in a new Arc that you write as text.",
 			))
 		})
 

@@ -1352,8 +1352,8 @@ only, except for the copy of extra times in step 3.
   Phase 50 as a composition migration, and `v63_retire_indexes` runs last, so no
   `restrict` link blocks it. They commit together. After the commit come the copy of
   extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
-  converts graph Arcs to text goes before the retire. No writer opens during the
-  upgrade.
+  converts graph Arcs to text goes right after the retire, so the text names the final
+  channels. No writer opens during the upgrade.
 - **Imports**: A file of v0.62 imports as the upgrade would have changed the same
   record. The version in the file tells it: each type holds its last v0.62 version as a
   fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
