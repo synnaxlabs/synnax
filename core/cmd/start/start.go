@@ -513,6 +513,11 @@ func (b *boot) undo(ctx context.Context, err error) error {
 
 // prepare resolves what the layers need before they open.
 func (b *boot) prepare() (err error) {
+	if *b.cfg.autoCert || !*b.cfg.insecure {
+		if err = cmdcert.CheckDir(b.cfg.certFactoryConfig.LoaderConfig); err != nil {
+			return err
+		}
+	}
 	if *b.cfg.autoCert {
 		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
 			return errors.Wrap(err, "failed to generate auto certs")

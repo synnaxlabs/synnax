@@ -10,33 +10,33 @@
 package cmd
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// defaultConfigPath is empty, because Windows has no folder for a config file that all
-// users share and only administrators can change.
+// defaultConfigPath is empty, so the Core reads a config file on Windows only when an
+// operator passes its path.
 const defaultConfigPath = ""
 
-// oldConfigPath was the default path up to 0.62. It is on the current drive, where
-// every user can create it.
+// oldConfigPath was the default path up to 0.62, on the current drive.
 const oldConfigPath = "/usr/local/synnax/config.yaml"
 
 // checkOldConfig returns validate.ErrValidation when a file is at oldConfigPath and
-// command c would take its settings from there up to 0.62. Other commands ignore the
-// file, so it cannot keep an administrator from a stop of the service.
+// command c would have used the data or certificates folder that the file sets.
 func checkOldConfig(c *cobra.Command) error {
-	switch c.CommandPath() {
-	case "synnax start", "synnax cert ca", "synnax cert node", "synnax service install":
-	default:
+	if c.Flags().Lookup(start.FlagData) == nil &&
+		c.Flags().Lookup(cert.FlagCertsDir) == nil {
 		return nil
 	}
-	if _, err := os.Lstat(oldConfigPath); err != nil {
-		return errors.Skip(err, os.ErrNotExist)
+	if _, err := os.Lstat(oldConfigPath); errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
 	path, err := filepath.Abs(oldConfigPath)
 	if err != nil {
@@ -44,9 +44,9 @@ func checkOldConfig(c *cobra.Command) error {
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"Synnax no longer reads %s by default, because other users of this computer "+
-			"can change it. Check what is in the file. To use it, pass its path with "+
-			"--config. If you do not need it, delete it",
+		"Synnax no longer reads %s by default. Check the file, move it to a folder "+
+			"that only administrators can change, and pass its new path with --config. "+
+			"If you do not need the file, delete it",
 		path,
 	)
 }

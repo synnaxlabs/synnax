@@ -126,7 +126,7 @@ Section "MainSection" SEC01
         SetOutPath "$INSTDIR"
 
         ; An update to the same version does not start a service that is stopped.
-        nsExec::ExecToStack 'sc start SynnaxCore'
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" start SynnaxCore'
         Pop $0
         Pop $1
         ; 1056: the service runs already.
@@ -179,7 +179,7 @@ Section "MainSection" SEC01
 
     FileOpen $0 "$INSTDIR\synnax.bat" w
     FileWrite $0 "@echo off$\r$\n"
-    FileWrite $0 '"%~dp0synnax-server.exe" %*$\r$\n'
+    FileWrite $0 '"$INSTDIR\synnax-server.exe" %*$\r$\n'
     FileClose $0
 
     CreateDirectory "$DataDir"
