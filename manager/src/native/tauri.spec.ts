@@ -88,8 +88,8 @@ describe("Native.tauri", () => {
       when_idle: false,
       undo: false,
       process: 512,
-      started: Number(STARTED),
-      updated: Number(STARTED),
+      started: String(STARTED),
+      updated: String(STARTED),
     };
     const snapshot = { ...SNAPSHOT, condition: "updating", latest: "0.64.0", update };
     mockCommands({ core: snapshot });
