@@ -139,9 +139,6 @@ var _ = Describe("Reporter", func() {
 					To(MatchError(ContainSubstring(message)))
 				Expect(dir).ToNot(BeADirectory())
 			},
-			Entry("with no folder", func(c *installation.ReporterConfig) {
-				c.Dir = ""
-			}, "dir: required"),
 			Entry("with no version", func(c *installation.ReporterConfig) {
 				c.Version = ""
 			}, "version: required"),
@@ -216,6 +213,34 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(BeZero())
 		r.Activities(activities("Script"))
 		Expect(clock.Pending()).To(Equal(1))
+	})
+
+	Describe("State", func() {
+		It("Should return the state before the Reporter writes it", func() {
+			r := open()
+			clock.Advance(time.Millisecond)
+			r.Step(installation.StepData)
+			state := r.State()
+			Expect(state.Step).To(Equal(installation.StepData))
+			Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
+			Expect(read().Step).To(Equal(installation.StepConfig))
+		})
+	})
+
+	Describe("With no folder", func() {
+		It("Should keep the state in memory and write nothing", func() {
+			GinkgoT().Chdir(GinkgoT().TempDir())
+			cfg.Dir = ""
+			r := open()
+			r.Running([]installation.Address{{Host: "localhost", Port: 9090}})
+			Expect(r.State().Phase).To(Equal(installation.PhaseRunning))
+			Expect(clock.Pending()).To(BeZero())
+			r.Close(cause)
+			Expect(r.State().Phase).To(Equal(installation.PhaseFailed))
+			Expect(r.State().Cause).To(Equal(cause))
+			Expect(os.ReadDir(".")).To(BeEmpty())
+			Expect(logs.Len()).To(BeZero())
+		})
 	})
 
 	Describe("Close", func() {
