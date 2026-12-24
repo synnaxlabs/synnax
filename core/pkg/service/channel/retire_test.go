@@ -733,8 +733,8 @@ var _ = Describe("RetireIndexes", func() {
 				Expect(inTx(ctx, func(w channel.Writer) error {
 					return w.Delete(ctx, data.Key(), false)
 				})).To(Succeed())
-				// The first start deletes the storage. Once its files are gone, the next
-				// one deletes the entry.
+				// The first start deletes the storage. Once its files are gone, the
+				// next one deletes the entry.
 				Expect(svc.Close()).To(Succeed())
 				svc = open(ctx)
 				Eventually(node.Storage.TS.Keys).
