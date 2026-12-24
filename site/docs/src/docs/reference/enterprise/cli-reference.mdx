@@ -978,10 +978,12 @@ synnax service stop
 
 ### service restart
 
-Stops the service, starts it again, and waits until the Core is ready. It changes
-nothing while a stop with `--hold` is on. When the Core does not start again, the
-command prints the cause, and the service stays stopped until the next
-`synnax service start`.
+Stops the service and starts it again.
+
+On Windows and macOS, the command waits until the Core is ready, and it changes nothing
+while a stop with `--hold` is on. When the Core does not start again, the command prints
+the cause, and the service stays stopped until the next `synnax service start`. On
+Linux, `synnax service status` shows whether the Core started.
 
 ```bash
 synnax service restart
