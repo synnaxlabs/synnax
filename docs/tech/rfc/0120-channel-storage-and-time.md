@@ -834,9 +834,9 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   pause move of the source starts a new segment of the written channels on the new
   clock. A sample that waits takes a time only where the source itself has a sample.
   When the source goes on without one there, or at a handoff, the writer drops the
-  samples that wait, its close reports the count, and each later write fails. Each later
-  write also fails once a session streams samples of the source that no writer stores.
-  The wait ends with the open's error only when no open session of the source can still
+  samples that wait, its close reports the count, and a later write fails. Each write
+  also fails once a session streams samples of the source that no writer stores. The
+  wait ends with the open's error only when no open session of the source can still
   write that stamp. A write that holds `"time"` fails, and so does an open whose `start`
   is not a sample of the source, or whose source times itself (hard rule 4). Until Phase
   50, an open that mixes channels with and without an index channel fails too: storage
