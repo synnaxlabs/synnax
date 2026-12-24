@@ -140,27 +140,7 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err = b.replaceKV(src); err != nil {
 		return Restored{}, err
 	}
-	// A data directory that no Core recorded a version for has no version file.
-	if backup.Version == UnknownVersion {
-		err = b.fs.Remove(versionFile)
-	} else {
-		err = xfs.WriteFile(b.fs, versionFile, []byte(backup.Version))
-	}
-	if err != nil {
-		return Restored{}, err
-	}
-	if err = b.fs.Remove(updateMarkerFile); err != nil {
-		return Restored{}, err
-	}
-	// This sync makes each change above durable before the restore marker goes, so an
-	// update marker cannot stay after it.
-	if err = b.fs.SyncDir(""); err != nil {
-		return Restored{}, err
-	}
-	if err = b.fs.Remove(restoreMarkerFile); err != nil {
-		return Restored{}, err
-	}
-	if err = b.fs.SyncDir(""); err != nil {
+	if err = b.finishRestore(backup.Version); err != nil {
 		return Restored{}, err
 	}
 	res = Restored{Backup: backup}
@@ -168,6 +148,33 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 		res.OrphanedDir = filepath.Join(b.cfg.Dirname, filepath.FromSlash(orphaned))
 	}
 	return res, nil
+}
+
+// finishRestore records version, the version of the restored backup, and removes the
+// update and restore markers.
+func (b *Backups) finishRestore(version string) error {
+	// A data directory that no Core recorded a version for has no version file.
+	var err error
+	if version == UnknownVersion {
+		err = b.fs.Remove(versionFile)
+	} else {
+		err = xfs.WriteFile(b.fs, versionFile, []byte(version))
+	}
+	if err != nil {
+		return err
+	}
+	if err = b.fs.Remove(updateMarkerFile); err != nil {
+		return err
+	}
+	// This sync makes each change above durable before the restore marker goes, so an
+	// update marker cannot stay after it.
+	if err = b.fs.SyncDir(""); err != nil {
+		return err
+	}
+	if err = b.fs.Remove(restoreMarkerFile); err != nil {
+		return err
+	}
+	return b.fs.SyncDir("")
 }
 
 // ErrUndone is returned when an earlier undo already restored the newest backup.

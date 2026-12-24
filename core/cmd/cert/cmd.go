@@ -64,16 +64,8 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			cfg := BuildCertFactoryConfig(ins)
-			cfg.Hosts = make([]string, len(hosts))
-			for i, h := range hosts {
-				addr, err := net.Parse(h)
-				if err != nil {
-					return err
-				}
-				if err := addr.Validate(); err != nil {
-					return errors.Wrapf(err, "invalid host %q", h)
-				}
-				cfg.Hosts[i] = addr.Host
+			if cfg.Hosts, err = parseHosts(hosts); err != nil {
+				return err
 			}
 			factory, err := cert.NewFactory(cfg)
 			if err != nil {
@@ -86,4 +78,20 @@ See each sub-command's help for details on how to use them.`,
 	AddFlags(nodeCmd)
 	group.AddCommand(caCmd, nodeCmd)
 	return group
+}
+
+// parseHosts returns the host of each address in args.
+func parseHosts(args []string) ([]string, error) {
+	hosts := make([]string, len(args))
+	for i, h := range args {
+		addr, err := net.Parse(h)
+		if err != nil {
+			return nil, err
+		}
+		if err := addr.Validate(); err != nil {
+			return nil, errors.Wrapf(err, "invalid host %q", h)
+		}
+		hosts[i] = addr.Host
+	}
+	return hosts, nil
 }

@@ -102,15 +102,8 @@ func sessionCookieMiddleware() freighter.Middleware {
 		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			origin, _ := ctx.GetDefault("Origin", "").(string)
-			if !sameOrigin(origin, host) {
-				return freighter.Context{}, errors.Wrapf(
-					svcauth.ErrAccessDenied,
-					"session cookie sent from origin %q to host %q; a reverse proxy "+
-						"must forward the Host header the browser sent",
-					origin,
-					host,
-				)
+			if err := checkCookieOrigin(ctx, host); err != nil {
+				return freighter.Context{}, err
 			}
 			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
@@ -145,6 +138,22 @@ func sessionCookieMiddleware() freighter.Middleware {
 		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
+}
+
+// checkCookieOrigin returns [svcauth.ErrAccessDenied] when a page on an origin other
+// than host sent the request of ctx.
+func checkCookieOrigin(ctx freighter.Context, host string) error {
+	origin, _ := ctx.GetDefault("Origin", "").(string)
+	if !sameOrigin(origin, host) {
+		return errors.Wrapf(
+			svcauth.ErrAccessDenied,
+			"session cookie sent from origin %q to host %q; a reverse proxy "+
+				"must forward the Host header the browser sent",
+			origin,
+			host,
+		)
+	}
+	return nil
 }
 
 // sameOrigin reports whether a request came from a page on the Core's own host and

@@ -212,29 +212,35 @@ func (b *Backups) create(v string) (Backup, error) {
 			files = append(files, path.Join(cesiumDir, file))
 		}
 	}
-	if _, err = b.fs.Sub(backupsDir); err != nil {
-		return Backup{}, err
-	}
-	// A power loss can keep the update marker, which names the backup, and drop a
-	// directory whose entry is not durable.
-	if err = b.fs.SyncDir(""); err != nil {
-		return Backup{}, err
-	}
-	archive := path.Join(backupsDir, backup.Name+archiveExt)
-	partial := archive + partialSuffix
-	if err = writeArchive(b.fs, partial, dirs, files); err != nil {
-		return Backup{}, err
-	}
-	if err = b.fs.Rename(partial, archive); err != nil {
-		return Backup{}, err
-	}
-	if err = b.fs.SyncDir(backupsDir); err != nil {
+	if err = b.writeBackup(backup.Name, dirs, files); err != nil {
 		return Backup{}, err
 	}
 	if err = b.prune(); err != nil {
 		return Backup{}, err
 	}
 	return backup, nil
+}
+
+// writeBackup writes the archive of the backup named name, with dirs and files, and
+// makes it durable.
+func (b *Backups) writeBackup(name string, dirs, files []string) error {
+	if _, err := b.fs.Sub(backupsDir); err != nil {
+		return err
+	}
+	// A power loss can keep the update marker, which names the backup, and drop a
+	// directory whose entry is not durable.
+	if err := b.fs.SyncDir(""); err != nil {
+		return err
+	}
+	archive := path.Join(backupsDir, name+archiveExt)
+	partial := archive + partialSuffix
+	if err := writeArchive(b.fs, partial, dirs, files); err != nil {
+		return err
+	}
+	if err := b.fs.Rename(partial, archive); err != nil {
+		return err
+	}
+	return b.fs.SyncDir(backupsDir)
 }
 
 // removePartial removes the backups that a failed or interrupted create left.

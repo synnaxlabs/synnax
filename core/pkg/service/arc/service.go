@@ -782,18 +782,7 @@ func (s *Service) buildIn(
 		return Build{}, err
 	}
 	base := a.Base()
-	lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-		again, againHash, err := s.retrieveHashed(ctx, snap, key)
-		if errors.Is(err, query.ErrNotFound) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		next := again.Base()
-		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
-			slices.Equal(next.Writes, base.Writes), nil
-	})
+	s.recordArc(lookups, key, hash, base)
 	b := Build{lookups: lookups, entry: a}
 	root, guard, err := s.checkedRoot(
 		ctx,
@@ -837,6 +826,28 @@ func (s *Service) buildIn(
 		}
 	}
 	return b, nil
+}
+
+// recordArc records in lookups the lookup of the Arc with key, which gave hash and
+// base.
+func (s *Service) recordArc(
+	lookups *resolver.Lookups,
+	key Key,
+	hash string,
+	base Base,
+) {
+	lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
+		again, againHash, err := s.retrieveHashed(ctx, snap, key)
+		if errors.Is(err, query.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		next := again.Base()
+		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
+			slices.Equal(next.Writes, base.Writes), nil
+	})
 }
 
 // buildModules builds each module that the compile of b loaded, as buildIn does, since

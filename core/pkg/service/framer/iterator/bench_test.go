@@ -43,6 +43,46 @@ func newBenchIterEnv(b *testing.B) *benchIterEnv {
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
 
+	channelSvc, services := openBenchChannels(b, node)
+	calcSvc, err := calculation.OpenService(b.Context(), calculation.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+		Framer:  node.Framer,
+	})
+	if err != nil {
+		b.Fatalf("failed to open calculation service: %v", err)
+	}
+
+	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
+	})
+	if err != nil {
+		b.Fatalf("failed to open iterator service: %v", err)
+	}
+
+	return &benchIterEnv{
+		node:       node,
+		closer:     append(io.MultiCloser{node, calcSvc}, services...),
+		channelSvc: channelSvc,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		},
+		iteratorSvc: iteratorSvc,
+	}
+}
+
+// openBenchChannels opens the channel service on node. It returns it with the closers
+// of the service and of those that it uses.
+func openBenchChannels(
+	b *testing.B,
+	node testutil.Node,
+) (*channel.Service, io.MultiCloser) {
+	b.Helper()
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
 		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
@@ -77,38 +117,7 @@ func newBenchIterEnv(b *testing.B) *benchIterEnv {
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)
 	}
-	calcSvc, err := calculation.OpenService(b.Context(), calculation.ServiceConfig{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Framer:  node.Framer,
-	})
-	if err != nil {
-		b.Fatalf("failed to open calculation service: %v", err)
-	}
-
-	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
-		DB:          node.DB,
-		Framer:      node.Framer,
-		Channel:     channelSvc,
-		Calculation: calcSvc,
-	})
-	if err != nil {
-		b.Fatalf("failed to open iterator service: %v", err)
-	}
-
-	return &benchIterEnv{
-		node: node,
-		closer: io.MultiCloser{
-			node, groupSvc, calcSvc, channelSvc, statusSvc, labelSvc,
-		},
-		channelSvc: channelSvc,
-		creator: calctestutil.Creator{
-			DB:          node.DB,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		},
-		iteratorSvc: iteratorSvc,
-	}
+	return channelSvc, io.MultiCloser{groupSvc, channelSvc, statusSvc, labelSvc}
 }
 
 func (e *benchIterEnv) close(b *testing.B) {

@@ -12,6 +12,7 @@ package streamer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,6 +64,76 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
+	records := openBenchRecords(b, node)
+	writerSvc, err := writer.NewService(writer.ServiceConfig{
+		DB:      node.DB,
+		Framer:  node.Framer,
+		Channel: records.channel,
+	})
+	writerSvc = mustOpen(b, "writer service", writerSvc, err)
+	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     records.channel,
+		Calculation: records.calculation,
+	})
+	iteratorSvc = mustOpen(b, "iterator service", iteratorSvc, err)
+	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: records.calculation,
+		Channel:     records.channel,
+		Status:      records.status,
+		Group:       records.group,
+	})
+	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
+	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Writer:       writerSvc,
+		Iterator:     iteratorSvc,
+		Channel:      records.channel,
+		Calculation:  records.calculation,
+		ChannelGraph: channelGraph,
+	})
+	calc = mustOpen(b, "calculation service", calc, err)
+	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     records.channel,
+		Calculation: calc,
+	})
+	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
+	return &benchStreamerEnv{
+		node: node,
+		closer: slices.Concat(
+			io.MultiCloser{node},
+			records.closer,
+			io.MultiCloser{channelGraph, calc},
+		),
+		channelSvc: records.channel,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     records.channel,
+			Calculation: records.calculation,
+		},
+		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
+		streamerSvc: streamerSvc,
+	}
+}
+
+// benchRecords holds the services of the records that a benchStreamerEnv uses.
+type benchRecords struct {
+	group       *group.Service
+	status      *status.Service
+	channel     *channel.Service
+	calculation *calcsvc.Service
+	closer      io.MultiCloser
+}
+
+// openBenchRecords opens the services of the records on node.
+func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
+	b.Helper()
+	ctx := b.Context()
 	groupSvc, err := group.OpenService(
 		ctx,
 		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
@@ -88,64 +159,12 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Framer:  node.Framer,
 	})
 	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
-	writerSvc, err := writer.NewService(writer.ServiceConfig{
-		DB:      node.DB,
-		Framer:  node.Framer,
-		Channel: channelSvc,
-	})
-	writerSvc = mustOpen(b, "writer service", writerSvc, err)
-	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
-		DB:          node.DB,
-		Framer:      node.Framer,
-		Channel:     channelSvc,
-		Calculation: calcSvc,
-	})
-	iteratorSvc = mustOpen(b, "iterator service", iteratorSvc, err)
-	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	})
-	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
-	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Writer:       writerSvc,
-		Iterator:     iteratorSvc,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	})
-	calc = mustOpen(b, "calculation service", calc, err)
-	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
-		DB:          node.DB,
-		Framer:      node.Framer,
-		Channel:     channelSvc,
-		Calculation: calc,
-	})
-	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
-	return &benchStreamerEnv{
-		node: node,
-		closer: io.MultiCloser{
-			node,
-			groupSvc,
-			labelSvc,
-			statusSvc,
-			channelSvc,
-			calcSvc,
-			channelGraph,
-			calc,
-		},
-		channelSvc: channelSvc,
-		creator: calctestutil.Creator{
-			DB:          node.DB,
-			Channel:     channelSvc,
-			Calculation: calcSvc,
-		},
-		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
-		streamerSvc: streamerSvc,
+	return benchRecords{
+		group:       groupSvc,
+		status:      statusSvc,
+		channel:     channelSvc,
+		calculation: calcSvc,
+		closer:      io.MultiCloser{groupSvc, labelSvc, statusSvc, channelSvc, calcSvc},
 	}
 }
 
