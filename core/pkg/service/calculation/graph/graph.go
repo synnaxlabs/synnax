@@ -528,31 +528,11 @@ func (g *Graph) observeCalculations(_ context.Context, commit gorp.Commit) {
 }
 
 func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
-	var calcs []calculation.Calculation
-	if err := g.calculations.NewRetrieve().Entries(&calcs).Exec(ctx, tx); err != nil {
+	h, err := g.loadHydration(ctx, tx)
+	if err != nil {
 		return err
 	}
-	byOutput := make(map[channel.Key]calculation.Calculation, len(calcs))
-	outputs := make([]channel.Key, len(calcs))
-	for i, c := range calcs {
-		byOutput[c.Output], outputs[i] = c, c.Output
-		g.outputs.keys[c.Key] = c.Output
-	}
-	var channels []channel.Channel
-	if len(outputs) > 0 {
-		if err := g.svc.NewRetrieve().
-			Where(channel.MatchKeys(outputs...)).
-			Entries(&channels).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-	}
-	g.L.Info("hydrating calculated channel graph", zap.Int("count", len(channels)))
-	h := hydration{
-		byOutput: byOutput,
-		channels: channels,
-		statuses: make(map[channel.Key]*calculation.Status),
-	}
+	g.L.Info("hydrating calculated channel graph", zap.Int("count", len(h.channels)))
 	var (
 		pass     int
 		analyzer = g.newAnalyzer(tx)
@@ -563,11 +543,11 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		if !changed {
 			break
 		}
-		if pass > len(channels)+1 {
+		if pass > len(h.channels)+1 {
 			g.L.Warn(
 				"hydration fixpoint did not converge, breaking",
 				zap.Int("pass", pass),
-				zap.Int("channels", len(channels)),
+				zap.Int("channels", len(h.channels)),
 			)
 			break
 		}
@@ -590,7 +570,7 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	}
 	g.L.Info(
 		"hydration complete",
-		zap.Int("channels", len(channels)),
+		zap.Int("channels", len(h.channels)),
 		zap.Int("invalid", h.invalid),
 		zap.Int("repairs", len(h.repairs)),
 		zap.Int("passes", pass),
@@ -613,6 +593,35 @@ type hydration struct {
 	nodes            map[channel.Key]node
 	dependents       map[channel.Key]set.Set[channel.Key]
 	unresolvedByName map[string]set.Set[channel.Key]
+}
+
+// loadHydration loads each calculation and its output channel, and sets the output of
+// each calculation in g.
+func (g *Graph) loadHydration(ctx context.Context, tx gorp.Tx) (hydration, error) {
+	var calcs []calculation.Calculation
+	if err := g.calculations.NewRetrieve().Entries(&calcs).Exec(ctx, tx); err != nil {
+		return hydration{}, err
+	}
+	byOutput := make(map[channel.Key]calculation.Calculation, len(calcs))
+	outputs := make([]channel.Key, len(calcs))
+	for i, c := range calcs {
+		byOutput[c.Output], outputs[i] = c, c.Output
+		g.outputs.keys[c.Key] = c.Output
+	}
+	var channels []channel.Channel
+	if len(outputs) > 0 {
+		if err := g.svc.NewRetrieve().
+			Where(channel.MatchKeys(outputs...)).
+			Entries(&channels).
+			Exec(ctx, tx); err != nil {
+			return hydration{}, err
+		}
+	}
+	return hydration{
+		byOutput: byOutput,
+		channels: channels,
+		statuses: make(map[channel.Key]*calculation.Status),
+	}, nil
 }
 
 // hydratePass inspects each channel of h and replaces the nodes of h. It reports
