@@ -213,11 +213,7 @@ describe("channel/search preview", () => {
     expect(getPreview().querySelector(".pluto-canvas--gl")).toBeNull();
     const { height } = getPreview().getBoundingClientRect();
     expect(height).toBeGreaterThan(0);
-    // The clock stops, so the second preview cannot draw before the checks.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+    // Nothing is awaited from here, so no timer can draw the second preview.
     highlight(1);
     expect(getPreview().querySelector("canvas")).toBeNull();
     expect(getPreview().getBoundingClientRect().height).toBe(height);
