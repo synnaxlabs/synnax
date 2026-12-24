@@ -58,8 +58,8 @@ export interface IteratorResponse extends z.infer<typeof iteratorResZ> {}
 
 export const iteratorConfigZ = z.object({
   /** chunkSize is the maximum number of samples contained per channel in the frame
-   * resulting from a call to next with {@link AUTO_SPAN}. A frame of many channels holds
-   * fewer.
+   * resulting from a call to next with {@link AUTO_SPAN}. A frame of many channels
+   * holds fewer.
    */
   chunkSize: z.number().default(1e5),
   /**
