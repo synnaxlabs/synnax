@@ -627,10 +627,10 @@ Test-Check "An updated Core starts by itself once its port is free" {
     Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
     $cluster = (Wait-Core $stableVersion).cluster_key
 
-    # Another program takes the port between the two Cores.
+    # Another program takes the port on 127.0.0.1, at the latest between the two Cores.
     $taker = Start-Job -ArgumentList $port {
         param($port)
-        $listener = [Net.Sockets.TcpListener]::Create($port)
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
         $listener.ExclusiveAddressUse = $true
         while ($true) {
             try { $listener.Start(); break } catch { Start-Sleep -Milliseconds 20 }
