@@ -128,6 +128,7 @@ func (s *Service) newSession(
 		for _, key := range c.member.keys {
 			route[key] = c
 		}
+		c.watchTurns(g)
 	}
 	ses := &session{
 		ws:              ws,

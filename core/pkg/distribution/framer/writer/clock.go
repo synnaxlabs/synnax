@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -213,6 +214,51 @@ type clockWriter struct {
 	skipLacked func(cesium.ChannelKey) bool
 	// types holds the data type of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
+	// turns holds the count controlled.turns of each key of member, in their order, and
+	// seen the count that the last write of the key found. Both are empty for a session
+	// with no gates.
+	turns []*atomic.Uint64
+	seen  []uint64
+}
+
+// watchTurns starts to watch the turns of each key of the group from now on.
+func (c *clockWriter) watchTurns(g *gates) {
+	if c.skipLacked == nil {
+		return
+	}
+	for _, key := range c.member.keys {
+		turns := g.turns[channel.Key(key)]
+		c.turns, c.seen = append(c.turns, turns), append(c.seen, turns.Load())
+	}
+}
+
+// takeTurn counts a turn of the session on each key of the group that took returns true
+// for.
+func (c *clockWriter) takeTurn(took func(cesium.ChannelKey) bool) {
+	for i, key := range c.member.keys {
+		if took(key) {
+			c.seen[i] = c.turns[i].Add(1)
+		}
+	}
+}
+
+// lostTurn reports whether another session took a turn, since the last write of the
+// session, on a channel that fr holds and that followed returns true for. It counts fr
+// as the next write of each channel that the session has control of.
+func (c *clockWriter) lostTurn(
+	fr cesium.Frame,
+	followed func(cesium.ChannelKey) bool,
+) bool {
+	lost := false
+	for i, key := range c.member.keys {
+		turns := c.turns[i].Load()
+		if turns == c.seen[i] || !holdsSamples(fr, key) || c.lackedAtRead(key) {
+			continue
+		}
+		c.seen[i] = turns
+		lost = lost || followed(key)
+	}
+	return lost
 }
 
 // readControl returns the skip of a Cesium call. For a session with gates, it reads
@@ -266,7 +312,8 @@ func (c *clockWriter) readWrite(
 }
 
 // Write writes fr through the own writer of the group. It reads control and waits as
-// readWrite does.
+// readWrite does. A session with gates and an own writer only streams, so the write
+// takes a turn on each channel that it streams.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
@@ -277,7 +324,11 @@ func (c *clockWriter) Write(
 	if err != nil {
 		return fr, false, err
 	}
-	return c.own.Write(ctx, fr, skip)
+	written, refused, err := c.own.Write(ctx, fr, skip)
+	if err == nil && c.skipLacked != nil {
+		c.takeTurn(func(k cesium.ChannelKey) bool { return holdsSamples(written, k) })
+	}
+	return written, refused, err
 }
 
 // holds reports whether fr holds a series of one of keys.

@@ -47,6 +47,8 @@ type controls struct {
 	// groups holds, for each stored channel, its group in each session that writes it.
 	groups   map[cesium.ChannelKey][]*group
 	commands commands
+	// followers counts, for each channel, the groups that take its stamps.
+	followers map[cesium.ChannelKey]int
 	// left counts the closes and the failed opens of shared writers. Each count comes
 	// after the claims of the writer are free, and before the session gives up the
 	// entries.
@@ -58,6 +60,9 @@ type controls struct {
 type controlled struct {
 	c     *controller.Controller
 	gates int
+	// turns counts the turns of sessions on the channel: each move of the channel to
+	// another writer, and each write of a session that only streams.
+	turns atomic.Uint64
 	// entry is the entry of the group whose first channel this is, or nil.
 	entry *groupEntry
 }
@@ -92,11 +97,12 @@ func (cs *controls) releaseGroups(ws []*clockWriter) {
 
 func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
-		ins:      ins,
-		updates:  observe.New[ControlUpdate](),
-		byKey:    make(map[channel.Key]*controlled),
-		groups:   make(map[cesium.ChannelKey][]*group),
-		commands: commands{byKey: make(map[channel.Key]*commandTimes)},
+		ins:       ins,
+		updates:   observe.New[ControlUpdate](),
+		byKey:     make(map[channel.Key]*controlled),
+		groups:    make(map[cesium.ChannelKey][]*group),
+		commands:  commands{byKey: make(map[channel.Key]*commandTimes)},
+		followers: make(map[cesium.ChannelKey]int),
 	}
 }
 
@@ -121,6 +127,16 @@ func (cs *controls) joinGroup(g *group, keys []cesium.ChannelKey) {
 	for _, key := range keys {
 		cs.groups[key] = append(cs.groups[key], g)
 	}
+	if g.source != nil {
+		cs.followers[cesium.ChannelKey(g.source.Key())]++
+	}
+}
+
+// followed reports whether a session writes a group that takes the stamps of key.
+func (cs *controls) followed(key cesium.ChannelKey) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.followers[key] > 0
 }
 
 // storeGroups records the writer that stores each group of ws: the shared writer of the
@@ -147,6 +163,13 @@ func (cs *controls) leaveGroup(g *group, keys []cesium.ChannelKey) {
 			continue
 		}
 		cs.groups[key] = groups
+	}
+	if g.source == nil {
+		return
+	}
+	source := cesium.ChannelKey(g.source.Key())
+	if cs.followers[source]--; cs.followers[source] == 0 {
+		delete(cs.followers, source)
 	}
 }
 
@@ -270,6 +293,8 @@ func (cs *controls) notify(transfers []transfer) {
 type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
+	// turns holds the count controlled.turns of each channel with a gate.
+	turns map[channel.Key]*atomic.Uint64
 	// flight is the running write, which marks each gate whose control it reads.
 	flight *controller.Flight
 	// dropped holds the leased channels of the running write that lost control while it
@@ -292,6 +317,7 @@ func (cs *controls) openGates(
 	g = &gates{
 		controls: cs,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
+		turns:    make(map[channel.Key]*atomic.Uint64, len(channels)),
 		flight:   controller.NewFlight(),
 	}
 	defer func() {
@@ -356,7 +382,7 @@ func (g *gates) open(
 		g.controls.release(key)
 		return transfers, channel.Error{Key: key, Err: err}
 	}
-	g.byKey[key] = gt
+	g.byKey[key], g.turns[key] = gt, &ctl.turns
 	return append(transfers, t), nil
 }
 
