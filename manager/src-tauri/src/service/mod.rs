@@ -47,6 +47,14 @@ fn read_answer(answer: &str) -> Result<(), Refusal> {
 mod tests {
     use super::*;
 
+    /// Returns what this tool relies on. The specs of the Core read the same file.
+    pub fn contract() -> serde_json::Value {
+        serde_json::from_str(include_str!(
+            "../../../../core/testdata/manager/requests.json"
+        ))
+        .unwrap()
+    }
+
     #[test]
     fn reads_an_answer() {
         assert!(read_answer("ok\n").is_ok());

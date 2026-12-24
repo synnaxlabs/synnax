@@ -113,7 +113,7 @@ describe("Window", () => {
     it("should show the start steps of a Core that cannot start", () => {
       renderWindow(pretendSnapshot("failed"));
       expect(screen.getByText("Port 9090")).toBeTruthy();
-      expect(screen.getByText("Used by nginx.exe")).toBeTruthy();
+      expect(screen.getByText("Used by nginx")).toBeTruthy();
       expect(screen.getByText("Not reached")).toBeTruthy();
     });
 

@@ -71,7 +71,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
   const { check, openConsole } = Native.useBridge();
   const core = Native.useCore();
   const waiting = Core.isWaiting(core);
-  const console = (
+  const openButton = (
     <Button.Button variant="filled" onClick={openConsole}>
       <Icon.Browser />
       Open Console
@@ -98,7 +98,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
             Stop
             <Change.Lock />
           </Button.Button>
-          {console}
+          {openButton}
         </>
       );
     case "held":
@@ -135,7 +135,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
             <Icon.Refresh />
             Check again
           </Button.Button>
-          {console}
+          {openButton}
         </>
       );
   }

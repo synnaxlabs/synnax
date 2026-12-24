@@ -130,7 +130,8 @@ var _ = Describe("Control job", func() {
 			Expect(value("ProgramArguments.1")).To(Equal("service"))
 			Expect(value("ProgramArguments.2")).To(Equal("control"))
 			Expect(value("EnvironmentVariables.HOME")).To(Equal(host.Dir()))
-			Expect(value("Sockets.Control.SockPathName")).To(Equal(socket))
+			Expect(value("Sockets.Control.SockPathName")).
+				To(Equal(filepath.Join(root, readContract().Socket)))
 			Expect(value("Sockets.Control.SockPathMode")).To(Equal("438"))
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
@@ -196,7 +197,6 @@ var _ = Describe("Control job", func() {
 			},
 			Entry("no bytes", ""),
 			Entry("no end of the line", "start"),
-			Entry("an administrator with no authorization", "stop\n"),
 			Entry("too many bytes", strings.Repeat("start", 1000)+"\n"),
 		)
 	})

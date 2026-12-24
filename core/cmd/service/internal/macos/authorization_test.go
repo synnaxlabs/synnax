@@ -105,6 +105,21 @@ var _ = Describe("Authorization", func() {
 		Entry("change the port", "set port 9091", "set port to 9091"),
 	)
 
+	It("Should do each request of the management tool", func() {
+		Expect(host.Install(binary)).To(Succeed())
+		tool := readContract()
+		Expect(macos.ControlRight).To(Equal(tool.Right))
+		for _, request := range tool.Requests {
+			Expect(ask(request+"\n"+approved)).To(Equal("ok\n"), request)
+		}
+		Expect(calls).To(HaveExactElements(
+			"start-held",
+			HavePrefix("stop for "),
+			"restart",
+			"set port to 9091",
+		))
+	})
+
 	It("Should stop the Core for the user of the connection", func() {
 		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))
 		Expect(calls).To(Equal([]string{
@@ -124,12 +139,16 @@ var _ = Describe("Authorization", func() {
 		Entry("change the port", "set port 9091"),
 	)
 
-	It("Should do nothing with an authorization that is too short", func() {
-		answer, err := ask("stop\n" + approved[1:])
-		Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-		Expect(answer).To(BeEmpty())
-		Expect(calls).To(BeEmpty())
-	})
+	DescribeTable("Should do nothing with an authorization that does not end",
+		func(authorization string, cause error) {
+			answer, err := ask("stop\n" + authorization)
+			Expect(err).To(MatchError(cause))
+			Expect(answer).To(BeEmpty())
+			Expect(calls).To(BeEmpty())
+		},
+		Entry("no bytes", "", io.EOF),
+		Entry("too few bytes", approved[1:], io.ErrUnexpectedEOF),
+	)
 
 	It("Should do nothing when it cannot ask macOS", func() {
 		host.Security = filepath.Join(root, "gone")

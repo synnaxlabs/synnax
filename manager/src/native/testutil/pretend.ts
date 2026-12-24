@@ -35,7 +35,7 @@ const PORT_IN_USE: installation.State["cause"] = {
   type: "port_in_use",
   message: "listen tcp :9090: bind: address already in use",
   port: 9090,
-  program: "nginx.exe",
+  program: "nginx",
 };
 
 // Where the state of each condition differs from the state of a Core that records.
@@ -152,6 +152,17 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
 };
 
+/** @returns the snapshot with the paths and the names of programs that Windows has. */
+const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
+  if (state == null) return rest;
+  const cause =
+    state.cause?.type === "port_in_use"
+      ? { ...state.cause, program: "nginx.exe" }
+      : state.cause;
+  const data = "C:\\ProgramData\\Synnax\\data";
+  return { ...rest, state: { ...state, data, cause } };
+};
+
 /**
  * @returns the native side of a page in a browser, which has no Core. The address picks
  * what to show: `scene` or `condition`, `question`, and `platform`.
@@ -160,8 +171,10 @@ export const pretendPage = (params: URLSearchParams): Bridge => {
   const scene = SCENES[params.get("scene") ?? ""];
   const { data: condition } = Core.conditionZ.safeParse(params.get("condition"));
   const { data: question } = Core.questionZ.safeParse(params.get("question"));
-  return pretend(scene?.() ?? pretendSnapshot(condition), {
-    platform: params.get("platform") === "windows" ? "windows" : "macos",
+  const snapshot = scene?.() ?? pretendSnapshot(condition);
+  const windows = params.get("platform") === "windows";
+  return pretend(windows ? toWindows(snapshot) : snapshot, {
+    platform: windows ? "windows" : "macos",
     watchQuestion: (onAsk) => {
       if (question != null) onAsk(question);
       return () => {};

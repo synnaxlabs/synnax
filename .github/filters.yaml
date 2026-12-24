@@ -271,6 +271,7 @@ manager:
   - manager/**
 
 manager_shell:
+  - core/testdata/manager/**
   - manager/src-tauri/**
 
 desktop_shell:
