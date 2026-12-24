@@ -2980,7 +2980,7 @@ var _ = Describe("Calculator", Ordered, func() {
 
 				By("Holding each time once among many series")
 				for i := range 40 {
-					later := first.ShallowCopy()
+					later := frame.Alloc(first.Count()).Extend(first)
 					for j := range later.RawKeys() {
 						s := later.RawSeriesAt(j)
 						s.Alignment += telem.Alignment(10 * (i + 1))
