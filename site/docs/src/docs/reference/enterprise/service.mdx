@@ -162,9 +162,15 @@ icacls C:\ProgramData\Synnax\config.yaml /setowner *S-1-5-32-544
 icacls C:\ProgramData\Synnax\config.yaml /reset
 ```
 
-`synnax service install` does not use a `config.yaml` that another account owns. It
-renames the file to `config.yaml.unchecked` and stops with an error. To keep the
-settings, copy the file to `config.yaml`, check the copy, and run the command again.
+The install stops, and changes nothing, when another account owns
+`C:\ProgramData\Synnax` or something directly in it, or can change `config.yaml`. The
+error names the account and the path. In File Explorer, rename the folder, then install
+again. The old folder keeps its files. If you trust all files in the folder, you can
+instead make administrators the owner: open the Properties of the folder, select
+**Security**, then **Advanced**, change the owner to `Administrators`, and select
+**Replace owner on subcontainers and objects**. When others can only change
+`config.yaml`, rename that file, install again, and copy the settings that you trust
+into the new file.
 
 After the first start, the service keeps access that you give an account on the folder
 itself, or on a file or folder in it. For example, to let a backup account read the

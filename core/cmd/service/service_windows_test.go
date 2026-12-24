@@ -88,7 +88,7 @@ var _ = Describe("WriteConfig", func() {
 	})
 
 	Describe("Access", func() {
-		BeforeEach(func() { SetDACL(tmpDir, "D:(A;OICI;FA;;;WD)") })
+		BeforeEach(func() { SetDACL(tmpDir, "D:(A;OICI;FRFX;;;WD)") })
 
 		It("Should not let other accounts open a new config file", func() {
 			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
@@ -126,14 +126,14 @@ var _ = Describe("WriteConfig", func() {
 		})
 
 		It("Should warn about a file that another account owns", func(ctx SpecContext) {
-			planted := filepath.Join(filepath.Dir(configPath), "planted.txt")
-			Expect(os.MkdirAll(filepath.Dir(configPath), 0o755)).To(Succeed())
+			planted := filepath.Join(filepath.Dir(configPath), "logs", "planted.txt")
+			Expect(os.MkdirAll(filepath.Dir(planted), 0o755)).To(Succeed())
 			Expect(os.WriteFile(planted, nil, 0o600)).To(Succeed())
 			SetOwner(ctx, planted, LocalSID(windows.WinAccountGuestSid))
 			var out strings.Builder
 			Expect(service.WriteConfig(&out, configPath)).To(Succeed())
 			Expect(out.String()).To(MatchRegexp(
-				`^Warning: another account owns .*\\planted\.txt and can change `,
+				`^Warning: another account owns .*\\logs\\planted\.txt and can change `,
 			))
 			Expect(configPath).To(BeAnExistingFile())
 			out.Reset()
@@ -142,49 +142,65 @@ var _ = Describe("WriteConfig", func() {
 		})
 	})
 
-	Describe("A config file that another account owns", func() {
+	Describe("A folder that another account could write to", func() {
 		const content = "data: C:\\planted\n"
-		var unchecked string
-		plant := func(ctx SpecContext) {
-			GinkgoHelper()
-			Expect(os.MkdirAll(filepath.Dir(configPath), 0o755)).To(Succeed())
+		var dir string
+		BeforeEach(func() {
+			SetDACL(tmpDir, "D:(A;OICI;FRFX;;;WD)")
+			dir = filepath.Dir(configPath)
+			Expect(os.MkdirAll(filepath.Join(dir, "data"), 0o755)).To(Succeed())
 			Expect(os.WriteFile(configPath, []byte(content), 0o600)).To(Succeed())
-			SetOwner(ctx, configPath, LocalSID(windows.WinAccountGuestSid))
-		}
-		BeforeEach(func(ctx SpecContext) {
-			unchecked = configPath + ".unchecked"
-			plant(ctx)
-			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(MatchError(
-				"another account owned " + configPath + ", so the service does not use " +
-					"it. It is now " + unchecked + ". To keep its settings, copy it to " +
-					"the old name and check the copy. Then install the service again",
-			))
-			Expect(configPath).ToNot(BeAnExistingFile())
-			Expect(os.ReadFile(filepath.Clean(unchecked))).
-				To(BeEquivalentTo(content))
 		})
+		expectRefused := func(text string) {
+			GinkgoHelper()
+			Expect(service.WriteConfig(GinkgoWriter, configPath)).
+				To(MatchError(ContainSubstring(text)))
+			Expect(os.ReadFile(filepath.Clean(configPath))).To(BeEquivalentTo(content))
+			Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
+		}
 
-		It("Should not be in the way of the next install", func() {
+		DescribeTable("Should refuse what another account owns, and change nothing",
+			func(ctx SpecContext, name string) {
+				guest := LocalSID(windows.WinAccountGuestSid)
+				account, domain, _, err := testutil.
+					MustSucceed(windows.StringToSid(guest)).
+					LookupAccount("")
+				Expect(err).ToNot(HaveOccurred())
+				path := filepath.Join(dir, name)
+				SetOwner(ctx, path, guest)
+				expectRefused(
+					"the account " + domain + `\` + account + " owns " + path +
+						", so the files in " + dir + " are not safe to use",
+				)
+
+				By("Taking the ownership")
+				SetOwner(ctx, path, adminsSID)
+				Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
+			},
+			Entry("the folder", ""),
+			Entry("the config file", "config.yaml"),
+			Entry("a folder in it", "data"),
+		)
+
+		It("Should install after the folder has a new name", func(ctx SpecContext) {
+			SetOwner(ctx, dir, LocalSID(windows.WinAccountGuestSid))
+			expectRefused("rename that folder, then install again")
+			Expect(os.Rename(dir, dir+"-old")).To(Succeed())
 			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
 			Expect(os.ReadFile(filepath.Clean(configPath))).
 				To(ContainSubstring("listen: localhost:9090"))
+			Expect(os.ReadFile(filepath.Join(dir+"-old", "config.yaml"))).
+				To(BeEquivalentTo(content))
 		})
 
-		It("Should give its settings to the service as a copy", func() {
-			Expect(os.WriteFile(configPath, []byte(content), 0o600)).To(Succeed())
+		It("Should refuse a config file that others can change", func() {
+			SetDACL(configPath, "D:(A;;FA;;;WD)")
+			expectRefused(
+				"accounts that are not administrators can change " + configPath,
+			)
+			Expect(AllowedSIDs(configPath)).To(ContainElement(EveryoneSID))
+			Expect(os.Rename(configPath, configPath+".old")).To(Succeed())
 			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
-			Expect(os.ReadFile(filepath.Clean(configPath))).To(BeEquivalentTo(content))
-		})
-
-		It("Should not replace a file that was renamed before", func(ctx SpecContext) {
-			Expect(os.WriteFile(unchecked, []byte("first"), 0o600)).To(Succeed())
-			plant(ctx)
-			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(MatchError(And(
-				ContainSubstring("another account owns "+configPath+","),
-				ContainSubstring("and "+unchecked+" is in the way"),
-			)))
-			Expect(os.ReadFile(filepath.Clean(unchecked))).To(BeEquivalentTo("first"))
-			Expect(os.ReadFile(filepath.Clean(configPath))).To(BeEquivalentTo(content))
 		})
 	})
 
@@ -196,7 +212,7 @@ var _ = Describe("WriteConfig", func() {
 		Expect(os.Symlink(target, configPath)).To(Succeed())
 		SetOwner(ctx, configPath, LocalSID(windows.WinAccountGuestSid))
 		Expect(service.WriteConfig(GinkgoWriter, configPath)).
-			To(MatchError(ContainSubstring("another account owned " + configPath)))
+			To(MatchError(ContainSubstring("owns " + configPath)))
 		Expect(target).ToNot(BeAnExistingFile())
 	})
 

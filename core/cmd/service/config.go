@@ -37,9 +37,10 @@ var configKeysToExclude = set.New("auto-start", "delayed-start")
 //
 // On Windows, only SYSTEM, the local Administrators group, and the user of this process
 // can open the folder of path after WriteConfig, also when the file exists, and the
-// group owns the file. When another account owns the file, WriteConfig renames it,
-// writes no file, and returns an error that says what to do. It writes a warning to out
-// when another account owns something in the folder.
+// group owns the file. When another account owns the folder or something directly in
+// it, or can change the file, WriteConfig changes nothing and returns an error that
+// says what to do. It writes a warning to out when another account owns something
+// deeper in the folder.
 func WriteConfig(out io.Writer, path string) error {
 	if err := prepareConfig(out, path); err != nil {
 		return err
