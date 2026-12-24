@@ -121,7 +121,7 @@ func (g *groupSizer) samples(
 			}
 		}
 	}
-	if err = iter.Error(); err != nil {
+	if err := iter.Error(); err != nil {
 		return nil, err
 	}
 	maps.Copy(counts, whole)
@@ -596,7 +596,6 @@ func (p *requestPlanner) transform(
 		CommandSeekLast,
 		CommandSeekLE,
 		CommandSeekGE,
-		CommandSeekKeyframe,
 		CommandValid,
 		CommandError:
 		fallthrough

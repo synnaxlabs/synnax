@@ -14,7 +14,8 @@ Unicode True
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
-; Variables for service installation options
+; Variables for service installation options. A silent install (/S) shows no page, so it
+; uses the values that .onInit sets.
 Var InstallService
 Var ServiceAutoStart
 Var DataDir
@@ -37,6 +38,23 @@ OutFile "synnax-setup-v${VERSION}.exe"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
+; By default, a silent install skips a file that it cannot write and goes on. This makes
+; it stop with an error, such as when a Core without a service runs from the folder.
+AllowSkipFiles off
+
+Function .onInit
+    StrCpy $InstallService ${BST_CHECKED}
+    StrCpy $ServiceAutoStart ${BST_CHECKED}
+    StrCpy $DataDir "C:\ProgramData\Synnax\data"
+
+    ; /NOSERVICE clears the service option of the page.
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/NOSERVICE" $1
+    ${IfNot} ${Errors}
+        StrCpy $InstallService ${BST_UNCHECKED}
+    ${EndIf}
+FunctionEnd
 
 ; Custom page for service installation options
 Function ServiceOptionsPage
@@ -50,16 +68,16 @@ Function ServiceOptionsPage
 
     ${NSD_CreateCheckbox} 0 0 100% 12u "Install Synnax as a Windows Service"
     Pop $ServiceCheckbox
-    ${NSD_SetState} $ServiceCheckbox ${BST_CHECKED}
+    ${NSD_SetState} $ServiceCheckbox $InstallService
 
     ${NSD_CreateCheckbox} 0 20u 100% 12u "Start service automatically on boot"
     Pop $AutoStartCheckbox
-    ${NSD_SetState} $AutoStartCheckbox ${BST_CHECKED}
+    ${NSD_SetState} $AutoStartCheckbox $ServiceAutoStart
 
     ${NSD_CreateLabel} 0 45u 100% 12u "Data directory:"
     Pop $DataDirLabel
 
-    ${NSD_CreateText} 0 58u 100% 12u "C:\ProgramData\Synnax\data"
+    ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
     ${NSD_CreateLabel} 0 78u 100% 48u "If checked, Synnax will run in the background as a Windows Service. The service can be managed via 'synnax service' commands (install, uninstall, start, stop, status) or the Windows Services console (services.msc)."
@@ -81,7 +99,7 @@ Section "MainSection" SEC01
 
     ; An installed service updates through the update of the new Core, which waits
     ; until the new Core commits the update and starts the old Core if it fails.
-    nsExec::ExecToStack 'sc query SynnaxCore'
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" query SynnaxCore'
     Pop $0
     Pop $1
     ${If} $0 == 0
@@ -106,6 +124,17 @@ Section "MainSection" SEC01
             Abort
         ${EndIf}
         SetOutPath "$INSTDIR"
+
+        ; An update to the same version does not start a service that is stopped.
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" start SynnaxCore'
+        Pop $0
+        Pop $1
+        ; 1056: the service runs already.
+        ${If} $0 != 0
+        ${AndIf} $0 != 1056
+            DetailPrint "Warning: Service start returned: $0"
+            SetErrorLevel 2
+        ${EndIf}
     ${Else}
         DetailPrint "Checking for existing service..."
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
@@ -123,10 +152,11 @@ Section "MainSection" SEC01
         ${If} $InstallService == ${BST_CHECKED}
             DetailPrint "Installing Synnax as Windows Service..."
 
+            ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
             ${Else}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
+                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
             ${EndIf}
             Pop $0
 
@@ -139,6 +169,10 @@ Section "MainSection" SEC01
             ${Else}
                 DetailPrint "Warning: Service installation returned: $0"
             ${EndIf}
+            ${If} $0 != 0
+                ; The exit code is all that a silent install reports.
+                SetErrorLevel 2
+            ${EndIf}
         ${EndIf}
     ${EndIf}
 
@@ -146,10 +180,8 @@ Section "MainSection" SEC01
 
     FileOpen $0 "$INSTDIR\synnax.bat" w
     FileWrite $0 "@echo off$\r$\n"
-    FileWrite $0 "synnax-server.exe %*$\r$\n"
+    FileWrite $0 '"$INSTDIR\synnax-server.exe" %*$\r$\n'
     FileClose $0
-
-    CreateDirectory "$DataDir"
 
     # Add to system PATH using EnVar (requires EnVar.dll in x86-unicode folder)
     DetailPrint "Adding $INSTDIR to system PATH..."

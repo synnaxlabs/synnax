@@ -92,8 +92,23 @@ reach it. To limit it to this computer, replace the `listen: localhost:9090` lin
 `address: localhost:9090` and
 [`loopback: true`](/reference/enterprise/cli-reference#listener-loopback), then restart
 the service. A `loopback` key outside the `listen` list has no effect. To add the flags
-below to the service, edit the same file, then restart the service. Otherwise, install
-the service yourself:
+below to the service, edit the same file, then restart the service.
+
+To install with no questions, run the installer with `/S` as an administrator:
+
+```powershell
+(Start-Process .\synnax-setup-v<version>.exe /S -Wait -PassThru).ExitCode
+```
+
+It installs the service, starts it now and when Windows starts, and keeps its data in
+`C:\ProgramData\Synnax\data`. When the computer has a Core service, the installer
+updates that Core and keeps its settings. The exit code is not 0 when the install or the
+update fails. Only an update to another version waits until the Core starts. After any
+other install, check with `synnax service status` in a new PowerShell window.
+
+To choose the flags before the first start, clear **Install Synnax as a Windows
+Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
+yourself. Both remove a service that exists.
 
 1. In PowerShell as an administrator, install the service with the flags for the Core:
 
@@ -117,6 +132,39 @@ the service yourself:
 The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps its
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
+Only administrators and SYSTEM can open `C:\ProgramData\Synnax` and the data folder,
+with all files in them, so do not keep files that other accounts need in the data
+folder. The service checks this access each time it starts. When another account owns
+one of the two folders, the service makes the Administrators group the owner and removes
+the access that was given there.
+
+The service cannot protect a data folder that is on a network share, is the root of a
+drive, such as `D:\`, or is behind a link that another account owns.
+
+The service does not change the files in the two folders. When it restricts a folder, it
+logs a warning with the path of the first file in it that another account owns. There
+can be more. Check the files in that folder, and remove each link that you do not know,
+because the next commands follow links. Then, in an administrator terminal, make the
+Administrators group the owner of the files and remove the access that was given on
+them. Use the folder that the warning names, such as the default data folder:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
+icacls C:\ProgramData\Synnax\data\* /reset /T
+```
+
+After the first start, the service keeps access that you give an account on the folder
+itself, or on a file or folder in it. For example, to let a backup account read the
+data, run this as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
+```
+
+The service logs on as SYSTEM. Before you change it to an account that is not an
+administrator, give that account full access (`F`) to both folders and, with `/T`, to
+all files in them.
+
 When the Core crashes, Windows restarts it after 5 seconds, then 30 seconds, then 60
 seconds. A Core that stops with an error does not restart.
 

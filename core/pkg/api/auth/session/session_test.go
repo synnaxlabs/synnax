@@ -248,7 +248,7 @@ var _ = Describe("Respond", func() {
 		fctx := requestCtx(ctx)
 		res := MustSucceed(apiSvc.Respond(fctx, ses, token, true))
 		Expect(res.Token).To(BeEmpty())
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
 			apiauth.SessionCookie{Token: token, Lifetime: authSvc.IdleTimeout()},
 		))
 	})
@@ -270,7 +270,7 @@ var _ = Describe("Session cookie", func() {
 				Cookie: true,
 			}))
 			Expect(res.Token).To(BeEmpty())
-			v := MustBeOk(fctx.Get(apiauth.SessionCookieParam))
+			v := MustBeOK(fctx.Get(apiauth.SessionCookieParam))
 			cookie, ok := v.(apiauth.SessionCookie)
 			Expect(ok).To(BeTrue())
 			Expect(cookie.Token).To(HavePrefix("sys_"))
@@ -291,7 +291,7 @@ var _ = Describe("Session cookie", func() {
 				},
 			))
 			fctx := authed(ctx, created.Token)
-			Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+			Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 				To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
 		},
 	)
@@ -306,7 +306,7 @@ var _ = Describe("Session cookie", func() {
 		MustSucceed(deleteSessions(fctx, session.DeleteRequest{
 			Keys: []auth.SessionKey{created.Session.Key},
 		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 			To(Equal(apiauth.SessionCookie{}))
 	})
 	It("Should keep the cookie when ending other sessions", func(ctx SpecContext) {
@@ -326,7 +326,7 @@ var _ = Describe("Session cookie", func() {
 		MustSucceed(deleteSessions(fctx, session.DeleteRequest{
 			Keys: []auth.SessionKey{other.Session.Key},
 		}))
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).
 			To(Equal(apiauth.SessionCookie{Lifetime: authSvc.IdleTimeout()}))
 	})
 })

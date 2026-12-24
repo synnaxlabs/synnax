@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -156,15 +157,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				gorp.DanglingMigration(danglingServers),
 				readSamplesMigration,
 			}),
-			LegacyVersion:  legacy.LastVersion,
-			Ladder:         versions.ReadConfigLadder,
-			Legacy:         &legacy.Read,
-			SetEntryKey:    (*ReadConfig).SetKey,
-			PatchEntry:     (*ReadConfig).Patch,
-			HashEntry:      (*ReadConfig).HashContent,
-			UpgradeEntry:   fitRead,
-			MigrateEntry:   restoreTimeEntry,
-			ReconcileEntry: reconcileTime,
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.ReadConfigLadder,
+			Legacy:        &legacy.Read,
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			UpgradeEntry:  fitRead,
+			MigrateEntry: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				old msgpack.EncodedJSON,
+				c *ReadConfig,
+			) error {
+				if err := restoreTimeEntry(ctx, tx, old, c); err != nil {
+					return err
+				}
+				return reconcileTime(ctx, tx, c)
+			},
 			ImportEntry: func(
 				ctx context.Context,
 				tx gorp.Tx,

@@ -443,10 +443,9 @@ var _ = Describe("Calculation announcements", func() {
 					for sample := range series.Samples() {
 						var b batch
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
-						switch b.Key {
-						case witness.Key():
+						if b.Key == witness.Key() {
 							done = true
-						case key:
+						} else if b.Key == key {
 							frame = append(frame, b)
 						}
 					}

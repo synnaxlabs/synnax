@@ -671,7 +671,7 @@ var _ = Describe("Framer", func() {
 
 		It("Should return an error when a key has no channel", func(ctx SpecContext) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:       channel.Keys{distchannel.NewKey(data.Leaseholder, 9999)},
+				Keys:       channel.Keys{distchannel.NewKey(data.Key().Lease(), 9999)},
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})).Error().To(MatchError(query.ErrNotFound))
 		})

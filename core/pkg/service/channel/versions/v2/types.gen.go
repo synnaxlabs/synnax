@@ -152,3 +152,24 @@ type PendingDrop struct {
 	// drops.
 	Keys []Key `json:"keys" msgpack:"keys"`
 }
+
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock struct {
+	// Key is the key of the index channel, which still names its samples.
+	Key Key `json:"key" msgpack:"key"`
+	// Path is the path that the index channel had.
+	Path string `json:"path" msgpack:"path"`
+	// Extra is the channel for the stamps of the clock that time no channel. The
+	// upgrade or an import made it. Absent when neither did.
+	Extra *Key `json:"extra,omitzero" msgpack:"extra,omitempty"`
+	// Copied is true when no copy of stamps to extra is left to do.
+	Copied bool `json:"copied" msgpack:"copied"`
+	// Users are the data channels that the index timed by its v0.62 records, in rising
+	// order of key. A channel that is deleted later stays in it.
+	Users []Key `json:"users" msgpack:"users"`
+}

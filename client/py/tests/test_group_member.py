@@ -85,7 +85,6 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
         e.client.colors.create(name=str(uuid4()), light="#FF0000"),
         e.scoped_group("color"),
     ),
-    "project": lambda e: (e.client.projects, e.project, e.scoped_group("project")),
     "schematic_symbol": lambda e: (
         e.client.schematics.symbols,
         e.client.schematics.symbols.create(
@@ -101,7 +100,6 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
     "lineplot": _views("line_plots"),
     "log": _views("logs"),
     "video": _views("videos"),
-    "panel": _views("panels"),
     "schematic": _views("schematics"),
     "table": _views("tables"),
     "ethercat_master": _device(

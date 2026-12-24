@@ -451,7 +451,7 @@ type Dependent struct {
 // Dependents returns the entries of every open table that hold a reference to the entry
 // with key k, as seen by snap, once for each reference that holds it. A Weak reference
 // holds k after k is deleted. It waits for each reference's index to populate, or for
-// ctx to end, and returns ErrIndexInvalid if one failed to populate.
+// ctx to end, and fails if one failed to populate.
 func (t *Table[K, E]) Dependents(
 	ctx context.Context,
 	snap Snapshot,
@@ -516,7 +516,7 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 
 // FilterReferenced selects entries held through any listed tag, or those held through
 // none of them when referenced is false. It counts staged links and commits in flight.
-// A failed reference index returns ErrIndexInvalid without scanning the holder table.
+// A failed reference index fails the query without scanning the holder table.
 func (t *Table[K, E]) FilterReferenced(
 	referenced bool,
 	tag uint8,

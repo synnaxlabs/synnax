@@ -2297,7 +2297,7 @@ var _ = Describe("Writer", func() {
 				Eventually(opened).Should(Receive(BeNil()))
 			})
 
-			It("Should wait to open the next writer of a handoff at a start that the "+
+			It("Should wait to open the next writer of a takeover at a start that the "+
 				"delete reaches until the delete ends", func(ctx SpecContext) {
 				data = open(dataWriter(true))
 				next := dataWriter(true)
@@ -2486,7 +2486,7 @@ var _ = Describe("Writer", func() {
 			Expect(first.Close()).To(Succeed())
 			Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 			Expect(w.Unclaimed(5)).To(Succeed())
-			seg := MustBeOk(MustSucceed2(w.Held(5)))
+			seg := MustBeOK(MustSucceed2(w.Held(5)))
 			Expect(seg.ID).To(Equal(id))
 			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
 				5,
@@ -2758,7 +2758,7 @@ var _ = Describe("Writer", func() {
 				data := against(false)
 				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
 				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
-				Expect(MustBeOk(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
+				Expect(MustBeOK(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
 				Expect(data.Close()).To(Succeed())
 			})
 

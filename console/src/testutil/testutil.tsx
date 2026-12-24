@@ -24,8 +24,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Code, Synnax } from "@synnaxlabs/pluto";
-import { type aether, eraser } from "@synnaxlabs/pluto/ether";
-import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
+import { type aether, eraser, telem } from "@synnaxlabs/pluto/ether";
+import { deep, id, type runtime, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -46,7 +46,7 @@ import {
   useLayoutEffect,
 } from "react";
 import { Provider } from "react-redux";
-import { assert } from "vitest";
+import { assert, onTestFinished } from "vitest";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Portal } from "@/platform/portal";
@@ -382,12 +382,24 @@ export const renderHookWithConsole = async <Result, Props>(
   return { ...renderHook(cb, { wrapper: Wrapper, ...rest }), store: resolvedStore };
 };
 
+const createRemoteFactory = (client: Client): telem.Factory => {
+  const feed = client.openFeed();
+  onTestFinished(async () => await feed.close());
+  const { channels } = client;
+  return new telem.RemoteFactory({ feed, channels, now: () => TimeStamp.now() });
+};
+
 export interface CreateConsoleWrapperParams {
   client: Client | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   /** Extra Aether components merged over the default (eraser) test registry. */
   additionalRegistry?: aether.ComponentRegistry;
+  /**
+   * Serves the samples of the client's channels to components that draw them. Call it
+   * inside a test: the feed closes when that test finishes.
+   */
+  telemetry?: boolean;
   /** Defaults to a portal that cannot be reached. */
   portal?: Portal.Client;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
@@ -403,6 +415,7 @@ export const createConsoleWrapper = async ({
   preloadedState,
   store,
   additionalRegistry,
+  telemetry = false,
   portal,
   skipPermissionLoad = false,
   bindings,
@@ -421,6 +434,8 @@ export const createConsoleWrapper = async ({
   const SynnaxWrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
+    telemFactories:
+      client != null && telemetry ? [createRemoteFactory(client)] : undefined,
   });
   return {
     wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),

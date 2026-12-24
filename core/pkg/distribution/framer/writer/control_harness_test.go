@@ -231,22 +231,14 @@ func (db *testDB) CreateChannel(
 				key,
 			)
 		}
-		index := channel.Key(ch.Index)
-		if ch.IsIndex {
-			index = key
-		}
 		records := db.stored
 		if ch.Virtual {
 			records = db.virtual
 		}
 		records[key] = channel.Channel{
-			Leaseholder: key.Lease(),
-			LocalKey:    key.LocalKey(),
-			LocalIndex:  index.LocalKey(),
-			IsIndex:     ch.IsIndex,
-			Virtual:     ch.Virtual,
-			DataType:    ch.DataType,
-			Concurrency: xcontrol.Concurrency(ch.Concurrency),
+			RawKey:   key,
+			Virtual:  ch.Virtual,
+			DataType: ch.DataType,
 		}
 	}
 	return nil
@@ -600,7 +592,7 @@ func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 // their keys.
 func createData(ctx context.Context, host testutil.Node, names ...string) channel.Keys {
 	GinkgoHelper()
-	return channel.KeysFromChannels(MustSucceed(host.CreateChannels(
+	return testutil.ChannelKeys(MustSucceed(host.CreateChannels(
 		ctx,
 		lo.Map(names, func(name string, _ int) channel.Channel {
 			return channel.Channel{Name: name, DataType: telem.Int64T}

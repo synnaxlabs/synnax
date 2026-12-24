@@ -13,7 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, deep, notation } from "@synnaxlabs/x";
+import { color, type CrudeTimeSpan, deep, notation, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -89,6 +89,94 @@ const TelemForm = () => {
   );
 };
 
+const MIN_TIME_SPAN = TimeSpan.seconds(1);
+const MAX_TIME_SPAN = TimeSpan.hours(1);
+
+const checkTimeSpan = (crude: CrudeTimeSpan): string | null => {
+  const span = new TimeSpan(crude);
+  if (span.lessThan(MIN_TIME_SPAN)) return "Time span must be 1s or more";
+  if (span.greaterThan(MAX_TIME_SPAN)) return "Time span must be 1h or less";
+  return null;
+};
+
+const SparklineForm = () => {
+  const visible = Form.useFieldValue(path.sparkline.visible);
+  return (
+    <>
+      <Form.Section title="Sparkline">
+        <Form.SwitchField
+          path={path.sparkline.visible}
+          label="Visible"
+          padHelpText={false}
+        />
+        <Form.Field<table.SparklineStyle>
+          path={path.sparkline.style}
+          label="Style"
+          padHelpText={false}
+          visible={visible}
+        >
+          {({ value, onChange }) => (
+            <Select.Buttons value={value} onChange={onChange}>
+              <Select.Item itemKey="line">Line</Select.Item>
+              <Select.Item itemKey="area">Line and fill</Select.Item>
+            </Select.Buttons>
+          )}
+        </Form.Field>
+        <Form.SwitchField
+          path={path.sparkline.overlaid}
+          label="Overlay"
+          padHelpText={false}
+          visible={visible}
+        />
+        <Form.SwitchField
+          path={path.sparkline.redlineVisible}
+          label="Redline"
+          padHelpText={false}
+          visible={visible}
+        />
+        <Form.Field<number>
+          path={path.sparkline.timeSpan}
+          label="Time span"
+          padHelpText={false}
+          visible={visible}
+        >
+          {(p) => <Input.TimeSpan {...p} inline check={checkTimeSpan} />}
+        </Form.Field>
+        <SparklineChannelsField visible={visible} />
+      </Form.Section>
+      {visible && (
+        <Form.Section title="Value">
+          <Value.LocationField path={path.sparkline.valueLocation} />
+        </Form.Section>
+      )}
+    </>
+  );
+};
+
+const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
+  const { length } = Form.useFieldValue(path.sparkline.channels);
+  const full = length >= Value.MAX_SPARKLINE_CHANNELS;
+  return (
+    <Form.Field<channel.Key[]>
+      path={path.sparkline.channels}
+      label="Extra channels"
+      padHelpText={false}
+      visible={visible}
+      helpText={full ? "A sparkline draws up to four extra channels" : undefined}
+    >
+      {({ value, onChange }) => (
+        <Channel.SelectMultiple
+          value={value}
+          onChange={(keys: channel.Key[]) =>
+            onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
+          }
+          query={Value.SPARKLINE_CHANNEL_QUERY}
+        />
+      )}
+    </Form.Field>
+  );
+};
+
 export const ValueForm = ({ tab, onTabChange }: FormProps) => {
   const theme = Theming.use();
   const resolve = Color.useResolve();
@@ -116,6 +204,7 @@ export const ValueForm = ({ tab, onTabChange }: FormProps) => {
               {(p) => <Select.Text.Level {...p} />}
             </Form.Field>
           </Form.Section>
+          <SparklineForm />
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">

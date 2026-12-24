@@ -1152,7 +1152,130 @@ var _ = Describe("Writers timed by a source", func() {
 		Entry("after the last sample, with no writer of the source", sec(20)),
 	)
 
-	DescribeTable("Should refuse an open with a source that cannot time the group",
+	// openData opens a writer of idx, a recorded channel, from the second at on the
+	// clock that the open picks.
+	openData := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(chs...),
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{idx}}},
+			Start:  sec(at),
+		}))
+		Expect(w.Clocks()[0]).ToNot(Equal(idx))
+		return w
+	}
+	// writeData writes to w, a writer of openData, a sample of idx at each second of s,
+	// 100 seconds after its stamp, and commits them.
+	writeData := func(ctx context.Context, w *cesium.Writer, s ...telem.TimeStamp) {
+		GinkgoHelper()
+		samples := make([]telem.TimeStamp, len(s))
+		for i, x := range s {
+			samples[i] = x + 100
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], idx},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(slices.Clone(s)...),
+				telem.NewSeriesSecondsTSV(samples...),
+			},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+
+	DescribeTable("Should time a group by a recorded channel that another clock times "+
+		"now", func(ctx SpecContext, timedItself, committed bool) {
+		if timedItself {
+			writeSource(ctx, 10, 11)
+		}
+		source := openData(ctx, 20)
+		clock := source.Clocks()[0]
+		if committed {
+			writeData(ctx, source, 20, 21)
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(chs...),
+			Groups: []cesium.Group{{TimeOf: idx, Keys: []cesium.ChannelKey{a}}},
+			Start:  sec(20),
+		}))
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+		if !committed {
+			writeData(ctx, source, 20, 21)
+		}
+		// The samples of a group are durable only once the stamps of its source are.
+		Expect(source.Sync(ctx)).To(Succeed())
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(source.Close(ctx)).To(Succeed())
+		times := read(ctx, idx)
+		if timedItself {
+			Expect(times).To(HaveLen(2))
+			Expect(times[0]).To(MatchSeriesDataV(sec(10), sec(11)))
+			times = times[1:]
+		}
+		Expect(times).To(HaveExactElements(MatchSeriesDataV(sec(120), sec(121))))
+		Expect(read(ctx, a)).To(HaveExactElements(matchPlaced(times[0], 1, 2)))
+	},
+		Entry("after its own stamps, once its new samples are committed", true, true),
+		Entry("after its own stamps, before a commit of its writer", true, false),
+		Entry("when it never held stamps", false, true),
+		Entry("when it holds no sample yet", false, false),
+	)
+
+	It("Should time a group by the older samples of a recorded channel that another "+
+		"clock times now", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		source := openData(ctx, 20)
+		writeData(ctx, source, 20, 21)
+		Expect(source.Close(ctx)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(chs...),
+			Groups: []cesium.Group{{TimeOf: idx, Keys: []cesium.ChannelKey{a}}},
+			Start:  sec(10),
+		}))
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		times, stored := read(ctx, idx), read(ctx, a)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(matchPlaced(times[0], 1, 2))
+		Expect(stored[1]).To(matchPlaced(times[1], 3, 4))
+	})
+
+	It("Should refuse a recorded channel that a writer writes as its own clock", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		w := openSource(ctx, 20)
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(chs...),
+			Groups: []cesium.Group{{TimeOf: idx, Keys: []cesium.ChannelKey{a}}},
+			Start:  sec(20),
+		})).Error().To(MatchError(ContainSubstring("the source of a group times itself")))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should refuse a recorded channel in a group whose source it timed, once its "+
+		"own newer samples are data", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		w := openData(ctx, 20)
+		writeData(ctx, w, 20, 21)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(db.OpenWriter(ctx, timeOf(10, idx))).Error().
+			To(matchTimesAnother("groups.0.keys"))
+	})
+
+	It("Should not continue a recorded channel as the clock of a channel that it "+
+		"times", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		Expect(writePicked(ctx, 20, 21)).ToNot(Equal(idx))
+		Expect(read(ctx, idx)).To(HaveExactElements(
+			MatchSeriesDataV(sec(10), sec(11)),
+		))
+	})
+
+	DescribeTable(
+		"Should refuse an open with a source that cannot time the group",
 		func(ctx SpecContext, group func() cesium.Group, matcher OmegaMatcher) {
 			writeSource(ctx, 10, 11)
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1161,21 +1284,24 @@ var _ = Describe("Writers timed by a source", func() {
 				Start:  sec(10),
 			})).Error().To(matcher)
 		},
-		Entry("that is a clock", func() cesium.Group {
-			return cesium.Group{TimeOf: idx, Keys: []cesium.ChannelKey{a}}
-		}, SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("groups.0.time_of")),
-			MatchError(ContainSubstring("the source of a group is a clock")),
-		)),
-		Entry("that is a clock with no sample", func() cesium.Group {
+		Entry(
+			"that is a recorded channel and stores its own stamps",
+			func() cesium.Group {
+				return cesium.Group{TimeOf: idx, Keys: []cesium.ChannelKey{a}}
+			},
+			SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("groups.0.time_of")),
+				MatchError(ContainSubstring("the source of a group times itself")),
+			),
+		),
+		Entry("that is a recorded channel with no sample", func() cesium.Group {
 			clock := GenerateChannelKey()
 			db.SetRecordedClocks([]cesium.ChannelKey{idx, clock})
 			return cesium.Group{TimeOf: clock, Keys: []cesium.ChannelKey{a}}
 		}, SatisfyAll(
-			MatchError(validate.ErrValidation),
+			MatchError(cesium.ErrNoSampleAtStart),
 			MatchError(ContainSubstring("groups.0.time_of")),
-			MatchError(ContainSubstring("the source of a group is a clock")),
 		)),
 		Entry("that stores its own stamps", func() cesium.Group {
 			db.SetRecordedClocks(nil)
@@ -1288,14 +1414,14 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0].Alignment).To(Equal(source.Alignment))
 	})
 
-	// refused matches the refusal of a handoff of a, with source src.
+	// refused matches the refusal of a takeover of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
 			MatchError(errors.ErrUnsupported),
 			MatchError(ContainSubstring(
-				"a handoff moves no key into or out of a group with a source",
+				"a takeover moves no key into or out of a group with a source",
 			)),
-			Not(MatchError(cesium.ErrHandoffRefused)),
+			Not(MatchError(cesium.ErrTakeoverRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),
 		)

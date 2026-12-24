@@ -97,10 +97,6 @@ describe("Table", () => {
   beforeEach(async () => {
     vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    // Canvas.useRegion measures against the lower2d canvas and bails without it.
-    const canvas = document.createElement("div");
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
     recorder = canvasTest.record();
     wrapper = await createAsyncSynnaxWrapper({
       client,
@@ -124,10 +120,7 @@ describe("Table", () => {
     await loadTable(wrapper, key);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    document.querySelector(".pluto-canvas--lower2d")?.remove();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   const renderTable = (centered: boolean) => {
     const Wrapped = (): ReactElement => (

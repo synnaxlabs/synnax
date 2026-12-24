@@ -581,7 +581,6 @@ var _ = Describe("Writer", func() {
 				idx := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 					Virtual:  virtual,
 				}
 				data := channel.Channel{
@@ -590,13 +589,12 @@ var _ = Describe("Writer", func() {
 					Virtual:  virtual,
 				}
 				if virtual {
-					idx.Leaseholder, data.Leaseholder = node.KeyFree, node.KeyFree
+					idx.RawKey, data.RawKey = channel.FreeKey, channel.FreeKey
 				}
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := channels.NewWriter(tx).Create(ctx, &idx); err != nil {
 						return err
 					}
-					data.LocalIndex = idx.LocalKey
 					return channels.NewWriter(tx).Create(ctx, &data)
 				})).To(Succeed())
 				w := MustSucceed(writers.Open(ctx, writer.Config{
@@ -794,7 +792,7 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+				Expect(MustBeOK(errors.AsType[distchannel.Error](w.Close())).Key).
 					To(Equal(dataCh.Key()))
 			},
 		)
@@ -1017,10 +1015,10 @@ var _ = Describe("Writer", func() {
 			"Should stamp alignments on free writes and stream them through the relay",
 			func(ctx SpecContext) {
 				dataCh := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
@@ -1072,10 +1070,10 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			idxCh := createStored(ctx, telem.TimestampT)
 			outCh := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Leaseholder: node.KeyFree,
-				Virtual:     true,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				RawKey:   channel.FreeKey,
+				Virtual:  true,
 			}
 			Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &outCh)

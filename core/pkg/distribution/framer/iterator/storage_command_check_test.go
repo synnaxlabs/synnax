@@ -279,100 +279,11 @@ var _ = Describe("Storage stream check", func() {
 			"invalid iterator command 0: validation error",
 		),
 		Entry(
-			"after SeekKeyframe",
-			iterator.CommandSeekKeyframe+1,
-			"invalid iterator command 11: validation error",
+			"after SetBounds",
+			iterator.CommandSetBounds+1,
+			"invalid iterator command 10: validation error",
 		),
 	)
-
-	Describe("CommandSeekKeyframe", func() {
-		// record stores ten frames, one at each second from 1 to 10, with a keyframe at
-		// 1 and 6 seconds, beside a channel that is not video. It returns the keys of
-		// both.
-		record := func(ctx context.Context, dist testutil.Node) (plain, video channel.Key) {
-			GinkgoHelper()
-			channels := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-				{Name: "camera_temperature", DataType: telem.Int64T},
-				{Name: "camera", DataType: telem.VideoT},
-			}))
-			plain, video = channels[0].Key(), channels[1].Key()
-			frames := make([][]byte, 10)
-			for i := range frames {
-				frames[i] = telem.EncodeVideoSample(telem.VideoSample{
-					Codec:    telem.VideoCodecH264,
-					Keyframe: i%5 == 0,
-					Data:     []byte{byte(i)},
-				})
-			}
-			series := telem.NewSeries(frames)
-			series.DataType = telem.VideoT
-			writeClocked(
-				ctx,
-				dist,
-				channel.Keys{plain, video},
-				secondStamps(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
-				telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
-				series,
-			)
-			return plain, video
-		}
-
-		It("Should read from the last keyframe at or before a time", func(
-			ctx SpecContext,
-		) {
-			dist := testutil.NewNode(ctx)
-			_, video := record(ctx, dist)
-			stream := flow(ctx, dist, channel.Keys{video})
-			_, ack := stream.exec(iterator.Request{
-				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
-			})
-			Expect(ack.Ack).To(BeTrue())
-			data, ack := stream.exec(iterator.Request{
-				Command: iterator.CommandNext, Span: 4 * telem.Second,
-			})
-			Expect(ack.Ack).To(BeTrue())
-			Expect(data).To(Equal(seconds(6, 9)))
-			_, ack = stream.exec(iterator.Request{
-				Command: iterator.CommandSeekKeyframe, Stamp: telem.SecondTS - 1,
-			})
-			Expect(ack.Ack).To(BeFalse())
-			Expect(stream.close()).To(Succeed())
-		})
-
-		It("Should read the video beside a channel that fails the seek", func(
-			ctx SpecContext,
-		) {
-			dist := testutil.NewNode(ctx)
-			plain, video := record(ctx, dist)
-			stream := flow(ctx, dist, channel.Keys{plain, video})
-			_, ack := stream.exec(iterator.Request{
-				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
-			})
-			Expect(ack.Ack).To(BeTrue())
-			_, ack = stream.exec(iterator.Request{
-				Command: iterator.CommandNext, Span: 4 * telem.Second,
-			})
-			Expect(ack.Ack).To(BeTrue())
-			Expect(stream.close()).To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should fail on a channel that is not video, until the next seek", func(
-			ctx SpecContext,
-		) {
-			dist := testutil.NewNode(ctx)
-			plain, _ := record(ctx, dist)
-			stream := flow(ctx, dist, channel.Keys{plain})
-			_, ack := stream.exec(iterator.Request{
-				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
-			})
-			Expect(ack.Ack).To(BeFalse())
-			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
-			Expect(ack.Error).To(MatchError(validate.ErrValidation))
-			_, ack = stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
-			Expect(ack.Ack).To(BeTrue())
-			Expect(stream.close()).To(Succeed())
-		})
-	})
 
 	// faulty opens a node whose Cesium reads fail in the directory that the returned
 	// fail names, and whose error logs go to the returned logs. It creates n channels,
@@ -411,6 +322,7 @@ var _ = Describe("Storage stream check", func() {
 				}, opts...)...,
 			))),
 		}
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		dist = testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage:         store,
@@ -423,7 +335,7 @@ var _ = Describe("Storage stream check", func() {
 				DataType: telem.Int64T,
 			}
 		}
-		keys = channel.KeysFromChannels(MustSucceed(dist.CreateChannels(ctx, data)))
+		keys = testutil.ChannelKeys(MustSucceed(dist.CreateChannels(ctx, data)))
 		clock = write(ctx, dist, keys)
 		fail = func(key channel.Key) {
 			dir := key.String()
