@@ -86,7 +86,10 @@ func (c *controlled) lose() {
 		return
 	}
 	c.lost.Add(1)
-	for ctl := c; ctl != nil; ctl = ctl.source.Load() {
+	// Two channels can take their times from each other.
+	seen := make(set.Set[*controlled], 1)
+	for ctl := c; ctl != nil && !seen.Contains(ctl); ctl = ctl.source.Load() {
+		seen.Add(ctl)
 		ctl.turns.Add(1)
 	}
 }
@@ -150,9 +153,8 @@ type group struct {
 	// source is the channel whose stamps time the group, or nil for a group that writes
 	// the stamps of the clock that storage picked for it.
 	source *channel.Channel
-	// followed is the controller of source, or nil with no source, and lost its count
-	// at
-	// the open.
+	// followed is the controller of source, or nil with no source. lost is its count of
+	// lost turns at the open.
 	followed *controlled
 	lost     uint64
 	// w is the writer that stores the group, and clock the clock that names the group

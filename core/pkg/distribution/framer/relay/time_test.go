@@ -352,7 +352,7 @@ var _ = Describe("Time", func() {
 		})
 
 		DescribeTable(
-			"Should never send a waiting value with a time at which source has no sample",
+			"Should send no time of another channel for a value that waited for source",
 			func(ctx SpecContext, turn string) {
 				third := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
 					{Name: "time_third", DataType: telem.Float32T},
@@ -411,8 +411,8 @@ var _ = Describe("Time", func() {
 					}
 				}
 			},
-			Entry("after a write that lacks it", "lacks"),
-			Entry("after such a write before the open", "before"),
+			Entry("after a write that lacks source", "lacks"),
+			Entry("after a write of only another channel before the open", "before"),
 		)
 	})
 

@@ -396,7 +396,9 @@ func (w *Writer) prepareGroups(
 		}
 		// The commit of a move can drop samples.
 		if g.passed {
-			return g.refusePassed(fr)
+			if err := g.refusePassed(fr); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

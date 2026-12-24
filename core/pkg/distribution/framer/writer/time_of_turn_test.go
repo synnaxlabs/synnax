@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"slices"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -373,6 +374,47 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		Expect(timed.Close()).To(Succeed())
 		expectStored(ctx, derived, 10, 12)
 	})
+
+	It("Should end a lost turn of two channels that take their times from each other",
+		func(ctx SpecContext) {
+			store := func(key cesium.ChannelKey, second int64) {
+				GinkgoHelper()
+				cfg := controlConfig("store", 200, channel.Key(key))
+				cfg.Start = telem.TimeStamp(second) * telem.SecondTS
+				cfg.EnableAutoCommit = new(true)
+				w := MustSucceed(db.svc.Open(ctx, cfg))
+				Expect(w.Write(timedFrame(
+					w,
+					[]telem.TimeStamp{telem.TimeStamp(second)},
+					channel.Keys{channel.Key(key)},
+					telem.NewSeriesV(second),
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			store(data, 10)
+			store(derived, 50)
+			// Each one writes one channel at the time of the other channel.
+			openEach := func(key, of cesium.ChannelKey, start telem.TimeStamp) {
+				GinkgoHelper()
+				cfg := controlConfig("each", 200, channel.Key(key))
+				cfg.ControlSubject.Key += strconv.Itoa(int(key))
+				cfg.TimeOf, cfg.Start = channel.Key(of), start
+				MustOpen(db.svc.Open(ctx, cfg))
+			}
+			openEach(derived, data, 10*telem.SecondTS)
+			openEach(data, derived, 50*telem.SecondTS)
+			cfg := controlConfig("live", 250, channel.Key(data))
+			cfg.Mode, cfg.Start = writer.ModeStreamOnly, 60*telem.SecondTS
+			live := MustSucceed(db.svc.Open(ctx, cfg))
+			wrote := make(chan bool, 1)
+			go func() {
+				defer GinkgoRecover()
+				wrote <- writeSource(live, 60)
+			}()
+			Eventually(wrote).Should(Receive(BeTrue()))
+			Expect(live.Close()).To(Succeed())
+		},
+	)
 
 	It("Should store samples ahead of a source that lost a turn before the open", func(
 		ctx SpecContext,

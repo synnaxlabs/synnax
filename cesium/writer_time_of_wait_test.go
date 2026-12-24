@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -49,12 +51,12 @@ var _ = Describe("Samples that wait for a source", func() {
 			Start:  telem.TimeStamp(start) * telem.SecondTS,
 		}))
 	}
-	openDerived := func(ctx context.Context, start int64, unstored bool) {
+	openDerived := func(ctx context.Context, unstored bool) {
 		GinkgoHelper()
 		derived = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    types,
 			Groups:   []cesium.Group{{Keys: []cesium.ChannelKey{d}, TimeOf: x}},
-			Start:    telem.TimeStamp(start) * telem.SecondTS,
+			Start:    10 * telem.SecondTS,
 			Unstored: unstored,
 			Streamed: true,
 		}))
@@ -83,7 +85,7 @@ var _ = Describe("Samples that wait for a source", func() {
 			derived.Write(ctx, telem.UnaryFrame(d, telem.NewSeriesV(v...)), nil),
 		)
 		mustCommit(ctx, derived)
-		var stamps []telem.TimeStamp
+		stamps := make([]telem.TimeStamp, 0, len(v))
 		for _, s := range fr.Get(source.Clocks()[0]).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
@@ -119,7 +121,7 @@ var _ = Describe("Samples that wait for a source", func() {
 			if before {
 				writeSource(ctx, 11, y)
 			}
-			openDerived(ctx, 10, false)
+			openDerived(ctx, false)
 			Expect(writeDerived(ctx, 10, 13, 14)).To(Equal(
 				[]telem.TimeStamp{10 * telem.SecondTS},
 			))
@@ -143,7 +145,7 @@ var _ = Describe("Samples that wait for a source", func() {
 	) {
 		source = openSource(ctx, 10)
 		writeSource(ctx, 10, x, y)
-		openDerived(ctx, 10, false)
+		openDerived(ctx, false)
 		writeDerived(ctx, 10)
 		writeDerived(ctx, 11, 12, 14)
 		writeSource(ctx, 11, x, y)
@@ -162,7 +164,7 @@ var _ = Describe("Samples that wait for a source", func() {
 	) {
 		source = openSource(ctx, 10)
 		writeSource(ctx, 10, x, y)
-		openDerived(ctx, 10, false)
+		openDerived(ctx, false)
 		writeDerived(ctx, 10, 11, 12)
 		write(ctx, 11, x, y)
 		_, skipped := MustSucceed2(source.Commit(ctx, skipping(x)))
@@ -190,7 +192,7 @@ var _ = Describe("Samples that wait for a source", func() {
 		Expect(source.Close(ctx)).To(Succeed())
 		source = openSource(ctx, 10)
 		writeSource(ctx, 10, x, y)
-		openDerived(ctx, 10, false)
+		openDerived(ctx, false)
 		writeDerived(ctx, 10, 11, 12)
 		expectStored(ctx, 10)
 		writeSource(ctx, 11, x, y)
@@ -206,7 +208,7 @@ var _ = Describe("Samples that wait for a source", func() {
 	) {
 		source = openSource(ctx, 10)
 		writeSource(ctx, 10, y)
-		openDerived(ctx, 10, false)
+		openDerived(ctx, false)
 		MustSucceed2(derived.Write(
 			ctx, telem.UnaryFrame(d, telem.NewSeriesV[int64](10)), nil,
 		))
@@ -218,12 +220,106 @@ var _ = Describe("Samples that wait for a source", func() {
 		expectStored(ctx)
 	})
 
+	It("Should write at a retry after a wait for the stamps of a source that moved, "+
+		"also once another group of the writer dropped its samples", func(ctx SpecContext) {
+		z, e := GenerateChannelKey(), GenerateChannelKey()
+		for _, key := range []cesium.ChannelKey{z, e} {
+			types[key] = telem.Int64T
+		}
+		openMoved := func(start telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:   types,
+				Groups:  []cesium.Group{{Keys: []cesium.ChannelKey{z}}},
+				Start:   start * telem.SecondTS,
+				Bounded: true,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], z},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(start),
+					telem.NewSeriesV(int64(start)),
+				},
+			), nil))
+			mustCommit(ctx, w)
+			return w
+		}
+		later := openMoved(50)
+		Expect(later.Close(ctx)).To(Succeed())
+		// The stamp of the open writer is not durable until it syncs.
+		moved := openMoved(10)
+		source = openSource(ctx, 10)
+		writeSource(ctx, 10, x, y)
+		derived = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: types,
+			Groups: []cesium.Group{
+				{Keys: []cesium.ChannelKey{d}, TimeOf: x},
+				{Keys: []cesium.ChannelKey{e}, TimeOf: z},
+			},
+			Start: 10 * telem.SecondTS,
+		}))
+		writeDerived(ctx, 10, 13)
+		writeSource(ctx, 11, y)
+		writeSource(ctx, 13, x, y)
+		mustCommit(ctx, derived)
+		refuseWrite(ctx)
+		write := func(ctx context.Context) error {
+			_, _, err := derived.Write(
+				ctx, telem.UnaryFrame(e, telem.NewSeriesV[int64](10, 50)), nil,
+			)
+			return err
+		}
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		Expect(write(short)).To(MatchError(context.DeadlineExceeded))
+		Expect(moved.Sync(ctx)).To(Succeed())
+		Expect(write(ctx)).To(Succeed())
+		mustCommit(ctx, derived)
+		Expect(source.Close(ctx)).To(Succeed())
+		Expect(moved.Close(ctx)).To(Succeed())
+		Expect(derived.Close(ctx)).To(MatchError(cesium.ErrSamplesDropped))
+		expectStored(ctx, 10)
+		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, e)).Get(e).Series
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[1].TimeRange.Start).To(Equal(50 * telem.SecondTS))
+	})
+
+	It("Should go on at once in the old data that the source filled in up to", func(
+		ctx SpecContext,
+	) {
+		writeAt := func(at telem.TimeStamp, v int64) {
+			GinkgoHelper()
+			MustSucceed2(source.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{source.Clocks()[0], x},
+				[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV(v)},
+			), nil))
+			mustCommit(ctx, source)
+		}
+		source = openSource(ctx, 10)
+		writeAt(10*telem.SecondTS+1, 11)
+		Expect(source.Close(ctx)).To(Succeed())
+		source = openSource(ctx, 10)
+		writeAt(10*telem.SecondTS, 10)
+		Expect(source.Sync(ctx)).To(Succeed())
+		openDerived(ctx, false)
+		writeDerived(ctx, 10, 11)
+		Expect(source.Close(ctx)).To(Succeed())
+		Expect(derived.Close(ctx)).To(Succeed())
+		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, d)).Get(d).Series
+		Expect(stored).To(HaveLen(2))
+		for i, s := range stored {
+			start := 10*telem.SecondTS + telem.TimeStamp(i)
+			Expect(s).To(MatchSeriesDataV(int64(10 + i)))
+			Expect(s.TimeRange).To(Equal(start.Range(start + 1)))
+		}
+	})
+
 	It("Should refuse a write after a source that moved to another clock", func(
 		ctx SpecContext,
 	) {
 		source = openSource(ctx, 10)
 		writeSource(ctx, 10, x, y)
-		openDerived(ctx, 10, false)
+		openDerived(ctx, false)
 		writeDerived(ctx, 10, 11)
 		Expect(source.Close(ctx)).To(Succeed())
 		source = openSource(ctx, 50)
@@ -250,7 +346,7 @@ var _ = Describe("Samples that wait for a source", func() {
 			source = openSource(ctx, 10)
 			writeSource(ctx, 10, x, y)
 			writeSource(ctx, 11, y)
-			openDerived(ctx, 10, true)
+			openDerived(ctx, true)
 			Expect(writeDerived(ctx, 10, 13)).To(Equal(
 				[]telem.TimeStamp{10 * telem.SecondTS},
 			))

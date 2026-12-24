@@ -264,6 +264,9 @@ func (p *placer) advance() error {
 // claim on the source moved to the other writer. A bounded writer claims no time after
 // its last commit, so the samples do not wait for it.
 func (p *placer) endedBefore(r state.Ref) (bool, error) {
+	if r.Pointer.First == p.cur.Pointer.Last+1 {
+		return true, nil
+	}
 	if !p.onClock(r) {
 		holder, err := p.e.state.HolderClock(
 			p.source, p.cur.Pointer.Last+1, r.Pointer.First-1,
@@ -1085,9 +1088,8 @@ func (w *logWriter) placeEarly(ctx context.Context) error {
 	return err
 }
 
-// streamStamps returns the stamps of the first samples of p that have a visible one,
-// and
-// for a writer with a source, a sample of the source there.
+// streamStamps returns the visible stamps of the first samples of p, up to the first
+// one that has none, or for a writer with a source, that has no sample of the source.
 func (w *logWriter) streamStamps(p piece) (telem.Series, error) {
 	s, err := w.e.stampSeries(p.clock, p.alignment, p.samples, p.from)
 	n := uint32(s.Len())
@@ -1121,9 +1123,15 @@ func (w *logWriter) refusePassed(fr Frame) error {
 		return nil
 	}
 	if !w.passed && w.stamps.ahead && !w.unstored {
+		read := w.read[:0]
 		for _, lk := range w.keys {
 			for i := range lk.ranges {
-				o, err := w.stampsOf(&lk.ranges[i])
+				var (
+					o   keyRange
+					err error
+				)
+				read, o, err = w.readStamps(read, &lk.ranges[i])
+				w.read = read
 				if err != nil {
 					return err
 				}
@@ -1141,8 +1149,8 @@ func (w *logWriter) refusePassed(fr Frame) error {
 }
 
 // refused returns an ErrSamplesDropped for the samples of each key of fr that w writes.
-// todo says what the caller must do.
-func (w *logWriter) refused(fr Frame, todo string) error {
+// remedy says what the caller must do.
+func (w *logWriter) refused(fr Frame, remedy string) error {
 	var refused []error
 	for i, k := range fr.RawKeys() {
 		if !w.writes(fr, i, k) {
@@ -1153,7 +1161,7 @@ func (w *logWriter) refused(fr Frame, todo string) error {
 			w.stamps.walked(),
 			"refused samples with no timestamps",
 			uint32(w.in.n),
-			todo,
+			remedy,
 		))
 	}
 	return errors.Join(refused...)
