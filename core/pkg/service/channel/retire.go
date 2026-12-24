@@ -319,11 +319,11 @@ type owedCopy struct {
 	err  error
 }
 
-// advice returns the sentence that tells a person how the copy gets made.
+// advice returns the text that tells a person how the copy gets made.
 func (o owedCopy) advice() string {
 	if errors.Is(o.err, cesium.ErrPartReadFailed) {
 		return "Storage cannot read them, and the log of the Core names the file that " +
-			"failed"
+			"failed. When that file is back, the next start copies them"
 	}
 	return "Start the Core again to copy them"
 }

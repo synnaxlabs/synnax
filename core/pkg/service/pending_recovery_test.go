@@ -423,7 +423,7 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			l = MustSucceed(layer.Open(ctx, n))
 			disk.SetOptions()
 			const advice = "Storage cannot read them, and the log of the Core names " +
-				"the file that failed"
+				"the file that failed. When that file is back, the next start copies them"
 			Expect(l.Channel.CheckOwedTimes(*to)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
