@@ -865,8 +865,7 @@ type DeleteRequest struct {
 
 // DeleteResponse holds the key of each channel that a delete removed.
 type DeleteResponse struct {
-	// Keys are the keys of the request, the keys of its paths, and the index of each
-	// deleted calculated channel that no other channel uses.
+	// Keys are the keys of the request and the keys of its paths.
 	Keys channel.Keys `json:"keys" msgpack:"keys"`
 }
 
