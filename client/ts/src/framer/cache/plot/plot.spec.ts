@@ -1280,6 +1280,35 @@ describe("Plot", () => {
     }
   });
 
+  it("should draw the other channels when the Core refuses one", async () => {
+    const core = new SyntheticCore({
+      rate: Rate.hz(100),
+      start: START,
+      now: START.add(TimeSpan.minutes(10)),
+      channels: 2,
+    });
+    const [allowed, refused] = core.data.map(({ key }) => key);
+    const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
+      if (keys.includes(refused)) throw new AccessDeniedError("no read access");
+      return await core.readTimed(tr, keys, reduction);
+    });
+    const [a, b] = [allowed, refused].map((key) =>
+      subscribe(key, dynamicWindow(TimeSpan.minutes(8)), TILED),
+    );
+    try {
+      await expect.poll(() => a.value().status.variant, POLL).toBe("success");
+      expect(a.value().series.length).toBeGreaterThan(0);
+      await expect
+        .poll(() => b.value().status, POLL)
+        .toMatchObject({
+          variant: "error",
+          description: "You do not have permission to do that. no read access",
+        });
+    } finally {
+      await close();
+    }
+  });
+
   it("should stop reading raw samples after a definitive failure", async () => {
     const core = createCore();
     let reads = 0;

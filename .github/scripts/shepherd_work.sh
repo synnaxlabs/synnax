@@ -16,9 +16,9 @@
 # failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
 # failed merge group run when found, "queue-gate" for such a removal when only the
 # Review gate of the merge group failed, "threads <count>" for review threads that need
-# action, "review <id> <changed> <url>" for each review body from a person that needs
-# action, with the time of its last change, and "outside-diff" for open Sedosaur
-# findings outside the diff.
+# action, "review <id> <changed> <url>" for each review body that needs action, with
+# the time of its last change, and "outside-diff" for open Sedosaur findings outside the
+# diff. Reviews count only from people with write access and Sedosaur.
 
 set -euo pipefail
 
