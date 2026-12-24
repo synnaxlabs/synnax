@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,7 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -32,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -124,16 +127,33 @@ func comparison(a, b channelv1.Channel) graph.Graph {
 	}
 }
 
+// flow returns a graph that writes a to b.
+func flow(a, b channelv1.Channel) graph.Graph {
+	return graph.Graph{
+		Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+		Edges: graph.Edges{{
+			Key:    "e",
+			Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+			Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+			Kind:   ir.EdgeKindContinuous,
+		}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"a": {"type": "on", "channel": float64(a.Key())},
+			"b": {"type": "write", "channel": float64(b.Key())},
+		},
+	}
+}
+
 var _ = Describe("Graph upgrade", func() {
 	var n testutil.Node
 	BeforeEach(func(ctx SpecContext) { n = testutil.NewNode(ctx) })
-	sourceIn := func(ctx context.Context, key svcarc.Key) any {
+	sourceIn := func(ctx context.Context, key svcarc.Key) svcarc.Source {
 		GinkgoHelper()
 		var a svcarc.Arc
 		Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 			Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 			Exec(ctx, n.DB)).To(Succeed())
-		return a.Base().Source.Variant
+		return a.Base().Source
 	}
 	// kept returns the statuses that tell about the Arc of storeGraphArc.
 	kept := func(ctx context.Context, l *service.Layer) []status.Status[any] {
@@ -172,7 +192,9 @@ var _ = Describe("Graph upgrade", func() {
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 			unchanged := func(l *service.Layer) {
 				GinkgoHelper()
-				Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
+				Expect(
+					sourceIn(ctx, key).Variant,
+				).To(Equal(svcarc.GraphSource{Graph: g}))
 				for _, t := range tks {
 					Expect(autoStarts(ctx, n, t)).To(BeTrue())
 					Expect(taskStatuses(ctx, l.Status, n, t)).To(BeEmpty())
@@ -184,7 +206,7 @@ var _ = Describe("Graph upgrade", func() {
 					HaveField("Message", "Kept as a graph"),
 					HaveField("Description", SatisfyAll(
 						ContainSubstring("edges feed 2 params of node ge"),
-						ContainSubstring("The Arc does what it did before the upgrade"),
+						ContainSubstring("The Arc keeps working as it is"),
 						ContainSubstring("write the program as text"),
 						HaveSuffix(
 							"export it: the file lists its nodes and connections.",
@@ -207,7 +229,7 @@ var _ = Describe("Graph upgrade", func() {
 			}
 			key, tks := storeGraphArc(ctx, n, g, "Pressure task")
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
+			Expect(sourceIn(ctx, key).Variant).To(Equal(svcarc.GraphSource{Graph: g}))
 			Expect(autoStarts(ctx, n, tks[0])).To(BeTrue())
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("missing required input")))
@@ -223,23 +245,89 @@ var _ = Describe("Graph upgrade", func() {
 		)
 		markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 		stays, _ := storeGraphArc(ctx, n, comparison(cs[0], cs[1]))
-		goes, _ := storeGraphArc(ctx, n, graph.Graph{
-			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
-			Edges: graph.Edges{{
-				Key:    "e",
-				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
-				Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
-				Kind:   ir.EdgeKindContinuous,
-			}},
-			Inputs: map[string]msgpack.EncodedJSON{
-				"a": {"type": "on", "channel": float64(cs[0].Key())},
-				"b": {"type": "write", "channel": float64(cs[1].Key())},
-			},
-		})
+		goes, _ := storeGraphArc(ctx, n, flow(cs[0], cs[1]))
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceIn(ctx, stays)).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
+		Expect(
+			sourceIn(ctx, stays).Variant,
+		).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
 		Expect(sourceOf(ctx, n, goes)).To(Equal("pressure -> limit\n"))
 	})
+
+	DescribeTable("Should use its channels as a new Arc with the same source does",
+		func(ctx SpecContext, build func(a, b channelv1.Channel) graph.Graph) {
+			cs := storeV062(
+				ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
+			)
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			key, tks := storeGraphArc(ctx, n, build(cs[0], cs[1]), "Pressure task")
+			l := MustOpenContext(layer.Open(ctx, n))
+			made := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
+				Name:   "New",
+				Source: sourceIn(ctx, key),
+			}}}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Arc.NewWriter(tx).Create(ctx, &made)
+			})).To(Succeed())
+			directions := func(uses []channel.Use, a svcarc.Key) []channel.Direction {
+				return lo.FilterMap(uses, func(u channel.Use, _ int) (
+					channel.Direction, bool,
+				) {
+					return u.Direction, u.Holder.Key == a.String()
+				})
+			}
+			Eventually(func(g Gomega) {
+				uses, err := l.Channel.Uses(
+					ctx, n.DB, []channel.Key{cs[0].Key(), cs[1].Key()},
+				)
+				g.Expect(err).ToNot(HaveOccurred())
+				for _, u := range uses {
+					want := directions(u, made.Base().Key)
+					g.Expect(want).To(HaveLen(1))
+					g.Expect(directions(u, key)).To(Equal(want))
+				}
+			}).Should(Succeed())
+
+			hash := func(ctx context.Context) string {
+				GinkgoHelper()
+				var t task.Task
+				Expect(l.Task.NewRetrieve().
+					Where(task.MatchKeys(tks[0])).
+					Entry(&t).
+					Exec(ctx, n.DB)).To(Succeed())
+				return t.ConfigHash
+			}
+			// changes checks that edit changes the program of the task.
+			changes := func(edit func(w channel.Writer) error) {
+				GinkgoHelper()
+				var before string
+				Eventually(func(g Gomega) {
+					before = hash(ctx)
+					g.Expect(before).ToNot(BeEmpty())
+					g.Consistently(hash).
+						WithContext(ctx).
+						WithTimeout(300 * time.Millisecond).
+						Should(Equal(before))
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return edit(l.Channel.NewWriter(tx))
+				})).To(Succeed())
+				Eventually(hash).
+					WithContext(ctx).
+					WithTimeout(10 * time.Second).
+					ShouldNot(Equal(before))
+			}
+			for _, c := range cs {
+				changes(func(w channel.Writer) error {
+					return w.ChangeDataType(ctx, c.Key(), telem.Float64T)
+				})
+			}
+			changes(func(w channel.Writer) error {
+				return w.Rename(ctx, cs[0].Key(), "renamed", false)
+			})
+		},
+		Entry("when it is text now", flow),
+		Entry("when it stays a graph", comparison),
+	)
 })
 
 // taskStatuses returns the statuses that the task with key owns.

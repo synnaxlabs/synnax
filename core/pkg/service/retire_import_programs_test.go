@@ -492,7 +492,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				HaveField("Message", "Kept as a graph"),
 				HaveField("Description", SatisfyAll(
 					ContainSubstring("node to: "),
-					ContainSubstring("does what it did before the upgrade"),
+					ContainSubstring("keeps working as it is"),
 				)),
 			)))
 		})
@@ -567,6 +567,63 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			)
 			Expect(graphOf(ctx, key).Inputs).To(Equal(g.Inputs))
 			Expect(told(ctx, l, "pump")).To(BeEmpty())
+		})
+
+		It(
+			"Should keep the graph, and say so, when the Core refuses a new channel",
+			func(
+				ctx SpecContext,
+			) {
+				l := upgrade(ctx)
+				env := fileOf(before, arcv4.Source{Variant: arcv4.GraphSource{
+					Graph: connect(node("on", stampIn), node("write", daqTime)),
+				}})
+				var id resource.ID
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					tx = fullTx{Tx: tx, err: license.ErrLicense}
+					imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+					write, err := imp.Decode(env, "pump.json")
+					if err = errors.Combine(err, imp.Err()); err != nil {
+						return err
+					}
+					id, err = write(ctx, tx, imex.ImportOptions{Allows: allows})
+					return err
+				})).To(Succeed())
+				Expect(graphOf(ctx, uuid.MustParse(id.Key)).Edges).To(HaveLen(1))
+				Expect(told(ctx, l, "pump")).To(HaveExactElements(
+					HaveField(
+						"Message",
+						"Failed to move to the time of a data channel",
+					),
+					HaveField("Message", "Kept as a graph"),
+				))
+			},
+		)
+
+		It("Should store the channels of the text with it", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			env := fileOf(before, arcv4.Source{Variant: arcv4.GraphSource{
+				Graph: connect(node("on", ai0), node("write", ai1)),
+			}})
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+				write, err := imp.Decode(env, "pump.json")
+				if err = errors.Combine(err, imp.Err()); err != nil {
+					return err
+				}
+				id, err := write(ctx, tx, imex.ImportOptions{Allows: allows})
+				if err != nil {
+					return err
+				}
+				var a svcarc.Arc
+				err = l.Arc.NewRetrieve().
+					Where(svcarc.MatchKeys(uuid.MustParse(id.Key))).
+					Entry(&a).
+					Exec(ctx, tx)
+				Expect(a.Base().Reads).To(Equal([]channel.Key{ai0.Key()}))
+				Expect(a.Base().Writes).To(Equal([]channel.Key{ai1.Key()}))
+				return err
+			})).To(Succeed())
 		})
 
 		It("Should fail, and store nothing, when a read of the conversion fails", func(

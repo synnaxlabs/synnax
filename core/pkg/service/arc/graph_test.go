@@ -98,6 +98,8 @@ var _ = Describe("ConvertGraph", func() {
 		})
 		Expect(convert(ctx, &a)).To(Succeed())
 		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
+		Expect(a.Base().Reads).To(Equal([]channel.Key{src.Key()}))
+		Expect(a.Base().Writes).To(Equal([]channel.Key{dst.Key()}))
 	})
 
 	It("Should write a comparison with a wired constant that sets a status",

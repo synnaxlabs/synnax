@@ -27,9 +27,10 @@ import (
 var ErrGraphCompile = errors.Wrap(graph.ErrNoText, "the graph does not compile")
 
 // ConvertGraph writes the graph source of a as text that runs as the graph did, with
-// the channels of tx. It does not change an Arc that holds text, or one whose graph no
-// text replaces. For the latter it returns an error that wraps graph.ErrNoText and says
-// why: the graph or its text does not compile, or the graph has no text form. The error
+// the channels of tx, and sets the lists of a to the channels that the text reads and
+// writes. It does not change an Arc that holds text, or one whose graph no text
+// replaces. For the latter it returns an error that wraps graph.ErrNoText and says why:
+// the graph or its text does not compile, or the graph has no text form. The error
 // names no channel that a does not use. It returns a failed read of tx as it is.
 func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	b := a.Base()
@@ -58,7 +59,7 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	if textErr != nil {
 		return textErr
 	}
-	_, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
+	program, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
 	if r.err != nil {
 		return r.err
 	}
@@ -70,6 +71,7 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 		)
 	}
 	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(raw)}}}
+	b.Reads, b.Writes = channelKeys(programChannels(program.IR, false))
 	a.SetBase(b)
 	return nil
 }

@@ -317,9 +317,9 @@ func (p importPass) standing(
 
 // convert moves a off the index channels (retired.Convert), writes its graph as text
 // (convertGraph), and reports what changed and what a person must change, as the
-// upgrade did. When it cannot plan the move, or the Core refuses a new channel, a stays
-// as it was, with a warning. It fails when a write fails for another reason, or when a
-// read fails while it writes the text.
+// upgrade did. When it cannot plan the move, or the Core refuses a new channel, a keeps
+// its old time channels, with a warning. It fails when a write fails for another
+// reason, or when a read fails while it writes the text.
 func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	name := a.Base().Name
 	m, err := p.plan(ctx, *a)
@@ -335,10 +335,17 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 		if ctx.Err() != nil {
 			return err
 		}
-		return p.warn(ctx, name, "Failed to move to the time of a data channel",
-			"The import kept the text of the file, so the Arc does not start when it "+
+		if err = p.warn(
+			ctx,
+			name,
+			"Failed to move to the time of a data channel",
+			"The import kept the program of the file, so the Arc does not start when it "+
 				"uses an old time channel. To read one, write `time.of` and a data "+
-				"channel, such as `time.of(ai_0)`. The cause: "+err.Error())
+				"channel, such as `time.of(ai_0)`. The cause: "+err.Error(),
+		); err != nil {
+			return err
+		}
+		return p.convertGraph(ctx, a)
 	}
 	if m.Parsed {
 		*a = withProgram(*a, retired.Retarget(m.Program, m.facts, to))

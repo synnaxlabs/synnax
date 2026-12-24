@@ -64,9 +64,9 @@ func newGraphMigration(arcs *arc.Service, statuses *status.Service) gorp.Migrati
 // keptGraphStatus returns the warning for the Arc with name, which stays a graph for
 // reason.
 func keptGraphStatus(name string, reason error) status.Status[any] {
-	next := "The Arc does what it did before the upgrade, but the Console can no " +
-		"longer edit it. To change it, create an Arc, write the program as text, then " +
-		"stop this Arc and start the new one."
+	next := "The Arc keeps working as it is, but the Console can no longer edit it. To " +
+		"change it, create an Arc, write the program as text, then stop this Arc and " +
+		"start the new one."
 	if errors.Is(reason, arc.ErrGraphCompile) {
 		next = "The Arc does not compile, so it does not start. To use it, create an " +
 			"Arc and write the program as text."
@@ -76,9 +76,10 @@ func keptGraphStatus(name string, reason error) status.Status[any] {
 		Variant: status.VariantWarning,
 		Message: "Kept as a graph",
 		Description: fmt.Sprintf(
-			"The upgrade could not write this graph as text: %v. %s To see what the "+
-				"graph does, export it: the file lists its nodes and connections.",
-			reason, next,
+			"The Core could not write this graph as text: %v. %s To see what the graph "+
+				"does, export it: the file lists its nodes and connections.",
+			reason,
+			next,
 		),
 		Time: telem.Now(),
 	}
