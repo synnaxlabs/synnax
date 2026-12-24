@@ -156,6 +156,39 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		expectStored(ctx, derived, 10, 12, 13)
 	})
 
+	It(
+		"Should store no later sample when the source writes another channel in the turn",
+		func(ctx SpecContext) {
+			other := db.createStored(ctx, telem.Int64T)
+			cfg := controlConfig("pair", 200, channel.Key(data), channel.Key(other))
+			cfg.EnableAutoCommit = new(true)
+			pair := MustOpen(db.svc.Open(ctx, cfg))
+			writePair := func(second int64) bool {
+				GinkgoHelper()
+				return MustSucceed(pair.Write(timedFrame(
+					pair,
+					[]telem.TimeStamp{telem.TimeStamp(second)},
+					channel.Keys{channel.Key(data), channel.Key(other)},
+					telem.NewSeriesV(second),
+					telem.NewSeriesV(second),
+				)))
+			}
+			Expect(writePair(10)).To(BeTrue())
+			openTimed(ctx)
+			writeTimed(10, 11, 12, 13)
+			Expect(writePair(11)).To(BeTrue())
+			live := openLive(ctx, writer.ModeStreamOnly)
+			Expect(writeSource(live, 12)).To(BeTrue())
+			Expect(writePair(12)).To(BeFalse())
+			Expect(live.Close()).To(Succeed())
+			Expect(writePair(13)).To(BeTrue())
+			Expect(timed.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			expectStored(ctx, derived, 10, 11, 12)
+			expectStored(ctx, data, 10, 11, 13)
+			expectStored(ctx, other, 10, 11, 12, 13)
+		},
+	)
+
 	It("Should store the samples ahead of a source that took its channel back", func(
 		ctx SpecContext,
 	) {
@@ -171,6 +204,21 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		Expect(writeSource(source, 13)).To(BeTrue())
 		Expect(timed.Close()).To(Succeed())
 		expectStored(ctx, derived, 10, 11, 12, 13)
+	})
+
+	It("Should store samples ahead of a source that lost a turn before the open", func(
+		ctx SpecContext,
+	) {
+		openSource(ctx)
+		live := openLive(ctx, writer.ModeStreamOnly)
+		Expect(writeSource(live, 11)).To(BeTrue())
+		Expect(live.Close()).To(Succeed())
+		openTimed(ctx)
+		writeTimed(10, 12, 13)
+		Expect(writeSource(source, 12)).To(BeTrue())
+		Expect(writeSource(source, 13)).To(BeTrue())
+		Expect(timed.Close()).To(Succeed())
+		expectStored(ctx, derived, 10, 12, 13)
 	})
 
 	It("Should keep the domain of a source that no writer takes the times of", func(

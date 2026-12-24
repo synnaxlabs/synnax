@@ -214,11 +214,10 @@ type clockWriter struct {
 	skipLacked func(cesium.ChannelKey) bool
 	// types holds the data type of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
-	// turns holds the count controlled.turns of each key of member, in their order, and
-	// seen the count that the last write of the key found. Both are empty for a session
-	// with no gates.
-	turns []*atomic.Uint64
-	seen  []uint64
+	// watched holds the controller of each key of member, in their order, and seen its
+	// turns at the last write of the key. Both are empty for a session with no gates.
+	watched []*controlled
+	seen    []uint64
 }
 
 // watchTurns starts to watch the turns of each key of the group from now on.
@@ -227,36 +226,26 @@ func (c *clockWriter) watchTurns(g *gates) {
 		return
 	}
 	for _, key := range c.member.keys {
-		turns := g.turns[channel.Key(key)]
-		c.turns, c.seen = append(c.turns, turns), append(c.seen, turns.Load())
+		ctl := g.controlled[channel.Key(key)]
+		c.watched, c.seen = append(c.watched, ctl), append(c.seen, ctl.turns.Load())
 	}
 }
 
-// takeTurn counts a turn of the session on each key of the group that took returns true
-// for.
-func (c *clockWriter) takeTurn(took func(cesium.ChannelKey) bool) {
-	for i, key := range c.member.keys {
-		if took(key) {
-			c.seen[i] = c.turns[i].Add(1)
-		}
-	}
-}
+// takeTurn counts a turn of the session on key i of the group.
+func (c *clockWriter) takeTurn(i int) { c.seen[i] = c.watched[i].turns.Add(1) }
 
 // lostTurn reports whether another session took a turn, since the last write of the
-// session, on a channel that fr holds and that followed returns true for. It counts fr
-// as the next write of each channel that the session has control of.
-func (c *clockWriter) lostTurn(
-	fr cesium.Frame,
-	followed func(cesium.ChannelKey) bool,
-) bool {
+// session, on a channel that fr holds and that has followers. It counts fr as the next
+// write of each channel that the session has control of.
+func (c *clockWriter) lostTurn(fr cesium.Frame) bool {
 	lost := false
-	for i, key := range c.member.keys {
-		turns := c.turns[i].Load()
-		if turns == c.seen[i] || !holdsSamples(fr, key) || c.lackedAtRead(key) {
+	for i, ctl := range c.watched {
+		turns, key := ctl.turns.Load(), c.member.keys[i]
+		if turns == c.seen[i] || c.lackedAtRead(key) || !holdsSamples(fr, key) {
 			continue
 		}
 		c.seen[i] = turns
-		lost = lost || followed(key)
+		lost = lost || ctl.followers.Load() > 0
 	}
 	return lost
 }
@@ -313,7 +302,7 @@ func (c *clockWriter) readWrite(
 
 // Write writes fr through the own writer of the group. It reads control and waits as
 // readWrite does. A session with gates and an own writer only streams, so the write
-// takes a turn on each channel that it streams.
+// takes a turn on each channel with followers that it streams.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
@@ -325,10 +314,15 @@ func (c *clockWriter) Write(
 		return fr, false, err
 	}
 	written, refused, err := c.own.Write(ctx, fr, skip)
-	if err == nil && c.skipLacked != nil {
-		c.takeTurn(func(k cesium.ChannelKey) bool { return holdsSamples(written, k) })
+	if err != nil {
+		return written, refused, err
 	}
-	return written, refused, err
+	for i, ctl := range c.watched {
+		if ctl.followers.Load() > 0 && holdsSamples(written, c.member.keys[i]) {
+			c.takeTurn(i)
+		}
+	}
+	return written, refused, nil
 }
 
 // holds reports whether fr holds a series of one of keys.

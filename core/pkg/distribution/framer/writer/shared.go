@@ -74,7 +74,7 @@ func (s *session) endLostTurn(
 	c *clockWriter,
 	st cesium.Frame,
 ) error {
-	if s.timeOf != 0 || !c.lostTurn(st, s.controls.followed) {
+	if s.timeOf != 0 || !c.lostTurn(st) {
 		return nil
 	}
 	c.entry.mu.RLock()
@@ -136,7 +136,11 @@ func (s *session) takeHeld(
 	}
 	wait, members, hErr := takeOver(ctx, s.ts, entries, c.member, held, keys)
 	if hErr == nil && members && wait == nil {
-		c.takeTurn(func(k cesium.ChannelKey) bool { return slices.Contains(keys, k) })
+		for i, k := range c.member.keys {
+			if slices.Contains(keys, k) {
+				c.takeTurn(i)
+			}
+		}
 	}
 	closed := s.controls.left.Load() != left
 	unlock()

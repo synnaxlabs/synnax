@@ -164,6 +164,13 @@ func (s *Service) clockWriters(
 		}
 		c.entry = entry
 		c.group = &group{entry: entry, source: source}
+		if source != nil {
+			if c.group.followed, err = s.controls.follow(*source); err != nil {
+				s.controls.release(channel.Key(first))
+				s.controls.releaseGroups(ws)
+				return nil, err
+			}
+		}
 		s.controls.joinGroup(c.group, c.member.keys)
 		if gated {
 			c.shares = sharing
