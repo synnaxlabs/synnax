@@ -853,14 +853,17 @@ TEST(ForwarderTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
          .time_groups = header.time_groups,
          .data_types =
              {{counter.key, x::telem::INT64_T}, {copy.key, x::telem::UINT8_T}}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
+        {.drain_timeout = x::telem::MINUTE,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = spool,
          .segment_header = fixed_header(header),
          .read_times = read}
     );
-    // The marks of a segment end once the forwarder removes it.
-    ASSERT_EVENTUALLY_TRUE(spool->order().empty());
+    // close() returns once the forwarder sent the backlog, and gives what is left at
+    // the drain timeout to the drainer.
     ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
+    ASSERT_EQ(spool->bad_segments().size(), 0);
     const x::telem::TimeRange bounds{start, start + x::telem::MINUTE};
     ASSERT_EQ(ASSERT_NIL_P(read(copy.key, copy.data_type, bounds, nullptr)), copied);
     ASSERT_EQ(
