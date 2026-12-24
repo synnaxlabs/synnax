@@ -13,8 +13,8 @@ import "schemas/x/versions/telem/v0"
 
 Key uint32 {
     @doc value """
-        is a unique identifier for a channel in the Synnax database. Only a free key,
-        or a key of v0.62, holds a node in its first 12 bits.
+        is a unique identifier for a channel in the Synnax database. Only a free key, or
+        a key of v0.62, holds a node in its first 12 bits.
     """
     @go hand
     @key
