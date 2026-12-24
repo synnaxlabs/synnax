@@ -36,8 +36,9 @@ var _ = Describe("Files", func() {
 			})).To(Succeed())
 			Expect(installation.RemoveHold(dir)).To(Succeed())
 		}
-		Expect(os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)).
-			To(Succeed())
+		root := MustSucceed(os.OpenRoot(dir))
+		Expect(root.WriteFile(name, []byte(content), 0o644)).To(Succeed())
+		Expect(root.Close()).To(Succeed())
 	}
 
 	Describe("ReadState", func() {
