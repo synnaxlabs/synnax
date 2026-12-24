@@ -263,13 +263,12 @@ var _ = Describe("ConvertGraph", func() {
 
 	It("Should name no channel that the graph does not use", func(ctx SpecContext) {
 		ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
-		other := createIn(ctx, "", channeltestutil.UniqueChannelName())
-		typo := other.Name[:len(other.Name)-1]
-		a := heldGraph(functionGraph("{ return "+typo+" }", ch))
-		Expect(convert(ctx, &a)).To(MatchError(SatisfyAll(
-			ContainSubstring("undefined symbol: "+typo),
-			Not(ContainSubstring(other.Name)),
-		)))
+		folder := channeltestutil.UniqueChannelName()
+		other := createIn(ctx, folder, channeltestutil.UniqueChannelName())
+		a := heldGraph(functionGraph("{ return "+other.Name+" }", ch))
+		Expect(convert(ctx, &a)).To(SatisfyAll(
+			MatchError(arc.ErrGraphCompile), storedHint(other.Name, folder),
+		))
 	})
 
 	It("Should not change a graph whose text does not compile", func(

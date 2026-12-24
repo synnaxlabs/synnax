@@ -1363,9 +1363,11 @@ only, except for the copy of extra times in step 3.
   with one match it converts, with several it stays, and a warning names it.
   `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
   channel and no entry has stays, and a warning gives its line and
-  `time.of(<data channel>)`. A conversion that fails refuses neither the file nor the
-  bundle. When an index timed several channels, an import takes the one with the newest
-  sample at the import, the upgrade the one at the upgrade.
+  `time.of(<data channel>)`. A graph Arc becomes text as at the upgrade, but stays a
+  graph when the importer may not retrieve a channel of it or a folder above one, and
+  the warning then names no channel. A conversion that fails refuses neither the file
+  nor the bundle. When an index timed several channels, an import takes the one with the
+  newest sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.
