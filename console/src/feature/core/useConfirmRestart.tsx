@@ -14,6 +14,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
+import { useInfo } from "@/feature/core/poll";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 
@@ -56,9 +57,11 @@ const Activities = ({ activities }: ActivitiesProps): ReactElement => (
 );
 
 const ConfirmRestart = ({
-  activities,
+  activities: initial,
   close,
 }: Modals.ContentProps<ActivitiesProps, boolean>): ReactElement => {
+  // A recording can start while the question is open.
+  const activities = useInfo()?.state.activities ?? initial;
   const { message, detail } = installation.describeRestart(activities);
   const interrupts = activities.length > 0;
   return (
@@ -86,8 +89,8 @@ const ConfirmRestart = ({
 };
 
 /**
- * Opens a confirm of a restart that lists the recordings that it interrupts. Resolves
- * with true when the person confirms.
+ * Opens a confirm of a restart that lists the recordings that it interrupts, and keeps
+ * the list current while it is open. Resolves with true when the person confirms.
  */
 export const useConfirmRestart = Modals.createPrompt<boolean, ActivitiesProps>(
   ConfirmRestart,

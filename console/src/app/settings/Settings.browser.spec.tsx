@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, user } from "@synnaxlabs/client";
+import { certificate, connection, user } from "@synnaxlabs/client";
 import {
   CERTIFICATE,
   createTestClient,
@@ -83,7 +83,11 @@ describe("Settings", () => {
 
   it("should show the Core page to an administrator of a Core that is a service", async () => {
     answerAsService();
-    await renderSettings();
+    await renderSettings(undefined, {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      message: "Connected",
+    });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
     expect(await screen.findByRole("heading", { name: "Core" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();

@@ -13,7 +13,7 @@ import { Flux } from "@/flux";
 
 export type RetrieveQuery = Record<string, never>;
 
-export const { useResult, useRefresh } = Flux.createRetrieve<
+export const { useResult } = Flux.createRetrieve<
   RetrieveQuery,
   installation.Info | null
 >({

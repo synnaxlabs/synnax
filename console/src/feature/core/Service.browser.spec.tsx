@@ -37,6 +37,12 @@ const renderService = async (): Promise<StatusHarness> =>
     { client: createTestClient(), status: CONNECTED },
   );
 
+/** Drops the connection for a moment, so the Console reads from the Core again. */
+const reconnect = ({ setStatus }: StatusHarness): void => {
+  act(() => setStatus({ ...connection.DEFAULT_STATUS, variant: "loading" }));
+  act(() => setStatus(CONNECTED));
+};
+
 const openRestart = async (): Promise<HTMLElement> => {
   const restart = await screen.findByRole("button", { name: "Restart" });
   await waitFor(() => expect(restart.getAttribute("aria-disabled")).toBeNull());
@@ -68,6 +74,23 @@ describe("Core.Service", () => {
       const button = screen.getByRole("button", { name });
       expect(button.getAttribute("aria-disabled")).toBe("true");
     }
+  });
+
+  it("should keep the page when a read fails", async () => {
+    const { retrieve, retrieveLog } = answerAsService();
+    const harness = await renderService();
+    expect(await screen.findByText("Running")).toBeTruthy();
+    const log = await screen.findByLabelText("Log");
+    await waitFor(() => expect(log.textContent).toContain("opened the store"));
+    const fail = (): Response => new Response("no file", { status: 500 });
+    retrieve.mockClear().mockImplementation(fail);
+    retrieveLog.mockClear().mockImplementation(fail);
+    reconnect(harness);
+    expect(await screen.findByText("Failed to read the log")).toBeTruthy();
+    await waitFor(() => expect(retrieve).toHaveResolved());
+    await act(async () => {});
+    expect(screen.getByText("Running")).toBeTruthy();
+    expect(log.textContent).toContain("opened the store");
   });
 
   it("should show the log, and copy it with a header", async () => {
@@ -118,6 +141,21 @@ describe("Core.Service", () => {
     retrieve.mockImplementation(() => json(createInfo([])));
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
+  });
+
+  it("should name a recording that starts while the question is open", async () => {
+    const { retrieve } = answerAsService({ retrieve: () => json(createInfo([])) });
+    const harness = await renderService();
+    const dialog = within(await openRestart());
+    expect(dialog.getByText("Restart the Core?")).toBeTruthy();
+    retrieve.mockImplementation(() =>
+      json(createInfo([{ type: "writer", name: "Script", started: "1" }])),
+    );
+    reconnect(harness);
+    expect(
+      await dialog.findByText("Interrupt 1 recording to restart the Core?"),
+    ).toBeTruthy();
+    expect(dialog.getByRole("listitem").textContent).toMatch(/^Script/);
   });
 
   it("should not restart the Core on Cancel", async () => {

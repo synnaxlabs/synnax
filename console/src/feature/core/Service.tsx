@@ -9,17 +9,22 @@
 
 import "@/feature/core/Service.css";
 
-import { DisconnectedError, type installation } from "@synnaxlabs/client";
+import {
+  DisconnectedError,
+  type installation,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Installation, Synnax } from "@synnaxlabs/pluto";
-import { errors, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
+import { Synnax } from "@synnaxlabs/pluto";
+import { TimeStamp, url } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { useConnected, useInfo, usePoll } from "@/feature/core/poll";
 import { useConfirmRestart } from "@/feature/core/useConfirmRestart";
 import { Connection } from "@/platform/connection";
 import { CoreLog } from "@/platform/core-log";
@@ -29,8 +34,6 @@ import { Runtime } from "@/platform/runtime";
 import { Settings as PlatformSettings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 
-const REFRESH_INTERVAL = TimeSpan.seconds(5);
-
 const PHASES: Record<installation.Phase, string> = {
   starting: "Starting",
   running: "Running",
@@ -39,63 +42,14 @@ const PHASES: Record<installation.Phase, string> = {
   failed: "Failed",
 };
 
-const useConnected = (): boolean => {
-  const { variant } = Synnax.useConnectionStatus();
-  return variant === "success" || variant === "warning";
-};
-
 const toEntry = (entry: installation.LogEntry): CoreLog.Entry => {
   const { level, time, logger, message, error, fields } = entry;
   const parts = [message, error == null ? undefined : `error=${error}`, fields];
   return { level, time, logger, text: parts.filter((part) => part != null).join(" ") };
 };
 
-interface LogResult {
-  entries: CoreLog.Entry[];
-  error: Error | null;
-}
-
-/** Reads the log of the Core again and again while the Console is connected. */
-const useLog = (): LogResult => {
-  const client = Synnax.use();
-  const connected = useConnected();
-  const [result, setResult] = useState<LogResult>({ entries: [], error: null });
-  useEffect(() => {
-    if (client == null || !connected) return;
-    let stopped = false;
-    const refresh = async (): Promise<void> => {
-      try {
-        const log = await client.installation.retrieveLog();
-        if (!stopped) setResult({ entries: log.map(toEntry), error: null });
-      } catch (e) {
-        if (stopped) return;
-        const error = errors.fromUnknown(e);
-        setResult((prev) => ({ ...prev, error }));
-      }
-    };
-    void refresh();
-    const interval = setInterval(() => void refresh(), REFRESH_INTERVAL.milliseconds);
-    return () => {
-      stopped = true;
-      clearInterval(interval);
-    };
-  }, [client, connected]);
-  return result;
-};
-
-/** Reads the state of the Core again and again while the Console is connected. */
-const useInfo = (): installation.Info | null => {
-  const { data } = Installation.useResult({});
-  const refresh = Installation.useRefresh();
-  const connected = useConnected();
-  useEffect(() => {
-    if (!connected) return;
-    refresh({});
-    const interval = setInterval(() => refresh({}), REFRESH_INTERVAL.milliseconds);
-    return () => clearInterval(interval);
-  }, [connected, refresh]);
-  return data ?? null;
-};
+const retrieveLog = async (client: Client): Promise<CoreLog.Entry[]> =>
+  (await client.installation.retrieveLog()).map(toEntry);
 
 interface StateProps {
   state: installation.State;
@@ -225,7 +179,7 @@ const SupportFileEntry = (): ReactElement => {
   return (
     <PlatformSettings.Entry
       label="Support file"
-      description="Holds the log, the versions, and the settings of the Core, with each secret removed. Nothing is sent."
+      description="Holds the log, the versions, and the settings of the Core. The secrets in the settings are removed, and nothing is sent."
     >
       <Button.Button variant="outlined" disabled={!connected} onClick={handleSave}>
         <Icon.Export />
@@ -236,7 +190,8 @@ const SupportFileEntry = (): ReactElement => {
 };
 
 const Log = ({ state }: StateProps): ReactElement => {
-  const { entries, error } = useLog();
+  const { data, error } = usePoll(retrieveLog);
+  const entries = data ?? [];
   const getCopyText = (): string =>
     [
       "Synnax Core log",
