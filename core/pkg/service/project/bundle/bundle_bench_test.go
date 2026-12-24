@@ -379,7 +379,7 @@ func (w benchWorkspace) decodeBundle(
 	ctx context.Context,
 	files zip.Files,
 ) bundle.Bundle {
-	return MustSucceed(w.layer.Bundle.Decode(ctx, files, "bench", readAll))
+	return MustSucceed(w.layer.Bundle.Decode(ctx, files, "bench", readAll, nil))
 }
 
 // BenchmarkExport measures the export of a project bundle that links 5,000 channels.

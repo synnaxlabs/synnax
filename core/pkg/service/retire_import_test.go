@@ -30,17 +30,30 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	ethercatversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	httpversions "github.com/synnaxlabs/synnax/pkg/service/http/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
+	labjackversions "github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
+	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
+	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	modbusversions "github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
+	mqttversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions"
+	niversions "github.com/synnaxlabs/synnax/pkg/service/ni/versions"
+	opcuaversions "github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -289,6 +302,42 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(expressionAt(ctx, "feed_time")).To(Equal("return time.of(feed_b)"))
 	})
 
+	It("Should warn once that a channel has the times of one of several", func(
+		ctx SpecContext,
+	) {
+		for _, name := range []string{"log_index_log", "table_index_table"} {
+			importFile(ctx, file(name), allowAll)
+		}
+		Expect(retrieveWarnings(
+			ctx, n, l, "Imported with the times of one channel",
+		)).To(HaveExactElements(SatisfyAll(
+			HaveField("Name", file("log_index_log").Name),
+			HaveField("Description", SatisfyAll(
+				ContainSubstring("the time channel `feed_time`"),
+				ContainSubstring("the times of `feed_b`"),
+			)),
+		)))
+	})
+
+	DescribeTable("Should take no file that this version exports for a v0.62 file",
+		func(today, last imex.Version) {
+			Expect(today).To(BeNumerically(">", last))
+		},
+		Entry("of a line plot", lineplotversions.Latest, imex.Version(10)),
+		Entry("of a log", logversions.Latest, imex.Version(5)),
+		Entry("of a schematic", schematicversions.Latest, imex.Version(13)),
+		Entry("of a table", tableversions.Latest, imex.Version(6)),
+		Entry("of an Arc of each kind", arcversions.Latest, imex.Version(4)),
+		Entry("of an EtherCAT task", ethercatversions.Latest, imex.Version(3)),
+		Entry("of an HTTP task", httpversions.Latest, imex.Version(4)),
+		Entry("of a Kafka task", kafkaversions.Latest, imex.Version(0)),
+		Entry("of a LabJack task", labjackversions.Latest, imex.Version(3)),
+		Entry("of a Modbus task", modbusversions.Latest, imex.Version(3)),
+		Entry("of an MQTT or a Sparkplug task", mqttversions.Latest, imex.Version(2)),
+		Entry("of an NI task", niversions.Latest, imex.Version(3)),
+		Entry("of an OPC UA task", opcuaversions.Latest, imex.Version(2)),
+	)
+
 	It("Should create no channel for a plot that has the index on its X axis", func(
 		ctx SpecContext,
 	) {
@@ -329,10 +378,12 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		for _, name := range []string{"log_index_log", "table_index_table"} {
 			files[name+".json"] = MustSucceed(os.ReadFile(released(name)))
 		}
-		b := MustSucceed(l.Bundle.Decode(ctx, files, "uses.zip", allowRetrieve))
+		b := MustSucceed(l.Bundle.Decode(
+			ctx, files, "uses.zip", allowRetrieve, allowAll,
+		))
 		before := pathsOf(ctx)
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := l.Bundle.Import(ctx, tx, b.WithAllows(allowAll))
+			_, err := l.Bundle.Import(ctx, tx, b)
 			return err
 		})).To(Succeed())
 		paths := pathsOf(ctx)
@@ -365,7 +416,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	) {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).
-				SetGroup(ctx, nil, channel.Key(channels["left.pressure"].Key())); err != nil {
+				SetGroup(ctx, nil, channels["left.pressure"].Key()); err != nil {
 				return err
 			}
 			return l.Group.NewWriter(tx).Delete(ctx, folders[0].Key)
@@ -382,7 +433,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
 			for _, path := range []string{"feed_a", "feed_b"} {
-				key := channel.Key(channels[path].Key())
+				key := channels[path].Key()
 				if err := w.Delete(ctx, key, false); err != nil {
 					return err
 				}
@@ -537,13 +588,69 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			To(BeNumerically(">", env.Version))
 	})
 
+	DescribeTable("Should move the command channel of a task that writes to a device",
+		func(ctx SpecContext, name, command string) {
+			text := string(MustSucceed(os.ReadFile(filepath.Join(
+				"task", "testdata", "released", "v0.59.2", name+".json",
+			))))
+			Expect(strings.Count(text, command)).To(Equal(1))
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(strings.Replace(
+				text, command, channels["feed_time"].Key().String(), 1,
+			)), &env)).To(Succeed())
+			id := importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+		Entry("over EtherCAT", "ethercat_write", "9110"),
+		Entry("over LabJack", "labjack_write", "7110"),
+		Entry("over Modbus", "modbus_write", "8110"),
+		Entry("over an NI analog output", "ni_analog_write", "2010"),
+		Entry("over an NI digital output", "ni_digital_write", "4010"),
+		Entry("over OPC UA", "opc_write", "6110"),
+	)
+
+	It("Should move the channel that a tag of a Sparkplug edge task sends", func(
+		ctx SpecContext,
+	) {
+		var env imex.Envelope
+		Expect(json.Unmarshal(fmt.Appendf(nil, `{
+			"type": "mqtt_sparkplug_edge", "version": 2, "name": "edge",
+			"auto_start": false, "device": "", "group": "stand", "edge_node": "one",
+			"authority": 1, "tags": [{
+				"key": "a", "disabled": false, "name": "time", "channel": %d,
+				"tag_type": "date_time", "command_channel": 0
+			}]
+		}`, channels["feed_time"].Key()), &env)).To(Succeed())
+		id := importFile(ctx, env, allowAll)
+		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
+		Expect(warnings(ctx)).To(BeEmpty())
+	})
+
+	It("Should take the channel out of the list of a Sift stream, as the upgrade does",
+		func(ctx SpecContext) {
+			var env imex.Envelope
+			Expect(json.Unmarshal(fmt.Appendf(nil, `{
+				"type": "sift_stream", "version": 0, "name": "stream",
+				"auto_start": false, "device": "", "asset": "stand", "labels": [],
+				"channels": [%d, %d]
+			}`, channels["feed_time"].Key(), channels["feed_a"].Key()), &env)).
+				To(Succeed())
+			before := pathsOf(ctx)
+			id := importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_a"))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+	)
+
 	It("Should name no channel and no folder that the person may not retrieve", func(
 		ctx SpecContext,
 	) {
 		hidden := func(a access.Action, id resource.ID) bool {
 			return a == access.ActionRetrieve && (id.Type == resource.TypeGroup ||
-				id == channel.ResourceID(channel.Key(channels["left.clock"].Key())) ||
-				id == channel.ResourceID(channel.Key(channels["left.pressure"].Key())))
+				id == channel.ResourceID(channels["left.clock"].Key()) ||
+				id == channel.ResourceID(channels["left.pressure"].Key()))
 		}
 		importFile(ctx, file("log_index_log"), func(
 			a access.Action, id resource.ID,

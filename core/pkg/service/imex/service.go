@@ -239,7 +239,7 @@ func (s *Service) PlanMove(
 	if s.cfg.PlanMove == nil {
 		return "", false, nil
 	}
-	if envelope.Type, err = s.ResolveType(envelope); err != nil {
+	if _, envelope.Type, err = s.importerOf(envelope); err != nil {
 		return "", false, err
 	}
 	return s.cfg.PlanMove(ctx, snap, envelope, opts, target)
