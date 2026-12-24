@@ -1942,9 +1942,8 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 		if !errors.Is(err, state.ErrStampsNotDurable) || (hook == nil && !wait) {
 			return errors.Join(err, syncErr)
 		}
-		// Another writer can fill the commits again once the lock is released, and w
-		// can
-		// move to another clock.
+		// Once the lock is released, another writer can fill the commits again, and w
+		// can move to another clock.
 		clock, commits := w.clock, make([]*log.Commit, len(needs))
 		for i, c := range needs {
 			commits[i] = &log.Commit{
@@ -1965,8 +1964,8 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 				})
 			}
 		})
-		// After any other error, the next StampsDurable tells if a commit that w still
-		// has lacks its stamps. The commits of the wait can be durable by now.
+		// The wait can fail for commits that w no longer has, so after any other error
+		// the next StampsDurable decides for those that it still has.
 		if waitEnded(err) || errors.Is(err, ErrDBClosed) {
 			return errors.Join(err, syncErr)
 		}

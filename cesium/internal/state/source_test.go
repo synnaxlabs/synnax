@@ -199,6 +199,23 @@ var _ = Describe("Source", func() {
 			Expect(data.Close()).To(Succeed())
 		})
 
+		It("Should keep a parked wait of the writer on the old clock", func(
+			ctx SpecContext,
+		) {
+			clock := open(clockWriter(130, false, 5))
+			m := MustSucceed(clock.NewAlignment())
+			stamps := commit(3, m, 0, 130, 150, slot(clockID, 48))
+			Expect(clock.Commit(nil, stamps)).Error().To(Succeed())
+			waited := make(chan error, 1)
+			go func() {
+				waited <- data.WaitStamps(ctx, 5, commit(1, m, 1, 140, 140))
+			}()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
+			durable(stamps)
+			Eventually(waited).Should(Receive(BeNil()))
+		})
+
 		It("Should let the next writer of the key claim after the last commit", func(
 			ctx SpecContext,
 		) {
