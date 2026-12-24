@@ -12,7 +12,6 @@ package relay_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
@@ -212,7 +211,7 @@ var _ = Describe("Time", func() {
 		},
 	)
 
-	Describe("Values written before their stamps", func() {
+	Describe("Values at the stamps of a source", func() {
 		var (
 			// source is the channel whose stamps the values of data take, and sw its
 			// writer, which holds a sample at 9 seconds.
@@ -226,6 +225,7 @@ var _ = Describe("Time", func() {
 			cfg.ControlSubject, cfg.Sync = testSubject, new(true)
 			return MustSucceed(node.Framer.OpenWriter(ctx, cfg))
 		}
+		later := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
 		// open opens the writer of source, then a writer of data at its stamps from 10
 		// seconds on.
 		open := func(ctx SpecContext) {
@@ -236,18 +236,13 @@ var _ = Describe("Time", func() {
 				Start: 9 * telem.SecondTS,
 			})
 			write(sw, telem.NewSeriesSecondsTSV(9), source)
+			write(sw, later.DeepCopy(), source)
 			MustCommit(sw)
 			dw = openSync(ctx, writer.Config{
 				Keys:   channel.Keys{data},
 				TimeOf: source,
 				Start:  10 * telem.SecondTS,
 			})
-		}
-		// writeValues writes values to data, which have no stamps yet.
-		writeValues := func(values ...float32) {
-			GinkgoHelper()
-			Expect(dw.Write(frame.NewUnary(data, telem.NewSeriesV(values...)))).
-				To(BeTrue())
 		}
 		// read returns the values of data that storage holds from 10 to 15 seconds, and
 		// their stamps.
@@ -312,44 +307,26 @@ var _ = Describe("Time", func() {
 				stamps = append(stamps, fr.Get(clock).Series...)
 			}
 		}
-		later := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
-
-		It("Should send each value and each later stamp once, and store each value at "+
-			"its stamp", func(ctx SpecContext) {
-			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
-			open(ctx)
-			writeValues(1, 2, 3, 4, 5)
-			write(sw, later.DeepCopy(), source)
-			MustCommit(sw)
-			MustCommit(dw)
-			Expect(dw.Close()).To(Succeed())
-			Expect(sw.Close()).To(Succeed())
-			mark(ctx)
-			sent, stamps := sentUntilMark(res)
-			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
-			Expect(stamps).To(ConsistOf(MatchSeriesData(later)))
-			Expect(stamps[0].AlignmentBounds()).To(Equal(sent[0].AlignmentBounds()))
-			values, stored := read(ctx)
-			Expect(values).To(Equal([]float32{1, 2, 3, 4, 5}))
-			Expect(stored).To(Equal(later.Unmarshal[telem.TimeStamp]()))
-		})
-
-		It("Should return the count of the values on Close when their writer closes "+
-			"before their stamps", func(ctx SpecContext) {
-			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
-			open(ctx)
-			writeValues(1, 2, 3, 4, 5)
-			Expect(dw.Close()).To(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring("count 5")),
-			))
-			write(sw, later.DeepCopy(), source)
-			Expect(sw.Close()).To(Succeed())
-			mark(ctx)
-			sent, _ := sentUntilMark(res)
-			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
-			Expect(read(ctx)).To(BeEmpty())
-		})
+		It(
+			"Should send each value and its stamp once, and store each value at its stamp",
+			func(ctx SpecContext) {
+				_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+				open(ctx)
+				write(dw, later.DeepCopy(), data)
+				MustCommit(dw)
+				Expect(dw.Close()).To(Succeed())
+				Expect(sw.Close()).To(Succeed())
+				mark(ctx)
+				sent, stamps := sentUntilMark(res)
+				Expect(sent).To(HaveLen(1))
+				Expect(sent[0].Len()).To(Equal(later.Len()))
+				Expect(stamps).To(ConsistOf(MatchSeriesData(later)))
+				Expect(stamps[0].AlignmentBounds()).To(Equal(sent[0].AlignmentBounds()))
+				values, stored := read(ctx)
+				Expect(values).To(Equal(sent[0].Unmarshal[float32]()))
+				Expect(stored).To(Equal(later.Unmarshal[telem.TimeStamp]()))
+			},
+		)
 	})
 
 	DescribeTable(

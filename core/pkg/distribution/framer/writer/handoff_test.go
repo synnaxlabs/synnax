@@ -618,11 +618,9 @@ var _ = Describe("Writes across a handoff", func() {
 		),
 	)
 
-	DescribeTable(
-		"Should hold the open of a writer that takes its time from a channel until "+
-			"Cesium ends the held write of its start, then report the sample that "+
-			"has no time",
-		func(ctx SpecContext, autoCommit bool) {
+	It("Should refuse the open of a writer that takes its time from a channel while "+
+		"Cesium holds the write of its start, and open it once that write ends",
+		func(ctx SpecContext) {
 			source, key := newKey(), newKey()
 			reports := make(chan error, 16)
 			fs := newWriteHoldFS(dirOf(source))
@@ -640,15 +638,13 @@ var _ = Describe("Writes across a handoff", func() {
 				start telem.TimeStamp,
 				keys channel.Keys,
 				timeOf channel.Key,
-				autoCommit bool,
 			) writer.Config {
 				return writer.Config{
-					ControlSubject:   control.Subject{Key: name, Name: name},
-					Keys:             keys,
-					TimeOf:           timeOf,
-					Start:            start,
-					EnableAutoCommit: new(autoCommit),
-					Sync:             new(true),
+					ControlSubject: control.Subject{Key: name, Name: name},
+					Keys:           keys,
+					TimeOf:         timeOf,
+					Start:          start,
+					Sync:           new(true),
 				}
 			}
 			goWrite := func(w *writer.Writer, fr frame.Frame) <-chan error {
@@ -662,38 +658,24 @@ var _ = Describe("Writes across a handoff", func() {
 			}
 			low := MustSucceed(db.svc.Open(
 				ctx,
-				cfg("low", 11*telem.SecondTS, source, 0, true),
+				cfg("low", 11*telem.SecondTS, source, 0),
 			))
 			fs.armed.Store(true)
 			lowWrites := goWrite(low, frameOf(low, source, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
-			high := MustSucceed(db.svc.Open(
-				ctx,
-				cfg("high", 11*telem.SecondTS, key, source[0], autoCommit),
-			))
+			highCfg := cfg("high", 11*telem.SecondTS, key, source[0])
+			Expect(db.svc.Open(ctx, highCfg)).Error().
+				To(MatchError(ContainSubstring("has no sample at the start")))
 			fs.free()
 			Expect(receive(ctx, lowWrites)).To(Succeed())
-			Expect(high.Write(frame.NewUnary(key[0], telem.NewSeriesV[int64](2, 3)))).
-				To(BeTrue())
-			if !autoCommit {
-				MustSucceed2(high.Commit())
-			}
-			Expect(high.Close()).To(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring("count 1")),
-				WithTransform(func(err error) cesium.ChannelKey {
-					chErr, _ := errors.AsType[cesium.ChannelError](err)
-					return chErr.Key
-				}, Equal(cesium.ChannelKey(key[0]))),
-			))
+			high := MustSucceed(db.svc.Open(ctx, highCfg))
+			Expect(high.Write(frameOf(high, key, 11, 2))).To(BeTrue())
+			Expect(high.Close()).To(Succeed())
 			Expect(low.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, source[0])).To(Equal([]int64{1}))
 			Expect(storedValues(ctx, db, key[0])).To(Equal([]int64{2}))
-			// Close returns the drop, so Cesium reports it to no other place.
 			Expect(reports).To(BeEmpty())
 		},
-		Entry("that commits each write", true),
-		Entry("that commits once", false),
 	)
 })
 

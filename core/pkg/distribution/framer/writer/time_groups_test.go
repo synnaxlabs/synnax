@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -248,7 +247,7 @@ var _ = Describe("Time groups", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
 					`channel <%d>: has no time in the write. Add "time", or open `+
-						`the writer with arrival_timed or time_of`,
+						`the writer with arrival_timed`,
 					a,
 				))),
 			))
@@ -439,6 +438,15 @@ var _ = Describe("Time groups", func() {
 			stamp(w, s...)
 			Expect(w.Close()).To(Succeed())
 		}
+		// samples returns a frame for w with the samples v of a at seconds.
+		samples := func(
+			w *writer.Writer,
+			seconds []telem.TimeStamp,
+			v ...int64,
+		) frame.Frame {
+			GinkgoHelper()
+			return timedFrame(w, seconds, channel.Keys{a}, telem.NewSeries(v))
+		}
 		openTimeOf := func(
 			ctx SpecContext,
 			at telem.TimeStamp,
@@ -477,7 +485,7 @@ var _ = Describe("Time groups", func() {
 			commit(both)
 			Expect(both.Close()).To(Succeed())
 			w := MustSucceed(openTimeOf(ctx, 12, mode))
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2, 3, 4)))).
+			Expect(w.Write(samples(w, []telem.TimeStamp{12, 13, 16, 17}, 1, 2, 3, 4))).
 				To(BeTrue())
 			end, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
@@ -513,96 +521,47 @@ var _ = Describe("Time groups", func() {
 			))
 		})
 
-		DescribeTable("Should fail a write that holds time and store nothing", func(
-			ctx SpecContext,
-			withData bool,
-		) {
-			writeSource(ctx, 10, 11)
-			w := MustSucceed(openTimeOf(ctx, 10))
-			fr := frame.NewUnary(w.Clocks[a], telem.NewSeriesSecondsTSV(10))
-			if withData {
-				fr = fr.Append(a, values(1))
-			}
-			Expect(w.Write(fr)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(text(
-					`channel <%d>: takes its time from its time_of channel, so a `+
-						`write cannot hold "time"`,
-					a,
-				))),
-			))
-			Expect(w.Close()).To(MatchError(validate.ErrValidation))
-			Expect(read(ctx)).To(BeEmpty())
-			Expect(stamps(ctx, src)).To(Equal([]telem.TimeStamp{sec(10), sec(11)}))
-		},
-			Entry("the time alone", false),
-			Entry("the time and data", true),
-		)
-
-		It("Should store samples written ahead of the source once the source "+
-			"commits their stamps", func(ctx SpecContext) {
-			s := MustSucceed(open(ctx, writer.Config{
-				Keys:  channel.Keys{src},
-				Start: sec(5),
-			}))
-			DeferCleanup(func() { Expect(s.Close()).To(Succeed()) })
-			stamp(s, 5, 6)
-			w := MustSucceed(openTimeOf(ctx, 7))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2, 3)))).
-				To(BeTrue())
-			commit(w)
-			Expect(read(ctx)).To(BeEmpty())
-			stamp(s, 7, 8, 9)
-			end, authorized := MustSucceed2(w.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(end).To(Equal(sec(9) + 1))
-			stored := read(ctx)
-			Expect(stored).To(HaveLen(1))
-			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
-			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
-		})
-
-		DescribeTable("Should fail the wait for samples written ahead of the source "+
-			"once no writer of the source can write their start, with an error of "+
-			"time_of that names the source", func(ctx SpecContext, commits bool) {
-			s := MustSucceed(open(ctx, writer.Config{
-				Keys:  channel.Keys{src},
-				Start: sec(5),
-			}))
-			stamp(s, 5, 6)
-			w := MustSucceed(openTimeOf(ctx, 7))
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2)))).
-				To(BeTrue())
-			commit(w)
-			Expect(s.Close()).To(Succeed())
-			unsampled := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(func(err error) bool {
-					return errors.Is(err, cesium.ErrNoSampleAtStart)
-				}, "is cesium.ErrNoSampleAtStart"),
-				WithTransform(func(err error) []string {
-					return MustBeOK(errors.AsType[validate.PathError](err)).Path
-				}, Equal([]string{"time_of"})),
-				MatchError(ContainSubstring(text(
-					"time_of: channel <%d>: has no sample at the start. A writer "+
-						"with time_of starts at a sample of that channel",
-					src,
-				))),
-			)
-			if commits {
-				Expect(w.Commit()).Error().To(unsampled)
-			}
-			Expect(w.Close()).To(unsampled)
-			Expect(read(ctx)).To(BeEmpty())
-		},
-			Entry("at the next commit", true),
-			Entry("at the close", false),
+		DescribeTable(
+			"Should refuse a write whose samples have no stamp of the source, "+
+				"with an error that names the channel and the source, and store nothing",
+			func(
+				ctx SpecContext,
+				write func(w *writer.Writer) frame.Frame,
+				message string,
+			) {
+				writeSource(ctx, 10, 11, 13)
+				w := MustSucceed(openTimeOf(ctx, 10))
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(text("channel <%d>", a))),
+					MatchError(ContainSubstring(text("channel <%d>", src))),
+					MatchError(ContainSubstring(message)),
+				)
+				Expect(w.Write(write(w))).Error().To(refused)
+				Expect(w.Close()).To(refused)
+				Expect(read(ctx)).To(BeEmpty())
+				Expect(stamps(ctx, src)).
+					To(Equal([]telem.TimeStamp{sec(10), sec(11), sec(13)}))
+			},
+			Entry("with no time", func(*writer.Writer) frame.Frame {
+				return frame.NewUnary(a, values(1))
+			}, `has no time in the write. Add the "time" of each sample, as you read `+
+				"it from the time_of channel"),
+			Entry("at a time between two samples", func(w *writer.Writer) frame.Frame {
+				return samples(w, []telem.TimeStamp{10, 12}, 1, 2)
+			}, "has no sample at "+sec(12).String()),
+			Entry(
+				"at a time after the last sample",
+				func(w *writer.Writer) frame.Frame {
+					return samples(w, []telem.TimeStamp{13, 14}, 1, 2)
+				},
+				"has no sample at "+sec(14).String(),
+			),
 		)
 
 		DescribeTable("Should refuse a control handoff of a channel into or out of a "+
 			"time_of writer with an error that names the channel and its source, and "+
-			"keep the channel with its holder", func(ctx SpecContext, intoTimeOf bool) {
+			"keep the channel and its committed samples with its holder", func(ctx SpecContext, intoTimeOf bool) {
 			writeSource(ctx, 10, 11, 12, 13)
 			plain := writer.Config{
 				ControlSubject: control.Subject{Key: "plain", Name: "plain"},
@@ -629,8 +588,9 @@ var _ = Describe("Time groups", func() {
 						timed(holder, channel.Keys{a}, telem.TimeStamp(13+n)),
 					)).To(BeTrue())
 				} else {
-					Expect(holder.Write(frame.NewUnary(a, telem.NewSeriesV[int64](n)))).
-						To(BeTrue())
+					Expect(holder.Write(
+						timed(holder, channel.Keys{a}, telem.TimeStamp(9+n)),
+					)).To(BeTrue())
 				}
 				commit(holder)
 			}
@@ -639,7 +599,7 @@ var _ = Describe("Time groups", func() {
 			taker := MustSucceed(open(ctx, takerCfg))
 			var fr frame.Frame
 			if intoTimeOf {
-				fr = frame.NewUnary(a, telem.NewSeriesV[int64](7))
+				fr = timed(taker, channel.Keys{a}, 10)
 			} else {
 				fr = timed(taker, channel.Keys{a}, 20)
 			}
@@ -655,28 +615,30 @@ var _ = Describe("Time groups", func() {
 			Expect(taker.Close()).To(refused)
 			holderWrite(2)
 			Expect(holder.Close()).To(Succeed())
+			// The takeover loses no sample that a commit stored before or after it.
+			want := []telem.TimeStamp{sec(10), sec(11)}
+			if intoTimeOf {
+				want = []telem.TimeStamp{sec(14), sec(15)}
+			}
+			Expect(stamps(ctx, a)).To(Equal(want))
 		},
 			Entry("into a time_of writer", true),
 			Entry("out of a time_of writer", false),
 		)
 
-		It("Should fail the next commit after a delete of the source with a not "+
-			"found error that names the source", func(ctx SpecContext) {
+		It("Should refuse a write after a delete of the source, and keep the samples "+
+			"that a commit stored before it", func(ctx SpecContext) {
 			writeSource(ctx, 10, 11, 12)
 			w := MustSucceed(openTimeOf(ctx, 10))
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1)))).
-				To(BeTrue())
+			Expect(w.Write(samples(w, []telem.TimeStamp{10}, 1))).To(BeTrue())
 			commit(w)
 			Expect(db.Delete([]cesium.ChannelKey{uint32(src)})).To(Succeed())
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](2)))).
-				To(BeTrue())
-			deleted := SatisfyAll(
-				MatchError(ContainSubstring("the source of the group was deleted")),
-				MatchError(query.ErrNotFound),
+			refused := SatisfyAll(
+				MatchError(ContainSubstring("has no sample at "+sec(11).String())),
 				MatchError(ContainSubstring(text("channel <%d>", src))),
 			)
-			Expect(w.Commit()).Error().To(deleted)
-			Expect(w.Close()).To(deleted)
+			Expect(w.Write(samples(w, []telem.TimeStamp{11}, 2))).Error().To(refused)
+			Expect(w.Close()).To(refused)
 			stored := read(ctx)
 			Expect(stored).To(HaveLen(1))
 			Expect(stored[0]).To(MatchSeriesDataV[int64](1))

@@ -1753,13 +1753,17 @@ var _ = Describe("Writer", func() {
 					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := open(ctx, "first", 100)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{10, 11, 12, 13},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](1, 2, 3, 4),
 					))).To(BeTrue())
 					w2 := open(ctx, "second", 200)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{14},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](5),
 					))).To(BeFalse())
 					Expect(w2.Close()).To(Succeed())

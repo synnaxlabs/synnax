@@ -1446,11 +1446,11 @@ func (w *logWriter) fillBatch(clock *logKey, skip func(ChannelKey) bool) bool {
 	return len(w.withheld) > 0
 }
 
-// commitRanges commits the samples of the keys of batch, with one
-// record for each range that keys share, in the order of the writes that started them,
-// and of the stamps within one write. The state takes the records of a key only in the
-// order of its bytes. The state makes all of the records visible or none, and the entry
-// takes them only once it does.
+// commitRanges commits the samples of the keys of batch, with one record for each range
+// that keys share, in the order of the writes that started them, and of the stamps
+// within one write. The state takes the records of a key only in the order of its
+// bytes. The state makes all of the records visible or none, and the entry takes them
+// only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
 	for _, lk := range w.batch {
@@ -2261,8 +2261,7 @@ func (w *logWriter) flush() error {
 // and closes its segment files. An unstored writer holds none of them. Once the engine
 // starts to close, close only closes the files, and returns ErrDBClosed. After a sync
 // with every sample committed, the clock keeps the stretch of w for the next session.
-// It
-// reports its history changes on ctx.
+// It reports its history changes on ctx.
 func (w *logWriter) close(ctx context.Context) error {
 	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())

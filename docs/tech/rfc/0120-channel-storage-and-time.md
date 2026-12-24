@@ -530,25 +530,17 @@ names no clock key.
   series, such as Python `client.read(tr, "temperature")`, marks its key untimed.
 - **Sources**: A writer's relay frame holds the time series of each present group under
   the group's clock, and a copy under each clock that a pause move put channels on,
-  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the stored
-  stamps that the writer waits for (RFC 0121 §5.8). The storage iterator adds, per chunk
-  and clock, the stamps of the alignment ranges of its data series, within the chunk
-  size. A reduced read reduces them as it does the data. The sources and the filters use
-  one test: a time series is in a frame only beside a data series of the same frame that
-  names its clock, or while the reader is owed the clock. An earlier frame owes a reader
-  a clock when a data series that the reader keeps goes past the stamps of the clock in
-  that frame: a writer on stored stamps streams its samples ahead of the stamps that are
-  visible to it, and the writer of the clock streams the rest later in a frame of its
-  own. The write tap and each streamer keep the time series of an owed clock until they
-  reach the end of that data series. A reader stops being owed the clock at that end,
-  when the time series of the clock start a later domain, or when the channel of that
-  data series leaves the keys of the reader or becomes untimed. A writer on stored
-  stamps also streams the stamps of its samples that went ahead, at its first later
-  write that finds them stored, so a reader gets each stamp at least once. A streamer
-  keeps such a repeat beside the samples that need it, also when it got the stamps
-  before, because another writer on the clock can be behind. A client pairs a stamp with
-  a sample by alignment, so a stamp that comes twice changes nothing. The encoder keeps
-  each time series that reaches it.
+  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the times of
+  its samples, which are stored stamps of the source, under the clock that holds each of
+  them (§4.8). The storage iterator adds, per chunk and clock, the stamps of the
+  alignment ranges of its data series, within the chunk size. A reduced read reduces
+  them as it does the data. The sources and the filters use one test: a time series is
+  in a frame only beside a data series of the same frame that names its clock. So each
+  value leaves in one frame with its time. The writer of the source streams the same
+  stamps too. A streamer drops the copy that a `time_of` writer sends, unless it keeps a
+  data series that names the clock. A client pairs a stamp with a sample by alignment,
+  so a stamp that comes twice changes nothing. The encoder keeps each time series that
+  reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
@@ -826,18 +818,23 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   (until Phase 50, an open that declares no groups keeps today's rule for the channels
   that have an index channel; see "Index channels"). **`arrival_timed`**: the framer
   stamps each present group on arrival, and a write that holds `"time"` fails.
-  **`time_of`**: the channels take the stored stamps of another channel, the source,
-  from `start`, in one group, and the writer waits for those stamps (RFC 0121 §5.8). The
-  writer follows its source key: each commit takes the stamps, clock, and alignment of
-  the source pointer that holds its first sample, as data follows its clock (RFC 0121
-  §5.7), and a commit that crosses a move of the source splits there. So a handoff or a
-  pause move of the source starts a new segment of the written channels on the new
-  clock. The wait ends with the open's error only when no open session of the source can
-  still write that stamp. A write that holds `"time"` fails, and so does an open whose
-  `start` is not a sample of the source, or whose source times itself (hard rule 4).
-  Until Phase 50, an open that mixes channels with and without an index channel fails
-  too: storage names each group of a writer by its clock, and both groups would take the
-  source's clock.
+  **`time_of`**: the channels go on the stored samples of another channel, the source,
+  from `start`, in one group. Each write brings the time of its samples under `"time"`,
+  as the script read it from the source, and Cesium puts each value on the source sample
+  with exactly that time. One time with no stored sample of the source refuses the whole
+  write, before anything is stored or streamed. The times rise from one write to the
+  next. A script can leave source samples out. Nothing waits: a value for a sample that
+  the source has not committed is refused. A match by count, with no time in the write,
+  stored values at wrong times with no error when the script and the Core did not see
+  the same samples, so the time comes with the value. The writer follows its source key:
+  the samples take the clock and alignment of the source pointer that holds their
+  stamps, as data follows its clock (RFC 0121 §5.7), and a write that crosses a move of
+  the source splits there. So a handoff or a pause move of the source starts a new
+  segment of the written channels on the new clock. A write with no `"time"` fails, and
+  so does an open whose `start` is not a sample of the source, or whose source times
+  itself (hard rule 4). Until Phase 50, an open that mixes channels with and without an
+  index channel fails too: storage names each group of a writer by its clock, and both
+  groups would take the source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -891,13 +888,12 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   (`core/pkg/service/arc/runtime/dependencies.go:59-70`). Phase 41 holds the runtime
   parts, before Phase 44 makes a channel with no index. The writer of a program still
   names the index of each output until Phase 50, so its authority stays as on `main`.
-- **Late stamps in Arc**: A stamp can reach a program after its sample, as from a
-  `time_of` writer ahead of its source. The sample waits for its stamp, in both
-  runtimes, and a program that clears its state keeps the last time of each clock. At
-  most 1,024 series of a channel and 16 MiB of a program wait. Past that, or when the
-  clock passes the sample with no stamp for it, the program skips the sample, and a
-  warning names the channel. The stored data stays complete. A calculation follows the
-  same rule.
+- **Late stamps in Arc**: A stamp can reach a program after its sample, as from an
+  aligned writer ahead of its times. The sample waits for its stamp, in both runtimes,
+  and a program that clears its state keeps the last time of each clock. At most 1,024
+  series of a channel and 16 MiB of a program wait. Past that, or when the clock passes
+  the sample with no stamp for it, the program skips the sample, and a warning names the
+  channel. The stored data stays complete. A calculation follows the same rule.
 - **Types**: A writer may name the type of each key at open, in a map from key to type
   (`data_types`); a key with no entry takes the declared type, and an index key takes
   only its own. The validator checks each series against the session's type, so a Driver
@@ -964,7 +960,8 @@ with client.open_writer(start, ["temperature"]) as w:
     w.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 t = client.read(tr, ["temperature"]).time("temperature")
 client.open_writer(start, ["temperature"], arrival_timed=True)
-client.open_writer(t0, ["derived"], time_of="temperature")
+with client.open_writer(t0, ["derived"], time_of="temperature") as w:
+    w.write({"time": t, "derived": derive(temperature)})
 with client.open_writer(start, ["a1", "b1"], time_groups=[["a1"], ["b1"]]) as w:
     w.write({"time": msg.time, msg.channel: msg.value})
 ```
@@ -1050,7 +1047,9 @@ false by default (§4.5).
 | Case                                   | Error                                                                                                                                                                           |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A partial declared group               | The write holds temperature but not pressure. A write holds all or none of the channels of a time group                                                                         |
-| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed or time_of                                                                             |
+| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed                                                                                        |
+| No time in a `time_of` writer          | derived has no time in the write. Add the "time" of each sample, as you read it from the time_of channel                                                                        |
+| A `time_of` time with no sample        | temperature has no sample at that time                                                                                                                                          |
 | Lengths differ                         | pressure has 2 samples, and its time has 3                                                                                                                                      |
 | Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups                                                                             |
 | Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present                                                                                    |

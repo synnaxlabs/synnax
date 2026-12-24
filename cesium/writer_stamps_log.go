@@ -220,7 +220,8 @@ func (p *placer) match(
 		next = next.AddSamples(uint32(read))
 		// A stamp equal to from can follow, which only the next read finds.
 		if i < n && i-before < read && times.ValueAt[telem.TimeStamp](i) > from {
-			next = 0
+			next, size = 0, max(n-i, minLookup)
+			continue
 		}
 		size *= 2
 	}
@@ -273,8 +274,8 @@ func (p *placer) checkTimes(times telem.Series) error {
 	return nil
 }
 
-// noSample returns the error of the time at index i of times, at which the source
-// holds no sample, or no other one when the time in front of it is the same.
+// noSample returns the error of the time at index i of times, at which the source holds
+// no sample, or no other one when the time in front of it is the same.
 func (p *placer) noSample(times telem.Series, i int) error {
 	at := times.ValueAt[telem.TimeStamp](i)
 	text := "has no sample at %v, the time of sample %d"
@@ -288,8 +289,8 @@ func (p *placer) noSample(times telem.Series, i int) error {
 	)
 }
 
-// stampAt returns the alignment of the first visible stamp of clock that equals at,
-// and true, or false when there is none.
+// stampAt returns the alignment of the first visible stamp of clock that equals at, and
+// true, or false when there is none.
 func (e *engine) stampAt(
 	clock ChannelKey,
 	at telem.TimeStamp,
@@ -333,11 +334,10 @@ func (e *engine) searchStamps(
 	return k, stamp, errors.Join(err, sr.close())
 }
 
-// stampSeries returns the stamps of clock of the first of the n samples from
-// alignment a whose stamps the visible pointers hold, as a series at a. Their stamps
-// lie at or after from. It reads them in one read for each stored pointer. The series
-// is
-// empty when no sample has a stamp.
+// stampSeries returns the stamps of clock of the first of the n samples from alignment
+// a whose stamps the visible pointers hold, as a series at a. Their stamps lie at or
+// after from. It reads them in one read for each stored pointer. The series is empty
+// when no sample has a stamp.
 func (e *engine) stampSeries(
 	clock ChannelKey,
 	a telem.Alignment,
@@ -416,17 +416,20 @@ type stampPlan struct {
 
 // place finds the stamp of each sample of the checked frame of w, a writer that does
 // not write its clock, and stores nothing. When one of them has none, it returns an
-// error, and w stays as it was.
-func (w *logWriter) place() error {
+// error, and w stays as it was. A source that db deletes has no samples.
+func (w *logWriter) place(db *DB) error {
 	if w.stamps == nil || w.in.n == 0 || w.in.held || w.in.taking {
 		return nil
 	}
 	w.plan.after = *w.stamps
 	var err error
-	if w.stamps.source != 0 {
-		w.plan.pieces, err = w.plan.after.lookup(w.plan.pieces[:0], w.in.times)
-	} else {
+	switch source := w.stamps.source; {
+	case source == 0:
 		w.plan.pieces, err = w.plan.after.count(w.plan.pieces[:0], uint32(w.in.n))
+	case db.gone(source):
+		err = w.stamps.noSample(w.in.times, 0)
+	default:
+		w.plan.pieces, err = w.plan.after.lookup(w.plan.pieces[:0], w.in.times)
 	}
 	if err != nil {
 		return w.timeError(err)

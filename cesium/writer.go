@@ -263,7 +263,10 @@ func (w *Writer) Close(ctx context.Context) error {
 // fails with an error that wraps validate.ErrValidation and names the time. A writer of
 // channels without their clock places its samples on the next visible stamps of the
 // clock, one each from the stamp of its start on, and fails when the clock holds fewer.
-// Both refusals store nothing in any group and leave the writer open.
+// Both refusals store nothing in any group and leave the writer open. A write of a
+// group with TimeOf that goes on to another clock commits the samples before it. When a
+// storage fault or a delete of that clock then fails the write, the samples up to there
+// stay stored at their times, and the writer ends.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -361,7 +364,7 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
-		if err := g.place(); err != nil {
+		if err := g.place(w.db); err != nil {
 			return err
 		}
 	}
