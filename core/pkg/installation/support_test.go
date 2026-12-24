@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -78,7 +79,10 @@ var _ = Describe("SupportFile", func() {
 			s := summary(build())
 			Expect(s).To(HaveKeyWithValue("version", version.Full()))
 			Expect(s).To(HaveKeyWithValue("created", "2025-12-23T14:26:40Z"))
-			Expect(s).To(HaveKeyWithValue("system", Not(BeEmpty())))
+			Expect(s).To(HaveKeyWithValue("system", SatisfyAll(
+				MatchRegexp(`\d`),
+				HaveSuffix(" "+runtime.GOARCH),
+			)))
 			Expect(s).To(HaveKeyWithValue("problems", BeEmpty()))
 		})
 

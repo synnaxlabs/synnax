@@ -16,8 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -231,11 +229,11 @@ func (c *collection) addData(dir string) {
 
 // system returns the operating system and the processor of this computer.
 func system() string {
-	words := []string{runtime.GOOS, runtime.GOARCH}
+	name := runtime.GOOS
 	if platform, _, release, err := host.PlatformInformation(); err == nil {
-		words = append([]string{platform, release}, words...)
+		name = platform + " " + release
 	}
-	return strings.Join(slices.Compact(words), " ")
+	return name + " " + runtime.GOARCH
 }
 
 // freeSpace returns the free space on the disk that holds dir.
