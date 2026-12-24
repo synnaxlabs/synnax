@@ -2142,7 +2142,7 @@ def _pass(first: int, count: int, *, clock: int = 1) -> tuple[sy.Series, sy.Seri
     """Returns the values and the times of one frame of a contiguous read. Sample k has
     the value k, the stamp k seconds, and the exact number 100 + 2k. The first sample
     keeps its exact number, and each later one has the next."""
-    k = np.arange(first, first + count)
+    k = np.arange(first, first + count, dtype=np.int64)
     at = 100 + 2 * first
     values = sy.Series(k.astype(np.float64), alignment=at, clock=clock)
     times = sy.Series(
