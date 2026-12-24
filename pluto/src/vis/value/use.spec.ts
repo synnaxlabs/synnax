@@ -11,27 +11,18 @@ import { box } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
-import { renderHook } from "@/testutil";
+import { aetherTest, renderHook } from "@/testutil";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-// Stands in for the worker component and reports its source as stale.
-class StaleValue extends aether.Leaf<typeof value.Value.z> {
-  static readonly TYPE = value.Value.TYPE;
-  override schema = value.Value.z;
-
-  override afterUpdate(): void {
-    if (!this.state.stale) this.setState((s) => ({ ...s, stale: true }));
-  }
-}
+const STALE = aetherTest.createStale(value.Value.TYPE, value.Value.z);
 
 describe("Value.use", () => {
   it("should return the staleness the worker reports", async () => {
     const { result } = renderHook(
       () => Value.use({ aetherKey: "value", box: box.ZERO }),
       {
-        registry: { [StaleValue.TYPE]: StaleValue },
+        registry: STALE,
       },
     );
     await waitFor(() => expect(result.current.stale).toBe(true));
