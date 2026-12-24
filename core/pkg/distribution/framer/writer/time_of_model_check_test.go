@@ -43,7 +43,8 @@ type modelOrder struct {
 	followers int
 	// seen makes a time_of writer send one value for each sample of its source that it
 	// saw live, stored or not, and at times one for a sample that did not come yet.
-	// Without it, the writer picks stored samples, leaves some out, and also sends wrong
+	// Without it, the writer picks stored samples, leaves some out, and also sends
+	// wrong
 	// times.
 	seen bool
 	// later stores a sample of the first channel at laterTime before the order starts.
@@ -86,8 +87,9 @@ type modelWriter struct {
 type modelSample struct {
 	by   *modelWriter
 	time telem.TimeStamp
-	// refused is true when the write failed, and sure when a commit held the sample.
-	refused, sure bool
+	// refused is true when the write failed, sure when a commit held the sample, and
+	// deleted when a delete could take it.
+	refused, sure, deleted bool
 }
 
 // modelLink is a channel of the chain.
@@ -242,8 +244,7 @@ func (m *timeOfModel) config(w *modelWriter, i int) writer.Config {
 
 // openFree opens writer j of link i with its own time. A writer that stores opens
 // beside a time_of writer of the link only in an order with taken, since storage can
-// refuse the
-// move.
+// refuse the move.
 func (m *timeOfModel) openFree(ctx context.Context, i, j int) {
 	GinkgoHelper()
 	l := m.links[i]
@@ -652,7 +653,7 @@ func (m *timeOfModel) remove(ctx context.Context) {
 	m.notef("a delete from %d to %d: %v", tr.Start, tr.End, err)
 	for n := range l.samples {
 		if s := &l.samples[n]; tr.ContainsStamp(s.time) {
-			s.sure = false
+			s.deleted = true
 		}
 	}
 }
@@ -771,7 +772,9 @@ func (m *timeOfModel) checkStored(ctx context.Context, i int) {
 		m.fault(kind)
 	}
 	for n, s := range l.samples {
-		if s.sure && !stored.Contains(int64(n)) {
+		// A sync that fails takes samples back, and its writer reports it.
+		reported := m.failing && s.by.err != nil
+		if s.sure && !s.deleted && !reported && !stored.Contains(int64(n)) {
 			m.notef("value %d of %s", n, s.by.name)
 			m.fault("a committed value is not stored")
 		}
@@ -779,7 +782,9 @@ func (m *timeOfModel) checkStored(ctx context.Context, i int) {
 }
 
 // storePairs writes data of v0.62 for the first channel to the disk. Some samples share
-// a time, and a pointer can start inside such a group.
+// a time. A pointer can end inside such a group, and the channel then misses the rest
+// of
+// the group, since v0.62 stored no pointer that starts at the last time of another one.
 func (m *timeOfModel) storePairs() {
 	GinkgoHelper()
 	var (
@@ -805,6 +810,13 @@ func (m *timeOfModel) storePairs() {
 		}
 	}
 	split := 1 + m.rng.IntN(len(times)-1)
+	pointers, next := []oldlayout.Pointer{pointer(0, split)}, split
+	for next < len(times) && times[next] == times[split-1] {
+		next++
+	}
+	if next < len(times) {
+		pointers = append(pointers, pointer(next, len(times)))
+	}
 	Expect(oldlayout.Write(
 		m.disk,
 		oldlayout.Key{
@@ -821,18 +833,15 @@ func (m *timeOfModel) storePairs() {
 				Name: "data", DataType: telem.Int64T, Key: key, Index: index,
 				Version: 3,
 			},
-			Counter: 1,
-			Pointers: []oldlayout.Pointer{
-				pointer(0, split),
-				pointer(split, len(times)),
-			},
-			Files: map[uint16][]byte{1: samples},
+			Counter:  1,
+			Pointers: pointers,
+			Files:    map[uint16][]byte{1: samples},
 		},
 	)).To(Succeed())
 	old := &modelWriter{name: "v0.62"}
 	m.links[0].record(old, times, false, false)
 	m.first, m.now = 1000*telem.SecondTS, 999*telem.SecondTS
-	m.notef("v0.62 stored %d, with a pointer from %d on", times, split)
+	m.notef("v0.62 stored %d, all but %d to %d", times, split, next)
 }
 
 // storeLater stores a sample of the first channel at laterTime.
@@ -899,9 +908,9 @@ var _ = Describe("Check: the time of a value in random orders of a chain", func(
 	DescribeTable(
 		"Should store each value at the time that its script sent, or refuse "+
 			"its write",
-		func(ctx SpecContext, stream uint64, o modelOrder) {
+		func(ctx SpecContext, stream, orders uint64, o modelOrder) {
 			faults, first := map[string]int{}, map[string]string{}
-			for trial := range uint64(150) {
+			for trial := range orders {
 				found, log := playOrder(ctx, o, rand.New(rand.NewPCG(trial, stream)))
 				slices.Sort(found)
 				for _, kind := range slices.Compact(found) {
@@ -914,28 +923,46 @@ var _ = Describe("Check: the time of a value in random orders of a chain", func(
 			}
 			Expect(faults).To(BeEmpty(), "%v", first)
 		},
-		Entry("each sample as seen", uint64(1), modelOrder{followers: 1, seen: true}),
-		Entry("each sample as seen, in front of old data", uint64(2),
+		Entry(
+			"each sample as seen",
+			uint64(1),
+			uint64(600),
+			modelOrder{followers: 1, seen: true},
+		),
+		Entry("each sample as seen, in front of old data", uint64(2), uint64(150),
 			modelOrder{followers: 1, seen: true, later: true}),
-		Entry("each sample as seen, two channels deep", uint64(3),
+		Entry("each sample as seen, two channels deep", uint64(3), uint64(1000),
 			modelOrder{followers: 2, seen: true}),
-		Entry("picked samples", uint64(4), modelOrder{followers: 1}),
-		Entry("picked samples, in front of old data", uint64(5),
+		Entry("picked samples", uint64(4), uint64(150), modelOrder{followers: 1}),
+		Entry("picked samples, in front of old data", uint64(5), uint64(150),
 			modelOrder{followers: 1, later: true}),
-		Entry("picked samples, with pairs of v0.62", uint64(6),
+		Entry("picked samples, with pairs of v0.62", uint64(6), uint64(150),
 			modelOrder{followers: 1, pairs: true}),
-		Entry("picked samples, with a second channel on the clock", uint64(7),
-			modelOrder{followers: 1, beside: true}),
-		Entry("picked samples, with deletes", uint64(8),
+		Entry(
+			"picked samples, with a second channel on the clock",
+			uint64(7),
+			uint64(150),
+			modelOrder{followers: 1, beside: true},
+		),
+		Entry("picked samples, with deletes", uint64(8), uint64(150),
 			modelOrder{followers: 1, deletes: true}),
-		Entry("picked samples, with writes at the same time", uint64(9),
+		Entry("picked samples, with writes at the same time", uint64(9), uint64(150),
 			modelOrder{followers: 1, together: true}),
-		Entry("picked samples, with syncs that fail", uint64(10),
+		Entry("picked samples, with syncs that fail", uint64(10), uint64(150),
 			modelOrder{followers: 1, failing: true}),
-		Entry("picked samples, with another writer that takes the channel", uint64(12),
-			modelOrder{followers: 1, taken: true}),
-		Entry("picked samples, three channels deep", uint64(11), modelOrder{
-			followers: 3, pairs: true, beside: true, later: true, deletes: true,
-		}),
+		Entry(
+			"picked samples, with another writer that takes the channel",
+			uint64(12),
+			uint64(150),
+			modelOrder{followers: 1, taken: true},
+		),
+		Entry(
+			"picked samples, three channels deep",
+			uint64(11),
+			uint64(150),
+			modelOrder{
+				followers: 3, pairs: true, beside: true, later: true, deletes: true,
+			},
+		),
 	)
 })
