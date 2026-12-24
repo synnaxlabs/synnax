@@ -77,7 +77,7 @@ class TestState:
         it.
         """
         state = self.state()
-        state.update(frame(PRESSURE, []))
+        assert state.update(frame(PRESSURE, [])) == set()
         assert state["pressure"].to_numpy().tolist() == [1.5]
 
     def test_no_data(self) -> None:
