@@ -64,15 +64,23 @@ func ResolveWriteConfig(
 	}
 	names := make(set.Set[string])
 	for i, e := range staged {
-		at, err := stagedIndex(cfg.Endpoints, e.Key, func(ep WriteEndpoint) string {
-			return ep.Key
+		at := slices.IndexFunc(cfg.Endpoints, func(ep WriteEndpoint) bool {
+			return ep.Key == e.Key
 		})
-		if err != nil {
-			return icd.ICD{}, false, err
+		if at < 0 {
+			return icd.ICD{}, false, errors.Newf(
+				"staged endpoint %s is not an endpoint of the config",
+				e.Key,
+			)
 		}
 		ep := &cfg.Endpoints[at]
 		path := "endpoints." + strconv.Itoa(at)
-		r := stagedWriteRequest(e)
+		r := stagedRequest{
+			method:      e.Method,
+			path:        e.Path,
+			headers:     e.Headers,
+			queryParams: e.QueryParams,
+		}
 		if err = r.repair(true, path, note); err != nil {
 			return icd.ICD{}, false, err
 		}
@@ -94,29 +102,6 @@ func ResolveWriteConfig(
 	}
 	cfg.Inline = nil
 	return ic, true, nil
-}
-
-// stagedWriteRequest returns the request of e, which has no body.
-func stagedWriteRequest(e InlineWriteEndpoint) stagedRequest {
-	return stagedRequest{
-		method:      e.Method,
-		path:        e.Path,
-		headers:     e.Headers,
-		queryParams: e.QueryParams,
-	}
-}
-
-// stagedIndex returns the index in endpoints of the endpoint whose key is key, the key
-// of a staged endpoint, or an error when there is none.
-func stagedIndex[E any](endpoints []E, key string, keyOf func(E) string) (int, error) {
-	at := slices.IndexFunc(endpoints, func(ep E) bool { return keyOf(ep) == key })
-	if at < 0 {
-		return 0, errors.Newf(
-			"staged endpoint %s is not an endpoint of the config",
-			key,
-		)
-	}
-	return at, nil
 }
 
 // inlineWrite returns the write of e, which sends request, for the lift. path is the

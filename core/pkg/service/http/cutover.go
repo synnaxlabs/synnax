@@ -173,7 +173,17 @@ func (m *move) run(ctx context.Context) error {
 		m.dropDevice(err)
 		return nil
 	}
-	setLimits(&next, p)
+	next.Transport = transport(p)
+	next.Timeout = defaultLegacyTimeout
+	if p.TimeoutMs != nil {
+		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
+		next.Timeout = min(max(ms, minTimeout), maxTimeout)
+	}
+	next.MaxConcurrentRequests = defaultLegacyRequests
+	if p.MaxConcurrentRequests != nil {
+		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
+		next.MaxConcurrentRequests = uint32(n)
+	}
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
@@ -206,21 +216,6 @@ func (m *move) run(ctx context.Context) error {
 		m.legacyWrites(p, m.bindings[next.Key])...,
 	)
 	return m.bind(ctx, next.Key)
-}
-
-// setLimits sets the transport, timeout, and request limit of s from p.
-func setLimits(s *server.Server, p legacyProperties) {
-	s.Transport = transport(p)
-	s.Timeout = defaultLegacyTimeout
-	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		s.Timeout = min(max(ms, minTimeout), maxTimeout)
-	}
-	s.MaxConcurrentRequests = defaultLegacyRequests
-	if p.MaxConcurrentRequests != nil {
-		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
-		s.MaxConcurrentRequests = uint32(n)
-	}
 }
 
 func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }

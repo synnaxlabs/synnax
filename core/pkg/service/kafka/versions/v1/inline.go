@@ -57,10 +57,7 @@ func ResolveReadConfig(
 		Messages: make([]icd.Message, len(staged)),
 	}
 	topic := inlineTopic(cfg)
-	var (
-		names = make(set.Set[string])
-		paths = make([]string, len(staged))
-	)
+	names, paths := make(set.Set[string]), make([]string, len(staged))
 	for i, r := range staged {
 		paths[i] = "records." + strconv.Itoa(i)
 		msg, read := icd.LiftMessage(
