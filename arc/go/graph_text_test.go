@@ -159,6 +159,13 @@ func faultBy(op string) graph.Graph {
 	)
 }
 
+// faultFrom is faultBy with the constant as the first input of op.
+func faultFrom(op string) graph.Graph {
+	g := faultBy(op)
+	g.Edges[0].Target.Param, g.Edges[1].Target.Param = "b", "a"
+	return g
+}
+
 // pressureSteps holds samples below, at, and above 500.
 var pressureSteps = []textGraphStep{
 	{pressureKey, telem.NewSeriesV[float32](100)},
@@ -216,6 +223,18 @@ var _ = Describe("Graph to text", func() {
 			"pressure -> le(b=500) -> fault\n", pressureSteps),
 		Entry("eq written to a channel", faultBy("eq"),
 			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+		Entry("gt of a constant and a channel", faultFrom("gt"),
+			"pressure -> lt(b=500) -> fault\n", pressureSteps),
+		Entry("lt of a constant and a channel", faultFrom("lt"),
+			"pressure -> gt(b=500) -> fault\n", pressureSteps),
+		Entry("ge of a constant and a channel", faultFrom("ge"),
+			"pressure -> le(b=500) -> fault\n", pressureSteps),
+		Entry("le of a constant and a channel", faultFrom("le"),
+			"pressure -> ge(b=500) -> fault\n", pressureSteps),
+		Entry("eq of a constant and a channel", faultFrom("eq"),
+			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+		Entry("ne of a constant and a channel", faultFrom("ne"),
+			"pressure -> ne(b=500) -> fault\n", pressureSteps),
 		Entry(
 			"a comparison that a stable_for follows",
 			comparison(

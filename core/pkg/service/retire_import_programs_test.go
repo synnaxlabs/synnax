@@ -352,7 +352,11 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			build func() graph.Graph,
 		) {
 			// The step takes the keys that n issued after its first open for unissued.
-			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			// An import stays a graph.
+			markApplied(
+				ctx, n.DB, "Composition",
+				"v63_clear_unissued_channel_links", "v63_graph_arcs_to_text",
+			)
 			g := build()
 			stored := storeNamedArcV062(
 				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},

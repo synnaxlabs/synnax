@@ -10,14 +10,10 @@
 package arc_test
 
 import (
-	"encoding/json"
 	"io"
-	"math"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/gorp"
@@ -26,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/spatial"
 )
 
 var errRead = errors.New("read failed")
@@ -133,40 +128,30 @@ var _ = Describe("ConvertGraph", func() {
 				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
 		})
 
-	It("Should write a float that JSON cannot hold as text in the comment",
-		func(ctx SpecContext) {
-			a := heldGraph(graph.Graph{
-				Nodes: graph.Nodes{{
-					Key:      "a",
-					Position: spatial.XY{X: math.Inf(1), Y: math.NaN()},
-				}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"a": {"type": "select", "bound": math.Inf(-1)},
-				},
-			})
-			Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
-			Expect(rawOf(a)).To(SatisfyAll(
-				ContainSubstring(`"x": "Infinity"`),
-				ContainSubstring(`"y": "NaN"`),
-				ContainSubstring(`"bound": "-Infinity"`),
+	DescribeTable("Should not change a graph that no text replaces",
+		func(ctx SpecContext, g graph.Graph, problem string, compiles bool) {
+			a := heldGraph(g)
+			err := convert(ctx, &a)
+			Expect(err).To(SatisfyAll(
+				MatchError(graph.ErrNoText), MatchError(ContainSubstring(problem)),
 			))
-		})
-
-	It("Should return an error for a graph with no text form that JSON cannot hold",
-		func(ctx SpecContext) {
-			a := heldGraph(graph.Graph{
+			Expect(errors.Is(err, arc.ErrGraphCompile)).To(Equal(!compiles))
+			Expect(a).To(Equal(heldGraph(g)))
+		},
+		Entry("with a node that no edge feeds",
+			graph.Graph{
+				Nodes:  graph.Nodes{{Key: "a"}},
+				Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
+			}, "missing required input", false),
+		Entry("with a write that no edge feeds, which a text would leave out",
+			graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}},
 				Inputs: map[string]msgpack.EncodedJSON{
-					"a": {"type": "select", "bound": make(chan int)},
+					"a": {"type": "write", "channel": float64(1 << 30)},
 				},
-			})
-			Expect(convert(ctx, &a)).To(MatchError(ContainSubstring("chan int")))
-			Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
-		})
-
-	It("Should keep a graph that reads a channel that does not exist as a comment",
-		func(ctx SpecContext) {
-			a := heldGraph(graph.Graph{
+			}, "the graph does not compile", false),
+		Entry("with a channel that does not exist",
+			graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
 				Edges: graph.Edges{{
 					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
@@ -177,10 +162,44 @@ var _ = Describe("ConvertGraph", func() {
 					"a": {"type": "on", "channel": float64(1 << 30)},
 					"b": {"type": "write", "channel": float64(1<<30 + 1)},
 				},
-			})
-			Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
-			Expect(rawOf(a)).To(HavePrefix("// This Arc was a graph"))
+			}, "the graph does not compile", false),
+	)
+
+	It("Should not change a graph that compares two channels", func(ctx SpecContext) {
+		channels := make([]float64, 2)
+		for i := range channels {
+			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			channels[i] = float64(ch.Key())
+		}
+		edge := func(from, to, param string) graph.Edge {
+			return graph.Edge{
+				Key:    from,
+				Source: ir.Handle{Node: from, Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: to, Param: param},
+				Kind:   ir.EdgeKindContinuous,
+			}
+		}
+		a := heldGraph(graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}, {Key: "ge"}, {Key: "s"}},
+			Edges: graph.Edges{
+				edge("a", "ge", ir.LHSInputParam), edge("b", "ge", ir.RHSInputParam),
+				edge("ge", "s", ir.DefaultInputParam),
+			},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a":  {"type": "on", "channel": channels[0]},
+				"b":  {"type": "on", "channel": channels[1]},
+				"ge": {"type": "ge"},
+				"s": {
+					"type": "status.set", "key_or_name": "alarm", "variant": "error",
+					"message": "Pressure high",
+				},
+			},
 		})
+		err := convert(ctx, &a)
+		Expect(err).To(MatchError(ContainSubstring("edges feed 2 params of node ge")))
+		Expect(err).ToNot(MatchError(arc.ErrGraphCompile))
+		Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
+	})
 
 	It("Should keep the graph and return the error when storage fails",
 		func(ctx SpecContext) {
@@ -202,28 +221,4 @@ var _ = Describe("ConvertGraph", func() {
 			})).To(MatchError(errRead))
 			Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
 		})
-
-	It("Should keep a graph with no text form as a comment", func(ctx SpecContext) {
-		g := graph.Graph{
-			Functions: ir.Functions{{
-				Key:  "f",
-				Body: ir.Body{Raw: "{ return 1 < 2 && 3 > 2 }"},
-			}},
-			Nodes:  graph.Nodes{{Key: "a"}},
-			Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
-		}
-		a := heldGraph(g)
-		Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
-		raw := rawOf(a)
-		Expect(raw).To(ContainSubstring("{ return 1 < 2 && 3 > 2 }"))
-		lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
-		Expect(lines[0]).To(HavePrefix("// This Arc was a graph"))
-		var kept graph.Graph
-		Expect(json.Unmarshal([]byte(strings.Join(lo.Map(
-			lines[1:],
-			func(l string, _ int) string { return strings.TrimPrefix(l, "// ") },
-		), "\n")), &kept)).To(Succeed())
-		Expect(kept.Functions[0].Body.Raw).To(Equal(g.Functions[0].Body.Raw))
-		Expect(kept.Inputs).To(HaveKey("a"))
-	})
 })

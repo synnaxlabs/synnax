@@ -11,16 +11,17 @@ package service_test
 
 import (
 	"context"
-	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
@@ -89,15 +90,60 @@ func autoStarts(ctx context.Context, n testutil.Node, key task.Key) bool {
 	return cfg.AutoStart
 }
 
-// unconverted is a graph with no text form.
-var unconverted = graph.Graph{
-	Nodes:  graph.Nodes{{Key: "a"}},
-	Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
+// comparison returns a graph that sets a status when a >= b. No text compares each
+// sample of two channels.
+func comparison(a, b channelv1.Channel) graph.Graph {
+	edge := func(from, to, param string) graph.Edge {
+		return graph.Edge{
+			Key:    from,
+			Source: ir.Handle{Node: from, Param: ir.DefaultOutputParam},
+			Target: ir.Handle{Node: to, Param: param},
+			Kind:   ir.EdgeKindContinuous,
+		}
+	}
+	return graph.Graph{
+		Nodes: graph.Nodes{
+			{Key: "a", Position: spatial.XY{X: 10, Y: 20}}, {Key: "b"}, {Key: "ge"},
+			{Key: "set"},
+		},
+		Edges: graph.Edges{
+			edge("a", "ge", ir.LHSInputParam), edge("b", "ge", ir.RHSInputParam),
+			edge("ge", "set", ir.DefaultInputParam),
+		},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"a":  {"type": "on", "channel": float64(a.Key())},
+			"b":  {"type": "on", "channel": float64(b.Key())},
+			"ge": {"type": "ge"},
+			"set": {
+				"type": "status.set", "key_or_name": "alarm", "variant": "error",
+				"message": "Pressure high",
+			},
+		},
+	}
 }
 
 var _ = Describe("Graph upgrade", func() {
+	var n testutil.Node
+	BeforeEach(func(ctx SpecContext) { n = testutil.NewNode(ctx) })
+	sourceIn := func(ctx context.Context, key svcarc.Key) any {
+		GinkgoHelper()
+		var a svcarc.Arc
+		Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+			Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
+			Exec(ctx, n.DB)).To(Succeed())
+		return a.Base().Source.Variant
+	}
+	// kept returns the statuses that tell about the Arc of storeGraphArc.
+	kept := func(ctx context.Context, l *service.Layer) []status.Status[any] {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, n.DB)).To(Succeed())
+		return lo.Filter(all, func(s status.Status[any], _ int) bool {
+			return s.Name == "Pressure"
+		})
+	}
+
 	It("Should write a graph Arc as text", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
 		key, tks := storeGraphArc(ctx, n, graph.Graph{Functions: ir.Functions{{
 			Key:     "f",
@@ -110,54 +156,84 @@ var _ = Describe("Graph upgrade", func() {
 		Expect(graphBodies(raw)).To(Equal([]string{"{ return 1.0 }"}))
 		Expect(autoStarts(ctx, n, tks[0])).To(BeTrue())
 		Expect(taskStatuses(ctx, l.Status, n, tks[0])).To(BeEmpty())
+		Expect(kept(ctx, l)).To(BeEmpty())
 	})
 
-	It("Should keep a graph with no text form as a comment, and stop each of its "+
-		"tasks", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
-		key, tks := storeGraphArc(ctx, n, unconverted, "Pressure task", "Vent task")
-		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, key)).To(
-			HavePrefix("// This Arc was a graph with no text form."),
-		)
-		for i, name := range []string{"Pressure task", "Vent task"} {
-			Expect(autoStarts(ctx, n, tks[i])).To(BeFalse())
-			stats := taskStatuses(ctx, l.Status, n, tks[i])
-			Expect(stats).To(HaveLen(1))
-			Expect(stats[0].Name).To(Equal(name))
-			Expect(stats[0].Variant).To(Equal(status.VariantError))
-			Expect(stats[0].Message).To(Equal("Graph Arc not converted"))
-			Expect(
-				stats[0].Description,
-			).To(ContainSubstring("node a (select) has no edges"))
-			Expect(stats[0].Details.Running).To(BeFalse())
-		}
-	})
-
-	It("Should start the Core when a node with no text form has a position that JSON "+
-		"cannot hold", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
-		g := unconverted
-		g.Nodes = graph.Nodes{{Key: "a", Position: spatial.XY{X: math.Inf(1)}}}
-		key, tks := storeGraphArc(ctx, n, g, "Pressure task")
-		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, key)).To(ContainSubstring(`"x": "Infinity"`))
-		Expect(autoStarts(ctx, n, tks[0])).To(BeFalse())
-		Expect(taskStatuses(ctx, l.Status, n, tks[0])).To(HaveLen(1))
-	})
-
-	It("Should keep a graph with no text form and no task as a comment",
+	It("Should keep a graph with no text form as it is, and say so once",
 		func(ctx SpecContext) {
-			n := testutil.NewNode(ctx)
-			storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
-			key, _ := storeGraphArc(ctx, n, unconverted)
-			MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceOf(ctx, n, key)).To(
-				HavePrefix("// This Arc was a graph with no text form."),
+			cs := storeV062(
+				ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
 			)
+			g := comparison(cs[0], cs[1])
+			key, tks := storeGraphArc(ctx, n, g, "Pressure task", "Vent task")
+			// The step takes the keys that n issued after its first open for unissued.
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			unchanged := func(l *service.Layer) {
+				GinkgoHelper()
+				Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
+				for _, t := range tks {
+					Expect(autoStarts(ctx, n, t)).To(BeTrue())
+					Expect(taskStatuses(ctx, l.Status, n, t)).To(BeEmpty())
+				}
+				Expect(MustSucceed(l.Arc.CompileProgram(ctx, key)).Nodes).To(HaveLen(4))
+				Expect(kept(ctx, l)).To(HaveExactElements(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "Kept as a graph"),
+					HaveField("Description", SatisfyAll(
+						ContainSubstring("edges feed 2 params of node ge"),
+						ContainSubstring("The Arc goes on as it is."),
+						ContainSubstring("write the program as text"),
+					)),
+				)))
+			}
+			first := MustSucceed(layer.Open(ctx, n))
+			unchanged(first)
+			Expect(first.Close(ctx)).To(Succeed())
+			unchanged(MustOpenContext(layer.Open(ctx, n)))
 		})
+
+	It("Should keep a graph that does not compile, which then does not start",
+		func(ctx SpecContext) {
+			storeV062(ctx, n, []string{"pressure"}, func([]channelv1.Channel) {})
+			g := graph.Graph{
+				Nodes:  graph.Nodes{{Key: "a"}},
+				Inputs: map[string]msgpack.EncodedJSON{"a": {"type": "select"}},
+			}
+			key, tks := storeGraphArc(ctx, n, g, "Pressure task")
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceIn(ctx, key)).To(Equal(svcarc.GraphSource{Graph: g}))
+			Expect(autoStarts(ctx, n, tks[0])).To(BeTrue())
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("missing required input")))
+			Expect(kept(ctx, l)).To(HaveExactElements(HaveField(
+				"Description",
+				ContainSubstring("The Arc does not compile, so it does not start."),
+			)))
+		})
+
+	It("Should write a graph beside one with no text form", func(ctx SpecContext) {
+		cs := storeV062(
+			ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
+		)
+		markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+		stays, _ := storeGraphArc(ctx, n, comparison(cs[0], cs[1]))
+		goes, _ := storeGraphArc(ctx, n, graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+			Edges: graph.Edges{{
+				Key:    "e",
+				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+				Kind:   ir.EdgeKindContinuous,
+			}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": {"type": "on", "channel": float64(cs[0].Key())},
+				"b": {"type": "write", "channel": float64(cs[1].Key())},
+			},
+		})
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceIn(ctx, stays)).To(BeAssignableToTypeOf(svcarc.GraphSource{}))
+		Expect(sourceOf(ctx, n, goes)).To(Equal("pressure -> limit\n"))
+	})
 })
 
 // taskStatuses returns the statuses that the task with key owns.

@@ -24,6 +24,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// ErrGraphCompile is returned by ConvertGraph for a graph that does not compile.
+var ErrGraphCompile = errors.Wrap(graph.ErrNoText, "the graph does not compile")
+
 // ConvertGraph writes the graph source of a as text that runs as the graph did, with
 // the channels of tx. A graph with no text form becomes text that holds the graph as a
 // comment, and ConvertGraph returns an error that wraps graph.ErrNoText and says why.

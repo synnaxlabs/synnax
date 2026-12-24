@@ -353,6 +353,16 @@ var _ = Describe("ToText", func() {
 			),
 			"edges feed 2 params of node c (gt)",
 		),
+		Entry("a node that sets an authority",
+			flow(
+				[]graph.Edge{edge("a", "output", "b", "output")},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 4}},
+				nodeSpec{key: "b", typ: "set_authority", cfg: map[string]any{
+					"value": 200.0, "channel": 2,
+				}},
+			),
+			"node b (control.set_authority) never starts in a graph",
+		),
 		Entry("a negation whose helper has the name of a function of the graph",
 			withFunctions(
 				sensorTo("not", "input", nil),

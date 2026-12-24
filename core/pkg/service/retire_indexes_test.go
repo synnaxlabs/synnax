@@ -182,6 +182,8 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		// daqTime timed ai0 at 1 to 3 s and ai1 at 1 to 4 s. No channel has a sample
 		// at its other stamps.
 		daqTime, ai0, ai1 channelv1.Channel
+		// stampIn is a virtual channel that the programs use beside the stored ones.
+		stampIn channelv1.Channel
 	)
 	// write stores samples of channels at stamps on the clock of daqTime, as a v0.62
 	// Core did.
@@ -213,10 +215,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	// fill stores the channels and their samples in n.
 	fill := func(ctx SpecContext) {
 		GinkgoHelper()
-		// The virtual channels that the texts use beside the stored ones.
-		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
-			cs[1].DataType = telem.TimestampT
-		})
+		virtual := storeV062(
+			ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+				cs[1].DataType = telem.TimestampT
+			},
+		)
+		stampIn = virtual[1]
 		names := []string{"daq_time", "ai_0", "ai_1"}
 		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
 			key := hostKeyV062(n, distchannel.LocalKey(i+1))
@@ -763,12 +767,18 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			return l, nodesOf(ctx, key)
 		}
 
+		// kept is the status of a graph that no text replaces.
+		kept := SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Kept as a graph"),
+		)
+
 		It("Should give the data the level of a node for the time channel", func(
 			ctx SpecContext,
 		) {
 			l, got := upgrade(ctx, level(100, daqTime))
 			Expect(got["node_0"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+			Expect(told(ctx, l, "text")).To(HaveExactElements(kept))
 		})
 
 		It("Should keep the level of nodes that do not name the time channel", func(
@@ -777,7 +787,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l, got := upgrade(ctx, level(100, channelv1.Channel{}), level(150, ai0))
 			Expect(got["node_0"]).To(Equal(level(100, channelv1.Channel{})))
 			Expect(got["node_1"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+			Expect(told(ctx, l, "text")).To(HaveExactElements(kept))
 		})
 
 		stopped := SatisfyAll(
@@ -792,7 +802,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l, key := store(ctx, inputs("write", daqTime))
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
-			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+			Expect(told(ctx, l, "text")).To(ConsistOf(stopped, kept))
 		})
 
 		It("Should hold no channel at a node that stops it, also after a restart", func(
@@ -822,7 +832,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				l, key := store(ctx, inputs("write", daqTime))
 				Expect(l.Arc.CompileProgram(ctx, key)).Error().
 					To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
-				Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+				Expect(told(ctx, l, "text")).To(ConsistOf(stopped, kept))
 			},
 		)
 
@@ -850,12 +860,88 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			}))
 		})
 
-		It("Should change nothing with no level", func(ctx SpecContext) {
-			l, got := upgrade(ctx)
-			Expect(got).To(Equal(map[string]msgpack.EncodedJSON{
-				"on": inputs("on", ai1), "write": inputs("write", ai0),
-			}))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+		// passing returns a graph that writes from to to.
+		passing := func(from, to channelv1.Channel) arcv4.Source {
+			return arcv4.Source{Variant: arcv4.GraphSource{Graph: graph.Graph{
+				Nodes: graph.Nodes{{Key: "on"}, {Key: "write"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"on": inputs("on", from), "write": inputs("write", to),
+				},
+				Edges: graph.Edges{{
+					Key:    "e",
+					Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "write", Param: ir.DefaultInputParam},
+				}},
+			}}}
+		}
+
+		DescribeTable("Should become text that names the channels of the upgrade",
+			func(
+				ctx SpecContext,
+				ends func() (from, to channelv1.Channel),
+				want string,
+				statuses ...any,
+			) {
+				markApplied(
+					ctx, n.DB, "Composition", "v63_clear_unissued_channel_links",
+				)
+				key := storeNamedArcV062(ctx, n, "text", passing(ends()))
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(Equal(want))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+				Expect(told(ctx, l, "text")).To(HaveExactElements(statuses...))
+			},
+			Entry("with no time channel",
+				func() (from, to channelv1.Channel) { return ai1, ai0 },
+				"ai_1 -> ai_0\n"),
+			Entry("with a read of the time channel",
+				func() (from, to channelv1.Channel) { return daqTime, stampIn },
+				"import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n",
+				HaveField("Message", "Moved to the time of a data channel")),
+			Entry("with a write of times that no data has",
+				func() (from, to channelv1.Channel) { return stampIn, daqTime },
+				"stamp_in -> daq_time_extra\n",
+				HaveField("Message", "Moved to the time of a data channel")),
+		)
+
+		It("Should become text that names a time channel by its new name", func(
+			ctx SpecContext,
+		) {
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			storeKafkaRead(ctx)
+			storeNamedArcV062(ctx, n, "fill", arcv4.Source{
+				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(
+					"stamp_in -> daq_time\n1.0 -> ai_0\n1.0 -> ai_1",
+				)}},
+			})
+			key := storeNamedArcV062(ctx, n, "text", passing(daqTime, stampIn))
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal("daq_time_2 -> stamp_in\n"))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(told(ctx, l, "text")).To(HaveExactElements(HaveField(
+				"Description",
+				HavePrefix("It reads `daq_time_2`, the new name of `daq_time`."),
+			)))
+		})
+
+		It("Should become text once on a store whose index channels are gone", func(
+			ctx SpecContext,
+		) {
+			markApplied(
+				ctx, n.DB, "Composition",
+				"v63_clear_unissued_channel_links", "v63_graph_arcs_to_text",
+			)
+			key := storeNamedArcV062(ctx, n, "text", passing(daqTime, stampIn))
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+			Expect(nodesOf(ctx, key)["on"]).To(HaveKeyWithValue("type", "time.of"))
+			forgetApplied(ctx, n.DB, "Composition", "v63_graph_arcs_to_text")
+			const want = "import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n"
+			for range 2 {
+				l := MustSucceed(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(Equal(want))
+				Expect(told(ctx, l, "text")).To(HaveLen(1))
+				Expect(l.Close(ctx)).To(Succeed())
+			}
 		})
 	})
 
