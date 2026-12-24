@@ -51,7 +51,8 @@ unformatted files. Pull request CI lints only for `GOOS=linux`, and the nightly 
 lints for Windows and macOS. Reproduce a Windows-only failure with
 `GOOS=windows CGO_ENABLED=0 golangci-lint run`. A plain run reports only lines changed
 since the merge base with `origin/main`. CI lints the whole module with
-`--new-from-merge-base=` for all but the complexity linters.
+`--new-from-merge-base=`, but in `arc/go`, `cesium`, and `core` the complexity linters
+still report only changed lines.
 
 ## Packages & naming
 
