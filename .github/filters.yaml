@@ -75,7 +75,6 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
-  - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh

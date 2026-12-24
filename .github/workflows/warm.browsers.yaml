@@ -33,7 +33,7 @@ jobs:
   warm:
     name: Warm
     runs-on: ubuntu-latest
-    # Nothing waits on this job, so it can outlast a slow browser download.
+    # Nothing waits on this job, so it can outlast a slow mirror.
     timeout-minutes: 120
     steps:
       - name: Checkout repository

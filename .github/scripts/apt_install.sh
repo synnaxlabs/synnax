@@ -37,7 +37,7 @@ download() {
         "$scripts/apt_lock_retry.sh" sudo timeout -k 10 120 apt-get "$@" || status=$?
         # 137 is the status when apt ignores the first signal.
         ((status == 124 || status == 137)) || return "$status"
-        echo "The download of $what did not finish in 2 minutes (attempt $attempt of 3)."
+        echo "The download of $what did not finish in 2 minutes (try $attempt of 3)."
     done
     echo "::error::The download of $what did not finish in 3 attempts of 2 minutes. A" \
         "package mirror is too slow; run the job again."
@@ -60,7 +60,8 @@ find_playwright() {
     local names name
     missing=()
     if report=$("$@" --dry-run 2>&1); then return; fi
-    names=$(sed -nE '/^Missing system dependencies/,$s/^  ([a-z0-9][a-z0-9.+:-]*)$/\1/p' \
+    names=$(sed -nE \
+        '/^Missing system dependencies/,$s/^  ([a-z0-9][a-z0-9.+:-]*)$/\1/p' \
         <<< "$report")
     [[ -n $names ]] || return 1
     while read -r name; do missing+=("$name"); done <<< "$names"
