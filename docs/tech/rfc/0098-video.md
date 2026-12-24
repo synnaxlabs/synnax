@@ -52,6 +52,11 @@ ships it. Each sample is a 2-byte header and one frame:
 | 1    | Codec | 1 is H.264, 2 is H.265                        |
 | 2-   | Frame | One access unit in Annex B form               |
 
+The codec is in the header, not in the data type, because it is a setting that can
+change on the camera while its channel stays the same. A new codec is then a new number
+in the header, not a new type in each language. The channel dialogs of the Console offer
+`video` only for a virtual channel.
+
 One sample decodes to one picture, and decode order is display order, so a stream has no
 B-frames. This is the chunk that WebCodecs takes with no extra description. Go,
 TypeScript, and Python each get a constructor and an accessor for a frame. Arc already
