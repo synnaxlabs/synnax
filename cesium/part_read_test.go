@@ -116,7 +116,7 @@ var _ = Describe("Part reads", func() {
 	checkFailure := func(err error) {
 		GinkgoHelper()
 		Expect(err).To(MatchError(place.ErrCorrupt))
-		Expect(MustBeOk(errors.AsType[cesium.ChannelError](err)).Key).
+		Expect(MustBeOK(errors.AsType[cesium.ChannelError](err)).Key).
 			To(Equal(cesium.ChannelKey(1)))
 		Expect(strings.Count(err.Error(), "channel <1>")).To(Equal(1))
 	}
@@ -1214,7 +1214,7 @@ var _ = Describe("Two windows on the same clock", func() {
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(MustBeOk(errors.AsType[cesium.ChannelError](iter.Error())).Key).
+			Expect(MustBeOK(errors.AsType[cesium.ChannelError](iter.Error())).Key).
 				To(Equal(data2))
 			Expect(db.fs.Rename("held", parts[1])).To(Succeed())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())

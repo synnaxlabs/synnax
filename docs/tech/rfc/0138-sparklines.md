@@ -128,8 +128,7 @@ value { ...  sparkline Sparkline = {} }
   version 7 first, the group goes into version 8.
 - `time_span` stops at 1 h because the Core reads every sample of the span to reduce it:
   100 channels at 1 kHz hold 360 million samples in 1 h. §3.5 sets a time limit for that
-  case, and a miss lowers the cap to 10 min before the release. A cap is easy to raise
-  later and hard to lower.
+  case, and the build meets it. A cap is easy to raise later and hard to lower.
 - Oracle refuses a length rule on a list (`oracle/analyzer/validate_domains.go`), so the
   form takes at most four extra channels, and a cell that holds more draws the first
   four.
@@ -314,8 +313,11 @@ the other limits. Specs pin the read counts, because those do not depend on the 
 The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work: 0.3 to
 0.5 MB, 0.7 to 1.9 s with the file cache warm, 1.9 ms a frame, and 39 kB. The memory
 limit was 10 kB before the build, which was too low: the points and their stamps alone
-take 6 kB. The 1 h read was not measured with a cold cache. That must happen before the
-release.
+take 6 kB. The 1 h read was then measured with a cold cache. The file cache was dropped
+before each of six reads: it held 0 MB of the data before a read and all 1.5 GB after
+it. The lines took 0.65 to 0.73 s, against 0.50 to 0.56 s warm in the same session, so
+the cap stays at 1 h. The first warm times are higher, probably because of the other
+work on the Mac. A slower disk takes longer in proportion.
 
 The build of Phase 2 measured these on the same day. A preview read 28 to 34 kB. The
 limit for ten previews was 200 kB before the build, which counted 256 spans, but a wide

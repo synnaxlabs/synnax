@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Table } from "@synnaxlabs/pluto";
+import { Table, Value } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -17,10 +18,18 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Table />;
 
+// The channels that the cell shows. A hidden sparkline draws none.
+const channelsOf = (config: Table.Cell.Config): channel.Key[] => {
+  if (config.variant !== "value") return [];
+  const { channel, sparkline } = config;
+  if (!sparkline.visible) return [channel];
+  return [channel, ...sparkline.channels.slice(0, Value.MAX_SPARKLINE_CHANNELS)];
+};
+
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const { rows, columns, project } = Table.use({ key: resourceKey });
   const channels = rows.flatMap(({ cells }) =>
-    cells.flatMap(({ config }) => (config.variant === "value" ? [config.channel] : [])),
+    cells.flatMap(({ config }) => channelsOf(config)),
   );
   return (
     <Search.Fields

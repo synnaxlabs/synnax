@@ -59,7 +59,7 @@ var assertions = map[string]set.Set[string]{
 		"MustSucceed",
 		"MustSucceed2",
 		"MustCommit",
-		"MustBeOk",
+		"MustBeOK",
 		"MustOpen",
 		"MustOpenContext",
 	),
