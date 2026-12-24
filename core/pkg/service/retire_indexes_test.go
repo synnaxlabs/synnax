@@ -926,7 +926,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 
 			receiveKafka(ctx, n, second, readTask, `{"sent": 9}`)
 			Eventually(func() []telem.TimeStamp {
-				return stampsAt(ctx, second, "daq_time_2")
+				return stampsAt(ctx, n, second, "daq_time_2")
 			}).WithTimeout(15 * time.Second).Should(Equal([]telem.TimeStamp{
 				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 				4 * telem.SecondTS, 9 * telem.SecondTS,
