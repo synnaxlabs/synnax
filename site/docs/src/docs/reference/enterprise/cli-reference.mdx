@@ -1019,3 +1019,22 @@ is not an administrator sees these, but not the settings or the last errors.
 ```bash
 synnax service status
 ```
+
+### service log
+
+On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first. On
+Linux, run `journalctl -u synnax` instead.
+
+```bash
+synnax service log
+```
+
+### service support-file
+
+Saves a [support file](/reference/enterprise/service#get-help-with-a-problem), with each
+secret of the config file removed. The file goes to the current folder unless you give a
+path. The command replaces no file, and it sends nothing.
+
+```bash
+synnax service support-file support.zip
+```
