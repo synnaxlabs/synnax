@@ -47,7 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Content, Refusal, open_content, read_answer};
+use super::{Answer, Content, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
@@ -235,7 +235,7 @@ fn program_of(command: &str) -> &str {
 /// Makes the change, and returns the data that the Core answers. It blocks until the
 /// change is done, and asks for an administrator first when the change needs one. `file`
 /// is the file that the person chose last.
-pub fn change(change: Change, held: bool, file: Option<&Path>) -> Result<Vec<u8>, Refusal> {
+pub fn change(change: Change, held: bool, file: Option<&Path>) -> Answer {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
         return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) })
@@ -287,7 +287,7 @@ fn read_start(answer: windows::core::Result<()>) -> Result<(), Refusal> {
 
 /// Does a `synnax` command as an administrator, which Windows asks for, and returns the
 /// answer that the command sends through a pipe. The same pipe gives it the content.
-fn elevate(command: &str, content: Option<Content>) -> Result<Vec<u8>, Refusal> {
+fn elevate(command: &str, content: Option<Content>) -> Answer {
     // The program of the Core has the name that its installer or its user gave it.
     let program = HSTRING::from(program(&open(NAME, SERVICE_QUERY_CONFIG)?)?);
     let id = format!("{:032x}", random()?);

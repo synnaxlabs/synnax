@@ -42,6 +42,10 @@ impl<E: std::error::Error> From<E> for Refusal {
     }
 }
 
+/// The bytes that a change returns, such as the log, or why the system did not make it.
+/// Most changes return no bytes.
+pub type Answer = Result<Vec<u8>, Refusal>;
+
 /// The content of a file for an update. The command that installs it has more rights than
 /// this tool, so it gets the content and never the path.
 struct Content {
@@ -80,7 +84,7 @@ fn open_content(change: Change, file: Option<&Path>) -> Result<Option<Content>, 
 
 /// Reads the answer of a `synnax` command, and returns the data in it. The first
 /// line is "ok", "ok" and the size of the data that follows, or why the command failed.
-fn read_answer(answer: &[u8]) -> Result<Vec<u8>, Refusal> {
+fn read_answer(answer: &[u8]) -> Answer {
     let Some(end) = answer.iter().position(|byte| *byte == b'\n') else {
         return Err(Refusal::Failed("the Core service gave no answer".into()));
     };

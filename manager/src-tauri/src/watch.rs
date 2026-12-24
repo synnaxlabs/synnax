@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::release::{self, Version};
-use crate::service::{self, Refusal};
+use crate::service::{self, Answer, Refusal};
 use crate::snapshot::{
     Address, Change, Check, Condition, Files, Report, Request, Service, Snapshot, UpdateFile, judge,
 };
@@ -49,7 +49,7 @@ fn pretend_dir() -> Option<PathBuf> {
 struct Source {
     /// The folder with its state.
     dir: PathBuf,
-    change: fn(Change, bool, Option<&Path>) -> Result<Vec<u8>, Refusal>,
+    change: fn(Change, bool, Option<&Path>) -> Answer,
 }
 
 impl Source {

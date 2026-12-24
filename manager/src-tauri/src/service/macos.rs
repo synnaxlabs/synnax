@@ -17,7 +17,7 @@ use std::time::Duration;
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Content, Refusal, open_content, read_answer};
+use super::{Answer, Content, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
@@ -97,7 +97,7 @@ pub fn process_start(process: u32) -> std::io::Result<Option<i64>> {
 /// Makes the change, and returns the data that the Core answers. It blocks until the
 /// change is done, and asks for an administrator first when the change needs one. `file`
 /// is the file that the person chose last.
-pub fn change(change: Change, held: bool, file: Option<&Path>) -> Result<Vec<u8>, Refusal> {
+pub fn change(change: Change, held: bool, file: Option<&Path>) -> Answer {
     let line = line(change, held);
     let timeout = answer_timeout(change);
     if change == Change::Start && !held {
@@ -174,7 +174,7 @@ fn request(
     authorization: &[u8],
     content: Option<Content>,
     timeout: Option<Duration>,
-) -> Result<Vec<u8>, Refusal> {
+) -> Answer {
     let mut socket = UnixStream::connect(SOCKET)
         .map_err(|e| Refusal::Failed(format!("the Core service does not answer: {e}")))?;
     socket.set_write_timeout(Some(SEND_TIMEOUT))?;
