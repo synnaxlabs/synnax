@@ -235,8 +235,8 @@ beside the line streams every sample.
   already has. It opens no WebGL context. Browsers allow only a few.
 - `Value` (`pluto/src/vis/value/aether/value.ts`) owns the sparkline, as it owns its
   fade. It knows the width of the number, so it can place the line beside it, and it
-  draws the fill, the line, and the number in that order. A separate Aether component
-  was rejected: the main thread would then have to guess the size of the number.
+  draws the line, then the number. A separate Aether component was rejected: the main
+  thread would then have to guess the size of the number.
 - The telemetry source is `ChannelPoints` in `pluto/src/telem/aether`, beside
   `ChannelData`. It subscribes when the cell first lays out. A cell that has not been on
   screen reads nothing. A cell that was shown and then hidden keeps its stream, as its
