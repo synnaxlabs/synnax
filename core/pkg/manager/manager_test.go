@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"testing/fstest"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -272,13 +273,13 @@ var _ = Describe("Tool", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(done)
-				Eventually(program).ShouldNot(BeAnExistingFile())
-				closeTool()
+				defer closeTool()
+				Eventually(program).WithContext(ctx).ShouldNot(BeAnExistingFile())
 			}()
 			Expect(tool.Remove(ctx)).To(Succeed())
 			Expect(tool.Staging).ToNot(BeADirectory())
 			Eventually(done).Should(BeClosed())
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should remove the files also when the tool fails", func(ctx SpecContext) {
 			Expect(tool.Update(ctx)).To(Succeed())

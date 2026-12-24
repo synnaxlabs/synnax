@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,9 +58,8 @@ func recordCall() error {
 	if reason := os.Getenv(envFail); reason != "" {
 		return errors.New(reason)
 	}
-	f, err := os.OpenFile(
-		os.Getenv(envCalls), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600,
-	)
+	path := filepath.Clean(os.Getenv(envCalls))
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

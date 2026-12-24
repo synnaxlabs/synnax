@@ -14,7 +14,8 @@ use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, ERROR_SERVICE_DISABLED, HANDLE, HLOCAL, LocalFree,
+    CloseHandle, ERROR_CANCELLED, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DISABLED, HANDLE,
+    HLOCAL, LocalFree,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -176,7 +177,7 @@ fn program_of(command: &str) -> &str {
 pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
-        return unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) }.map_err(refuse_start);
+        return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) });
     }
     elevate(&command(change))
 }
@@ -191,16 +192,18 @@ fn command(change: Change) -> String {
     }
 }
 
-/// Says why Windows did not start the service.
-fn refuse_start(e: windows::core::Error) -> Refusal {
-    if e.code() == ERROR_SERVICE_DISABLED.to_hresult() {
+/// Returns what the answer of Windows to a start means. After an error, Windows can start
+/// the service before the user does, and then refuses the second start.
+fn read_start(answer: windows::core::Result<()>) -> Result<(), Refusal> {
+    match answer {
+        Err(e) if e.code() == ERROR_SERVICE_ALREADY_RUNNING.to_hresult() => Ok(()),
         // A hold also disables the service, but then the tool does not ask Windows.
-        return Refusal::Failed(
+        Err(e) if e.code() == ERROR_SERVICE_DISABLED.to_hresult() => Err(Refusal::Failed(
             "the Core is turned off in Windows Services, where an administrator can turn it on"
                 .into(),
-        );
+        )),
+        answer => Ok(answer?),
     }
-    e.into()
 }
 
 /// Does a `synnax service` command as an administrator, which Windows asks for, and
@@ -358,14 +361,20 @@ mod tests {
 
     #[test]
     fn says_that_the_service_is_turned_off() {
-        let refusal = refuse_start(ERROR_SERVICE_DISABLED.to_hresult().into());
-        let Refusal::Failed(reason) = refusal else {
-            panic!("{refusal:?} is a failure");
+        let answer = read_start(Err(ERROR_SERVICE_DISABLED.to_hresult().into()));
+        let Err(Refusal::Failed(reason)) = answer else {
+            panic!("{answer:?} is a failure");
         };
         assert_eq!(
             reason,
             "the Core is turned off in Windows Services, where an administrator can turn it on"
         );
+    }
+
+    #[test]
+    fn accepts_a_service_that_already_starts() {
+        let answer = read_start(Err(ERROR_SERVICE_ALREADY_RUNNING.to_hresult().into()));
+        assert!(answer.is_ok(), "{answer:?} is a success");
     }
 
     #[test]
