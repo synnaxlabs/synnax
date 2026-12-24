@@ -653,9 +653,10 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			l := upgrade(ctx)
 			calculateTime(ctx, l)
 			key := importSource(ctx, l, before, textOf(raw))
-			Expect(told(ctx, l, "pump")).To(HaveExactElements(
+			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
 				HaveField("Variant", status.VariantError),
-			))
+				HaveField("Description", ContainSubstring("`daq_time`")),
+			)))
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring(cause)))
 		},
