@@ -84,7 +84,10 @@ computer. It owns the state folder: `%ProgramData%\Synnax\state` on Windows and
 `/Library/Application Support/synnax-core/state` on macOS. Local users can read it, and
 only SYSTEM or root, and administrators, can write it. The Core sets its owner and
 rights at each start, because Windows lets any user create a folder under
-`%ProgramData%` first. The rest of the config folder stays closed.
+`%ProgramData%` first. The rest of the config folder stays closed, and the Core closes
+it before it opens its state and its logs. For the same reason, an install on Windows
+stops before it changes anything when another account owns the config folder or
+something directly in it, or can change `config.yaml`.
 
 | File          | Writer           | Holds                                                                                     |
 | ------------- | ---------------- | ----------------------------------------------------------------------------------------- |
@@ -105,9 +108,9 @@ stops the Core. Nothing on the frame path touches it.
   (port, name of the program that holds it), the disk is full, the data is locked or
   refused, the config is wrong (the key), the certificate is bad, the Driver cannot
   load, or another error (its text). `core/cmd/exit` sorts data, config, and Driver
-  errors today; the port, the disk, and the certificate are new. A cause lists the start
-  steps that passed, for "Checks" in the window. `starting` keeps the last cause, so a
-  Core that restarts again and again does not flicker.
+  errors today; the port, the disk, and the certificate are new. The state also holds
+  the last step that the start reached, for "Checks" in the window. `starting` keeps the
+  last cause, so a Core that restarts again and again does not flicker.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
   list of open writers that save data. The API layer adds each writer to the list,
   because it knows which writers belong to a client. The Driver opens a task's writers
@@ -187,7 +190,20 @@ new.
   control job checks the hold itself, because launchd sees only root.
   `synnax service start` by an administrator removes the hold. Every stop from the tool
   is a hold; without the flag, `stop` acts as it does today. An update or an undo
-  refuses while a hold is on, before it changes a file, because each ends with a start.
+  refuses while a hold is on, before it changes a file: an update ends with a start, and
+  an undo can put back a Core that has no command to end a hold.
+- **What counts as a hold on Windows**: The start type of the service, which only an
+  administrator can change. A hold is on only while the service is Disabled, and
+  `hold.json` tells who stopped the Core, when, and the start type to restore. A record
+  that stays after the service is enabled is not a hold, and a start then only warns
+  about it. A service that someone disabled in the Services program, with no record, is
+  not a hold either: `synnax service start` says so and how to enable it, and an update
+  or an undo acts as it does today.
+- **Known limits**: Anyone may start the Core, so starts during a plain `stop` or an
+  update can make it time out. To disable the service for that time was rejected: after
+  a power cut in the middle, the Core would never start again. A program that keeps a
+  file of the state folder open can delay the next write to it on Windows. The state is
+  then old, or `stop --hold` fails with the cause, and the Core goes on.
 - **Settings**: `synnax service set <key> <value>` changes one of a fixed list of keys
   in `config.yaml`: the port ("Use another port"), encryption (§7.0), other computers
   (§7.1), and updates from the Console (§6).
