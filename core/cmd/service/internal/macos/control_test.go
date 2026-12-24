@@ -67,7 +67,7 @@ var _ = Describe("Control job", func() {
 			Security:    newSecurity().path(),
 			StopTimeout: 5 * time.Second,
 		}
-		Expect(host.Install(binary)).To(Succeed())
+		Expect(host.Install(io.Discard, binary)).To(Succeed())
 	})
 	job := func() string {
 		return filepath.Join(root, "Library", "LaunchDaemons", controlLabel+".plist")
@@ -176,7 +176,9 @@ var _ = Describe("Control job", func() {
 				Expect(filepath.Join(launchctl.dir, "calls")).
 					ToNot(BeAnExistingFile())
 			},
-			Entry("another verb", "uninstall\n"),
+			Entry("another verb", "install\n"),
+			Entry("a password on the line", "setup secret\n"),
+			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
 			Entry("a setting with no value", "set port\n"),

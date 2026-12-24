@@ -160,14 +160,16 @@ type Actions struct {
 	Set func(setting, value string) error
 }
 
-// updates holds the arguments of `synnax update` for each verb of an update that has no
-// version.
-var updates = map[string][]string{
-	"update-file":           {"--file", "-"},
-	"update-file-when-idle": {"--file", "-", "--when-idle"},
-	"update-resume":         {"resume"},
-	"update-cancel":         {"cancel"},
-	"undo":                  {"undo", "--yes"},
+// handedOver holds the arguments of the `synnax` command for each verb that another
+// process does and that has no value.
+var handedOver = map[string][]string{
+	"update-file":           {"update", "--file", "-"},
+	"update-file-when-idle": {"update", "--file", "-", "--when-idle"},
+	"update-resume":         {"update", "resume"},
+	"update-cancel":         {"update", "cancel"},
+	"undo":                  {"update", "undo", "--yes"},
+	"setup":                 {"service", "setup"},
+	"uninstall":             {"service", "uninstall"},
 }
 
 var errUnknown = errors.New("the request is not known")
@@ -189,11 +191,13 @@ type request struct {
 // a hold. The line "update-resume-when-idle" works only for root, which is the Core.
 // Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
 // setting and a value, "update" or "update-when-idle" with a version, "update-file",
-// "update-file-when-idle", "update-resume", "update-cancel", and "undo". After such a
-// line comes the external form of a macOS authorization, which must give the right
-// controlRight. After that comes the content of the file, as answer.NewFile reads it.
+// "update-file-when-idle", "update-resume", "update-cancel", "undo", "setup", and
+// "uninstall". After such a line comes the external form of a macOS authorization,
+// which must give the right controlRight. After that comes the content of the file, or
+// the new
+// password for "setup", as answer.NewFile reads it.
 //
-// An update and an undo go on in another process, which reads the rest and answers.
+// Another process does each request from "update" on. It reads the rest and answers.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
@@ -251,16 +255,17 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 	}
 	if (verb == verbUpdate || verb == verbWhenIdle) && len(args) == 1 &&
 		version.Valid(args[0]) {
+		args = []string{"update", args[0]}
 		if verb == verbWhenIdle {
 			args = append(args, "--when-idle")
 		}
-		return h.update(conn, args), true
+		return h.handOver(conn, args), true
 	}
 	if len(args) != 0 {
 		return request{}, false
 	}
-	if args, ok := updates[verb]; ok {
-		return h.update(conn, args), true
+	if args, ok := handedOver[verb]; ok {
+		return h.handOver(conn, args), true
 	}
 	switch verb {
 	case verbStart:
@@ -284,10 +289,10 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 	}
 }
 
-// update returns the request that an administrator makes for `synnax update` with args.
-func (h Host) update(conn net.Conn, args []string) request {
+// handOver returns the request that an administrator makes for `synnax` with args.
+func (h Host) handOver(conn net.Conn, args []string) request {
 	return request{
-		do:            func() error { return h.startUpdate(conn, args...) },
+		do:            func() error { return h.startProcess(conn, args...) },
 		administrator: true,
 		handsOver:     true,
 	}
@@ -302,14 +307,14 @@ func (h Host) resume(conn net.Conn) error {
 	if id != 0 {
 		return errors.New("only the Core can ask for this")
 	}
-	return h.startUpdate(nil, "resume", "--when-idle")
+	return h.startProcess(nil, "update", "resume", "--when-idle")
 }
 
-// startUpdate starts `synnax update` with args. The update stops the Core and replaces
-// this job, so it has a process of its own. When conn is not nil, that process reads
-// the rest of conn and answers.
-func (h Host) startUpdate(conn net.Conn, args ...string) (err error) {
-	cmd := exec.Command(h.Binary(), append([]string{"update"}, args...)...)
+// startProcess starts `synnax` with args in a process of its own, because an update and
+// an uninstall replace or remove this job. When conn is not nil, that process reads the
+// rest of conn and answers.
+func (h Host) startProcess(conn net.Conn, args ...string) (err error) {
+	cmd := exec.Command(h.Binary(), args...)
 	if conn != nil {
 		local, ok := conn.(*net.UnixConn)
 		if !ok {
@@ -325,7 +330,7 @@ func (h Host) startUpdate(conn net.Conn, args ...string) (err error) {
 	}
 	// launchd ends the process group of a job with the job.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return errors.Wrap(cmd.Start(), "failed to start the update")
+	return errors.Wrapf(cmd.Start(), "failed to start synnax %s", args[0])
 }
 
 // peerName returns the name of the user at the other end of conn.

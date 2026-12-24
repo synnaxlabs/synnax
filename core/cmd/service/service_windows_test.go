@@ -292,7 +292,7 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(4))
+		Expect(checked).To(Equal(5))
 	})
 
 	It("Should not follow the folder that the user set", func() {
