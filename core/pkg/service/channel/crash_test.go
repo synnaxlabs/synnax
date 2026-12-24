@@ -664,15 +664,20 @@ func runOnCore(
 	})
 }
 
-// orphans returns the violation of each Cesium channel with the local key and no
+// nthKey returns the nth key, from 1, that a new Core of node 1 gives to a channel. It
+// gives keys from the first one above the keys that v0.62 leased to the node.
+func nthKey(nth int) cesium.ChannelKey {
+	return cesium.ChannelKey(distchannel.NewKey(2, 0)) + cesium.ChannelKey(nth-1)
+}
+
+// orphans returns the violation of each Cesium channel that has the nth key and no
 // record.
-func orphans(locals ...distchannel.LocalKey) []string {
-	out := make([]string, len(locals))
-	for i, local := range locals {
-		key := cesium.ChannelKey(distchannel.NewKey(1, local))
+func orphans(nths ...int) []string {
+	out := make([]string, len(nths))
+	for i, nth := range nths {
 		out[i] = fmt.Sprintf(
 			"R5: the audit failed: cesium channel %d has no record",
-			key,
+			nthKey(nth),
 		)
 	}
 	return out

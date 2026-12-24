@@ -1216,9 +1216,9 @@
         "builtin": false
       },
       "c": {
-        "key": 1048579,
+        "key": 4293918721,
         "name": "pressure_x2",
-        "leaseholder": 1,
+        "leaseholder": 4095,
         "data_type": "float32",
         "virtual": true,
         "builtin": false,
@@ -1235,7 +1235,7 @@
       "e": {
         "key": 2097153,
         "name": "sy_node_2_metrics",
-        "leaseholder": 2,
+        "leaseholder": 1,
         "data_type": "float64",
         "virtual": false,
         "builtin": true
@@ -1315,10 +1315,10 @@
         "name": "leaseholder eq",
         "where": {
           "leaseholder": {
-            "eq": 2
+            "eq": 4095
           }
         },
-        "expected": ["e"]
+        "expected": ["c"]
       },
       {
         "name": "leaseholder in",
@@ -1327,7 +1327,7 @@
             "in": [1]
           }
         },
-        "expected": ["a", "b", "c", "d"]
+        "expected": ["a", "b", "d", "e"]
       },
       {
         "name": "data_type in",

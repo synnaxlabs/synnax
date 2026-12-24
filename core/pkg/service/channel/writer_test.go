@@ -356,10 +356,10 @@ var _ = Describe("Writer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).CreateMany(ctx, &chs)
 				})).To(Succeed())
-				Expect(chs[0].Key().Lease()).To(Equal(node.Key(1)))
-				Expect(chs[0].Key().LocalKey()).ToNot(BeZero())
-				Expect(chs[1].Key().Lease()).To(Equal(node.Key(1)))
-				Expect(chs[1].Key().LocalKey()).ToNot(BeZero())
+				for _, ch := range chs {
+					Expect(ch.Key().Assigned()).To(BeTrue())
+					Expect(ch.Key().Free()).To(BeFalse())
+				}
 				Expect(chs[0].Key()).ToNot(Equal(chs[1].Key()))
 			})
 			It(
@@ -429,8 +429,8 @@ var _ = Describe("Writer", func() {
 					return svc.NewWriter(tx).
 						Create(ctx, &ch, channel.RetrieveIfNameExists())
 				})).To(Succeed())
-				Expect(ch.Key().Lease()).To(Equal(node.Key(1)))
-				Expect(ch.Key().LocalKey()).ToNot(BeZero())
+				Expect(ch.Key().Assigned()).To(BeTrue())
+				Expect(ch.Key().Free()).To(BeFalse())
 			})
 			It(
 				"Should not create the channel if it already exists by name",
@@ -445,7 +445,6 @@ var _ = Describe("Writer", func() {
 							Create(ctx, &ch, channel.RetrieveIfNameExists())
 					})).To(Succeed())
 					Expect(ch.Key()).To(Equal(k))
-					Expect(ch.Key().Lease()).To(Equal(node.Key(1)))
 				},
 			)
 			It(

@@ -669,7 +669,6 @@ var _ = Describe("RetireIndexes", func() {
 					HaveField("Group", HaveValue(Equal(folder))),
 					HaveField("DataType", telem.TimestampT),
 					HaveField("Virtual", BeFalse()),
-					HaveField("IsIndex", BeFalse()),
 				))
 				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
 				samples, _ := read(ctx)

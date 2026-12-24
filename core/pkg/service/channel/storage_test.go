@@ -251,11 +251,10 @@ var _ = Describe("Storage", func() {
 
 		It("Should give a new channel a key above each key that storage holds",
 			func(ctx SpecContext) {
-				key := distchannel.NewKey(node.Identity.HostKey, 900)
+				key := distchannel.NewKey(node.Identity.HostKey+2, 900)
 				writeIndex(ctx, node.Storage.TS, key)
 				svc := openService(ctx, node)
-				ch := createChannel(ctx, svc)
-				Expect(ch.Key().LocalKey()).To(BeNumerically(">", 900))
+				Expect(createChannel(ctx, svc).Key()).To(Equal(key + 1))
 			})
 
 		DescribeTable("Should start the clock keys of a store with no clock counter "+
