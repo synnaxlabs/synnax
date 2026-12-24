@@ -24,9 +24,9 @@ import { click, createControl, TestProvider } from "@/schematic/control/testutil
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { TelemTest } from "@/telem/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";

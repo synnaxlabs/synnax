@@ -43,6 +43,7 @@ interface KindProps
 export const redlineKey = (cellKey: string): string => `${cellKey}-redline`;
 
 const STATE = CSS.variable("table-state");
+const BAR_ROOM = CSS.variable("table-bar-room");
 
 const CELL_BORDER = 1;
 const BAR_HEIGHT = 3;
@@ -51,6 +52,9 @@ const BAR_BOTTOM = 4;
 const BAR_INSET = 16;
 // The part of the cell under its content.
 const FOOTER = CELL_BORDER + BAR_BOTTOM + BAR_HEIGHT;
+const FOOTER_GAP = 2;
+// The height of a digit, as a part of the font size.
+const DIGIT_HEIGHT = 0.73;
 const TEXT_INSET = 8;
 
 const barBox = (cell: box.Box): box.Box => {
@@ -89,10 +93,12 @@ const Bar = ({ cell, selected, children }: BarProps): ReactElement => {
 
 interface FrameProps extends Pick<
   KindProps,
-  "cellKey" | "box" | "selected" | "onSelect" | "fillColor" | "deleted"
+  "cellKey" | "box" | "selected" | "onSelect" | "fillColor" | "level" | "deleted"
 > {
   /** The color of the deleted channel text. */
   deletedColor?: color.Color;
+  /** What the bar under the content shows. A cell with no bar leaves it out. */
+  bar?: ReactNode;
   children?: ReactNode;
 }
 
@@ -102,19 +108,27 @@ const Frame = ({
   selected,
   onSelect,
   fillColor,
+  level,
   deleted,
   deletedColor,
+  bar,
   children,
 }: FrameProps): ReactElement => {
   const resolve = Color.useResolve();
+  const { typography, sizes } = Theming.use();
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // Use the column-driven box width, not the natural width of the content: when row
   // indicators are hidden, the first data row determines column widths via
   // table-layout: fixed, so the cell must be locked to the stored column size or
   // canvas/DOM alignment drifts.
+  // The canvas centers a number in the cell and moves it up only as far as it needs to
+  // clear the bar. The text on the page gets the room that moves it the same way.
+  const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
+  const room = 2 * (FOOTER + FOOTER_GAP) + digits - box.height(b);
   const cellStyle = {
     width: box.width(b),
     backgroundColor: color.cssString(resolve(fillColor)),
+    [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
     <Base
@@ -132,6 +146,11 @@ const Frame = ({
     >
       {deleted && <Channel.Deleted color={deletedColor} />}
       {children}
+      {bar != null && (
+        <Bar cell={b} selected={selected}>
+          {bar}
+        </Bar>
+      )}
     </Base>
   );
 };
@@ -160,7 +179,6 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     level,
     redline,
     sparkline,
-    selected,
     box: b,
     stalenessTimeout,
     deleted,
@@ -170,7 +188,11 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const hasRedline = redline.bands.length > 0;
   // A number with a sparkline has no fixed place to put its units beside.
   const showUnits = units !== "" && !sparkline.visible;
-  const { stale, width: unitsLeft } = Value.use({
+  const {
+    stale,
+    received,
+    width: unitsLeft,
+  } = Value.use({
     ...colors,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
@@ -198,8 +220,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     footer: hasRedline ? FOOTER : 0,
   });
   return (
-    <Frame {...props} deletedColor={stale ? colors.stalenessColor : undefined}>
-      {showUnits && !loading && !deleted && (
+    <Frame
+      {...props}
+      deletedColor={stale ? colors.stalenessColor : undefined}
+      bar={
+        hasRedline ? (
+          <BandStrip.BandStrip
+            aetherKey={redlineKey(cellKey)}
+            box={barBox(b)}
+            source={sample}
+            scale={redline}
+            stale={stale}
+            borderRadius={BAR_RADIUS}
+          />
+        ) : undefined
+      }
+    >
+      {showUnits && received && !loading && !deleted && (
         <Text.Text
           level={text.downLevel(level)}
           weight={400}
@@ -209,18 +246,6 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         >
           {units}
         </Text.Text>
-      )}
-      {hasRedline && (
-        <Bar cell={b} selected={selected}>
-          <BandStrip.BandStrip
-            aetherKey={redlineKey(cellKey)}
-            box={barBox(b)}
-            source={sample}
-            scale={redline}
-            stale={stale}
-            borderRadius={BAR_RADIUS}
-          />
-        </Bar>
       )}
     </Frame>
   );
@@ -258,7 +283,6 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     channel,
     enumeration,
     level,
-    selected,
     box: b,
     stalenessTimeout,
     deleted,
@@ -279,8 +303,20 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const nameColor = stale
     ? colors.stalenessColor
     : (colors.color ?? theme.colors.gray.l11);
+  const stateStyle = {
+    [STATE]: color.hex(entry?.color),
+    opacity: stale ? staleness.OPACITY : undefined,
+  };
   return (
-    <Frame {...props} deletedColor={stale ? colors.stalenessColor : undefined}>
+    <Frame
+      {...props}
+      deletedColor={stale ? colors.stalenessColor : undefined}
+      bar={
+        hasBar ? (
+          <div className={CSS.BE("table", "state")} style={stateStyle} />
+        ) : undefined
+      }
+    >
       {entry != null && !deleted && (
         <Text.Text
           level={level}
@@ -303,17 +339,6 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           clip
           footer={hasBar ? FOOTER : 0}
         />
-      )}
-      {hasBar && (
-        <Bar cell={b} selected={selected}>
-          <div
-            className={CSS.BE("table", "state")}
-            style={{
-              [STATE]: color.hex(entry?.color),
-              opacity: stale ? staleness.OPACITY : undefined,
-            }}
-          />
-        </Bar>
       )}
     </Frame>
   );

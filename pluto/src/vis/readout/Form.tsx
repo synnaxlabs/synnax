@@ -33,8 +33,8 @@ export interface SourceSectionsProps {
 }
 
 /**
- * SourceSections edits what a readout shows: its channel, its enumeration, and the format
- * of a number. The form holds the fields of a readout config.
+ * SourceSections edits what a readout shows: its channel, its enumeration, and the
+ * format of a number. The form holds the fields of a readout config.
  */
 export const SourceSections = ({ draftName }: SourceSectionsProps): ReactElement => {
   const { value, onChange } = Form.useField(path.channel);

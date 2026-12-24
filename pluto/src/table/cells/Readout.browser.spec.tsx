@@ -12,7 +12,8 @@ import "@/table/Table.css";
 import { type channel, DataType, type enumeration, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, color, id, scale, TimeSpan, xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { box, color, id, scale, type text, TimeSpan, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -38,6 +39,8 @@ class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
     CapturingBandStrip.states.push(this.state);
   }
 }
+
+const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
 const REDLINE: color.Scale = {
   bands: [
@@ -146,7 +149,7 @@ describe("Cell.Readout kinds", () => {
 
   // setup renders a readout cell. number and text return what the worker draws on the
   // canvas, and name returns what the page shows.
-  const setup = async (config: Partial<table.ReadoutCellConfig>) => {
+  const setup = async (config: Partial<table.ReadoutCellConfig>, cell = CELL) => {
     let number = (): string | undefined => undefined;
     let drawn = (): box.Box | undefined => undefined;
     let text = (): string | undefined => undefined;
@@ -189,7 +192,7 @@ describe("Cell.Readout kinds", () => {
               <Cell.Readout
                 {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
                 cellKey="c1"
-                box={CELL}
+                box={cell}
                 selected={false}
                 editable={false}
                 onSelect={vi.fn()}
@@ -248,8 +251,15 @@ describe("Cell.Readout kinds", () => {
         const units = box.construct(s.find(".pluto-table__units"));
         const gap = box.left(units) - box.right(s.drawn());
         expect(Math.abs(gap)).toBeLessThan(2);
-        expect(box.center(units).y).toBeCloseTo(box.center(s.drawn()).y, -1);
       });
+    });
+
+    it("should show the units only after a number arrives", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" });
+      expect(s.page()).toBe("");
+      await s.send(12);
+      await expectShown(s, { number: "12.00", page: "psi" });
     });
 
     it("should hide the units of a deleted channel", async () => {
@@ -345,19 +355,57 @@ describe("Cell.Readout kinds", () => {
       await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
       expect(getComputedStyle(s.find("td .lyra-text")).color).toBe("rgb(255, 0, 0)");
     });
+  });
 
-    it("should center the name in the cell and keep it over the bar", async () => {
+  // The recording canvas does not measure real glyphs, so these compare the text on the
+  // page with the cell and its bar.
+  describe("over a bar", () => {
+    const SHORT = box.construct(xy.ZERO, 200, 24);
+
+    interface Args {
+      cell: box.Box;
+      level?: text.Level;
+    }
+
+    const showUnits = async ({ cell, level = "h5" }: Args) => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi", redline: REDLINE, level }, cell);
+      await s.send(12);
+      await expectShown(s, { number: "12.00", page: "psi" });
+      return { s, content: s.find(".pluto-table__units"), level };
+    };
+
+    const showName = async ({ cell, level = "h5" }: Args) => {
       const channel = await createChannel(DataType.UINT8);
-      const names = await createNames(createEntry("Open", 1, { color: OPEN }));
-      const s = await setup({ channel, enumeration: names });
+      const names = await createNames(
+        createEntry("Open", 1, { color: { type: "fixed", value: RED } }),
+      );
+      const s = await setup({ channel, enumeration: names, level }, cell);
       await s.send(1);
       await expectShown(s, { page: "Open" });
-      const cell = box.construct(s.find("td"));
-      const name = box.construct(s.find("td .lyra-text"));
-      expect(box.center(name).x).toBeCloseTo(box.center(cell).x, -1);
-      expect(box.bottom(name)).toBeLessThanOrEqual(
-        box.top(box.construct(s.find(".pluto-table__bar"))) + 1,
-      );
+      return { s, content: s.find("td .lyra-text"), level };
+    };
+
+    describe.each([
+      ["units", showUnits],
+      ["a name", showName],
+    ])("%s", (_, show) => {
+      it("should sit in the middle of a cell with room for both", async () => {
+        const { s, content } = await show({ cell: CELL });
+        const { y } = box.center(box.construct(content));
+        expect(Math.abs(y - box.center(box.construct(s.find("td"))).y)).toBeLessThan(1);
+      });
+
+      it.each([
+        ["a short cell", { cell: SHORT }],
+        ["a cell of large text", { cell: CELL, level: "h1" as const }],
+      ])("should clear the bar in %s", async (_, args) => {
+        const { s, content, level } = await show(args);
+        const digits = THEME.typography[level].size * THEME.sizes.base * 0.73;
+        const { y } = box.center(box.construct(content));
+        const bar = box.construct(s.find(".pluto-table__bar"));
+        expect(y + digits / 2).toBeLessThan(box.top(bar));
+      });
     });
   });
 });

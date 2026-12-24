@@ -11,7 +11,7 @@
 
 .pluto-table__cell--readout > .pluto-table__cell--content {
     display: flex;
-    padding: 0 1rem;
+    padding: 0 1rem var(--pluto-table-bar-room, 0);
     align-items: center;
     justify-content: center;
 

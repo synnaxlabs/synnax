@@ -234,6 +234,12 @@ describe("Cell.Readout", () => {
       expect(visible.location).toEqual(valueLocation);
     });
 
+    it("should leave no room for units while visible", async () => {
+      expect((await stateOf({}, { units: "psi" })).group?.units).toBe("psi");
+      const visible = await stateOf({ visible: true }, { units: "psi" });
+      expect(visible.group).toBeUndefined();
+    });
+
     it("should send its look and time span", async () => {
       const state = await stateOf({
         visible: true,
@@ -280,23 +286,6 @@ describe("Cell.Readout", () => {
       expect(hidden.sparkline?.redline).toBeUndefined();
       const shown = await stateOf({ visible: true, redlineVisible: true }, { redline });
       expect(shown.sparkline?.redline?.bands[0].threshold).toBe(5);
-    });
-  });
-
-  describe("units", () => {
-    const UNITS = ".pluto-table__units";
-
-    it("should show no units element without units", () => {
-      const { container } = renderReadout({});
-      expect(container.querySelector(UNITS)).toBeNull();
-    });
-
-    it("should hide the units while a sparkline shows", () => {
-      const { container } = renderReadout({ units: "psi" });
-      expect(container.querySelector(UNITS)?.textContent).toBe("psi");
-      const sparkline = table.sparklineZ.parse({ visible: true });
-      const { container: withSparkline } = renderReadout({ units: "psi", sparkline });
-      expect(withSparkline.querySelector(UNITS)).toBeNull();
     });
   });
 

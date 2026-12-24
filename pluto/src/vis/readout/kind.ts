@@ -13,8 +13,9 @@ import { primitive } from "@synnaxlabs/x";
 import { Channel } from "@/channel";
 
 /**
- * Kind is how a readout shows its channel. Text shows as text, a number shows the name of
- * its entry when the readout has an enumeration, and any other number shows as a number.
+ * Kind is how a readout shows its channel. Text shows as text, a number shows the name
+ * of its entry when the readout has an enumeration, and any other number shows as a
+ * number.
  */
 export type Kind = "number" | "text" | "name";
 

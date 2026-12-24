@@ -17,8 +17,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { Form } from "@/schematic/node/symbol/Form";
 import { CreatePromptStub } from "@/enumeration/testutil";
+import { Form } from "@/schematic/node/symbol/Form";
 import {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,
