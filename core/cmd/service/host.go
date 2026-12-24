@@ -36,8 +36,7 @@ const flagAnswer = "answer"
 // AnswerTool makes execute the work of c, and lets the management tool ask for c with
 // the rights of an administrator. The tool then gets the error of execute as the
 // answer, and execute gets the content that the tool sends, such as a file or a
-// password.
-// For a person, tool is nil.
+// password. For a person, tool is nil.
 func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,

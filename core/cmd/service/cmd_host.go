@@ -18,13 +18,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
-	pkgcert "github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/term"
 )
 
@@ -218,32 +215,18 @@ func runSetup(c *cobra.Command, _ []string, tool io.Reader) error {
 	if err := requireInstalled(); err != nil {
 		return err
 	}
-	// A person can delete the line from the file.
-	viper.SetDefault(cmdstart.FlagUsername, cmdstart.DefaultUsername)
-	viper.SetConfigFile(ConfigPath())
-	if err := viper.ReadInConfig(); err != nil {
-		return errors.Wrap(err, "failed to read service configuration")
+	cfg, err := setup.ReadConfig(ConfigPath(), StateDir())
+	if err != nil {
+		return err
 	}
-	username := viper.GetString(cmdstart.FlagUsername)
-	if err := setup.Finish(c.Context(), setup.Config{
-		StateDir: StateDir(),
-		DataDir:  viper.GetString(cmdstart.FlagData),
-		Username: username,
-		TrustAnchorsPEM: func() ([]byte, error) {
-			l, err := pkgcert.NewLoader(
-				cert.BuildLoaderConfig(alamos.Instrumentation{}),
-			)
-			if err != nil {
-				return nil, err
-			}
-			return l.TrustAnchorsPEM()
-		},
-	}, func() (string, error) { return readPassword(c, username, tool) }); err != nil {
+	if err = setup.Finish(c.Context(), cfg, func() (string, error) {
+		return readPassword(c, cfg.Username, tool)
+	}); err != nil {
 		return err
 	}
 	c.Printf(
 		"Set the password of the user %s. Log in to the Console with it.\n",
-		username,
+		cfg.Username,
 	)
 	return nil
 }

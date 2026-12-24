@@ -19,8 +19,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -71,10 +75,37 @@ type Config struct {
 	TrustAnchorsPEM func() ([]byte, error)
 }
 
+// ReadConfig returns the Core of the config file at path, with its state folder. It
+// takes nothing from the environment of this process, because the SYNNAX_ variables of
+// a person can name another Core.
+func ReadConfig(path, stateDir string) (Config, error) {
+	v := viper.New()
+	v.SetConfigFile(path)
+	// A person can delete the line from the file.
+	v.SetDefault(start.FlagUsername, start.DefaultUsername)
+	if err := v.ReadInConfig(); err != nil {
+		return Config{}, errors.Wrap(err, "failed to read service configuration")
+	}
+	return Config{
+		StateDir: stateDir,
+		DataDir:  v.GetString(start.FlagData),
+		Username: v.GetString(start.FlagUsername),
+		TrustAnchorsPEM: func() ([]byte, error) {
+			l, err := cert.NewLoader(
+				cmdcert.BuildLoaderConfig(v, alamos.Instrumentation{}),
+			)
+			if err != nil {
+				return nil, err
+			}
+			return l.TrustAnchorsPEM()
+		},
+	}, nil
+}
+
 // Finish replaces the password that the Core made with the one that ask returns. It
 // calls ask only when a password is left to replace. It logs in to the Core with the
-// old
-// password, sets the new one through the API, and deletes the file with the old one.
+// old password, sets the new one through the API, and deletes the file with the old
+// one.
 //
 // A Finish that stops after it set the password leaves the file. The next Finish with
 // the same password deletes it. When someone set another password first, Finish changes

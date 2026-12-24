@@ -29,6 +29,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/types"
+	"github.com/spf13/viper"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
@@ -137,6 +138,53 @@ var _ = Describe("Prompt", func() {
 		Expect(r.Close()).To(Succeed())
 		Expect(setup.Prompt(w, "synnax", lines(nil))).
 			Error().To(MatchError(io.ErrClosedPipe))
+	})
+})
+
+var _ = Describe("ReadConfig", func() {
+	var data, certs, path string
+	// write makes the config file hold lines after the ones of the folders.
+	write := func(lines string) {
+		GinkgoHelper()
+		Expect(os.WriteFile(path, []byte(
+			"data: '"+data+"'\ncerts-dir: '"+certs+"'\n"+lines,
+		), 0o600)).To(Succeed())
+	}
+	BeforeEach(func() {
+		data, certs = GinkgoT().TempDir(), GinkgoT().TempDir()
+		path = filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(filepath.Join(certs, "ca.crt"), []byte("anchor"), 0o600)).
+			To(Succeed())
+	})
+
+	It("Should take nothing from the environment", func() {
+		DeferCleanup(viper.Reset)
+		viper.SetEnvPrefix("synnax")
+		viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+		viper.AutomaticEnv()
+		for _, name := range []string{"DATA", "USERNAME", "CERTS_DIR"} {
+			GinkgoT().Setenv("SYNNAX_"+name, "other")
+		}
+		Expect(viper.GetString(start.FlagData)).To(Equal("other"))
+		write("username: root\n")
+		cfg := MustSucceed(setup.ReadConfig(path, "state"))
+		Expect(cfg.StateDir).To(Equal("state"))
+		Expect(cfg.DataDir).To(Equal(data))
+		Expect(cfg.Username).To(Equal("root"))
+		Expect(cfg.TrustAnchorsPEM()).To(Equal([]byte("anchor")))
+	})
+
+	It("Should use the default username when the file has none", func() {
+		write("")
+		Expect(setup.ReadConfig(path, "state")).
+			To(HaveField("Username", start.DefaultUsername))
+	})
+
+	It("Should fail without the file", func() {
+		Expect(setup.ReadConfig(path, "state")).Error().To(SatisfyAll(
+			MatchError(fs.ErrNotExist),
+			MatchError(ContainSubstring("failed to read service configuration")),
+		))
 	})
 })
 
