@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 
 import { Parts } from "@/telem/control/parts";
 
-export interface PartItemsProps {
+export interface PartItemsProps extends Pick<Menu.ItemProps, "size"> {
   /** part is the key of the part that the menu acts on. */
   part: string;
 }
@@ -22,7 +22,7 @@ export interface PartItemsProps {
  * Take control, Take absolute control, and Return control, for a part of a view that
  * sends commands. Nothing for any other part.
  */
-export const PartItems = ({ part }: PartItemsProps): ReactElement | null => {
+export const PartItems = ({ part, size }: PartItemsProps): ReactElement | null => {
   const { holder } = Parts.useSnapshot(part);
   const commands = Parts.useRead((s) => s.has(part));
   const { disabled, takeParts, returnParts } = Parts.useActions();
@@ -32,13 +32,14 @@ export const PartItems = ({ part }: PartItemsProps): ReactElement | null => {
   return (
     <>
       {!mine && !Parts.isLocked(holder) && (
-        <Menu.Item itemKey="takeControl" onClick={() => takeParts([part])}>
+        <Menu.Item size={size} itemKey="takeControl" onClick={() => takeParts([part])}>
           <Icon.Control />
           Take control
         </Menu.Item>
       )}
       {!absolute && (
         <Menu.Item
+          size={size}
           itemKey="takeAbsoluteControl"
           onClick={() => takeParts([part], true)}
         >
@@ -47,7 +48,11 @@ export const PartItems = ({ part }: PartItemsProps): ReactElement | null => {
         </Menu.Item>
       )}
       {mine && (
-        <Menu.Item itemKey="returnControl" onClick={() => returnParts([part])}>
+        <Menu.Item
+          size={size}
+          itemKey="returnControl"
+          onClick={() => returnParts([part])}
+        >
           <Icon.Control />
           Return control
         </Menu.Item>

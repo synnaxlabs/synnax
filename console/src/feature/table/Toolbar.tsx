@@ -52,11 +52,13 @@ const Internal = (): ReactElement => {
   const singleSelectedKey =
     liveCellCount === 1 ? (cellsByKey.keys().next().value ?? null) : null;
   const selectedCellPos = Table.useCellPosition({ cellKey: singleSelectedKey ?? "" });
+  const rows = Table.useRows();
+  const columns = Table.useColumns();
   const dispatch = Table.useSingleDispatch();
   const variants = new Set(Array.from(cellsByKey.values(), ({ variant }) => variant));
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
   const handleVariantChange = (next: Table.Cell.Variant): void =>
-    dispatch(buildVariantSwapActions(cellsByKey, next));
+    dispatch(buildVariantSwapActions(cellsByKey, next, rows, columns));
   return (
     <Base.Content>
       <Base.Header>
@@ -141,14 +143,30 @@ export const Toolbar: Panel.Toolbar = () => {
 };
 
 // buildVariantSwapActions returns one setCell action per cell whose variant
-// differs from the target. Compatible fields survive the swap.
+// differs from the target. Compatible fields survive the swap. A column that is too
+// narrow for the target widens.
 const buildVariantSwapActions = (
   cells: Iterable<[string, Table.Cell.Config]>,
   variant: Table.Cell.Variant,
+  rows: Table.RowLayout[],
+  columns: table.Column[],
 ): table.Action[] => {
   const actions: table.Action[] = [];
+  const { minWidth } = Table.Cell.REGISTRY[variant];
+  const widened = new Set<string>();
   for (const [key, cell] of cells) {
     if (cell.variant === variant) continue;
+    const position = Table.findCellPosition(rows, key);
+    const column = position == null ? undefined : columns.at(position.x);
+    if (
+      minWidth != null &&
+      column != null &&
+      column.size < minWidth &&
+      !widened.has(column.key)
+    ) {
+      widened.add(column.key);
+      actions.push(table.resizeCol({ key: column.key, size: minWidth }));
+    }
     const config = Table.Cell.changeConfig(cell, variant);
     actions.push(table.setCell({ cell: { key, config } }));
   }

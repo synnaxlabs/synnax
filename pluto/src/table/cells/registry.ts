@@ -24,6 +24,7 @@ import {
 import {
   Button,
   CONTROL_NAMES,
+  MIN_WIDTHS,
   Select,
   Setpoint,
   Switch,
@@ -50,6 +51,8 @@ export interface Spec<V extends Variant = Variant> {
   Icon: Icon.FC;
   Form: FC<FormProps>;
   Cell: FC<CellProps<ConfigOf<V>>>;
+  /** The least width in px of a column that shows every part of the cell. */
+  minWidth?: number;
   schema: z.ZodType<ConfigOf<V>>;
 }
 
@@ -76,6 +79,7 @@ const button: Spec<"button"> = {
   name: CONTROL_NAMES.button,
   Icon: Icon.Click,
   Form: ButtonForm,
+  minWidth: MIN_WIDTHS.button,
   Cell: Button,
   schema: table.CELL_CONFIG_SCHEMAS.button,
 };
@@ -94,6 +98,7 @@ const setpoint: Spec<"setpoint"> = {
   name: CONTROL_NAMES.setpoint,
   Icon: Icon.Sliders,
   Form: SetpointForm,
+  minWidth: MIN_WIDTHS.setpoint,
   Cell: Setpoint,
   schema: table.CELL_CONFIG_SCHEMAS.setpoint,
 };
@@ -103,6 +108,7 @@ const select: Spec<"select"> = {
   name: CONTROL_NAMES.select,
   Icon: Icon.Enumeration,
   Form: SelectForm,
+  minWidth: MIN_WIDTHS.select,
   Cell: Select,
   schema: table.CELL_CONFIG_SCHEMAS.select,
 };

@@ -17,13 +17,39 @@
     padding: 0 1rem;
 }
 
+/* The slot of the control icon keeps its room at the end of the cell. A control with
+   nothing before it takes the same room at its start, so it sits in the middle, until
+   the cell is too narrow for both. */
 .pluto-table__control {
+    --pluto-table-control-icon: 4.333rem;
+
     display: flex;
     flex: 1 1 0;
     align-items: center;
     justify-content: center;
     gap: 1rem;
     min-width: 0;
+
+    &:first-child {
+        margin-left: clamp(
+            0rem,
+            100% - var(--pluto-table-control-icon) - var(--pluto-table-control-min),
+            var(--pluto-table-control-icon)
+        );
+    }
+}
+
+.pluto-table__control--button {
+    --pluto-table-control-min: 10rem;
+}
+
+.pluto-table__control--switch {
+    --pluto-table-control-min: 5rem;
+}
+
+.pluto-table__control--setpoint,
+.pluto-table__control--select {
+    --pluto-table-control-min: 15rem;
 }
 
 /* The cell sizes it, to match the box that the canvas draws a number in. */

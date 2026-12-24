@@ -62,6 +62,7 @@ export const SelectField = ({
           onChange={draft.edit}
           disabled={disabled}
           resourceName="option"
+          className={CSS.BE("command-select", "frame")}
           triggerProps={{ size, level, className: FIELD_CONTROL_CLASS }}
           dialogProps={DIALOG_PROPS}
         >

@@ -111,9 +111,9 @@ interface ControlItemsProps {
 const ControlItems = ({ cellKey }: ControlItemsProps): ReactElement => {
   const commands = Control.Parts.useRead((s) => cellKey != null && s.has(cellKey));
   return commands === true && cellKey != null ? (
-    <Control.Menu.PartItems part={cellKey} />
+    <Control.Menu.PartItems size="small" part={cellKey} />
   ) : (
-    <Control.Menu.ToggleItem />
+    <Control.Menu.ToggleItem size="small" />
   );
 };
 
@@ -244,6 +244,7 @@ export const Default = ({
         <Menu.Divider />
       )}
       <ControlItems cellKey={editable ? null : cellKey} />
+      <Menu.Divider />
       {onEditableChange != null && (
         <Menu.Item size="small" itemKey="toggleEdit" onClick={handleToggleEditable}>
           {editable ? <Icon.EditOff /> : <Icon.Edit />}

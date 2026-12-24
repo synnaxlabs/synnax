@@ -53,6 +53,13 @@ export const CONTROL_NAMES = {
 
 type Variant = keyof typeof CONTROL_NAMES;
 
+/** The least width in px of a cell that shows every part of its control. */
+export const MIN_WIDTHS = {
+  button: 100,
+  setpoint: 150,
+  select: 180,
+} as const satisfies Partial<Record<Variant, number>>;
+
 const COLOR = CSS.variable("symbol-color");
 
 const PADDING = 6;
@@ -68,6 +75,17 @@ const stateBox = (cell: box.Box): box.Box => {
     { width: Math.max(0, Math.round(free * STATE_PART)), height: box.height(cell) },
   );
 };
+
+interface StatefulProps extends Pick<CellProps, "box"> {
+  stateChannel: channel.Key;
+}
+
+// A cut number can read as another number, so a cell with no room for the state of its
+// control leaves the state out.
+const showsState = (
+  { box: b, stateChannel }: StatefulProps,
+  minWidth: number,
+): boolean => primitive.isNonZero(stateChannel) && box.width(b) >= minWidth;
 
 interface UseCommandProps {
   cellKey: string;
@@ -197,7 +215,9 @@ export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement =
         justify="center"
         disabled={disabled}
       >
-        {label || CONTROL_NAMES.button}
+        <Text.Text level="small" color="inherit" overflow="fade">
+          {label || CONTROL_NAMES.button}
+        </Text.Text>
       </BaseButton.Button>
     </Frame>
   );
@@ -324,7 +344,7 @@ const NumberState = ({
  * the number that the device reports shows beside it.
  */
 export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, stateChannel, units, level, onClickDelay } = props;
+  const { cellKey, commandChannel, units, level, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { deleted, disabled, guard } = useCommand("setpoint", props);
   const { set, value } = BaseSetpoint.use({
@@ -338,12 +358,12 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
       variant="setpoint"
       deleted={deleted}
       fillColor={undefined}
-      state={primitive.isNonZero(stateChannel) && <NumberState {...props} />}
+      state={showsState(props, MIN_WIDTHS.setpoint) && <NumberState {...props} />}
     >
       <Command.NumberField
         value={value}
         onSend={guard(set)}
-        units={units}
+        units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
         fillColor={resolve(props.fillColor)}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}
@@ -399,7 +419,7 @@ const OptionState = ({
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, stateChannel, enumeration, onClickDelay } = props;
+  const { cellKey, commandChannel, enumeration, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, guard } = useCommand("select", props);
@@ -415,7 +435,7 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
       deleted={deleted}
       fillColor={undefined}
       state={
-        primitive.isNonZero(stateChannel) && (
+        showsState(props, MIN_WIDTHS.select) && (
           <OptionState {...props} options={options} />
         )
       }

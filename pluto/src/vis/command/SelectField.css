@@ -14,6 +14,12 @@
     min-width: 30rem;
 }
 
+/* The select takes the width that the Set button leaves in a wider field. */
+.pluto-command-select__frame {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 /* The select draws its trigger inside a frame, which must not add to the border. */
 .pluto-command-select .lyra-btn.lyra-dialog__trigger {
     border-width: 1px;

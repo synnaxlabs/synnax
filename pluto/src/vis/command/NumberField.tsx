@@ -43,6 +43,8 @@ export const NumberField = ({
   // edited until then.
   const [edited, setEdited] = useState(false);
   const dirty = edited || draft.dirty;
+  // A compact field has no room for its units beside the Set button.
+  const showUnits = units !== "" && !(compact && dirty);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <Field {...rest} dirty={dirty}>
@@ -61,7 +63,7 @@ export const NumberField = ({
         onBlur={() => setEdited(false)}
         showDragHandle={false}
         selectOnFocus
-        endContent={units === "" ? undefined : units}
+        endContent={showUnits ? units : undefined}
         borderWidth={1}
         disabled={disabled}
       >
