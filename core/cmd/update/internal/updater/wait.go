@@ -149,6 +149,9 @@ func (u Updater) HandOver(ctx context.Context, ask func() error) error {
 			if busy, err = records(u.cfg.StateDir); busy || err != nil {
 				return err
 			}
+		case installation.UpdatePhaseRunning:
+		default:
+			return errors.Newf("the update has the unknown phase %s", now.Phase)
 		}
 	}
 }

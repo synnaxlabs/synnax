@@ -255,7 +255,7 @@ var _ = Describe("Service", func() {
 		}()
 		Eventually(disk.waiting).Should(Receive())
 		reports := watch(ctx)
-		Consistently(reports, "50ms").ShouldNot(Receive())
+		Consistently(reports, 50*time.Millisecond).ShouldNot(Receive())
 		disk.reads.Unlock()
 		Eventually(login).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
 		Eventually(reports).Should(Receive(left))

@@ -525,11 +525,8 @@ mod tests {
         assert!(File::open(format!("{PIPE}{id}")).is_err());
     }
 
-    /// Returns the content of a new file.
     fn content(data: &[u8]) -> Content {
-        let path = std::env::temp_dir().join(format!("synnax-{:032x}", random().unwrap()));
-        std::fs::write(&path, data).unwrap();
-        Content::open(&path).unwrap()
+        Content::new(std::io::Cursor::new(data.to_vec()), data.len() as u64)
     }
 
     #[test]

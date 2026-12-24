@@ -117,7 +117,7 @@ type login struct {
 
 func (c client) logIn(ctx context.Context, username, plaintext string) (login, error) {
 	var res session.CreateResponse
-	if err := c.call(ctx, "/auth/session/create", "", session.CreateRequest{
+	if err := c.call(ctx, "/api/v1/auth/session/create", "", session.CreateRequest{
 		Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 			Username: username,
 			Password: plaintext,
@@ -128,18 +128,18 @@ func (c client) logIn(ctx context.Context, username, plaintext string) (login, e
 	return login{token: res.Token, key: res.Session.Key}, nil
 }
 
-// replace sets the password of username from old to new, and logs in with the new one.
+// replace sets the password of username from old to chosen, and logs in with it.
 func (c client) replace(
 	ctx context.Context,
-	username, old, new string,
+	username, old, chosen string,
 ) (login, error) {
 	open, err := c.logIn(ctx, username, old)
 	if err != nil {
 		return login{}, err
 	}
 	var res password.SetResponse
-	if err = c.call(ctx, "/auth/password/set", open.token, password.SetRequest{
-		Password:        new,
+	if err = c.call(ctx, "/api/v1/auth/password/set", open.token, password.SetRequest{
+		Password:        chosen,
 		CurrentPassword: old,
 	}, &res); err != nil {
 		return login{}, err
@@ -151,7 +151,7 @@ func (c client) replace(
 }
 
 func (c client) logOut(ctx context.Context, l login) error {
-	return c.call(ctx, "/auth/session/delete", l.token, session.DeleteRequest{
+	return c.call(ctx, "/api/v1/auth/session/delete", l.token, session.DeleteRequest{
 		Keys: []auth.SessionKey{l.key},
 	}, &struct{}{})
 }
@@ -167,10 +167,11 @@ func (c client) call(
 	if err != nil {
 		return err
 	}
+	c.base.Path = path
 	r, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		c.base.JoinPath("/api/v1", path).String(),
+		c.base.String(),
 		bytes.NewReader(body),
 	)
 	if err != nil {
