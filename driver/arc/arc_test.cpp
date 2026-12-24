@@ -4181,7 +4181,7 @@ TEST_P(ArcWriterOpen, AnswersOnceWhenTheWriterReopens) {
     this->exec("start", "start");
     // The task writes only through the second open.
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->writer->writes->size() >= 1,
+        !this->writer->writes->empty(),
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
