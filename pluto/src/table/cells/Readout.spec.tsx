@@ -283,6 +283,23 @@ describe("Cell.Readout", () => {
     });
   });
 
+  describe("units", () => {
+    const UNITS = ".pluto-table__units";
+
+    it("should show no units element without units", () => {
+      const { container } = renderReadout({});
+      expect(container.querySelector(UNITS)).toBeNull();
+    });
+
+    it("should hide the units while a sparkline shows", () => {
+      const { container } = renderReadout({ units: "psi" });
+      expect(container.querySelector(UNITS)?.textContent).toBe("psi");
+      const sparkline = table.sparklineZ.parse({ visible: true });
+      const { container: withSparkline } = renderReadout({ units: "psi", sparkline });
+      expect(withSparkline.querySelector(UNITS)).toBeNull();
+    });
+  });
+
   describe("redline", () => {
     const REDLINE: xcolor.Scale = {
       bands: [

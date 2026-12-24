@@ -93,7 +93,9 @@ export class StringValue
       variant: "numeric",
     });
     i.source = telem.useSource(ctx, this.state.telem, i.source);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
+    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source, () =>
+      i.requestRender("data"),
+    );
     i.stopListening?.();
     i.stopListening = i.source.onChange(() => {
       i.staleness.received();

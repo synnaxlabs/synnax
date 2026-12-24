@@ -14,6 +14,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 import { Value } from "@/vis/value";
@@ -23,7 +24,12 @@ describe("Channel of a value", () => {
   const term = id.create();
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
-    wrapper = await createAsyncSynnaxWrapper({ client });
+    const Base = await createAsyncSynnaxWrapper({ client });
+    wrapper = ({ children }) => (
+      <Base>
+        <CreatePromptStub>{children}</CreatePromptStub>
+      </Base>
+    );
     await client.channels.create(
       [DataType.FLOAT32, DataType.VIDEO].map((dataType) => ({
         name: `${term}_${dataType.toString()}`,

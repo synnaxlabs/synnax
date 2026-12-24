@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { CreatePromptStub } from "@/schematic/node/testutil";
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const createSetpoint = (input: object = {}): Node.Config =>

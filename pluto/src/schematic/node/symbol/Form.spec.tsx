@@ -18,7 +18,7 @@ import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Form } from "@/schematic/node/symbol/Form";
-import { CreatePromptStub } from "@/schematic/node/testutil";
+import { CreatePromptStub } from "@/enumeration/testutil";
 import {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,

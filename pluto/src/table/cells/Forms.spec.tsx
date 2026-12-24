@@ -14,6 +14,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
 
@@ -30,7 +31,9 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
+      <CreatePromptStub>
+        <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
+      </CreatePromptStub>
     </SynnaxWrapper>
   );
 };

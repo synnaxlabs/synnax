@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { Readout } from "@/schematic/node/general/readout";
-import { CreatePromptStub } from "@/schematic/node/testutil";
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { createAsyncSynnaxWrapper, pickOption, renderForm } from "@/testutil";
 
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;

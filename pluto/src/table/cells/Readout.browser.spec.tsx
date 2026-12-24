@@ -9,17 +9,23 @@
 
 import "@/table/Table.css";
 
-import { table } from "@synnaxlabs/client";
+import { type channel, DataType, type enumeration, table } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, color, xy } from "@synnaxlabs/x";
+import { box, color, id, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
-import { createSynnaxWrapper } from "@/testutil";
+import { TelemTest } from "@/telem/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { staleness } from "@/vis/staleness/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 // Stands in for the strip worker component, so the spec reads where the fill draws.
@@ -111,5 +117,247 @@ describe("Cell.Readout redline", () => {
     expect(getComputedStyle(bar).backgroundColor).toBe(
       resolve("var(--pluto-gray-l3)", "background-color"),
     );
+  });
+});
+
+describe("Cell.Readout kinds", () => {
+  const client = createTestClient();
+
+  const CELL = box.construct(xy.ZERO, 200, 36);
+  const LAYOUT = {
+    region: CELL,
+    canvases: ["upper2d" as const],
+    pointer: null,
+    viewportScale: scale.XY.IDENTITY,
+  };
+  const RED = color.construct("#ff0000");
+
+  const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Key> =>
+    (
+      await client.channels.create({
+        name: `readout_${id.create()}`,
+        dataType,
+        virtual: true,
+      })
+    ).key;
+
+  const createNames = async (...entries: enumeration.Entry[]): Promise<string> =>
+    (await createEnumeration(client, entries)).key;
+
+  // setup renders a readout cell. number and text return what the worker draws on the
+  // canvas, and name returns what the page shows.
+  const setup = async (config: Partial<table.ReadoutCellConfig>) => {
+    let number = (): string | undefined => undefined;
+    let drawn = (): box.Box | undefined => undefined;
+    let text = (): string | undefined => undefined;
+    let textColor = (): color.Crude | undefined => undefined;
+    class NumberProbe extends value.Value {
+      override afterUpdate(ctx: aether.Context): void {
+        super.afterUpdate(ctx);
+        number = () => this.layout(LAYOUT)?.text;
+        drawn = () => this.layout(LAYOUT)?.box;
+      }
+      override afterDelete(): void {
+        super.afterDelete();
+        number = () => undefined;
+      }
+    }
+    class TextProbe extends stringValue.StringValue {
+      override afterUpdate(ctx: aether.Context): void {
+        super.afterUpdate(ctx);
+        text = () => this.layout(LAYOUT)?.text.text;
+        textColor = () => this.layout(LAYOUT)?.text.color;
+      }
+    }
+    const { factory, sources, textSources } = TelemTest.createChannels();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: {
+        ...bandStrip.REGISTRY,
+        ...stateIndicator.REGISTRY,
+        [value.Value.TYPE]: NumberProbe,
+        [stringValue.StringValue.TYPE]: TextProbe,
+      },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { container } = await renderThemed(
+      <Wrapper>
+        <table className="pluto-table">
+          <tbody>
+            <tr className="pluto-table__row">
+              <Cell.Readout
+                {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
+                cellKey="c1"
+                box={CELL}
+                selected={false}
+                editable={false}
+                onSelect={vi.fn()}
+                onChange={vi.fn()}
+              />
+            </tr>
+          </tbody>
+        </table>
+      </Wrapper>,
+    );
+    const channel = config.channel ?? 0;
+    const find = (selector: string): HTMLElement => {
+      const el = container.querySelector<HTMLElement>(selector);
+      if (el == null) throw new Error(`expected ${selector}`);
+      return el;
+    };
+    return {
+      find,
+      send: async (sample: number) => {
+        await expect.poll(() => sources.has(channel)).toBe(true);
+        sources.get(channel)?.setValue(sample);
+      },
+      sendText: async (sample: string) => {
+        await expect.poll(() => textSources.has(channel)).toBe(true);
+        textSources.get(channel)?.setValue(sample);
+      },
+      number: () => number(),
+      drawn: () => box.translate(drawn() ?? box.ZERO, box.topLeft(find("td"))),
+      text: () => text(),
+      textColor: () => textColor(),
+      page: () => find("td").textContent,
+      state: () => getComputedStyle(find(".pluto-table__state")),
+    };
+  };
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+
+  interface Shown {
+    number?: string;
+    text?: string;
+    page?: string;
+  }
+
+  const expectShown = async (s: Setup, { number, text, page = "" }: Shown) =>
+    await expect
+      .poll(() => ({ number: s.number(), text: s.text(), page: s.page() }))
+      .toEqual({ number, text, page });
+
+  describe("number", () => {
+    it("should show the units after the number", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi", precision: 1 });
+      await s.send(12.34);
+      await expectShown(s, { number: "12.3", page: "psi" });
+      await vi.waitFor(() => {
+        const units = box.construct(s.find(".pluto-table__units"));
+        const gap = box.left(units) - box.right(s.drawn());
+        expect(Math.abs(gap)).toBeLessThan(2);
+        expect(box.center(units).y).toBeCloseTo(box.center(s.drawn()).y, -1);
+      });
+    });
+
+    it("should hide the units of a deleted channel", async () => {
+      const channel = await createChannel();
+      await client.channels.delete(channel);
+      const s = await setup({ channel, units: "psi" });
+      await expect.poll(s.page).toBe("Deleted channel");
+    });
+  });
+
+  describe("text", () => {
+    it("should show the text of a string channel", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel, units: "psi" });
+      await s.sendText("Chilldown");
+      await expectShown(s, { text: "Chilldown" });
+    });
+
+    it("should show text when the cell has an enumeration", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const names = await createNames(createEntry("Open", 1));
+      const s = await setup({ channel, enumeration: names });
+      await s.sendText("Chilldown");
+      await expectShown(s, { text: "Chilldown" });
+    });
+
+    it("should take the staleness color once the text stops", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({
+        channel,
+        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
+        stalenessColor: { type: "fixed", value: RED },
+      });
+      await s.sendText("Chilldown");
+      await expect.poll(s.textColor).toEqual(RED);
+    });
+  });
+
+  describe("name", () => {
+    const OPEN = { type: "fixed" as const, value: color.construct("#00ff00") };
+
+    it("should show the name and the color of the entry that matches", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(
+        createEntry("Closed", 0),
+        createEntry("Open", 1, { color: OPEN }),
+      );
+      const s = await setup({ channel, enumeration: names });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      expect(s.state().backgroundColor).toBe("rgb(0, 255, 0)");
+      await s.send(0);
+      await expectShown(s, { page: "Closed" });
+      expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    });
+
+    it("should show the number of a sample that has no name", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(createEntry("Open", 1, { color: OPEN }));
+      const s = await setup({ channel, enumeration: names });
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+    });
+
+    it("should show no units, redline, or sparkline", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(createEntry("Open", 1));
+      const s = await setup({
+        channel,
+        enumeration: names,
+        units: "psi",
+        redline: REDLINE,
+        sparkline: table.sparklineZ.parse({ visible: true }),
+      });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      expect(() => s.find(".pluto-table__bar")).toThrow();
+    });
+
+    it("should show the staleness color and fade the bar once samples stop", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(createEntry("Open", 1, { color: OPEN }));
+      const s = await setup({
+        channel,
+        enumeration: names,
+        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
+        stalenessColor: { type: "fixed", value: RED },
+      });
+      await s.send(1);
+      await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
+      expect(getComputedStyle(s.find("td .lyra-text")).color).toBe("rgb(255, 0, 0)");
+    });
+
+    it("should center the name in the cell and keep it over the bar", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(createEntry("Open", 1, { color: OPEN }));
+      const s = await setup({ channel, enumeration: names });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      const cell = box.construct(s.find("td"));
+      const name = box.construct(s.find("td .lyra-text"));
+      expect(box.center(name).x).toBeCloseTo(box.center(cell).x, -1);
+      expect(box.bottom(name)).toBeLessThanOrEqual(
+        box.top(box.construct(s.find(".pluto-table__bar"))) + 1,
+      );
+    });
   });
 });

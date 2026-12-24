@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Select } from "@/schematic/node/general/select";
-import { CreatePromptStub } from "@/schematic/node/testutil";
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { createAsyncSynnaxWrapper, pickOption, renderForm } from "@/testutil";
 
 const path = deep.path<schematic.SelectNodeConfig>();
