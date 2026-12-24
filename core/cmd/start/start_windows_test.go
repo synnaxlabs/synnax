@@ -57,8 +57,7 @@ var _ = Describe("Access to the folders of a service", func() {
 
 	// prepare closes the folders as the service with the given config file does. For an
 	// empty path, it does what a Core of no service does. The Core stops before it
-	// opens
-	// its data.
+	// opens its data.
 	prepare := func(ctx context.Context, serviceConfigPath string) {
 		GinkgoHelper()
 		if serviceConfigPath != "" {

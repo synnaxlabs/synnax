@@ -40,8 +40,7 @@ type Gate interface {
 
 // Held returns the hold of an administrator, or nil when there is none. The start that
 // is off makes the hold, and the record in the state folder dir only tells who turned
-// it
-// off and when. So a record that could not be removed does not count.
+// it off and when. So a record that could not be removed does not count.
 func Held(dir string, g Gate) (*installation.Hold, error) {
 	off, err := g.Off()
 	if err != nil || !off {
