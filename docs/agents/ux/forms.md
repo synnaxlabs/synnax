@@ -38,8 +38,7 @@
 - A checkbox in a form has its label above it or in the label column, like every other
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
-  never a checkbox per flag. The Create channel dialog uses Data and Virtual, and offers
-  the Video data type only for Virtual.
+  never a checkbox per flag. The Create channel dialog uses Data and Virtual.
 - Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
   they make, never a checkbox that shows another. The Connect a Core dialog has
   Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
