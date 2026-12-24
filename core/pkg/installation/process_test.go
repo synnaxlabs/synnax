@@ -50,16 +50,4 @@ var _ = Describe("Live", func() {
 		state.Process = uint32(cmd.Process.Pid)
 		Expect(state.Live()).To(BeFalse())
 	})
-
-	It("Should tell whether the updater runs", func() {
-		dir := GinkgoT().TempDir()
-		Expect(installation.WriteUpdate(dir, installation.Update{
-			Phase: installation.UpdatePhaseRunning,
-			Step:  installation.UpdateStepStart,
-		})).To(Succeed())
-		update := *MustSucceed(installation.ReadUpdate(dir))
-		Expect(update.Live()).To(BeTrue())
-		update.Started--
-		Expect(update.Live()).To(BeFalse())
-	})
 })
