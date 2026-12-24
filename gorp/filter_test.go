@@ -231,7 +231,7 @@ var _ = Describe("Filter Combinators", func() {
 		})
 
 		DescribeTable(
-			"Should fail the retrieve when the function returns ErrIndexInvalid",
+			"Should fail the retrieve when a wrapped function fails",
 			func(
 				ctx SpecContext,
 				wrap func(gorp.Filter[int32, *entry]) gorp.Filter[int32, *entry],
@@ -241,10 +241,10 @@ var _ = Describe("Filter Combinators", func() {
 					Entries(&res).
 					Where(wrap(gorp.MatchKeysFunc[int32, *entry](
 						func(gorp.Context) ([]int32, error) {
-							return nil, gorp.ErrIndexInvalid
+							return nil, errFilter
 						},
 					))).
-					Exec(ctx, tx)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, tx)).To(MatchError(errFilter))
 				Expect(res).To(BeEmpty())
 			},
 			Entry(
