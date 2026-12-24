@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -221,20 +220,28 @@ var _ = Describe("A time_of writer whose source loses control", func() {
 		expectStored(ctx, derived, 10, 12, 13)
 	})
 
-	It("Should keep the domain of a source that no writer takes the times of", func(
-		ctx SpecContext,
-	) {
-		openSource(ctx)
-		live := openLive(ctx, writer.ModeStreamOnly)
-		Expect(writeSource(live, 11)).To(BeTrue())
-		Expect(live.Close()).To(Succeed())
-		Expect(writeSource(source, 12)).To(BeTrue())
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		domains := set.New[uint32]()
-		for _, s := range fr.Get(data).Series {
-			domains.Add(s.Alignment.DomainIndex())
-		}
-		Expect(domains).To(HaveLen(1))
-		expectStored(ctx, data, 10, 12)
-	})
+	DescribeTable(
+		"Should keep the domain of a source whose time_of writer closed before the turn",
+		func(ctx SpecContext, mode writer.Mode, stored ...int64) {
+			openSource(ctx)
+			openTimed(ctx)
+			Expect(timed.Close()).To(Succeed())
+			live := openLive(ctx, mode)
+			Expect(writeSource(live, 11)).To(BeTrue())
+			Expect(live.Close()).To(Succeed())
+			Expect(writeSource(source, 12)).To(BeTrue())
+			series := MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, data),
+			).Get(data).
+				Series
+			Expect(series[len(series)-1].Alignment.DomainIndex()).
+				To(Equal(series[0].Alignment.DomainIndex()))
+			expectStored(ctx, data, stored...)
+		},
+		Entry("of a stream-only writer", writer.ModeStreamOnly, int64(10), int64(12)),
+		Entry(
+			"of a writer that stores",
+			writer.ModePersistStream, int64(10), int64(11), int64(12),
+		),
+	)
 })
