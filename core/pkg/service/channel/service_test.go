@@ -55,12 +55,10 @@ var _ = Describe("Service", func() {
 				first := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				second := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				virtual := channel.Channel{
 					Name:     UniqueChannelName(),
@@ -70,7 +68,6 @@ var _ = Describe("Service", func() {
 				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					w := countSvc.NewWriter(tx)
@@ -114,7 +111,6 @@ var _ = Describe("Service", func() {
 			ch := channel.Channel{
 				Name:        UniqueChannelName(),
 				DataType:    telem.Float64T,
-				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
@@ -136,7 +132,6 @@ var _ = Describe("Service", func() {
 			ch := channel.Channel{
 				Name:        UniqueChannelName(),
 				DataType:    telem.Float64T,
-				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)

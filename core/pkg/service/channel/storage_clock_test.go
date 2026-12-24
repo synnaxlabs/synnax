@@ -316,8 +316,7 @@ var _ = Describe("The end of a clock", func() {
 			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
 			createStored(ctx, node.DB, channel.Channel{
 				Name:        channeltestutil.UniqueChannelName(),
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
+				RawKey: distchannel.NewKey(clock.Lease(), clock.LocalKey()),
 				DataType:    telem.TimestampT,
 				IsIndex:     true,
 			})

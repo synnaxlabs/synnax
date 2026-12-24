@@ -95,8 +95,7 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 			))).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 			record := channel.Channel{
 				Name:        channeltestutil.UniqueChannelName(),
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
+				RawKey: distchannel.NewKey(clock.Lease(), clock.LocalKey()),
 				DataType:    telem.TimestampT,
 				IsIndex:     true,
 			}

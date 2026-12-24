@@ -61,7 +61,6 @@ var _ = Describe("Planned delete", Ordered, func() {
 		builtin := channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.Float64T,
-			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Declare(ctx, &builtin)
@@ -80,13 +79,11 @@ var _ = Describe("Planned delete", Ordered, func() {
 			Name:        UniqueChannelName(),
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
-			Leaseholder: 1,
 		})
 		data := create(ctx, channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.Float64T,
 			LocalIndex:  idx.LocalKey,
-			Leaseholder: 1,
 		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			removed, effects := MustSucceed2(

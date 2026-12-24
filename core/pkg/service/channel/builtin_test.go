@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Built-in channels", func() {
@@ -83,7 +84,7 @@ var _ = Describe("Built-in channels", func() {
 
 	freeCommand := func() channel.Channel {
 		ch := command()
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		return ch
 	}
 
@@ -192,15 +193,13 @@ var _ = Describe("Built-in channels", func() {
 		name := UniqueChannelName()
 		other := channel.Channel{
 			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
+			RawKey: distchannel.NewKey(node.KeyFree, 7),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
 		held := channel.Channel{
 			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    8,
+			RawKey: distchannel.NewKey(node.KeyFree, 8),
 			DataType:    telem.JSONT,
 			Virtual:     true,
 		}

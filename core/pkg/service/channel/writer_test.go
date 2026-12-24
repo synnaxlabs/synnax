@@ -75,7 +75,7 @@ var _ = Describe("Writer", func() {
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
 						Virtual:     true,
-						Leaseholder: node.KeyFree,
+						RawKey: channel.FreeKey,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Create(ctx, &virtual)
@@ -83,7 +83,6 @@ var _ = Describe("Writer", func() {
 					builtin := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Declare(ctx, &builtin)
@@ -98,7 +97,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -107,7 +105,6 @@ var _ = Describe("Writer", func() {
 				third := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &third)
@@ -313,7 +310,6 @@ var _ = Describe("Writer", func() {
 			JustBeforeEach(func(ctx SpecContext) {
 				ch.Name = UniqueChannelName()
 				ch.DataType = telem.Float64T
-				ch.Leaseholder = 1
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
@@ -334,7 +330,6 @@ var _ = Describe("Writer", func() {
 						ch2 := channel.Channel{
 							Name:        ch.Name,
 							DataType:    telem.Float64T,
-							Leaseholder: 1,
 						}
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 							return svc.NewWriter(tx).Create(ctx, &ch2)
@@ -353,12 +348,10 @@ var _ = Describe("Writer", func() {
 					{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					},
 					{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -376,13 +369,11 @@ var _ = Describe("Writer", func() {
 					ch1 := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 						Virtual:     true,
 					}
 					ch2 := channel.Channel{
 						Name:        ch1.Name,
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 						Virtual:     true,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -433,7 +424,6 @@ var _ = Describe("Writer", func() {
 			BeforeEach(func() {
 				ch.Name = UniqueChannelName()
 				ch.DataType = telem.Float64T
-				ch.Leaseholder = 1
 			})
 			It("Should create the channel without error", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -450,8 +440,7 @@ var _ = Describe("Writer", func() {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
 					k := ch.Key()
-					ch.Leaseholder = 0
-					ch.LocalKey = 0
+					ch.RawKey = 0
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
 							Create(ctx, &ch, channel.RetrieveIfNameExists())
@@ -465,15 +454,14 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					ch.Name = "SG0002"
 					ch.Virtual = true
-					ch.Leaseholder = node.KeyFree
+					ch.RawKey = channel.FreeKey
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
 							Create(ctx, &ch, channel.RetrieveIfNameExists())
 					})).To(Succeed())
 					Expect(ch.Key().Lease()).To(Equal(node.KeyFree))
 					k := ch.Key()
-					ch.LocalKey = 0
-					ch.Leaseholder = 0
+					ch.RawKey = 0
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
 							Create(ctx, &ch, channel.RetrieveIfNameExists())
@@ -490,7 +478,7 @@ var _ = Describe("Writer", func() {
 					calcCh := channel.Channel{
 						Name:        "calculated_temp",
 						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
+						RawKey: channel.FreeKey,
 						Virtual:     true,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -617,12 +605,11 @@ var _ = Describe("Writer", func() {
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
 					Virtual:     true,
-					Leaseholder: node.KeyFree,
+					RawKey: channel.FreeKey,
 				}
 				ch2 = channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
@@ -678,7 +665,6 @@ var _ = Describe("Writer", func() {
 					nonVirtualCh := channel.Channel{
 						Name:        "NonVirtual",
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 						Virtual:     false,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -728,7 +714,6 @@ var _ = Describe("Writer", func() {
 					*c = channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, c)
@@ -830,7 +815,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(slow.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return slowSvc.NewWriter(tx).Create(ctx, &ch)
@@ -892,7 +876,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
@@ -933,7 +916,6 @@ var _ = Describe("Writer", func() {
 					later := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &later)
@@ -949,12 +931,10 @@ var _ = Describe("Writer", func() {
 						{
 							Name:        UniqueChannelName(),
 							DataType:    telem.Float64T,
-							Leaseholder: 1,
 						},
 						{
 							Name:        UniqueChannelName(),
 							DataType:    telem.Float64T,
-							Leaseholder: 1,
 						},
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -997,7 +977,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
@@ -1043,8 +1022,7 @@ var _ = Describe("Writer", func() {
 					fresh := testutil.NewNode(ctx)
 					calc := channel.Channel{
 						Name:        "dangling_calc",
-						Leaseholder: node.KeyFree,
-						LocalKey:    7,
+						RawKey: distchannel.NewKey(node.KeyFree, 7),
 						LocalIndex:  8,
 						DataType:    telem.Float64T,
 						Virtual:     true,
@@ -1126,7 +1104,6 @@ var _ = Describe("Writer", func() {
 				builtinCh = channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Declare(ctx, &builtinCh)
@@ -1166,7 +1143,6 @@ var _ = Describe("Writer", func() {
 					externalCh := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.Float64T,
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &externalCh)
@@ -1216,7 +1192,6 @@ var _ = Describe("Writer", func() {
 				ch.Virtual = true
 				ch.Name = UniqueChannelName()
 				ch.DataType = telem.Float64T
-				ch.Leaseholder = 1
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
@@ -1285,7 +1260,7 @@ var _ = Describe("Writer", func() {
 					{
 						Name:        UniqueChannelName(),
 						DataType:    telem.StringT,
-						Leaseholder: node.KeyFree,
+						RawKey: channel.FreeKey,
 						Virtual:     true,
 					},
 				}
@@ -1374,7 +1349,6 @@ var _ = Describe("Writer", func() {
 				ch := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        fmt.Sprintf("LimitTest%d", i),
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1385,7 +1359,6 @@ var _ = Describe("Writer", func() {
 			overLimitCh := channel.Channel{
 				DataType:    telem.Float64T,
 				Name:        "OverLimit",
-				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
@@ -1402,7 +1375,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1414,7 +1386,6 @@ var _ = Describe("Writer", func() {
 				overLimitCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "OverLimit",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
@@ -1430,7 +1401,6 @@ var _ = Describe("Writer", func() {
 				newCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "NewAfterDelete",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
@@ -1440,7 +1410,6 @@ var _ = Describe("Writer", func() {
 				anotherCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "AnotherOverLimit",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &anotherCh)
@@ -1456,7 +1425,6 @@ var _ = Describe("Writer", func() {
 				ch := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        fmt.Sprintf("LimitTest%d", i),
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1468,7 +1436,6 @@ var _ = Describe("Writer", func() {
 			overLimitCh := channel.Channel{
 				DataType:    telem.Float64T,
 				Name:        "OverLimit",
-				Leaseholder: 1,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
@@ -1502,7 +1469,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1512,7 +1478,6 @@ var _ = Describe("Writer", func() {
 				overLimitCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "OverLimit",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
@@ -1527,12 +1492,11 @@ var _ = Describe("Writer", func() {
 				newCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "NewAfterReject",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
 				})).To(Succeed())
-				Expect(newCh.LocalKey).To(Equal(channels[limit-1].LocalKey + 1))
+				Expect(newCh.Key()).To(Equal(channels[limit-1].Key() + 1))
 			},
 		)
 		It(
@@ -1543,7 +1507,6 @@ var _ = Describe("Writer", func() {
 					ch := channel.Channel{
 						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
-						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return limitSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1562,7 +1525,6 @@ var _ = Describe("Writer", func() {
 				newCh := channel.Channel{
 					DataType:    telem.Float64T,
 					Name:        "NewAfterDelete",
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Create(ctx, &newCh)
@@ -1594,7 +1556,7 @@ var _ = Describe("Writer", func() {
 				ch := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
+					RawKey: channel.FreeKey,
 					Virtual:     true,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1689,7 +1651,6 @@ var _ = Describe("Writer", func() {
 				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.Float64T,
-					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Declare(ctx, &builtin)
@@ -2169,7 +2130,7 @@ var _ = Describe("Writer", func() {
 			ch := channel.Channel{
 				Name:        UniqueChannelName(),
 				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				RawKey: channel.FreeKey,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
@@ -2183,8 +2144,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				untyped := channel.Channel{
 					Name:        UniqueChannelName(),
-					Leaseholder: node.KeyFree,
-					LocalKey:    9002,
+					RawKey: distchannel.NewKey(node.KeyFree, 9002),
 					Virtual:     true,
 				}
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
@@ -2207,8 +2167,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				untyped := channel.Channel{
 					Name:        UniqueChannelName(),
-					Leaseholder: node.KeyFree,
-					LocalKey:    9003,
+					RawKey: distchannel.NewKey(node.KeyFree, 9003),
 					Virtual:     true,
 				}
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().

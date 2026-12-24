@@ -24,32 +24,28 @@ var _ = Describe("Index facts", func() {
 	var (
 		db    *gorp.DB
 		index = channel.Channel{
-			Leaseholder: 1,
-			LocalKey:    1,
+			RawKey: distchannel.NewKey(1, 1),
 			LocalIndex:  1,
 			Name:        "daq_time",
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
 		}
 		data = channel.Channel{
-			Leaseholder: 1,
-			LocalKey:    2,
+			RawKey: distchannel.NewKey(1, 2),
 			LocalIndex:  1,
 			Name:        "ai_0",
 			DataType:    telem.Float64T,
 		}
 		// A v0.62 Core stored the index of some virtual index channels as 0.
 		virtual = channel.Channel{
-			Leaseholder: 1,
-			LocalKey:    3,
+			RawKey: distchannel.NewKey(1, 3),
 			Name:        "calc_time",
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
 			Virtual:     true,
 		}
 		plain = channel.Channel{
-			Leaseholder: 1,
-			LocalKey:    4,
+			RawKey: distchannel.NewKey(1, 4),
 			Name:        "ai_1",
 			DataType:    telem.Float64T,
 		}

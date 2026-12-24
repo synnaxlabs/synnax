@@ -263,8 +263,7 @@ var _ = Describe("Storage", func() {
 			func(ctx SpecContext, recorded, stored channel.Key) {
 				createStored(ctx, node.DB, channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
-					Leaseholder: recorded.Lease(),
-					LocalKey:    recorded.LocalKey(),
+					RawKey: distchannel.NewKey(recorded.Lease(), recorded.LocalKey()),
 					DataType:    telem.Float64T,
 				})
 				writeIndex(ctx, node.Storage.TS, stored)

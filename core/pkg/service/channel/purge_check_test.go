@@ -71,7 +71,6 @@ var _ = Describe("Purge check", func() {
 		ch := channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.Int64T,
-			Leaseholder: 1,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)

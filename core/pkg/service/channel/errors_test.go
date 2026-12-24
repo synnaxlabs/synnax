@@ -31,7 +31,6 @@ var _ = Describe("NameErrors", func() {
 		ch = channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.Float64T,
-			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
@@ -39,7 +38,6 @@ var _ = Describe("NameErrors", func() {
 		other = channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.Float32T,
-			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &other)

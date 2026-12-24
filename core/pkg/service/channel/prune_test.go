@@ -24,6 +24,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Untyped channel deletion", func() {
@@ -36,8 +37,7 @@ var _ = Describe("Untyped channel deletion", func() {
 			free := func(name string, local channel.LocalKey) channel.Channel {
 				return channel.Channel{
 					Name:        name,
-					Leaseholder: node.KeyFree,
-					LocalKey:    local,
+					RawKey: distchannel.NewKey(node.KeyFree, local),
 					Virtual:     true,
 				}
 			}

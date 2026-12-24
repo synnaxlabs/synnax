@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -156,7 +155,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 				Name:        UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				RawKey: channel.FreeKey,
 			}
 			stored := channel.Channel{
 				Name:     UniqueChannelName(),

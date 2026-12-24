@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
 var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, func() {
@@ -246,8 +247,7 @@ var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 		})).To(Succeed())
 		stored := channel.Channel{
 			Name:        "pt_dup",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
+			RawKey: distchannel.NewKey(node.KeyFree, 7),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
