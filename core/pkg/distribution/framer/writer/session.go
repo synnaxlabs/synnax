@@ -627,8 +627,7 @@ func (s *session) endRelay() {
 
 // repeats returns the clocks that written, the frame that the Cesium writers returned
 // for a write, holds stamps of, when the session has a time_of source: the writer of
-// the
-// source streams those stamps in a frame of its own.
+// the source streams those stamps in a frame of its own.
 func (s *session) repeats(written cesium.Frame) channel.Keys {
 	if s.timeOf == 0 {
 		return nil

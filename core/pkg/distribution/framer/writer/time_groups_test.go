@@ -514,11 +514,34 @@ var _ = Describe("Time groups", func() {
 					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
-					"time_of: channel <%d>: has no sample at the start. A writer "+
-						"with time_of starts at a sample of that channel",
+					"time_of: channel <%d>: has no stored sample at the start. A "+
+						"writer with time_of starts at a stored sample of that channel",
 					src,
 				))),
 			))
+		})
+
+		It("Should fail an open before an open writer of the source stores its first "+
+			"sample, and open at that sample after it", func(ctx SpecContext) {
+			sw := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{src},
+				Start: sec(10),
+			}))
+			Expect(openTimeOf(ctx, 10)).Error().To(MatchError(ContainSubstring(text(
+				"channel <%d>: has no stored sample at the start",
+				src,
+			))))
+			Expect(sw.Write(timed(sw, channel.Keys{src}, 10, 11))).To(BeTrue())
+			commit(sw)
+			w := MustSucceed(openTimeOf(ctx, 10))
+			Expect(w.Write(samples(w, []telem.TimeStamp{10, 11}, 1, 2))).To(BeTrue())
+			commit(w)
+			Expect(w.Close()).To(Succeed())
+			Expect(sw.Close()).To(Succeed())
+			stored := read(ctx)
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+			Expect(stored[0].TimeRange).To(Equal(sec(10).Range(sec(11) + 1)))
 		})
 
 		DescribeTable(

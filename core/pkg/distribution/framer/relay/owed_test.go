@@ -397,8 +397,8 @@ var _ = Describe("Owed clocks", func() {
 			}
 		}
 		// send writes n samples of data and the stamps at the seconds as one frame,
-		// each
-		// from its own index in one domain, and leaves out the one with no samples.
+		// each from its own index in one domain, and leaves out the one with no
+		// samples.
 		send := func(from uint32, n int, stampsFrom uint32, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			fr := frame.Frame{}

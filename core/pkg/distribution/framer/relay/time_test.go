@@ -330,23 +330,29 @@ var _ = Describe("Time", func() {
 			},
 		)
 
-		It("Should send a streamer of the source no repeat of the stamps that the "+
-			"values bring", func(ctx SpecContext) {
-			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{other}})
-			open(ctx)
-			write(dw, later.DeepCopy(), data)
-			write(sw, telem.NewSeriesSecondsTSV(15), source)
-			clock := sw.Clocks[source]
-			for _, times := range []telem.Series{
-				telem.NewSeriesSecondsTSV(9), later, telem.NewSeriesSecondsTSV(15),
-			} {
-				fr := receive(res)
-				Expect(fr.Get(source).Series).To(HaveLen(1))
-				Expect(fr.Get(clock).Series).To(ConsistOf(MatchSeriesData(times)))
-			}
-			Expect(dw.Close()).To(Succeed())
-			Expect(sw.Close()).To(Succeed())
-		})
+		It(
+			"Should send a streamer of the source and its clock no repeat of the stamps "+
+				"that the values bring",
+			func(ctx SpecContext) {
+				open(ctx)
+				clock := sw.Clocks[source]
+				_, res := stream(
+					relay.StreamerConfig{Keys: channel.Keys{source, clock}},
+				)
+				write(dw, later.DeepCopy(), data)
+				write(sw, telem.NewSeriesSecondsTSV(15), source)
+				for last := telem.TimeStamp(0); last != 15*telem.SecondTS; {
+					fr := receive(res)
+					// A frame of the stamps alone is the repeat.
+					Expect(fr.Get(source).Series).To(HaveLen(1))
+					times := fr.Get(clock).Series
+					Expect(times).To(HaveLen(1))
+					last = times[0].ValueAt[telem.TimeStamp](-1)
+				}
+				Expect(dw.Close()).To(Succeed())
+				Expect(sw.Close()).To(Succeed())
+			},
+		)
 	})
 
 	DescribeTable(

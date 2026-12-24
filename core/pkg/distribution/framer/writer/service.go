@@ -111,10 +111,9 @@ type Config struct {
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
 	// TimeOf is the stored data channel whose samples time the channels of Keys. A
-	// write
-	// holds the time of each sample, and fails when TimeOf stores no sample at one of
-	// them. A write can leave out samples of TimeOf. Needs Start, the time of a stored
-	// sample of TimeOf.
+	// write holds the time of each sample, and fails when TimeOf stores no sample at
+	// one of them. A write can leave out samples of TimeOf. Needs Start, the time of a
+	// stored sample of TimeOf.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key

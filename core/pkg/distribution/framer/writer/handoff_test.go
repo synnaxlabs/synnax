@@ -665,7 +665,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(ctx, fs.entered).Should(BeClosed())
 			highCfg := cfg("high", 11*telem.SecondTS, key, source[0])
 			Expect(db.svc.Open(ctx, highCfg)).Error().
-				To(MatchError(ContainSubstring("has no sample at the start")))
+				To(MatchError(ContainSubstring("has no stored sample at the start")))
 			fs.free()
 			Expect(receive(ctx, lowWrites)).To(Succeed())
 			high := MustSucceed(db.svc.Open(ctx, highCfg))
