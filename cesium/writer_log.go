@@ -428,10 +428,12 @@ func (db *DB) readLogChannels(
 		if key == cfg.Clock && !timed {
 			ch.IsIndex = true
 		} else {
-			own, err := db.engine.partFault(db.engine.storesOwnStamps(key))
-			// An index channel with no segment yet is a clock only by the set that
-			// SetRecordedClocks gave.
-			own = own || db.anyRecorded(key)
+			known, own, err := db.engine.stamps(key)
+			own, err = db.engine.partFault(own, err)
+			// With no segment yet, a channel is a clock only by the set that
+			// SetRecordedClocks gave. A picked clock is never a recorded channel, so
+			// only a group on another clock can write one as data on itself.
+			own = own || ((!known || !picked) && db.anyRecorded(key))
 			times := false
 			if own && err == nil && (picked || timed) {
 				var others set.Set[ChannelKey]
