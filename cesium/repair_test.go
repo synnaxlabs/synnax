@@ -3890,8 +3890,7 @@ var _ = Describe("Repair", func() {
 			func(ctx SpecContext) {
 				// Both channels have a sample at 10 seconds. The log does not keep what
 				// a delete took, so the delete of 9 to 11 seconds can have taken the
-				// stamp of
-				// the sample in the new segment of data.
+				// stamp of the sample in the new segment of data.
 				capped = append(capped, cesium.WithFileSizeCap(24))
 				session(ctx, func(db *cesium.DB) {
 					commitEach(ctx, db, keys, stretch(10, 1))
