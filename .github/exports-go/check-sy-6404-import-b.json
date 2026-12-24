@@ -1,8 +1,0 @@
-[
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/service/channel",
-    "name": "RetiredClocks",
-    "caller": "check/sy-6404-import-b"
-  }
-]
