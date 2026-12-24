@@ -160,6 +160,7 @@ func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(rc.Copied)
 	w.Bool(rc.Users != nil)
 	if rc.Users != nil {
 		w.Uint32(uint32(len(rc.Users)))
@@ -199,6 +200,9 @@ func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
 			}
 			rc.Extra = &hv
 		}
+	}
+	if rc.Copied, err = r.Bool(); err != nil {
+		return err
 	}
 	{
 		present, err := r.Bool()

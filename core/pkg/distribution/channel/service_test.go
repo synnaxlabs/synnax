@@ -126,6 +126,8 @@ var _ = Describe("Service key cap", func() {
 			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
 			close(blocking.release)
 			Eventually(first).Should(Receive(BeNil()))
-			Eventually(second).Should(Receive(MatchError(channel.ErrKeysUsedUp)))
+			Eventually(second).Should(Receive(MatchError(
+				ContainSubstring("all channel and clock keys are used"),
+			)))
 		})
 })

@@ -230,19 +230,21 @@ var _ = Describe("ClockLease", func() {
 			Expect(l.Take(ctx, 256)).To(Equal(span(0x7FF7FE01, 256)))
 			Expect(handled).To(BeEmpty())
 			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{0x7FF7FF01}))
-			Expect(handled).To(Receive(MatchError(channel.ErrKeysHalfUsed)))
+			Expect(handled).To(Receive(MatchError(
+				"half of the channel and clock keys are used",
+			)))
 			MustSucceed(l.Take(ctx, 256))
 			Expect(handled).To(BeEmpty())
 		})
 
-		It("Should fail with ErrKeysUsedUp past the last key", func(
-			ctx SpecContext,
-		) {
+		It("Should fail past the last key", func(ctx SpecContext) {
 			svc := openService(ctx, 1)
 			Expect(svc.Reserve(ctx, channel.Keys{0xFFEFFEFF})).To(Succeed())
 			l := openLease(svc)
 			Expect(l.Take(ctx, 256)).To(Equal(span(0xFFEFFF00, 256)))
-			Expect(l.Take(ctx, 1)).Error().To(MatchError(channel.ErrKeysUsedUp))
+			Expect(l.Take(ctx, 1)).Error().To(MatchError(
+				ContainSubstring("all channel and clock keys are used"),
+			))
 		})
 
 		It("Should share its counter with the channels of Allocate, so no channel has "+
