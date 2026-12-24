@@ -26,13 +26,15 @@ The CA certificate is `ca.crt` in the certificate folder of the Core:
 
 - **Linux and macOS** -> `/usr/local/synnax/certs/ca.crt`
 - **Linux service** -> `/var/lib/synnax/certs/ca.crt`
+- **Windows** -> `%LOCALAPPDATA%\Synnax\certs\ca.crt` of the user that starts the Core
 - **Windows service** -> `C:\ProgramData\Synnax\certs\ca.crt`
 - **Docker** -> `/usr/local/synnax/certs/ca.crt` in the container. Copy it out with
   `docker cp synnax:/usr/local/synnax/certs/ca.crt ./synnax-ca.crt`.
 
 If the Core started with `--certs-dir`, the file is in that folder. Copy only `ca.crt`.
 Never copy `ca.key` to another computer. On Linux and macOS, only the user that runs the
-Core can read the folder, so copy the file as that user or with `sudo`.
+Core can read the folder, so copy the file as that user or with `sudo`. For a Windows
+service, copy it as an administrator.
 
 <Divider.Divider x />
 

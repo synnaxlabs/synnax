@@ -12,16 +12,19 @@
 package cert
 
 import (
+	"cmp"
+
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
 
-// BuildLoaderConfig builds a cert.LoaderConfig using the viper configuration.
+// BuildLoaderConfig builds a cert.LoaderConfig using the viper configuration. An empty
+// certificates folder means the default one.
 func BuildLoaderConfig(ins alamos.Instrumentation) cert.LoaderConfig {
 	return cert.LoaderConfig{
 		Instrumentation: ins,
-		CertsDir:        viper.GetString(FlagCertsDir),
+		CertsDir:        cmp.Or(viper.GetString(FlagCertsDir), defaultDir()),
 		CAKeyPath:       viper.GetString(FlagCAKey),
 		CACertPath:      viper.GetString(FlagCACert),
 		NodeKeyPath:     viper.GetString(FlagNodeKey),

@@ -2034,6 +2034,22 @@ var _ = Describe("Statement", func() {
 			})
 
 			It(
+				"should reject indexed compound assignment on a bool series",
+				func(bCtx SpecContext) {
+					block := MustSucceed(parser.ParseBlock(`{
+					flags series bool := [true]
+					flags[0] += true
+				}`))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
+					statement.AnalyzeBlock(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+						"compound assignment requires numeric element type, got bool",
+					))
+				},
+			)
+
+			It(
 				"should reject indexed compound assignment on non-series type",
 				func(bCtx SpecContext) {
 					block := MustSucceed(parser.ParseBlock(`{
@@ -3052,6 +3068,23 @@ var _ = Describe("Statement", func() {
 					n i32 := 5
 					for i := range(n, i64(100)) { x := i }
 				}`, "type mismatch: cannot use i32 and i64 in range()"),
+			)
+
+			DescribeTable("invalid loops",
+				func(bCtx SpecContext, code, expected string) {
+					block := MustSucceed(parser.ParseBlock(code))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
+					statement.AnalyzeBlock(ctx)
+					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+					Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(expected))
+				},
+				Entry("an argument with an undefined name", `{
+					for i := range(missing) { x := i }
+				}`, "undefined symbol: missing"),
+				Entry("a loop variable with the name of a variable", `{
+					i := 1
+					for i := range(3) { x := i }
+				}`, "name i conflicts with existing variable"),
 			)
 		})
 

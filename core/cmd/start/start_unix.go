@@ -23,3 +23,5 @@ func DisablePermissionBits() {
 	mask |= int(fs.OtherRWX)
 	unix.Umask(mask)
 }
+
+func restrictServiceDirs(CoreConfig) {}
