@@ -36,8 +36,8 @@ export const resize = async (
 export interface Cells {
   /** setText makes the cell a text cell that reads `text`. */
   setText: (row: number, column: number, text: string) => Promise<void>;
-  /** setValue makes the cell a value cell that shows the live value of `channel`. */
-  setValue: (row: number, column: number, channel: string) => Promise<void>;
+  /** setReadout makes the cell a readout cell that shows the live value of `channel`. */
+  setReadout: (row: number, column: number, channel: string) => Promise<void>;
 }
 
 /** cells returns the editors of a table `columns` cells wide. */
@@ -63,13 +63,13 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
       await input.press("Enter");
       await session.settle(300);
     },
-    setValue: async (row, column, channel) => {
+    setReadout: async (row, column, channel) => {
       await session.click(cell(row, column), { zoom: false });
       await showToolbar();
       await session.click(change, { zoom: false });
       const option = page
         .locator(".pluto-table-cell-change-variant__dialog [role='option']")
-        .filter({ hasText: "Value" })
+        .filter({ hasText: "Readout" })
         .first();
       await session.waitFor(option);
       await session.click(option, { text: true, zoom: false });
