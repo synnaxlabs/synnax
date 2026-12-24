@@ -616,7 +616,7 @@ class _Receiver(AsyncThread):
     def _apply(self, frame: framer.Frame) -> None:
         with self.lock:
             for i, key in enumerate(frame.channels):
-                if isinstance(key, int):
+                if isinstance(key, int) and len(frame.series[i]) > 0:
                     v = frame.series[i][-1]
                     if isinstance(v, (np.number, int, float)):
                         self.state[key] = v
