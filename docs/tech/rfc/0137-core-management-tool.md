@@ -112,13 +112,13 @@ stops the Core. Nothing on the frame path touches it.
   last cause, so a Core that restarts again and again does not flicker.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
   list of open writers that save data. The API layer adds each writer to the list,
-  because it knows which writers belong to a client. The Driver opens a task's writers
-  with the task key as the control subject (`driver/common/read_task.h:275`), so no task
-  counts twice. Each entry holds a name and when it started. For a writer, that is when
-  it opened. For a task, it is when the Core first saw the task running, because the
-  Driver sets the time of a status again on each later one, such as a warning. A task
-  also holds whether it starts again by itself, from its stored **Auto start**. It says
-  no when the config has no such setting: a wrong "starts again" would leave a recording
+  because it knows which writers belong to a client. A task names itself as the source
+  of its writers' control subject (`driver/common/read_task.h:275`), so no task counts
+  twice. Each entry holds a name and when it started. For a writer, that is when it
+  opened. For a task, it is when the Core first saw the task running, because the Driver
+  sets the time of a status again on each later one, such as a warning. A task also
+  holds whether it starts again by itself, from its stored **Auto start**. It says no
+  when the config has no such setting: a wrong "starts again" would leave a recording
   off with nobody told. The scans of a Driver have no such setting, and they are
   internal, so they are not in the list.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
@@ -147,7 +147,8 @@ so a new install has the tool to say why its first start failed. The installer,
 
 The Core waits until it serves because the old binary drives the first update. When the
 new Core fails, the old updater puts the old Core back, and leaves no tool that the old
-Core cannot answer.
+Core cannot answer. The restart after an error (§4.3) is the exception: a Core turns it
+on before it starts, so that Windows also starts a new Core again that has never served.
 
 An undo on Windows to a Core from before the tool removes the tool and the state folder
 as its last step, and the window says so first. The start right and the restart setting
@@ -322,7 +323,10 @@ The tool reads the feed behind the Console's notice
 updates".
 
 - **Now**: `synnax update <version>`, with its checks, backup, and undo of RFC 0102. The
-  updater writes its step to `update.json`, and the window shows it.
+  updater writes its step to `update.json`, and the window shows it. The new Core
+  commits the update before it opens its port. When another program holds the port, the
+  update stays, because the old Core needs the same port. The updater names the program,
+  and the service starts the Core again until the port is free.
 - **From a file**: "Update from a file…" needs no internet. `synnax update --file`
   executes the binary it gets with no signature check. The tool adds `--signed`: the
   updater then checks its own copy for the code signature of Synnax (Authenticode, or
@@ -463,13 +467,14 @@ PR description names.
 
 ### 8.0 Compatibility
 
-An existing Windows install gets the start right and the restart setting from phase 1,
-and the tool from phase 2, each once the new version serves. Its port, data, encryption,
-and start type do not change. No stored record changes shape. `config.yaml` gains
-optional keys, which an older Core ignores after an undo: it then redirects plain
-connections from the same computer to TLS, as today. Phase 5 pins that with a spec.
-Phase 2 tests three paths against the last stable release: an update, an update that
-fails, and an undo. Linux gains only the Console page.
+An existing Windows install gets the restart setting from phase 1 when the new version
+starts. Once that version serves, the install also gets the start right from phase 1 and
+the tool from phase 2. Its port, data, encryption, and start type do not change. No
+stored record changes shape. `config.yaml` gains optional keys, which an older Core
+ignores after an undo: it then redirects plain connections from the same computer to
+TLS, as today. Phase 5 pins that with a spec. Phase 2 tests three paths against the last
+stable release: an update, an update that fails, and an undo. Linux gains only the
+Console page.
 
 ## 9 What this RFC does not cover
 

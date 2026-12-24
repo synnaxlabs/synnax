@@ -549,9 +549,10 @@ struct WriterConfig {
     /// is empty, then all writes are executed with AUTHORITY_ABSOLUTE authority.
     std::vector<x::control::Authority> authorities;
 
-    /// @brief sets identifying information for the writer. The subject's key and
-    /// name will be used to identify the writer in control transfer scenarios.
-    x::control::Subject subject;
+    /// @brief says what opens the writer: a name, and the resource that it writes for
+    /// as source. Control states and transfers show both. The Core makes the key of the
+    /// subject.
+    x::control::WriterSubject subject;
 
     /// @brief sets whether the writer is configured to persist data, stream it, or
     /// both. Options are:
@@ -585,7 +586,8 @@ struct WriterConfig {
     /// @brief the channel whose stored stamps the channels of the writer take. Zero
     /// names no channel. The channels of the writer are then time group 0, and each
     /// frame holds its time: the stamps of stored samples of time_of. The Core refuses
-    /// a write with a time at which time_of has no stored sample.
+    /// a write with a time at which time_of has no stored sample, and fails a write
+    /// with synnax::errors::DISK_FULL while its disk is full.
     channel::Key time_of = 0;
 
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
@@ -625,6 +627,9 @@ struct CommitResult {
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
     bool authorized = false;
+    /// @brief true if the Core streamed a write since the last commit and did not save
+    /// it, because its disk was full. Each such write is reported once.
+    bool unsaved = false;
 
     /// @brief parses a commit result from a writer response. A response from a Core
     /// that does not send the unauthorized field reads as authorized.
@@ -709,6 +714,13 @@ public:
     /// it can regain control.
     [[nodiscard]] std::pair<CommitResult, x::errors::Error> commit_result();
 
+    /// @brief the key that the Core made for the control subject of the writer. The
+    /// writer holds a channel when the subject in the control state of the channel has
+    /// this key. Empty for a writer that did not open.
+    [[nodiscard]] const std::string &subject_key() const {
+        return this->opened_subject_key;
+    }
+
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
     /// Later calls to write, commit, and set_authority return the close error, or
@@ -746,6 +758,8 @@ private:
 
     /// @brief the configuration used to open the writer.
     WriterConfig cfg;
+    /// @brief the key of the control subject, from the reply to the open.
+    std::string opened_subject_key;
 
     /// @brief the custom synnax frame codec for encoding/decoding frames.
     Codec codec;

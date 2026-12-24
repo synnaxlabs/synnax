@@ -15,7 +15,6 @@ import "schemas/synnax/project"
 import "schemas/synnax/symbol"
 import "schemas/x/border"
 import "schemas/x/color"
-import "schemas/x/control"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
@@ -322,25 +321,11 @@ LabeledConfig struct {
 }
 
 ControlStateConfig struct {
-    authority        control.Authority? {
-        @doc value """
-            is the control authority requested when the symbol acquires its command
-            channel. Defaults to absolute authority when unset.
-        """
-    }
-    hidden           bool = false {
-        @doc value "hides the control state widget."
-    }
-    chip_hidden      bool = false {
-        @doc value "hides the authority chip."
-    }
-    indicator_hidden bool = false {
-        @doc value "hides the state indicator."
+    hidden bool = false {
+        @doc value "hides the control state of the symbol."
     }
 
-    @doc value  """
-        is the control authority and state display configuration for actuated symbols.
-    """
+    @doc value  "is the display configuration of the control state of a symbol."
     @go marshal
 }
 

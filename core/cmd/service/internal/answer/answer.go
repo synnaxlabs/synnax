@@ -10,9 +10,10 @@
 //go:build windows || darwin
 
 // Package answer carries the result of a command from a process with the rights of an
-// administrator to the program that asked for it. An answer is one line of text: "ok",
-// or why the command failed. The answer of a command that returns data is "ok", a
-// space, and the number of bytes, and the data follows the line.
+// administrator to the program that asked for it, and the content of a file in both
+// directions. An answer is one line of text: "ok", or why the command failed. The
+// answer of a command that returns data is "ok", a space, and the number of bytes, and
+// the data follows the line.
 package answer
 
 import (
@@ -20,13 +21,15 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/synnaxlabs/x/errors"
 )
 
 const (
-	ok      = "ok"
-	maxSize = 4096
+	ok           = "ok"
+	maxSize      = 4096
+	writeTimeout = 30 * time.Second
 )
 
 // Write writes the answer for result, the error of the command, to w. After a success,

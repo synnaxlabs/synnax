@@ -67,7 +67,7 @@ func supportFile() ([]byte, error) {
 		ReadLog: func(limit int) ([]byte, error) {
 			return readLog(info.LogFile, limit)
 		},
-		StateDir: stateDir(),
+		StateDir: StateDir(),
 		Data:     info.DataDir,
 		Describe: func() (string, error) { return describe(info), statusErr },
 	}

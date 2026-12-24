@@ -594,7 +594,7 @@ func storeTurns(
 					Start:          secs(t.seconds[0]),
 					Sync:           new(true),
 					Authorities:    []control.Authority{10},
-					ControlSubject: control.Subject{Name: name, Key: name},
+					ControlSubject: control.Subject{Name: name},
 				},
 			))
 		}

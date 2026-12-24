@@ -290,7 +290,8 @@ The icon shows the state of the Core:
 | Icon       | State                                      |
 | ---------- | ------------------------------------------ |
 | No badge   | The Core works                             |
-| Three dots | The Core starts or stops                   |
+| Three dots | The Core starts, stops, or updates         |
+| Arrow      | The Core works, and a new version is out   |
 | Square     | Someone stopped the Core                   |
 | `!`        | The Core stopped by itself or cannot start |
 | `?`        | The tool cannot see what the Core does     |
@@ -311,14 +312,53 @@ The icon shows the state of the Core:
 - **Save a support file** -> open Synnax Core and click **Save support file**. See
   [Get help with a problem](#get-help-with-a-problem).
 
-An update of the Core also updates the tool, and `synnax service uninstall` removes it.
-On Windows, an undo to version 0.62 or earlier removes it too, because those versions
-have no tool.
+`synnax service uninstall` removes the tool.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
 have. The Windows installer installs it with no internet, but `synnax update` does not.
 Without it, the icon still shows the state, but a click opens a message. To fix this,
 run the installer again. It keeps the data and the settings of the Core.
+
+<Divider.Divider x />
+
+## Update the Core with no terminal
+
+The Synnax Core tool looks for a new version of the Core once a day. When there is one,
+its icon shows an arrow. To look now, open the menu beside the version and select
+**Check for updates**. A computer with no internet access does not show an error, and
+can [update from a file](#update-from-a-file). Each change here needs an administrator.
+
+1. Open Synnax Core and click **Update to** with the new version.
+2. When a task or a client records, choose when to update:
+
+   - **Update now** -> the recordings stop. The tool lists them, and names the tasks
+     that do not start again by themselves.
+   - **After recording** -> the tool downloads and checks the new version now, and the
+     Core installs it once nothing records for 30 seconds. A task with **Auto start**
+     can record with no end. The tool names what the update waits for, and you can
+     install it now or cancel it.
+
+The tool shows each step. The Core backs up its metadata first, and when the update
+fails, the old Core comes back by itself and the tool says why. The update also updates
+the tool.
+
+### Update from a file
+
+On a computer with internet access, download the Core for the operating system. Copy the
+file to the computer of the Core. In Synnax Core, open the menu beside the version and
+select **Update from a file…**. The tool accepts only a file that has the code signature
+of Synnax.
+
+### Go back
+
+After an update, select **Go back to** with the earlier version. The Core stops, puts
+back the metadata from before the update, and starts the earlier version. The changes to
+channels, users, and settings since the update are lost. When the earlier version cannot
+read the telemetry from after the update, the tool says so before you confirm. On
+Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
+
+To do these steps in a terminal, see the
+[CLI reference](/reference/enterprise/cli-reference#update).
 
 <Divider.Divider x />
 
@@ -399,9 +439,11 @@ Synnax sends it nowhere.
   The response has the Core version, its clock time, and its license state. It does not
   check storage.
 
-- **Disk space** -> the Core does not check free space. When the data disk is full, the
-  Core can stop, and the service restarts it again and again. Alert well before the disk
-  fills.
+- **Disk space** -> the Core warns about a week before the data disk fills. With 1 GB
+  left, or 5 % of a disk under 20 GB, it stops saving telemetry, and live values and
+  control go on. Saving starts again on its own once the disk has room. To change the
+  limit, set `--disk-reserve`. Other software can still fill the disk and stop the Core,
+  so set an alert of your own too.
 - **Logs** -> the Core writes logs to its output. On Linux, journald keeps them. It also
   writes them to the file set by `--log-file-path`, which is
   `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service,

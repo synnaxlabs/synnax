@@ -10,6 +10,7 @@
 package session_test
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"os"
@@ -76,10 +77,25 @@ var _ = Describe("Run", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Minute,
+			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },
+			GoBack: func(
+				_ context.Context,
+				data string,
+			) (*installation.GoBack, error) {
+				return &installation.GoBack{Version: "of " + data}, nil
+			},
+			Resume: func(context.Context) error { return nil },
 		}
-		if len(cfgs) == 1 {
-			cfg = cfgs[0]
+		for _, other := range cfgs {
+			cfg.StateDir = cmp.Or(other.StateDir, cfg.StateDir)
+			cfg.StopTimeout = cmp.Or(other.StopTimeout, cfg.StopTimeout)
+			if other.Starting != nil {
+				cfg.Starting = other.Starting
+			}
+			if other.Ready != nil {
+				cfg.Ready = other.Ready
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -101,6 +117,8 @@ var _ = Describe("Run", func() {
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		Expect(read().Version).To(Equal(version.Get()))
 		Expect(read().Data).To(BeEmpty())
+		// A Core that keeps its data in memory has no update to undo.
+		Expect(read().GoBack).To(BeNil())
 		stop()
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
@@ -261,9 +279,7 @@ var _ = Describe("Run", func() {
 		defer stop()
 		ready := make(chan struct{})
 		errs := run(runCtx, session.Config{
-			Path:        config,
-			StateDir:    filepath.Join(state, "below"),
-			StopTimeout: time.Minute,
+			StateDir: filepath.Join(state, "below"),
 			Ready: func(context.Context) error {
 				close(ready)
 				return errors.New("no rights")
@@ -282,8 +298,6 @@ var _ = Describe("Run", func() {
 		runCtx, stop := context.WithCancel(ctx)
 		defer stop()
 		errs := run(runCtx, session.Config{
-			Path:        config,
-			StateDir:    state,
 			StopTimeout: time.Nanosecond,
 			Ready:       func(context.Context) error { stop(); return nil },
 		})
@@ -327,17 +341,57 @@ var _ = Describe("Run", func() {
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.DataRefusedCause{}))
 			Expect(read().Data).To(Equal(data))
+			Expect(read().GoBack.Version).To(Equal("of " + data))
 		}, SpecTimeout(time.Minute))
 	})
 
-	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+	It("Should report how to undo the last update once the Core serves", func(
+		ctx SpecContext,
+	) {
+		data := filepath.Join(GinkgoT().TempDir(), "data")
+		write(onDisk + "data: '" + data + "'\n")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(func() (*installation.GoBack, error) {
+			state, err := installation.ReadState(state)
+			if err != nil || state == nil {
+				return nil, err
+			}
+			return state.GoBack, nil
+		}).WithContext(ctx).Should(HaveField("Version", "of "+data))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	// holdPort binds a free port until the end of the spec, and returns it.
+	holdPort := func() string {
+		GinkgoHelper()
 		held := DeferClose(MustSucceed(net.ListenTCP("tcp", nil)))
 		_, port := MustSucceed2(net.SplitHostPort(held.Addr().String()))
+		return port
+	}
+
+	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+		port := holdPort()
 		write(strings.Replace(valid, ":0", ":"+port, 1))
 		Eventually(run(ctx)).WithContext(ctx).
 			Should(Receive(MatchError(ContainSubstring("port " + port + " is in use"))))
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should prepare the service also for a Core that never serves", func(
+		ctx SpecContext,
+	) {
+		write(strings.Replace(valid, ":0", ":"+holdPort(), 1))
+		starts := make(chan struct{}, 1)
+		Eventually(run(ctx, session.Config{Starting: func() error {
+			starts <- struct{}{}
+			return errors.New("no rights")
+		}})).WithContext(ctx).
+			Should(Receive(MatchError(ContainSubstring("is in use"))))
+		Expect(starts).To(Receive())
 	}, SpecTimeout(time.Minute))
 })

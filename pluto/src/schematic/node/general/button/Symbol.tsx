@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { primitive } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -45,10 +45,20 @@ export const Symbol = ({
     sink,
     mode,
   });
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
+  // A release goes out only after a press that did, also when control changes between.
+  const pressed = useRef(false);
+  const handleMouseDown = () => {
+    pressed.current = guard(onMouseDown)();
+  };
+  const handleMouseUp = () => {
+    if (pressed.current) onMouseUp();
+    pressed.current = false;
+  };
   const deleted = Channel.useDeleted(commandChannel);
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
-    lost: deleted,
+    lost: taken || deleted,
   });
   return (
     <Grid.Grid
@@ -60,15 +70,20 @@ export const Symbol = ({
       places={places}
       onPlacesChange={onConfigChange}
     >
-      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Control.State
+        nodeKey={nodeKey}
+        config={control}
+        channels={[commandChannel]}
+        deleted={deleted}
+      />
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
         text={label.text || name}
         mode={mode}
-        onClick={onClick}
-        onMouseDown={onMouseDown}
-        onMouseUp={onMouseUp}
+        onClick={guard(onClick)}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...rest}

@@ -103,7 +103,7 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 				Start:          useStamp(4.1),
 				Keys:           b,
 				TimeOf:         from[0],
-				ControlSubject: control.Subject{Name: "rig", Key: "rig"},
+				ControlSubject: control.Subject{Name: "rig"},
 			}))
 			Expect(MustSucceed(w.Write(framed(
 				w, []telem.Series{at(stamps...), scaled(100)}, b,

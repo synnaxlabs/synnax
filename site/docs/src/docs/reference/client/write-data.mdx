@@ -359,6 +359,12 @@ refused a write since the last commit. When the commit itself lacked control, `e
 zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
+The result also has `unsaved`. It is true when the Core streamed samples since the last
+commit and did not save them, because its disk was full. The writer stays open, and
+saves again once the disk has room. A write that only saves samples, such as
+`client.write`, raises `DiskFullError` instead, so you can write the samples again
+later.
+
 <Client.Tabs
   unavailable={{
     console: "A writer is part of the Python and TypeScript clients.",
@@ -649,7 +655,8 @@ await writer.write({
 </Field.Item>
 
 <Field.Item name="name" id="python-name" type="str">
-  The name of the writer in the control state of its channels. The Console shows it.
+  The name of the writer in the control state of its channels. The Console shows it. The
+  Core also makes a key for the writer, which is its `subject_key`.
 </Field.Item>
 
 <Field.Item
@@ -764,8 +771,10 @@ await writer.write({
 </Field.Item>
 
 <Field.Item name="controlSubject" id="typescript-control-subject" type="object">
-  The `name` and `key` of the writer in the control state of its channels. The Console
-  shows the name.
+  What the control state of the channels says about the writer: a `name`, which the
+  Console shows, and the `source` that it writes for, such as a schematic, as an ID with
+  a `type` and a `key`. Both are optional. Without a name, the Core names the writer
+  after the login. The Core also makes a key for the writer, which is its `subjectKey`.
 </Field.Item>
 
 <Field.Item

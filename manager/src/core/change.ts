@@ -17,6 +17,19 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set_port"), port: zod.uint16 }),
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
+  /** Installs a release now, or once nothing records. */
+  z.object({
+    type: z.literal("update"),
+    version: z.string(),
+    whenIdle: z.boolean(),
+  }),
+  /** Installs the file that the person chose. */
+  z.object({ type: z.literal("update_file"), whenIdle: z.boolean() }),
+  /** Installs the update that waits now. */
+  z.object({ type: z.literal("resume_update") }),
+  z.object({ type: z.literal("cancel_update") }),
+  /** Undoes the last update. */
+  z.object({ type: z.literal("go_back") }),
 ]);
 /** What a person can ask of the Core: a change, its log, or a support file. */
 export type Change = z.infer<typeof changeZ>;
@@ -35,6 +48,11 @@ const FAILURES: Record<Change["type"], string> = {
   set_port: "Failed to change the port",
   log: "Failed to open the log",
   support_file: "Failed to save the support file",
+  update: "Failed to update the Core",
+  update_file: "Failed to update the Core",
+  resume_update: "Failed to update the Core",
+  cancel_update: "Failed to cancel the update",
+  go_back: "Failed to go back",
 };
 
 /** @returns one short line that says that the change failed. */

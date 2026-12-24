@@ -984,13 +984,12 @@ describe("Schematic tab content", () => {
     it("should act on the symbol under the pointer in view mode", async () => {
       const { node } = await createReadout(uniqueName("Pressure"));
       await renderMenu([], { nodes: [node, NODES[0]], edges: [], editable: false });
-      const VIEW_MODES = ["Enable editing", "Take control"];
       await open(getElement("v"));
       await findOpenLinePlot();
-      expect(readMenuLabels()).toEqual([["Open line plot"], VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Open line plot"], ["Enable editing"]]);
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
       await open(getElement("a"));
-      expect(readMenuLabels()).toEqual([VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Enable editing"]]);
     });
 
     it("should open the view-mode menu on Shift+F10 in the canvas", async () => {

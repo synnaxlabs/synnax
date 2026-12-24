@@ -10,16 +10,14 @@
 package service
 
 import (
+	"io"
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
-
-func stateDir() string { return installation.StateDir() }
 
 // readLog returns the end of the log in the file at path, up to limit bytes.
 func readLog(path string, limit int) ([]byte, error) {
@@ -36,19 +34,15 @@ func answerData(c *cobra.Command, read func() ([]byte, error)) {
 		if *id == "" {
 			return printData(c, args)
 		}
-		c.SilenceUsage = true
-		var data []byte
-		err := trustProgramData()
-		if len(args) > 0 {
-			err = errors.Mark(
-				errors.New("a command that answers a pipe takes no path"),
-				validate.ErrValidation,
-			)
-		}
-		if err == nil {
-			data, err = read()
-		}
-		return errors.Combine(err, answer.Send(*id, data, err))
+		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
+			if len(args) > 0 {
+				return nil, errors.Mark(
+					errors.New("a command that answers a pipe takes no path"),
+					validate.ErrValidation,
+				)
+			}
+			return read()
+		})
 	}
 }
 

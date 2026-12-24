@@ -154,8 +154,7 @@ type LabelConfig = v14.LabelConfig
 // LabeledConfig is the base configuration for any symbol that carries a label.
 type LabeledConfig = v14.LabeledConfig
 
-// ControlStateConfig is the control authority and state display configuration for
-// actuated symbols.
+// ControlStateConfig is the display configuration of the control state of a symbol.
 type ControlStateConfig = v14.ControlStateConfig
 
 // ReadoutConfig is the configuration of the readout that shows a symbol's state, beside

@@ -18,7 +18,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/samber/lo"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
@@ -27,6 +30,54 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
+
+const flagAnswer = "answer"
+
+// AnswerTool makes execute the work of c, and lets the management tool ask for c with
+// the rights of an administrator. The tool then gets the error of execute as the
+// answer, and execute gets the content of the file that the tool sends. For a person,
+// tool is nil.
+func AnswerTool(
+	c *cobra.Command,
+	execute func(c *cobra.Command, args []string, tool io.Reader) error,
+) {
+	id := answerFlag(c)
+	c.RunE = func(c *cobra.Command, args []string) error {
+		if *id == "" {
+			return execute(c, args, nil)
+		}
+		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
+			return nil, execute(c, args, tool)
+		})
+	}
+}
+
+// answerFlag gives c the hidden flag with the ID of the connection to the management
+// tool.
+func answerFlag(c *cobra.Command) *string {
+	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
+	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	return id
+}
+
+// answerRequest does the work of c for the management tool, which gets the data and the
+// error of do over the connection with the given ID.
+func answerRequest(
+	c *cobra.Command,
+	id string,
+	do func(tool io.Reader) ([]byte, error),
+) error {
+	c.SilenceUsage = true
+	conn, err := answer.Open(id, c.InOrStdin())
+	if err != nil {
+		return err
+	}
+	var data []byte
+	if err = trustEnvironment(); err == nil {
+		data, err = do(answer.NewFile(conn))
+	}
+	return errors.Combine(err, conn.Answer(data, err))
+}
 
 // startAndWait ends a hold, starts the service, and waits until the Core serves. It
 // writes each step of the start to w. It does nothing when the Core serves already.
@@ -61,7 +112,7 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 			"the Core service is not installed. Run `synnax service install`",
 		)
 	}
-	if err = launch.CheckStart(installation.StateDir(), core()); err != nil {
+	if err = launch.CheckStart(StateDir(), core()); err != nil {
 		return err
 	}
 	// The save makes the file a file of the administrators, so another account must not
@@ -106,11 +157,22 @@ func installTool(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	return nil
 }
 
+// Launch starts the Core service after a change of it, writes each step of the start to
+// w, and waits until the Core serves. It starts nothing while a hold is on. Its error
+// is marked with ErrPortInUse when another program holds a port of the Core.
+func Launch(ctx context.Context, w io.Writer) error {
+	return launch.Start(ctx, w, launchConfig())
+}
+
+// StateDir returns the state folder of the Core service, which the management tool
+// reads.
+func StateDir() string { return installation.StateDir() }
+
 func launchConfig() launch.Config {
 	return launch.Config{
-		Dir:   installation.StateDir(),
+		Dir:   StateDir(),
 		Gate:  core(),
-		Start: Start,
+		Start: start,
 		Look:  core().Look(),
 	}
 }
@@ -120,7 +182,7 @@ func hold() error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	if err := launch.Hold(installation.StateDir(), core()); err != nil {
+	if err := launch.Hold(StateDir(), core()); err != nil {
 		return err
 	}
 	return Stop()
@@ -128,21 +190,24 @@ func hold() error {
 
 // CheckHold returns an error while an administrator holds the Core, which must not
 // start then.
-func CheckHold() error { return launch.CheckHold(installation.StateDir(), core()) }
+func CheckHold() error { return launch.CheckHold(StateDir(), core()) }
 
 // Lookup returns the Core service on this host, or false when none is installed.
-func Lookup() (Installation, bool, error) {
+func Lookup() (installation.Installation, bool, error) {
 	binary, installed, err := installedBinary()
 	if err != nil || !installed {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
 	if err = cmdstart.ReadConfigFile(v); err != nil {
-		return Installation{}, false, errors.Wrap(
+		return installation.Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",
 		)
 	}
-	return Installation{Binary: binary, Data: v.GetString(cmdstart.FlagData)}, true, nil
+	return installation.Installation{
+		Binary: binary,
+		Data:   v.GetString(cmdstart.FlagData),
+	}, true, nil
 }

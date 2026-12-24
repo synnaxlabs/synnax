@@ -346,6 +346,8 @@ export const Node = ({
   const readout = readoutOf(resolved, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
+  const controlled = config.disabled ? [] : commandChannels;
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
   const { readings, set } = SymbolNode.use({
     aetherKey: nodeKey,
     sources: bind.sources(bind.channels(states)),
@@ -376,8 +378,18 @@ export const Node = ({
       setPromptVisible(true);
     },
   };
-  const clickOf = (interaction?: schematic.symbol.Interaction) =>
-    resolveClick(interaction, resolved.spec, bound.spec, config, reads, actions);
+  // The guard comes before a prompt, so a person never fills one that cannot send.
+  const clickOf = (interaction?: schematic.symbol.Interaction) => {
+    const click = resolveClick(
+      interaction,
+      resolved.spec,
+      bound.spec,
+      config,
+      reads,
+      actions,
+    );
+    return click == null ? undefined : guard(click);
+  };
   const interactions = bound.spec?.interactions ?? [];
   const onClick = clickOf(interactions.find(({ part }) => part == null));
   const partClicks: Record<string, () => void> = {};
@@ -396,7 +408,7 @@ export const Node = ({
       isActive(bound.spec, resolved.spec, { value, missing }),
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
-    lost: deleted || staleIndicated || unknown,
+    lost: taken || deleted || staleIndicated || unknown,
   });
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
@@ -443,8 +455,9 @@ export const Node = ({
         />
       )}
       <Control.State
+        nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
-        channels={commandChannels}
+        channels={controlled}
         deleted={deleted}
       />
       <Indicator.Corner stale={staleIndicated} unknown={unknown} />
@@ -476,7 +489,7 @@ export const Node = ({
             request={request}
             onSend={(s) => {
               setPromptVisible(false);
-              send(s);
+              guard(send)(s);
             }}
           />
         )}

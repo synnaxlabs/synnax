@@ -180,14 +180,19 @@ See [when an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 <Problem.Body>
 <Problem.Cause>
 
-The Core does not check free space. When the data disk is full, the Core can stop with
-"no space left on device".
+With 1 GB of free space left, or 5 % of a disk under 20 GB, the Core stops saving
+telemetry, and the Console shows "Not saving" in the top bar. Live values and control go
+on. If other software fills the rest of the disk, the Core can stop with "no space left
+on device".
 
 </Problem.Cause>
 <Problem.Fix>
 
-1. Free space on the disk.
-2. Start the Core.
+1. Free space on the disk: delete data in Synnax, or remove other files.
+2. If the Core stopped, start it.
+
+Saving starts again on its own. A status then gives the time that was not saved. To
+change the limit, set [`--disk-reserve`](/reference/enterprise/cli-reference#start).
 
 </Problem.Fix>
 </Problem.Body>

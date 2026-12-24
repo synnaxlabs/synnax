@@ -467,43 +467,43 @@ export default class Synnax extends framer.Client {
   readonly clientVersion: string = __VERSION__;
 
   /**
-   * @param props.host - Hostname of a node in the cluster. Defaults to
+   * @param params.host - Hostname of a node in the cluster. Defaults to
    * SYNNAX_CLIENT_HOST, then the Core of Synnax Desktop on this computer.
-   * @param props.port - Port of the node in the cluster. Defaults to
+   * @param params.port - Port of the node in the cluster. Defaults to
    * SYNNAX_CLIENT_PORT, then the port of Synnax Desktop when it gives the host, then
    * 9090.
-   * @param props.username - Username for authentication, with props.password.
-   * @param props.password - Password for authentication, with props.username.
-   * @param props.apiKey - API key for authentication, in place of a username and
+   * @param params.username - Username for authentication, with params.password.
+   * @param params.password - Password for authentication, with params.username.
+   * @param params.apiKey - API key for authentication, in place of a username and
    * password. Defaults to SYNNAX_CLIENT_API_KEY, then the key of Synnax Desktop when it
    * gives the host. Used only when no credentials, token, or OpenID Connect code are
    * given.
-   * @param props.oidc - An OpenID Connect authorization code to log in with once. Later
-   * logins resume the session it opened.
-   * @param props.token - The token of an earlier login to resume instead.
-   * @param props.sessionCookie - Whether the Core keeps the token in a cookie the page
+   * @param params.oidc - An OpenID Connect authorization code to log in with once.
+   * Later logins resume the session it opened.
+   * @param params.token - The token of an earlier login to resume instead.
+   * @param params.sessionCookie - Whether the Core keeps the token in a cookie the page
    * never sees, for a browser client the Core serves.
-   * @param props.sessionPersistent - Whether closing the client leaves its session
+   * @param params.sessionPersistent - Whether closing the client leaves its session
    * open, for a caller that saves the session token.
-   * @param props.connectivityPollFrequency - Heartbeat cadence while the connection is
+   * @param params.connectivityPollFrequency - Heartbeat cadence while the connection is
    * healthy. Defaults to 30 seconds.
-   * @param props.insecure - Whether to connect without TLS. Set it to true for a Core
-   * that runs with --insecure. Defaults to false with props.caCert, else to
+   * @param params.insecure - Whether to connect without TLS. Set it to true for a Core
+   * that runs with --insecure. Defaults to false with params.caCert, else to
    * SYNNAX_CLIENT_INSECURE (false with SYNNAX_CLIENT_CA_CERT), then the value of Synnax
    * Desktop when it gives the host, then false.
-   * @param props.secure - Deprecated, and removed in 0.64: the opposite of
-   * props.insecure. Alone, it logs a warning; it throws if props.insecure disagrees.
+   * @param params.secure - Deprecated, and removed in 0.64: the opposite of
+   * params.insecure. Alone, it logs a warning; it throws if params.insecure disagrees.
    * The deprecated variables log a warning, and apply only when the new name is unset.
    * A Synnax client must be closed when it is no longer needed. This stops the
    * connection machine and closes the change stream.
-   * @param props.caCert - The PEM text of a CA certificate that signs the Core's
+   * @param params.caCert - The PEM text of a CA certificate that signs the Core's
    * certificate. In Node and Bun, the client trusts only this CA. In Deno, it also
-   * trusts Deno's default certificates. When props.insecure and props.caCert are both
+   * trusts Deno's default certificates. When params.insecure and params.caCert are both
    * left out, defaults to the text of the file at SYNNAX_CLIENT_CA_CERT, which Deno
    * reads only with --allow-read. The key helper of Synnax Desktop runs before the
    * first login. If it is gone or fails, that login rejects with an
    * APIKeyUnavailableError, and the connection status gives the reason "auth".
-   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * @param params.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
    * to the Core and checks its certificate. The client sends each request to
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
@@ -516,11 +516,11 @@ export default class Synnax extends framer.Client {
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
-   * true or props.secure false, or if props.caCert is set in a page, such as a browser
-   * or an Electron renderer.
-   * @throws {Error} if props.caCert is set with props.insecure true or with
-   * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
+   * read, if Synnax Desktop is too old, if params.tlsProxy is set with params.insecure
+   * true or params.secure false, or if params.caCert is set in a page, such as a
+   * browser or an Electron renderer.
+   * @throws {Error} if params.caCert is set with params.insecure true or with
+   * params.tlsProxy, or if params.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */

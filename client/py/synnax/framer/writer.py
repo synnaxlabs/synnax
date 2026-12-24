@@ -14,7 +14,6 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
-from uuid import uuid4
 
 from pydantic import BaseModel
 
@@ -38,7 +37,7 @@ from synnax.framer.codec import (
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
-from x.control import Authority, CrudeAuthority
+from x.control import Authority, CrudeAuthority, WriterSubject
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -68,15 +67,6 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
-class WriterSubject(BaseModel):
-    """The control subject that a writer opens with. The Core names a subject that has
-    no name after the user or API key that the client logged in with."""
-
-    key: str
-    name: str = ""
-    group: int = 0
-
-
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
     control_subject: WriterSubject | None = None
@@ -102,8 +92,11 @@ class WriterResponse(BaseModel):
     end: Timestamp
     err: ExceptionPayload
     authorized: bool
+    unsaved: bool = False
     # The keys that the time of the channels is under, in the reply to an open.
     clocks: list[channel.Key] | None = None
+    # The key of the control subject, in the reply to an open.
+    subject_key: str = ""
 
 
 class CommitResult(BaseModel):
@@ -116,6 +109,10 @@ class CommitResult(BaseModel):
     """False if the writer lacked control of a channel with samples to commit, or if
     the Core refused a write since the last commit. Each refused write is reported at
     one commit only. The writer stays open so that it can regain control."""
+    unsaved: bool = False
+    """True if the Core streamed a write since the last commit and did not save it,
+    because its disk was full. Each such write is reported at one commit only. The
+    writer saves again once the disk has room."""
 
 
 class _WSWriterCodec(WSCodec):
@@ -180,7 +177,7 @@ def open_config(
     control subject.
     """
     return WriterConfig(
-        control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
+        control_subject=WriterSubject(name=name, group=group),
         keys=adapter.keys,
         start=None if start is None else Timestamp(start),
         authorities=normalize(authorities),
@@ -269,6 +266,7 @@ class Writer:
     _stream: Stream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None = None
 
     start: CrudeTimestamp | None
@@ -307,7 +305,17 @@ class Writer:
             arrival_timed=arrival_timed,
         )
         self._stream.send(WriterRequest(command=WriterCommand.OPEN, config=config))
-        adapter.set_clocks(self._stream.receive().clocks or [])
+        opened = self._stream.receive()
+        adapter.set_clocks(opened.clocks or [])
+        self._subject_key = opened.subject_key
+
+    @property
+    def subject_key(self) -> str:
+        """The key that the Core made for the control subject of the writer. The writer
+        holds a channel when the subject in the control state of the channel has this
+        key.
+        """
+        return self._subject_key
 
     @overload
     def write(
@@ -487,7 +495,11 @@ class Writer:
         if self._close_exc is not None:
             raise self._close_exc
         res = self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
@@ -563,6 +575,7 @@ class AsyncWriter:
     _stream: AsyncStream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None
     # _busy is True while a call runs. A canceled call that has a reply leaves it True,
     # because the next command would read the reply of the canceled one.
@@ -593,10 +606,17 @@ class AsyncWriter:
             await self._stream.send(
                 WriterRequest(command=WriterCommand.OPEN, config=config)
             )
-            self._adapter.set_clocks((await self._stream.receive()).clocks or [])
+            opened = await self._stream.receive()
+            self._adapter.set_clocks(opened.clocks or [])
+            self._subject_key = opened.subject_key
         except BaseException:
             await self._drop()
             raise
+
+    @property
+    def subject_key(self) -> str:
+        """The key of the control subject of the writer. See Writer.subject_key."""
+        return self._subject_key
 
     @overload
     async def write(
@@ -713,7 +733,11 @@ class AsyncWriter:
         """
         with self._call(has_reply=True):
             res = await self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     async def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during

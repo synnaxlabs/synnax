@@ -9,18 +9,32 @@
       "restart",
       "set port 9091",
       "log",
-      "support-file"
+      "support-file",
+      "update 0.64.0",
+      "update-when-idle 0.64.0",
+      "update-file",
+      "update-file-when-idle",
+      "update-resume",
+      "update-cancel",
+      "undo"
     ]
   },
   "windows": {
     "pipe": "\\\\.\\pipe\\synnax-core-",
     "commands": [
-      "start",
-      "stop --hold",
-      "restart",
-      "set port 9091",
-      "log",
-      "support-file"
+      "service start",
+      "service stop --hold",
+      "service restart",
+      "service set port 9091",
+      "service log",
+      "service support-file",
+      "update 0.64.0",
+      "update 0.64.0 --when-idle",
+      "update --file -",
+      "update --file - --when-idle",
+      "update resume",
+      "update cancel",
+      "update undo --yes"
     ]
   }
 }

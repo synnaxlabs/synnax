@@ -24,9 +24,6 @@ func requireAdministrator() error {
 	return nil
 }
 
-// stateDir returns an empty path, because the Core has no state folder on Linux.
-func stateDir() string { return "" }
-
 // maxJournalLines is how much of the journal readLog asks for. The entries in 10 MB of
 // log are fewer.
 const maxJournalLines = 200_000

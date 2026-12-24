@@ -13,9 +13,6 @@ import type { ReactElement } from "react";
 import { Activity } from "@/activity";
 import { Group } from "@/window/Group";
 
-// A list up to this long always shows in full.
-const MAX_WHOLE = 3;
-
 export interface RecordingsProps extends Activity.ListProps {
   activities: installation.Activity[];
   title?: string;
@@ -27,7 +24,7 @@ export const Recordings = ({
   activities,
   ...rest
 }: RecordingsProps): ReactElement => (
-  <Group title={title} scrolls={activities.length > MAX_WHOLE}>
+  <Group title={title} scrolls={activities.length > 1}>
     <Activity.List activities={activities} {...rest} />
   </Group>
 );

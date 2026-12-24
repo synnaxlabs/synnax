@@ -292,14 +292,20 @@ var _ = Describe("The answer flag", func() {
 	})
 
 	It("Should be on each command of the management tool", func() {
-		Expect(contract.Windows.Commands).ToNot(BeEmpty())
+		checked := 0
 		for _, line := range contract.Windows.Commands {
+			line, ok := strings.CutPrefix(line, "service ")
+			if !ok {
+				continue
+			}
+			checked++
 			args := append(strings.Fields(line), "--answer", id)
 			cmd, rest := testutil.MustSucceed2(service.NewCmd().Find(args))
 			Expect(cmd.Name()).To(Equal(args[0]))
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
+		Expect(checked).To(Equal(6))
 	})
 
 	It("Should not follow the folder that the user set", func() {

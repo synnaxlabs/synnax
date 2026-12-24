@@ -78,6 +78,35 @@ describe("Native.tauri", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("should read an update, and show the Core without one that it cannot read", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const update = {
+      from: "0.63.0",
+      to: "0.64.0",
+      phase: "running",
+      step: "install",
+      when_idle: false,
+      undo: false,
+      process: 512,
+      started: String(STARTED),
+      updated: String(STARTED),
+    };
+    const snapshot = { ...SNAPSHOT, condition: "updating", latest: "0.64.0", update };
+    mockCommands({ core: snapshot });
+    const onChange = vi.fn<(snapshot: Core.Snapshot) => void>();
+    Native.tauri().watchCore(onChange);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      condition: "updating",
+      latest: "0.64.0",
+      update: { to: "0.64.0", step: "install", whenIdle: false },
+    });
+    expect(error).not.toHaveBeenCalled();
+    await emit("core", { ...snapshot, update: { ...update, step: "polish" } });
+    expect(onChange.mock.lastCall?.[0].condition).toBe("updating");
+    expect(onChange.mock.lastCall?.[0].update).toBeUndefined();
+  });
+
   it("should show the condition of a Core that writes what it does not know", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const activities = [{ type: "forecast", name: "Tomorrow" }];
@@ -117,11 +146,19 @@ describe("Native.tauri", () => {
     bridge.openWindow("restart");
     bridge.openConsole();
     bridge.hideIcon();
+    bridge.change({ type: "update", version: "0.64.0", whenIdle: true });
+    bridge.checkRelease();
+    bridge.chooseFile();
+    bridge.dismissUpdate();
     expect(calls).toEqual([
       ["change", { change: { type: "set_port", port: 9091 } }],
       ["open_window", { question: "restart" }],
       ["open_console", {}],
       ["hide_icon", {}],
+      ["change", { change: { type: "update", version: "0.64.0", when_idle: true } }],
+      ["check_release", {}],
+      ["choose_file", {}],
+      ["dismiss_update", {}],
     ]);
   });
 });

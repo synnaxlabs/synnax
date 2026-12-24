@@ -865,8 +865,10 @@ first error of a request, as `main` does: each later request gets it until the s
 closes (`core/pkg/distribution/framer/writer/branch.go:20-23`). The one exception is the
 background `Sync`, whose failure raises a status and keeps the writer and its stream
 running (§4.2). Every writer gets the error, so the drainer keeps its spool copy (RFC
-0113 §3.3). Specs: a full disk, EIO, and a read-only file system each return the error
-to a writer, and the Core and its other writers go on.
+0113 §3.3). At `--disk-reserve`, before the file system has no space, a writer that
+streams goes on and stores nothing. Only a writer that does not stream, or that takes
+the stamps of another channel, gets the error. Specs: a full disk, EIO, and a read-only
+file system each return the error to a writer, and the Core and its other writers go on.
 
 **Data against stored stamps**: Each write of such a writer brings the times of its
 samples. Cesium finds the visible sample of the source with exactly each time, first the
@@ -1388,7 +1390,7 @@ again, as the old files hold every sample. Cesium does not panic.
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                                       |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again                     |
-| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                      |
+| 8 Full disk                                                                                   | A write fails with no space                                                                                       | `--disk-reserve` stops the writes before this, unless other software fills the disk (§5.4). The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                          |
 
 **The metadata store**: Gorp runs on Pebble, the only channel registry, and its bounds
 are Pebble's (v2.1.7, measured on the crash harness). Lasting corruption of the last 32
@@ -1536,19 +1538,21 @@ since a lost record can be all that named it.
    its key, no segment file of the clock stays unplaced, and the clock has or had no
    other stamp for it. Such a stamp lies after the last sample of the data's segment
    before the gap and before the first stamp of the next Commit of that segment, since
-   stamps rise in a segment. It is a free clock sample, one that the clock held before
-   the gap at an alignment with no sample of the key, or a stamp that the clock can have
-   lost: in an earlier gap that repair did not place, in a skipped Commit, or in a
-   segment whose file is gone or that repair cannot see. A later delete of the data or
-   of its clock holds the extent back too when it can have taken samples of it: when its
-   range holds a time that no known clock pointer covers, after that last sample and
-   before the first lost stamp of the clock, or before its own end when the log holds it
-   before the next Commit of the segment. Such an earlier delete that reaches past the
-   first stamp of that Commit holds the extent back in any case. The log keeps the range
-   of a delete and not what it took, so such a delete can also hold back data that was
-   right to place. Every other data extent is not placed and is listed. In three cases
-   of two faults at once, repair can place data at wrong stamps, and the list does not
-   show it:
+   stamps rise in a segment. A segment that the gap made has no such last sample, so any
+   older stamp counts, also when its next Commit names the clock: the log does not keep
+   which writer made a segment. The stamp is a free clock sample, one that the clock
+   held before the gap at an alignment with no sample of the key, or a stamp that the
+   clock can have lost: in an earlier gap that repair did not place, in a skipped
+   Commit, or in a segment whose file is gone or that repair cannot see. A later delete
+   of the data or of its clock holds the extent back too when it can have taken samples
+   of it: when its range holds a time that no known clock pointer covers, after that
+   last sample and before the first lost stamp of the clock, or before its own end when
+   the log holds it before the next Commit of the segment. Such an earlier delete that
+   reaches past the first stamp of that Commit holds the extent back in any case. The
+   log keeps the range of a delete and not what it took, so such a delete can also hold
+   back data that was right to place. Every other data extent is not placed and is
+   listed. In three cases of two faults at once, repair can place data at wrong stamps,
+   and the list does not show it:
    - A bad frame lost a delete of the data, and the clock then went on without that
      channel by the same count. A read then returns the data at a wrong stamp, and
      nothing on disk shows it.

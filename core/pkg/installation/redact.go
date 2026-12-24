@@ -157,7 +157,7 @@ func (k keys) redact(config map[string]any, values *[]string) map[string]any {
 	for key, value := range config {
 		below, public := k[strings.ToLower(key)]
 		if !public {
-			clean[key] = remove(value, values)
+			clean[key] = removeValue(value, values)
 			continue
 		}
 		clean[key] = below.redactValue(value, values)
@@ -186,12 +186,13 @@ func (k keys) redactValue(value any, values *[]string) any {
 			return k.redact(v, values)
 		}
 	}
-	return remove(value, values)
+	return removeValue(value, values)
 }
 
-// remove adds each text and number in value to values, and returns what a support file
-// shows in its place. An empty value stays, because it shows that the key has none.
-func remove(value any, values *[]string) any {
+// removeValue adds each text and number in value to values, and returns what a support
+// file shows in its place. An empty value stays, because it shows that the key has
+// none.
+func removeValue(value any, values *[]string) any {
 	switch v := value.(type) {
 	case nil:
 		return nil
@@ -203,11 +204,11 @@ func remove(value any, values *[]string) any {
 		*values = append(*values, strings.TrimSpace(v))
 	case []any:
 		for _, item := range v {
-			remove(item, values)
+			removeValue(item, values)
 		}
 	case map[string]any:
 		for _, item := range v {
-			remove(item, values)
+			removeValue(item, values)
 		}
 	default:
 		*values = append(*values, fmt.Sprint(v))

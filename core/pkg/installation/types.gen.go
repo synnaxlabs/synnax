@@ -570,6 +570,20 @@ type Address struct {
 	Secure bool `json:"secure" msgpack:"secure"`
 }
 
+// GoBack is the undo of the last update of a Core.
+type GoBack struct {
+	// Version is the version of the Core before the last update.
+	Version string `json:"version" msgpack:"version"`
+	// Created is when that update backed up the settings, users, and channels. The Core
+	// loses what changed in them since then when it goes back.
+	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	// LosesTelemetry is whether the Core also loses the telemetry written since then.
+	LosesTelemetry bool `json:"loses_telemetry" msgpack:"loses_telemetry"`
+	// RemovesTool is whether the undo removes the management tool, because the older
+	// version does not have it.
+	RemovesTool bool `json:"removes_tool" msgpack:"removes_tool"`
+}
+
 // State is what an installed Core tells the users of its own computer.
 type State struct {
 	// Version is the version of the Core.
@@ -595,6 +609,8 @@ type State struct {
 	// Cause is why the last start failed or the Core stopped. A Core that starts again
 	// keeps it until it serves.
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`
+	// GoBack is the undo of the last update, when this computer can do it.
+	GoBack *GoBack `json:"go_back,omitzero" msgpack:"go_back,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -647,6 +663,86 @@ type Hold struct {
 func (h Hold) Validate() error {
 	v := validate.New()
 	v.Ternaryf("start_type", !h.StartType.IsValid(), "invalid start_type: %v", h.StartType)
+	return v.Error()
+}
+
+// UpdatePhase is where an update is between its request and its result.
+type UpdatePhase string
+
+const (
+	UpdatePhaseWaiting UpdatePhase = "waiting"
+	UpdatePhaseRunning UpdatePhase = "running"
+	UpdatePhaseDone    UpdatePhase = "done"
+	UpdatePhaseFailed  UpdatePhase = "failed"
+)
+
+// IsValid reports whether u is one of the defined UpdatePhase
+// values.
+func (u UpdatePhase) IsValid() bool {
+	switch u {
+	case UpdatePhaseWaiting, UpdatePhaseRunning, UpdatePhaseDone, UpdatePhaseFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// UpdateStep is a step of an update, in the order that the updater takes them. It
+// downloads or reads the new Core and checks it, stops the old one, replaces it, and
+// starts the new one, which updates the data. It takes the last step only when the new
+// Core fails: it puts the old one back. An undo starts with the stop.
+type UpdateStep string
+
+const (
+	UpdateStepDownload UpdateStep = "download"
+	UpdateStepStop     UpdateStep = "stop"
+	UpdateStepInstall  UpdateStep = "install"
+	UpdateStepStart    UpdateStep = "start"
+	UpdateStepRestore  UpdateStep = "restore"
+)
+
+// IsValid reports whether u is one of the defined UpdateStep
+// values.
+func (u UpdateStep) IsValid() bool {
+	switch u {
+	case UpdateStepDownload, UpdateStepStop, UpdateStepInstall, UpdateStepStart, UpdateStepRestore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Update is the last update or undo of an installed Core, or the update that waits.
+type Update struct {
+	// From is the version of the Core before the update.
+	From string `json:"from" msgpack:"from"`
+	// To is the version that the update installs, once the updater knows it. It does
+	// not know the version of a file before it has read and checked the file.
+	To *string `json:"to,omitzero" msgpack:"to,omitempty"`
+	// Phase is where the update is between its request and its result.
+	Phase UpdatePhase `json:"phase" msgpack:"phase"`
+	// Step is the last step that the updater reached.
+	Step UpdateStep `json:"step" msgpack:"step"`
+	// WhenIdle is whether the update waits until nothing records.
+	WhenIdle bool `json:"when_idle" msgpack:"when_idle"`
+	// Undo is whether the Core goes back to the version before an update.
+	Undo bool `json:"undo" msgpack:"undo"`
+	// Process is the ID of the process of the updater.
+	Process uint32 `json:"process" msgpack:"process"`
+	// Started is when that process started.
+	Started telem.TimeStamp `json:"started" msgpack:"started"`
+	// Updated is when the updater last wrote this update.
+	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	// Error is why the update failed.
+	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u Update) Validate() error {
+	v := validate.New()
+	v.Ternaryf("phase", !u.Phase.IsValid(), "invalid phase: %v", u.Phase)
+	v.Ternaryf("step", !u.Step.IsValid(), "invalid step: %v", u.Step)
 	return v.Error()
 }
 

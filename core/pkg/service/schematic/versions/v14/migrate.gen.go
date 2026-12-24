@@ -369,10 +369,7 @@ func autoMigrateLabeledConfig(ctx context.Context, old v13.LabeledConfig) (Label
 
 func autoMigrateControlStateConfig(_ context.Context, old v13.ControlStateConfig) (ControlStateConfig, error) {
 	return ControlStateConfig{
-		Authority:       old.Authority,
-		Hidden:          old.Hidden,
-		ChipHidden:      old.ChipHidden,
-		IndicatorHidden: old.IndicatorHidden,
+		Hidden: old.Hidden,
 	}, nil
 }
 
