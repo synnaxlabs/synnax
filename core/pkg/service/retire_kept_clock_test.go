@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -27,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"uuid"
 )
 
 // A read task writes daq_time, so the upgrade keeps it as a channel of its own, and its
