@@ -67,12 +67,18 @@ var _ = Describe("Reporter", func() {
 		Expect(state).ToNot(BeNil())
 		return *state
 	}
-	step := func() (installation.Step, error) {
+	// current is for Eventually, because on Windows a read can fail while the Reporter
+	// replaces the file.
+	current := func() (installation.State, error) {
 		state, err := installation.ReadState(dir)
 		if err != nil || state == nil {
-			return "", err
+			return installation.State{}, err
 		}
-		return state.Step, nil
+		return *state, nil
+	}
+	step := func() (installation.Step, error) {
+		state, err := current()
+		return state.Step, err
 	}
 
 	Describe("OpenReporter", func() {
@@ -170,14 +176,12 @@ var _ = Describe("Reporter", func() {
 		r.Running(addresses)
 		r.Activities(activities)
 		clock.Advance(time.Second)
-		Eventually(func() installation.Phase { return read().Phase }).
-			Should(Equal(installation.PhaseRunning))
+		Eventually(current).Should(HaveField("Phase", installation.PhaseRunning))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
 		clock.Advance(time.Second)
-		Eventually(func() installation.Phase { return read().Phase }).
-			Should(Equal(installation.PhaseStopping))
+		Eventually(current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Addresses).To(BeEmpty())
@@ -207,8 +211,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(Equal(1))
 		clock.Advance(time.Second)
-		Eventually(func() []installation.Activity { return read().Activities }).
-			Should(Equal(activities("Notebook")))
+		Eventually(current).Should(HaveField("Activities", activities("Notebook")))
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(BeZero())
 		r.Activities(activities("Script"))
