@@ -44,10 +44,10 @@ describe("Arc editor", () => {
       </PlutoPanel.Scope.Provider>,
       { wrapper },
     );
-    expect(await screen.findByText("Graph Arcs are not supported")).toBeDefined();
+    expect(await screen.findByText("This graph Arc cannot be edited")).toBeDefined();
     expect(
       screen.getByText(
-        "A Core update converts graph Arcs to text. After you update the Core, open this Arc again.",
+        "This Arc keeps working as it is. To change it, write it again as text. If your Core is older than 0.63, update it first: the update converts most graph Arcs. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections.",
       ),
     ).toBeDefined();
     expect(await findIconButton(container, "play")).toBeDefined();

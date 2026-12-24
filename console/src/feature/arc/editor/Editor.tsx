@@ -24,8 +24,8 @@ const GraphUnsupported = () => (
     <Status.Summary
       center
       variant="warning"
-      message="Graph Arcs are not supported"
-      description="A Core update converts graph Arcs to text. After you update the Core, open this Arc again."
+      message="This graph Arc cannot be edited"
+      description="This Arc keeps working as it is. To change it, write it again as text. If your Core is older than 0.63, update it first: the update converts most graph Arcs. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections."
     />
     <TaskControls.TaskControls />
   </>
