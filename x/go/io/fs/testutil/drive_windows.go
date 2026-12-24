@@ -24,12 +24,17 @@ import (
 func UseDrive(dir string) string {
 	ginkgo.GinkgoHelper()
 	before := testutil.MustSucceed(os.Getwd())
-	for letter := 'Z'; letter >= 'D'; letter-- {
+	suite, _ := ginkgo.GinkgoConfiguration()
+	first := 'Z' - rune(ginkgo.GinkgoParallelProcess()-1)
+	// Processes that call subst at the same time can all get one letter, so each
+	// process
+	// of the suite tries letters of its own.
+	for letter := first; letter >= 'D'; letter -= rune(suite.ParallelTotal) {
 		drive := string(letter) + ":"
 		if _, err := os.Stat(drive + `\`); err == nil {
 			continue
 		}
-		// Another process can take the letter first, and the command then fails.
+		// Another program can take the letter first, and the command then fails.
 		if exec.Command("subst", drive, dir).Run() != nil {
 			continue
 		}
