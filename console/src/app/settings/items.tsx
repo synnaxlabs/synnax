@@ -33,15 +33,17 @@ export const KEYBOARD: Item = {
 
 export const ABOUT: Item = { key: "about", name: "About", icon: <Icon.About /> };
 
+// Only an administrator sees the service of the Core, and only when there is one.
+const useServiceVisible = (): boolean => {
+  const granted = Access.useUpdateGranted(installation.RESOURCE_ID);
+  return Installation.useResult(granted ? {} : null).data != null;
+};
+
 export const SERVICE: Item = {
   key: "service",
   name: "Core",
   icon: <Icon.Core />,
-  // Only an administrator sees the service of the Core, and only when there is one.
-  useVisible: () => {
-    const granted = Access.useUpdateGranted(installation.RESOURCE_ID);
-    return Installation.useResult(granted ? {} : null).data != null;
-  },
+  useVisible: useServiceVisible,
 };
 
 export const USERS: Item = {

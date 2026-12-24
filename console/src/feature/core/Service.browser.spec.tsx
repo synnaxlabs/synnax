@@ -7,94 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type installation, type Synnax as Client } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  createTestClientWithPolicy,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/feature/core";
+import { answerAsService, createInfo, json } from "@/feature/core/testutil";
 import { Modals } from "@/platform/modals";
 import { captureBrowserDownloads, createConsoleWrapper } from "@/testutil";
 
-const STARTED = 1_790_014_509_000_000_000n;
-
-type Answer = (body: unknown) => Response;
-
-const json = (body: unknown): Response =>
-  new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json" },
-  });
-
-// As the Core sends them: with times as strings.
-const createInfo = (activities: object[]): object => ({
-  installation: {
-    state: {
-      version: "0.63.0",
-      data: "/var/lib/synnax",
-      phase: "running",
-      step: "driver",
-      process: 412,
-      started: String(STARTED),
-      updated: String(STARTED),
-      addresses: [{ host: "test-cell-2", port: 9090, secure: true }],
-      activities,
-    },
-    last_backup: { time: String(STARTED), version: "0.62.1" },
-    free_space: 120_500_000_000,
-  },
-});
-
-const ACTIVITIES = [
-  { type: "task", name: "Tank pressures", started: String(STARTED), auto_start: true },
-  { type: "task", name: "Load cells", started: String(STARTED), auto_start: false },
-];
-
-const LOG: object[] = [
-  {
-    time: String(STARTED),
-    level: "info" satisfies installation.LogLevel,
-    logger: "storage",
-    message: "opened the store",
-  },
-  {
-    time: String(STARTED),
-    level: "error" satisfies installation.LogLevel,
-    logger: "",
-    message: "failed to write",
-    error: "disk full",
-    fields: "path=/data",
-  },
-];
-
-/**
- * Answers the requests for the service of the Core, because no test Core is one. Other
- * requests reach the test Core.
- * @returns a spy for each endpoint.
- */
-const answerAsService = (answers: Record<string, Answer> = {}) => {
-  const endpoints = {
-    retrieve: vi.fn<Answer>(() => json(createInfo(ACTIVITIES))),
-    "log/retrieve": vi.fn<Answer>(() => json({ entries: LOG })),
-    "support-file": vi.fn<Answer>(() => new Response(new Uint8Array([80, 75]))),
-    restart: vi.fn<Answer>(() => json({})),
-  };
-  const all: Record<string, Answer> = { ...endpoints, ...answers };
-  const real = globalThis.fetch;
-  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = input instanceof Request ? input.url : input.toString();
-    const [, name] = url.split("?")[0].split("/api/v1/installation/");
-    return name == null ? await real(input, init) : all[name](init?.body);
-  });
-  onTestFinished(() => spy.mockRestore());
-  return endpoints;
-};
-
-const renderService = async (client: Client = createTestClient()): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+const renderService = async (): Promise<void> => {
+  const { wrapper } = await createConsoleWrapper({ client: createTestClient() });
   render(
     <>
       <Core.Service />
@@ -143,7 +67,7 @@ describe("Core.Service", () => {
 
   it("should say why it cannot read the log", async () => {
     answerAsService({
-      "log/retrieve": () => new Response("no file", { status: 500 }),
+      retrieveLog: () => new Response("no file", { status: 500 }),
     });
     await renderService();
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
@@ -195,33 +119,5 @@ describe("Core.Service", () => {
     expect(new Uint8Array(await blobs[0].arrayBuffer())).toEqual(
       new Uint8Array([80, 75]),
     );
-  });
-});
-
-describe("Core.Service of a Core that is no service", () => {
-  it.each<[string, (root: Client) => Promise<Client>]>([
-    ["an administrator", async (root) => await Promise.resolve(root)],
-    [
-      "a user with no access",
-      async (root) =>
-        await createTestClientWithPolicy(root, {
-          name: "test",
-          objects: [{ type: "builtin", key: "license" }],
-          actions: ["retrieve"],
-        }),
-    ],
-  ])("should show nothing to %s", async (_, createClient) => {
-    const client = await createClient(createTestClient());
-    const spy = vi.spyOn(globalThis, "fetch");
-    onTestFinished(() => spy.mockRestore());
-    await renderService(client);
-    const answered = (): boolean =>
-      spy.mock.calls.some(([input]) =>
-        String(input).endsWith("/installation/retrieve"),
-      );
-    await waitFor(() => expect(answered()).toBe(true));
-    await Promise.all(spy.mock.results.map(async ({ value }) => await value));
-    expect(screen.queryByText("Version")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
   });
 });

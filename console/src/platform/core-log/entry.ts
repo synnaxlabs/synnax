@@ -9,7 +9,7 @@
 
 import type { TimeStamp } from "@synnaxlabs/x";
 
-/** One line of the log of a Core. A line that is not a structured entry has only text. */
+/** One line of the log of a Core. A line with no structure has only text. */
 export interface Entry {
   /** The level as the Core wrote it, such as "info" or "error". */
   level: string | null;
