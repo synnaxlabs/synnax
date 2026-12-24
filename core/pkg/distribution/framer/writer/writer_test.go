@@ -1984,7 +1984,7 @@ var _ = Describe("Writer", func() {
 			"Should keep the alignments that an aligned writer sets on free channels",
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 						{
 							Name:        "aligned_a",
@@ -2040,7 +2040,7 @@ var _ = Describe("Writer", func() {
 		It("Should align each series of a free channel in one frame after the series "+
 			"before it", func(ctx SpecContext) {
 			s := DeferClose(storageScenario(ctx))
-			keys := channel.KeysFromChannels(
+			keys := testutil.ChannelKeys(
 				MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 					{
 						Name:        "split_a",
@@ -2526,7 +2526,7 @@ func storageScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	node := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(node.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		name:   "Storage",
 		keys:   keys,
@@ -2545,6 +2545,6 @@ func freeWriterScenario(ctx context.Context) scenario {
 		channels[i] = ch
 	}
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{name: "Free Writes", keys: keys, dist: dist, closer: dist}
 }
