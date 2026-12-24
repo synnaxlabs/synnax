@@ -18,13 +18,12 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
-	xcolor "github.com/synnaxlabs/x/color/versions/v3"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
-	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
@@ -130,6 +129,32 @@ func (s Sparkline) Validate() error {
 	return v.Error()
 }
 
+// ReadoutConfig is a readout of a channel in a table cell.
+type ReadoutConfig struct {
+	vis.ReadoutConfig
+	// Level is the typography level of the displayed content.
+	Level text.Level `json:"level" msgpack:"level"`
+	// Sparkline is the plot of recent samples that the cell draws.
+	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *ReadoutConfig) SetDefaults() {
+	r.ReadoutConfig.SetDefaults()
+	r.Sparkline.SetDefaults()
+	r.Level = text.LevelH5
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadoutConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
+	v.Exec(r.ReadoutConfig.Validate)
+	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
+	return v.Error()
+}
+
 // CellConfigType is the "variant" value that selects a variant of CellConfig.
 type CellConfigType string
 
@@ -157,10 +182,10 @@ type TextCellConfig struct {
 	Align FlexAlignment `json:"align" msgpack:"align"`
 	// FillColor is the background color of the cell, a named color or a fixed color.
 	// When absent the theme picks the fill; a fully transparent value paints nothing.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// TextColor is the color of the cell text, a named color or a fixed color. When
 	// absent the theme picks the color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 }
 
 func (TextCellConfig) isCellConfigVariant() {}
@@ -191,69 +216,21 @@ func (t TextCellConfig) Validate() error {
 
 // ValueCellConfig is the configuration for live telemetry value cells.
 type ValueCellConfig struct {
-	// Channel is the channel whose value the cell displays.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// RollingAverage is the number of samples in the rolling average. 1 shows each
-	// sample as it arrives.
-	RollingAverage uint16 `json:"rolling_average" msgpack:"rolling_average"`
-	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
-	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
-	// Notation is the numeric notation used to format the value.
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
-	// Redline is the threshold band mapping applied to the background.
-	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
-	// FillColor is the fill behind the value where no redline band paints, a named
-	// color or a fixed color. When absent the cell paints no fill.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
-	// TextColor is the color of the displayed text, a named color or a fixed color.
-	// When absent the value renders with a theme-derived legible color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// StalenessTimeout is the span after which the value is considered stale.
-	StalenessTimeout telem.TimeSpan `json:"staleness_timeout" msgpack:"staleness_timeout"`
-	// StalenessColor is the color applied when the value is stale, a named color or a
-	// fixed color. When absent the value renders with the theme warning color.
-	StalenessColor *servicecolor.Ref `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
-	// Sparkline is the plot of recent samples that the cell draws.
-	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
+	ReadoutConfig
 }
 
 func (ValueCellConfig) isCellConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (va *ValueCellConfig) SetDefaults() {
-	va.Sparkline.SetDefaults()
-	va.RollingAverage = 1
-	va.Notation = notation.NotationStandard
-	va.Level = text.LevelH5
-	va.StalenessTimeout = 5000000000
+	va.ReadoutConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueCellConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("notation", !va.Notation.IsValid(), "invalid notation: %v", va.Notation)
-	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
-	v.GreaterThanEq("rolling_average", va.RollingAverage, 1)
-	if va.Precision != nil {
-		v.LessThanEq("precision", *va.Precision, 17)
-	}
-	v.GreaterThanEq("staleness_timeout", va.StalenessTimeout, 1000000000)
-	v.LessThanEq("staleness_timeout", va.StalenessTimeout, 9007199254740991)
-	if va.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.FillColor.Validate(), "fill_color") })
-	}
-	if va.TextColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.TextColor.Validate(), "text_color") })
-	}
-	if va.StalenessColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.StalenessColor.Validate(), "staleness_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(va.Sparkline.Validate(), "sparkline") })
+	v.Exec(va.ReadoutConfig.Validate)
 	return v.Error()
 }
 

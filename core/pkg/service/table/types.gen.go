@@ -85,6 +85,9 @@ const (
 // Sparkline is a small plot of recent samples, which a value cell draws.
 type Sparkline = versions.Sparkline
 
+// ReadoutConfig is a readout of a channel in a table cell.
+type ReadoutConfig = versions.ReadoutConfig
+
 // Where is a filter that selects tables.
 type Where struct {
 	// And matches when every child matches.

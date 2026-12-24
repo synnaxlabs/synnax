@@ -79,3 +79,6 @@ const (
 
 // Sparkline is a small plot of recent samples, which a value cell draws.
 type Sparkline = v7.Sparkline
+
+// ReadoutConfig is a readout of a channel in a table cell.
+type ReadoutConfig = v7.ReadoutConfig

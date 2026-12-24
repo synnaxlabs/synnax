@@ -140,19 +140,6 @@ const (
 	ComponentSizeHuge ComponentSize = versions.ComponentSizeHuge
 )
 
-// ButtonMode is the actuation behavior of a button: fire writes once on click,
-// momentary writes on press and clears on release, and pulse writes a one-cycle pulse.
-type ButtonMode = versions.ButtonMode
-
-const (
-	// ButtonModeFire writes once on click.
-	ButtonModeFire ButtonMode = versions.ButtonModeFire
-	// ButtonModeMomentary writes on press and clears on release.
-	ButtonModeMomentary ButtonMode = versions.ButtonModeMomentary
-	// ButtonModePulse writes a one-cycle pulse.
-	ButtonModePulse ButtonMode = versions.ButtonModePulse
-)
-
 // LabelConfig is the text label configuration shared by schematic symbols.
 type LabelConfig = versions.LabelConfig
 
@@ -203,9 +190,8 @@ const (
 	SetpointNodeConfigType NodeConfigType = versions.SetpointNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = versions.TextBoxNodeConfigType
-	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel: a
-	// number, text, or the name of an enumeration entry. ReadoutConfig is the readout
-	// of a symbol node.
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel.
+	// ReadoutConfig is the readout of a symbol node.
 	ReadoutNodeConfigType NodeConfigType = versions.ReadoutNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = versions.CylinderNodeConfigType
@@ -254,9 +240,8 @@ type SetpointNodeConfig = versions.SetpointNodeConfig
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = versions.TextBoxNodeConfig
 
-// ReadoutNodeConfig is the configuration for a symbol that shows a channel: a number,
-// text, or the name of an enumeration entry. ReadoutConfig is the readout of a symbol
-// node.
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel.
+// ReadoutConfig is the readout of a symbol node.
 type ReadoutNodeConfig = versions.ReadoutNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
@@ -297,14 +282,6 @@ const (
 
 // Page identifies a page an off-page reference links to.
 type Page = versions.Page
-
-// StalenessConfig is the staleness detection shared by every symbol that reads a
-// channel.
-type StalenessConfig = versions.StalenessConfig
-
-// NumericTelemConfig is the numeric read and formatting shared by symbols that display
-// a channel's value as a number.
-type NumericTelemConfig = versions.NumericTelemConfig
 
 // ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
 type ScaledConfig = versions.ScaledConfig
@@ -466,6 +443,21 @@ type SideLayout = versions.SideLayout
 
 // Places is where the label, the readout, and the control state of a symbol sit.
 type Places = versions.Places
+
+// ButtonSymbolConfig is a button on a schematic.
+type ButtonSymbolConfig = versions.ButtonSymbolConfig
+
+// InputSymbolConfig is a field on a schematic that sends the text a person types.
+type InputSymbolConfig = versions.InputSymbolConfig
+
+// SelectSymbolConfig is a list on a schematic to pick a value from.
+type SelectSymbolConfig = versions.SelectSymbolConfig
+
+// SetpointSymbolConfig is a number on a schematic that a person sets.
+type SetpointSymbolConfig = versions.SetpointSymbolConfig
+
+// GaugeSymbolConfig is a gauge on a schematic.
+type GaugeSymbolConfig = versions.GaugeSymbolConfig
 
 // Where is a filter that selects schematics.
 type Where struct {

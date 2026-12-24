@@ -169,71 +169,63 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 func (vcc *ValueCellConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "channel":
-		return patch.Value(&vcc.Channel, c.Next())
+		return patch.Value(&vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&vcc.RollingAverage, c.Next(), func(def *ValueCellConfig) {
-			vcc.RollingAverage = def.RollingAverage
+		return patch.Defaulted(&vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ValueCellConfig) {
+			vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.RollingAverage = def.ReadoutConfig.ReadoutConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&vcc.Precision, c.Next())
+		return patch.OptionalValue(&vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&vcc.Notation, c.Next(), func(def *ValueCellConfig) {
-			vcc.Notation = def.Notation
+		return patch.Defaulted(&vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.Notation, c.Next(), func(def *ValueCellConfig) {
+			vcc.ReadoutConfig.ReadoutConfig.NumericTelemConfig.Notation = def.ReadoutConfig.ReadoutConfig.NumericTelemConfig.Notation
 		})
+	case "staleness_timeout":
+		return patch.Defaulted(&vcc.ReadoutConfig.ReadoutConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ValueCellConfig) {
+			vcc.ReadoutConfig.ReadoutConfig.StalenessConfig.StalenessTimeout = def.ReadoutConfig.ReadoutConfig.StalenessConfig.StalenessTimeout
+		})
+	case "enumeration":
+		return patch.OptionalValue(&vcc.ReadoutConfig.ReadoutConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&vcc.ReadoutConfig.ReadoutConfig.Units, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&vcc.Redline, c, func(def *ValueCellConfig) {
-				vcc.Redline = def.Redline
+			return patch.Defaulted(&vcc.ReadoutConfig.ReadoutConfig.Redline, c, func(def *ValueCellConfig) {
+				vcc.ReadoutConfig.ReadoutConfig.Redline = def.ReadoutConfig.ReadoutConfig.Redline
 			})
 		}
-		return vcc.Redline.Patch(c)
-	case "fill_color":
-		if c = c.Next(); c.Done() || vcc.FillColor == nil {
-			return patch.OptionalValue(&vcc.FillColor, c)
+		return vcc.ReadoutConfig.ReadoutConfig.Redline.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || vcc.ReadoutConfig.ReadoutConfig.TextColor == nil {
+			return patch.OptionalValue(&vcc.ReadoutConfig.ReadoutConfig.TextColor, c)
 		}
-		next := *vcc.FillColor
+		next := *vcc.ReadoutConfig.ReadoutConfig.TextColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		vcc.FillColor = &next
+		vcc.ReadoutConfig.ReadoutConfig.TextColor = &next
+		return nil
+	case "fill_color":
+		if c = c.Next(); c.Done() || vcc.ReadoutConfig.ReadoutConfig.FillColor == nil {
+			return patch.OptionalValue(&vcc.ReadoutConfig.ReadoutConfig.FillColor, c)
+		}
+		next := *vcc.ReadoutConfig.ReadoutConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		vcc.ReadoutConfig.ReadoutConfig.FillColor = &next
 		return nil
 	case "level":
-		return patch.Defaulted(&vcc.Level, c.Next(), func(def *ValueCellConfig) {
-			vcc.Level = def.Level
+		return patch.Defaulted(&vcc.ReadoutConfig.Level, c.Next(), func(def *ValueCellConfig) {
+			vcc.ReadoutConfig.Level = def.ReadoutConfig.Level
 		})
-	case "text_color":
-		if c = c.Next(); c.Done() || vcc.TextColor == nil {
-			return patch.OptionalValue(&vcc.TextColor, c)
-		}
-		next := *vcc.TextColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		vcc.TextColor = &next
-		return nil
-	case "units":
-		return patch.Value(&vcc.Units, c.Next())
-	case "staleness_timeout":
-		return patch.Defaulted(&vcc.StalenessTimeout, c.Next(), func(def *ValueCellConfig) {
-			vcc.StalenessTimeout = def.StalenessTimeout
-		})
-	case "staleness_color":
-		if c = c.Next(); c.Done() || vcc.StalenessColor == nil {
-			return patch.OptionalValue(&vcc.StalenessColor, c)
-		}
-		next := *vcc.StalenessColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		vcc.StalenessColor = &next
-		return nil
 	case "sparkline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&vcc.Sparkline, c, func(def *ValueCellConfig) {
-				vcc.Sparkline = def.Sparkline
+			return patch.Defaulted(&vcc.ReadoutConfig.Sparkline, c, func(def *ValueCellConfig) {
+				vcc.ReadoutConfig.Sparkline = def.ReadoutConfig.Sparkline
 			})
 		}
-		return vcc.Sparkline.Patch(c)
+		return vcc.ReadoutConfig.Sparkline.Patch(c)
 	default:
 		return c.UnknownField()
 	}
