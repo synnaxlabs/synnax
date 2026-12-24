@@ -214,13 +214,13 @@ var _ = Describe("Source", func() {
 
 		It("Should release the open segments of the writer, and start the next "+
 			"segment of each key on the new clock", func(ctx SpecContext) {
-			Expect(MustBeOk(MustSucceed2(data.Held(6))).ID).To(Equal(id))
+			Expect(MustBeOK(MustSucceed2(data.Held(6))).ID).To(Equal(id))
 			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
 			_, ok := MustSucceed2(data.Held(6))
 			Expect(ok).To(BeFalse())
 			next := MustSucceed(data.NewSegment(6))
 			Expect(next).ToNot(Equal(id))
-			seg := MustBeOk(MustSucceed2(data.Held(6)))
+			seg := MustBeOK(MustSucceed2(data.Held(6)))
 			Expect(seg.ID).To(Equal(next))
 			Expect(seg.Clock).To(Equal(uint32(9)))
 			Expect(data.Close()).To(Succeed())

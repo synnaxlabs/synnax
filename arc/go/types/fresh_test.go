@@ -181,8 +181,8 @@ var _ = Describe("Freshen", func() {
 		fnType := types.Function(types.FunctionProperties{Inputs: inputs})
 		fresh := types.Freshen(fnType, "node")
 
-		aType := MustBeOk(fresh.Inputs.Get("a"))
-		bType := MustBeOk(fresh.Inputs.Get("b"))
+		aType := MustBeOK(fresh.Inputs.Get("a"))
+		bType := MustBeOK(fresh.Inputs.Get("b"))
 
 		Expect(aType.Type.Name).To(Equal("node_A"))
 		Expect(bType.Type.Name).To(Equal("node_B"))

@@ -35,7 +35,7 @@ import (
 // fails its write check. It fails with the error of a reference's Retarget, and with
 // query.ErrNotFound when a target does not exist, or a moved key does not exist without
 // RetargetFromMissing. It waits for each reference's index to populate, or for ctx to
-// end, and fails with ErrIndexInvalid if one failed to populate.
+// end, and fails if one failed to populate.
 func (t *Table[K, E]) Retarget(
 	ctx context.Context,
 	tx Tx,
