@@ -124,6 +124,9 @@ describe("Schematic.Menu.ControlItems", () => {
 
   it("should act on the whole schematic away from a symbol", async () => {
     const { items } = await open([], { target: "canvas", keys: [] });
+    await control.need(1);
     expect(items()).toEqual([TAKE]);
+    await control.need();
+    expect(items()).toEqual([]);
   });
 });

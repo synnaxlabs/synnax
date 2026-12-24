@@ -79,11 +79,11 @@
         border-radius: 50%;
     }
 
-    input:checked ~ .lyra-input__switch-indicator {
+    input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator {
         background: var(--pluto-switch-on-track);
     }
 
-    input:checked ~ .lyra-input__switch-indicator::before {
+    input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator::before {
         transform: translateX(var(--pluto-switch-travel));
         background: var(--pluto-switch-on-knob);
     }
@@ -94,7 +94,9 @@
         transition: transform var(--pluto-switch-delay) linear;
     }
 
-    &.lyra--held input:checked ~ .lyra-input__switch-indicator::before {
+    &.lyra--held
+        input:checked:not(:indeterminate)
+        ~ .lyra-input__switch-indicator::before {
         transform: none;
     }
 
@@ -118,7 +120,7 @@
             background: var(--pluto-gray-l6-70);
         }
 
-        input:checked ~ .lyra-input__switch-indicator {
+        input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator {
             background: color-mix(
                 in srgb,
                 var(--pluto-gray-l3),
@@ -126,7 +128,7 @@
             );
         }
 
-        input:checked ~ .lyra-input__switch-indicator::before {
+        input:checked:not(:indeterminate) ~ .lyra-input__switch-indicator::before {
             background: color-mix(
                 in srgb,
                 var(--pluto-gray-l6),

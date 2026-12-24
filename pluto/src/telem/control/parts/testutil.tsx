@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import type { control as xControl } from "@synnaxlabs/x";
+import { type control as xControl, deep } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
+import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { Control } from "@/telem/control";
@@ -37,6 +38,8 @@ export interface TestControl {
   returns: channel.Key[][];
   /** hold sets who has control of each channel. A channel not listed is free. */
   hold: (...held: Held[]) => Promise<void>;
+  /** need sets the channels that the view sends commands to. */
+  need: (...channels: channel.Key[]) => Promise<void>;
   /** setStatus sets the status of the writer of the view. */
   setStatus: (status: control.Status) => Promise<void>;
 }
@@ -50,8 +53,8 @@ export const createControl = (): TestControl => {
   const returns: channel.Key[][] = [];
   let held: Held[] = [];
   let publish = (): void => {};
-  let status: control.Status | undefined;
-  let publishStatus = (): void => {};
+  let controller: Partial<z.input<typeof control.controllerStateZ>> = {};
+  let publishController = (): void => {};
 
   class Controller
     extends aether.Composite<
@@ -66,8 +69,8 @@ export const createControl = (): TestControl => {
     override methods = control.controllerMethodsZ;
 
     override afterUpdate(): void {
-      publishStatus = () => this.setState((prev) => ({ ...prev, status }));
-      if (status != null && this.state.status !== status) publishStatus();
+      publishController = () => this.setState((prev) => ({ ...prev, ...controller }));
+      if (!deep.partialEqual(this.state, controller)) publishController();
     }
 
     acquire(): void {}
@@ -114,9 +117,13 @@ export const createControl = (): TestControl => {
       held = next;
       await act(async () => publish());
     },
-    setStatus: async (next) => {
-      status = next;
-      await act(async () => publishStatus());
+    need: async (...needsControlOf) => {
+      controller = { ...controller, needsControlOf };
+      await act(async () => publishController());
+    },
+    setStatus: async (status) => {
+      controller = { ...controller, status };
+      await act(async () => publishController());
     },
   };
 };

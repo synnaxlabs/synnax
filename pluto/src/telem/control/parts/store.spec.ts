@@ -287,10 +287,14 @@ describe("telem/control/parts/Store", () => {
 });
 
 describe("telem/control/parts/userKeysOf", () => {
-  it("should list the user of each schematic once, and of nothing else", () => {
+  it("should list the user of each view once, and of nothing else", () => {
     const rack = { ...ADA, owner: { type: "rack", key: "65537" } };
     const script = { ...ADA, source: undefined, owner: { type: "user", key: "u3" } };
-    const grace = { ...ADA, owner: { type: "user", key: "u0" } };
+    const grace = {
+      ...ADA,
+      source: { type: "table", key: "heaters" },
+      owner: { type: "user", key: "u0" },
+    };
     const states = [
       held(1, "a", 1, ADA),
       held(2, "a", 1, ADA),

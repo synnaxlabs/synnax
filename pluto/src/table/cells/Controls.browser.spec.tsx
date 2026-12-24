@@ -1,0 +1,427 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/table/Table.css";
+
+import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { box, id, TimeSpan } from "@synnaxlabs/x";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { Cell } from "@/table/cells";
+import {
+  click,
+  createControl,
+  type Held,
+  SELF,
+  TestProvider,
+} from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
+import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { value } from "@/vis/value/aether";
+
+const COMMAND = 11;
+const STATE = 12;
+
+const client = createTestClient();
+
+const createChannels = async (count: number): Promise<channel.Key[]> => {
+  const channels = Array.from({ length: count }, () => ({
+    name: id.create(),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  }));
+  return (await client.channels.create(channels)).map(({ key }) => key);
+};
+
+const SEQUENCE: Held = { channel: COMMAND, key: "sequence", name: "Heater sequence" };
+
+type Control = Extract<
+  table.CellConfig,
+  { variant: "button" | "switch" | "setpoint" | "select" }
+>;
+
+interface Options {
+  /** values holds what each channel reads. */
+  values?: Record<number, number>;
+  held?: Held[];
+  width?: number;
+  editable?: boolean;
+  client?: Synnax | null;
+}
+
+const setup = async (
+  config: Partial<Control> & Pick<Control, "variant">,
+  { values, held = [], width = 240, editable = false, client = null }: Options = {},
+) => {
+  const onSelect = vi.fn();
+  const control = createControl();
+  const { factory, sources, sinks } = TelemTest.createChannels(values);
+  const Wrapper = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: {
+      ...value.REGISTRY,
+      ...setpoint.REGISTRY,
+      ...button.REGISTRY,
+      ...stateIndicator.REGISTRY,
+      ...control.registry,
+    },
+    telemFactories: [factory],
+    renderContext: canvasTest.record(),
+  });
+  const { Cell: Component, schema } = Cell.resolveSpec(config.variant);
+  const { container, unmount } = await renderThemed(
+    <Wrapper>
+      <TestProvider>
+        <table className="pluto-table">
+          <tbody>
+            <tr className="pluto-table__row">
+              <Component
+                {...schema.parse({ commandChannel: COMMAND, ...config })}
+                cellKey="c1"
+                box={box.construct(0, 0, width, 36)}
+                selected={false}
+                editable={editable}
+                onSelect={onSelect}
+                onChange={vi.fn()}
+              />
+            </tr>
+          </tbody>
+        </table>
+      </TestProvider>
+    </Wrapper>,
+  );
+  await act(async () => {});
+  await control.hold(...held);
+  return {
+    ...screen,
+    container,
+    unmount,
+    control,
+    onSelect,
+    find: (selector: string): Element => {
+      const el = container.querySelector(selector);
+      if (el == null) throw new Error(`expected ${selector}`);
+      return el;
+    },
+    /** Every value that the cell sent, in order. */
+    sent: () => sinks.get(config.commandChannel ?? COMMAND)?.values ?? [],
+    receive: async (channel: number, sample: number) =>
+      await act(async () => sources.get(channel)?.setValue(sample)),
+  };
+};
+
+describe("Cell.Switch", () => {
+  const SWITCH = { variant: "switch", stateChannel: STATE } as const;
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const shown = ({ getByRole }: Setup) => {
+    const { checked, indeterminate } = getByRole<HTMLInputElement>("checkbox");
+    return indeterminate ? "unknown" : checked ? "on" : "off";
+  };
+  const choices = ({ queryAllByRole }: Setup) =>
+    queryAllByRole("menuitem").map((el) => el.textContent);
+
+  it.each([
+    [1, "off", 0],
+    [0, "on", 1],
+  ])("should send %d when the device reports %s", async (sent, state, reported) => {
+    const s = await setup(SWITCH, { values: { [STATE]: reported } });
+    expect(shown(s)).toBe(state);
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([sent]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should never show a command as the state", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await s.receive(COMMAND, 1);
+    expect(shown(s)).toBe("off");
+    await s.receive(STATE, 1);
+    expect(shown(s)).toBe("on");
+  });
+
+  it.each([
+    ["with no state channel", { stateChannel: 0 }, {}],
+    ["before the first sample", {}, {}],
+    ["with a state that is neither", {}, { [STATE]: 7 }],
+  ])("should ask for the value %s", async (_, config, values) => {
+    const s = await setup({ ...SWITCH, ...config }, { values });
+    expect(shown(s)).toBe("unknown");
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    expect(choices(s)).toEqual(["On", "Off"]);
+    await click(s.getByRole("menuitem", { name: "Off" }));
+    expect(s.sent()).toEqual([0]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should ask for the value while the device does not follow", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0, [COMMAND]: 1 } });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    expect(choices(s)).toEqual(["On", "Off"]);
+  });
+
+  describe("with a hold", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("should send only after the hold", async () => {
+      const s = await setup(
+        { ...SWITCH, onClickDelay: TimeSpan.milliseconds(500).nanoseconds },
+        { values: { [STATE]: 0 } },
+      );
+      const el = s.getByRole("checkbox");
+      vi.useFakeTimers();
+      fireEvent.mouseDown(el);
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.mouseUp(document);
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(s.sent()).toEqual([]);
+      fireEvent.mouseDown(el);
+      act(() => void vi.advanceTimersByTime(500));
+      vi.useRealTimers();
+      await act(async () => {});
+      expect(s.sent()).toEqual([1]);
+    });
+  });
+});
+
+describe("Cell.Button", () => {
+  it("should send 1 on a click", async () => {
+    const s = await setup({ variant: "button", label: "Reset" });
+    await click(s.getByRole("button", { name: "Reset" }));
+    expect(s.sent()).toEqual([1]);
+  });
+
+  it("should show its type when it has no label", async () => {
+    const s = await setup({ variant: "button" });
+    expect(s.getByRole("button", { name: "Button" })).toBeDefined();
+  });
+
+  it.each([
+    ["a release", () => fireEvent.mouseUp(document)],
+    ["a drag", () => fireEvent.dragStart(document)],
+    ["a window that loses focus", () => fireEvent.blur(window)],
+  ])("should send 0 for a momentary button on %s", async (_, release) => {
+    const s = await setup({ variant: "button", label: "Purge", mode: "momentary" });
+    await act(async () => {
+      fireEvent.mouseDown(s.getByRole("button", { name: "Purge" }));
+    });
+    expect(s.sent()).toEqual([1]);
+    await act(async () => {
+      release();
+    });
+    expect(s.sent()).toEqual([1, 0]);
+  });
+});
+
+describe("Cell.Setpoint", () => {
+  const SETPOINT = { variant: "setpoint", stateChannel: STATE, units: "psi" } as const;
+
+  it("should hold the last commanded number", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
+    const input = s.getByRole<HTMLInputElement>("textbox");
+    expect(input.value).toBe("70");
+    await s.receive(STATE, 69);
+    expect(input.value).toBe("70");
+    await s.receive(COMMAND, 80);
+    expect(input.value).toBe("80");
+  });
+
+  it("should send a typed number once, on Set", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
+    const input = s.getByRole<HTMLInputElement>("textbox");
+    expect(s.queryByText("Set")).toBeNull();
+    fireEvent.focus(input);
+    fireEvent.input(input, { target: { value: "90" } });
+    fireEvent.blur(input);
+    expect(s.sent()).toEqual([]);
+    await click(s.getByText("Set"));
+    expect(s.sent()).toEqual([90]);
+  });
+
+  it("should give the room of the units to a typed number", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
+    expect(s.queryByText("psi")).not.toBeNull();
+    fireEvent.input(s.getByRole("textbox"), { target: { value: "90" } });
+    expect(s.queryByText("psi")).toBeNull();
+  });
+
+  it("should leave out the state and the units in a narrow cell", async () => {
+    const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
+    expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
+    await wide.unmount();
+    const narrow = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint - 1 });
+    expect(narrow.container.querySelector(".pluto-table__control-state")).toBeNull();
+    expect(narrow.queryByText("psi")).toBeNull();
+  });
+});
+
+describe("Cell.Select", () => {
+  it("should send the picked option, and show the state beside it", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: 1, [commandChannel]: 1 } },
+    );
+    const state = () => s.find(".pluto-table__control-state").textContent;
+    const field = () => s.find(".pluto-table__field");
+    await expect.poll(state).toBe("Slow");
+    await expect.poll(() => field().textContent).toBe("Slow");
+    await click(field().querySelector(".lyra-dialog__trigger"));
+    await click(await s.findByRole("option", { name: "Fast" }));
+    expect(s.sent()).toEqual([]);
+    await click(s.getByText("Set"));
+    await expect.poll(s.sent).toEqual([2]);
+    expect(state()).toBe("Slow");
+    await s.receive(stateChannel, 2);
+    await expect.poll(state).toBe("Fast");
+  });
+});
+
+describe("control cells", () => {
+  const press = async (s: Awaited<ReturnType<typeof setup>>, variant: string) => {
+    if (variant !== "setpoint") {
+      const role = variant === "switch" ? "checkbox" : "button";
+      const name = variant === "switch" ? "Switch" : "Button";
+      await click(s.getByRole(role, { name }));
+      return;
+    }
+    const input = s.getByRole("textbox");
+    fireEvent.input(input, { target: { value: "90" } });
+    fireEvent.blur(input);
+    await click(s.getByText("Set"));
+  };
+  const values = { [STATE]: 0, [COMMAND]: 0 };
+
+  it.each(["button", "switch", "setpoint"] as const)(
+    "should send nothing from a %s that another controls, and say who has it",
+    async (variant) => {
+      const config =
+        variant === "button" ? { variant } : { variant, stateChannel: STATE };
+      const s = await setup(config, { values, held: [SEQUENCE] });
+      await press(s, variant);
+      expect(s.sent()).toEqual([]);
+      expect(s.getByText(/Heater sequence has control/)).toBeDefined();
+      await s.control.hold({ channel: COMMAND, key: SELF });
+      if (variant === "setpoint") await click(s.getByText("Set"));
+      else await press(s, variant);
+      expect(s.sent()).toEqual([variant === "setpoint" ? 90 : 1]);
+    },
+  );
+
+  it.each([
+    ["button", "button"],
+    ["switch", "checkbox"],
+    ["setpoint", "textbox"],
+  ] as const)("should disable a %s with no command channel", async (variant, role) => {
+    const s = await setup({ variant, commandChannel: 0 });
+    const el = s.getByRole<HTMLInputElement>(role);
+    expect(el.disabled || el.getAttribute("aria-disabled") === "true").toBe(true);
+  });
+
+  it.each([
+    ["button", "command"],
+    ["switch", "command"],
+    ["switch", "state"],
+    ["setpoint", "state"],
+    ["select", "command"],
+  ] as const)(
+    "should say so in place of a %s whose %s channel is deleted",
+    async (variant, deleted) => {
+      const [command, state] = await createChannels(2);
+      await client.channels.delete(deleted === "command" ? command : state);
+      const config = { variant, commandChannel: command, stateChannel: state };
+      const s = await setup(config, { client });
+      await expect.poll(() => s.find("td").textContent).toBe("Deleted channel");
+      expect(s.queryByRole("textbox")).toBeNull();
+      expect(s.queryByRole("checkbox")).toBeNull();
+    },
+  );
+
+  it.each(["button", "switch", "setpoint", "select"] as const)(
+    "should select a %s in edit mode, and send nothing",
+    async (variant) => {
+      const s = await setup({ variant }, { values, editable: true });
+      const control = box.construct(s.find(".pluto-table__control"));
+      const cell = box.construct(s.find("td"));
+      await userEvent.click(s.find("td"), {
+        position: {
+          x: box.center(control).x - box.left(cell),
+          y: box.center(control).y - box.top(cell),
+        },
+      });
+      expect(s.onSelect).toHaveBeenCalledOnce();
+      expect(s.sent()).toEqual([]);
+      expect(s.queryByRole("menuitem")).toBeNull();
+    },
+  );
+
+  it.each(["button", "switch", "setpoint", "select"] as const)(
+    "should center a %s, and hold it still when its icon appears",
+    async (variant) => {
+      const s = await setup({ variant });
+      const control = () => box.construct(s.find(".pluto-table__control"));
+      const before = control();
+      const cell = box.construct(s.find("td"));
+      expect(Math.abs(box.center(before).x - box.center(cell).x)).toBeLessThan(2);
+      await s.control.hold(SEQUENCE);
+      const icon = box.construct(s.getByRole("button", { name: /Heater sequence/ }));
+      expect(control()).toEqual(before);
+      expect(box.left(icon)).toBeGreaterThanOrEqual(box.right(before));
+      expect(box.right(icon)).toBeLessThanOrEqual(box.right(cell));
+    },
+  );
+
+  it.each([
+    ["setpoint", Cell.MIN_WIDTHS.setpoint],
+    ["setpoint", 400],
+    ["select", Cell.MIN_WIDTHS.select],
+    ["select", 400],
+  ] as const)(
+    "should keep the state, field, and icon of a %s apart at %d px",
+    async (variant, width) => {
+      const s = await setup(
+        { variant, stateChannel: STATE },
+        { width, held: [SEQUENCE] },
+      );
+      const parts = [
+        s.find(".pluto-table__control-state"),
+        s.find(".pluto-table__control"),
+        s.getByRole("button", { name: /Heater sequence/ }),
+      ].map((el) => box.construct(el));
+      expect(box.left(parts[0])).toBeGreaterThanOrEqual(0);
+      expect(box.right(parts[0])).toBeLessThanOrEqual(box.left(parts[1]));
+      expect(box.right(parts[1])).toBeLessThanOrEqual(box.left(parts[2]));
+      expect(box.width(parts[1])).toBeGreaterThan(40);
+    },
+  );
+
+  it("should take and return only the channel of its cell from the icon", async () => {
+    const s = await setup({ variant: "button" }, { held: [SEQUENCE] });
+    await click(s.getByRole("button", { name: /Heater sequence/ }));
+    expect(s.control.takes).toEqual([{ channels: [COMMAND], absolute: false }]);
+    await s.control.hold({ channel: COMMAND, key: SELF });
+    await click(s.getByRole("button", { name: /You have control/ }));
+    expect(s.control.returns).toEqual([[COMMAND]]);
+  });
+});
