@@ -182,8 +182,6 @@ Section "MainSection" SEC01
     FileWrite $0 '"$INSTDIR\synnax-server.exe" %*$\r$\n'
     FileClose $0
 
-    CreateDirectory "$DataDir"
-
     # Add to system PATH using EnVar (requires EnVar.dll in x86-unicode folder)
     DetailPrint "Adding $INSTDIR to system PATH..."
     EnVar::SetHKLM
