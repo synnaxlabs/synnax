@@ -19,9 +19,8 @@ import (
 )
 
 // past is a series of a frame that names a clock past the stamps of the clock in the
-// same frame. A writer on the stored stamps of a clock streams the samples ahead of the
-// visible stamps with no stamps, and the writer of the clock streams them later in a
-// frame of its own.
+// same frame. A writer that sets the clocks of its own series can send samples ahead of
+// their stamps, and the stamps later in a frame of their own.
 type past struct {
 	// key is the key of the series.
 	key channel.Key

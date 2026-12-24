@@ -303,8 +303,10 @@ var _ = Describe("Time", func() {
 				for _, s := range values {
 					Expect(s.Clock).To(Equal(uint32(clock)))
 				}
-				sent = append(sent, values...)
-				stamps = append(stamps, fr.Get(clock).Series...)
+				// Each value comes in one frame with its stamp.
+				times := fr.Get(clock).Series
+				Expect(times).To(HaveLen(len(values)))
+				sent, stamps = append(sent, values...), append(stamps, times...)
 			}
 		}
 		It(
@@ -327,6 +329,24 @@ var _ = Describe("Time", func() {
 				Expect(stored).To(Equal(later.Unmarshal[telem.TimeStamp]()))
 			},
 		)
+
+		It("Should send a streamer of the source no repeat of the stamps that the "+
+			"values bring", func(ctx SpecContext) {
+			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{other}})
+			open(ctx)
+			write(dw, later.DeepCopy(), data)
+			write(sw, telem.NewSeriesSecondsTSV(15), source)
+			clock := sw.Clocks[source]
+			for _, times := range []telem.Series{
+				telem.NewSeriesSecondsTSV(9), later, telem.NewSeriesSecondsTSV(15),
+			} {
+				fr := receive(res)
+				Expect(fr.Get(source).Series).To(HaveLen(1))
+				Expect(fr.Get(clock).Series).To(ConsistOf(MatchSeriesData(times)))
+			}
+			Expect(dw.Close()).To(Succeed())
+			Expect(sw.Close()).To(Succeed())
+		})
 	})
 
 	DescribeTable(

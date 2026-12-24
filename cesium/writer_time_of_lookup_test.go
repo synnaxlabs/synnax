@@ -112,7 +112,7 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 	// with, and that those times are times.
 	expectStored := func(ctx context.Context, times ...telem.TimeStamp) {
 		GinkgoHelper()
-		var values []int64
+		values := make([]int64, 0, len(times))
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
 			Get(a).Series {
 			values = append(values, unsafe.CastSlice[byte, int64](s.Data)...)
@@ -301,7 +301,7 @@ var _ = Describe("The time of each sample of a writer timed by a source", func()
 	// expectValues checks the values of a in time order.
 	expectValues := func(ctx context.Context, want ...int64) {
 		GinkgoHelper()
-		var values []int64
+		values := make([]int64, 0, len(want))
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
 			Get(a).Series {
 			values = append(values, unsafe.CastSlice[byte, int64](s.Data)...)

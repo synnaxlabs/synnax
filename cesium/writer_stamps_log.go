@@ -67,18 +67,9 @@ func (p piece) last() telem.TimeStamp { return p.times.ValueAt[telem.TimeStamp](
 // fewer.
 func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 	if n > 0 && p.next == 0 {
-		a, found, err := p.e.stampAt(p.clock, p.start)
-		if err != nil {
+		if err := p.findStart(); err != nil {
 			return pieces, err
 		}
-		if !found {
-			return pieces, errors.Wrapf(
-				index.NewDiscontinuousStampError(p.start),
-				"clock <%d>",
-				p.clock,
-			)
-		}
-		p.next = a
 	}
 	for first := true; n > 0; first = false {
 		r, ok, err := p.e.nextPointer(p.clock, max(p.last, p.start))
@@ -133,6 +124,24 @@ func (p *placer) count(pieces []piece, n uint32) ([]piece, error) {
 		p.next, p.last, n = p.next.AddSamples(k), pieces[len(pieces)-1].last(), n-k
 	}
 	return pieces, nil
+}
+
+// findStart sets next to the visible stamp of the clock that equals start. It returns
+// an error that wraps index.ErrDiscontinuous when there is none.
+func (p *placer) findStart() error {
+	a, found, err := p.e.stampAt(p.clock, p.start)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errors.Wrapf(
+			index.NewDiscontinuousStampError(p.start),
+			"clock <%d>",
+			p.clock,
+		)
+	}
+	p.next = a
+	return nil
 }
 
 // minLookup is the least number of stamps that a lookup reads at once, so that a write
@@ -226,16 +235,8 @@ func (p *placer) match(
 			return pieces, i, p.noSample(times, i)
 		}
 		before := i
-		for j := 0; j < read && i < n; j++ {
-			stamp := stamps.ValueAt[telem.TimeStamp](j)
-			if at = times.ValueAt[telem.TimeStamp](i); stamp < at {
-				continue
-			}
-			if stamp > at {
-				return pieces, i, p.noSample(times, i)
-			}
-			pieces = p.put(pieces, clock, next.AddSamples(uint32(j)), stamp)
-			i++
+		if pieces, i, err = p.take(pieces, times, i, stamps); err != nil {
+			return pieces, i, err
 		}
 		from = stamps.ValueAt[telem.TimeStamp](-1)
 		next = next.AddSamples(uint32(read))
@@ -245,6 +246,31 @@ func (p *placer) match(
 			continue
 		}
 		size *= 2
+	}
+	return pieces, i, nil
+}
+
+// take places the samples from the one at index i on that have a time in stamps, which
+// are stamps of the source that follow each other. It returns the index of the first
+// sample after them.
+func (p *placer) take(
+	pieces []piece,
+	times telem.Series,
+	i int,
+	stamps telem.Series,
+) ([]piece, int, error) {
+	for j := 0; j < int(stamps.Len()) && i < int(times.Len()); j++ {
+		stamp := stamps.ValueAt[telem.TimeStamp](j)
+		at := times.ValueAt[telem.TimeStamp](i)
+		if stamp < at {
+			continue
+		}
+		if stamp > at {
+			return pieces, i, p.noSample(times, i)
+		}
+		a := stamps.Alignment.AddSamples(uint32(j))
+		pieces = p.put(pieces, stamps.Clock, a, stamp)
+		i++
 	}
 	return pieces, i, nil
 }

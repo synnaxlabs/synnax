@@ -535,12 +535,19 @@ names no clock key.
   them (§4.8). The storage iterator adds, per chunk and clock, the stamps of the
   alignment ranges of its data series, within the chunk size. A reduced read reduces
   them as it does the data. The sources and the filters use one test: a time series is
-  in a frame only beside a data series of the same frame that names its clock. So each
-  value leaves in one frame with its time. The writer of the source streams the same
-  stamps too. A streamer drops the copy that a `time_of` writer sends, unless it keeps a
-  data series that names the clock. A client pairs a stamp with a sample by alignment,
-  so a stamp that comes twice changes nothing. The encoder keeps each time series that
-  reaches it.
+  in a frame only beside a data series of the same frame that names its clock, or while
+  the reader is owed the clock. An earlier frame owes a reader a clock when a data
+  series that the reader keeps goes past the stamps of the clock in that frame. Only a
+  writer that sets the clock and alignment of its own series, as a calculation session
+  does, can send such a frame: a `time_of` writer sends each value in one frame with its
+  time. The write tap and each streamer keep the time series of an owed clock until they
+  reach the end of that data series. A reader stops being owed the clock at that end,
+  when the time series of the clock start a later domain, or when the channel of that
+  data series leaves the keys of the reader or becomes untimed. The writer of a source
+  streams the stamps that a `time_of` writer sends too. A streamer drops the copy that
+  the `time_of` writer sends, unless it keeps a data series that names the clock. A
+  client pairs a stamp with a sample by alignment, so a stamp that comes twice changes
+  nothing. The encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
