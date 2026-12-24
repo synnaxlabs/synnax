@@ -27,8 +27,7 @@ func UseDrive(dir string) string {
 	suite, _ := ginkgo.GinkgoConfiguration()
 	first := 'Z' - rune(ginkgo.GinkgoParallelProcess()-1)
 	// Processes that call subst at the same time can all get one letter, so each
-	// process
-	// of the suite tries letters of its own.
+	// process of the suite tries letters of its own.
 	for letter := first; letter >= 'D'; letter -= rune(suite.ParallelTotal) {
 		drive := string(letter) + ":"
 		if _, err := os.Stat(drive + `\`); err == nil {

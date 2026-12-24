@@ -32,8 +32,8 @@ func defaultDir() string {
 }
 
 // CheckDir returns validate.ErrValidation when cfg uses the default folder, and the
-// user
-// has no such folder, or the certificates are still in the default folder up to 0.62.
+// user has no such folder, or the certificates are still in the default folder up to
+// 0.62.
 func CheckDir(cfg cert.LoaderConfig) error {
 	if cfg.CertsDir != defaultDir() {
 		return nil
