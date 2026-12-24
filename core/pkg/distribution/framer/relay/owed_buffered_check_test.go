@@ -10,8 +10,6 @@
 package relay_test
 
 import (
-	"slices"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -24,16 +22,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: the time of an added channel in buffered frames", func() {
+var _ = Describe("Check: the owed stamps of buffered frames", func() {
 	const (
 		// outlet is the number of frames that the outlet of a stream holds.
 		outlet = 4
-		// buffered is the number of frames that wait. The streamer takes the key change
-		// between two of them.
-		buffered = 40
-		other    = channel.Key(41)
-		data     = channel.Key(42)
-		clock    = channel.Key(43)
+		// ahead is the number of frames that hold a sample ahead of its stamp. The
+		// streamer takes the key change between two of the frames that it buffered.
+		ahead = 40
 	)
 	var (
 		writes *confluence.Stream[relay.Response]
@@ -64,52 +59,73 @@ var _ = Describe("Check: the time of an added channel in buffered frames", func(
 		Eventually(res.Outlet()).Should(Receive())
 		return req, res
 	}
-	// timed returns a frame with a sample of other, a sample of data, and its stamp.
-	timed := func(sample uint32) relay.Response {
-		value := telem.NewSeriesV[float32](1)
-		stamp := telem.NewSeriesSecondsTSV(telem.TimeStamp(sample + 1))
-		value.Clock, stamp.Clock = uint32(clock), uint32(clock)
-		value.Alignment = telem.NewAlignment(1, sample)
-		stamp.Alignment = value.Alignment
-		return relay.Response{Frame: frame.NewMulti(
-			channel.Keys{other, data, clock},
-			[]telem.Series{telem.NewSeriesV[float32](1), value, stamp},
-		)}
+	onClock := func(s telem.Series, sample uint32) telem.Series {
+		s.Clock, s.Alignment = uint32(owedClock), telem.NewAlignment(1, sample)
+		return s
 	}
 
-	It("Should send each sample of the channel in one frame with its stamp", func() {
-		req, res := stream(other)
+	It("Should send the stamp of each sample of an added channel", func() {
+		req, res := stream(owedOther)
 		// The later streamer gets each frame after the first one buffered it, and keeps
 		// the data channel in the relay.
-		_, last := stream(data)
-		for i := range uint32(buffered) {
-			writes.Inlet() <- timed(i)
+		_, last := stream(owedData)
+		for i := range uint32(ahead) {
+			writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
+				channel.Keys{owedOther, owedData},
+				[]telem.Series{
+					telem.NewSeriesV[float32](1),
+					onClock(telem.NewSeriesV[float32](1), i),
+				},
+			)}
 			Eventually(last.Outlet()).Should(Receive())
 		}
 		req.Inlet() <- relay.Request{
-			Keys:         channel.Keys{other, data},
+			Keys:         channel.Keys{owedOther, owedData},
 			AckRequested: true,
 		}
-		sent, acked := false, false
-		var samples []telem.Alignment
-		for end := telem.NewAlignment(1, buffered); !slices.Contains(samples, end); {
+
+		// next adds the samples and the stamps of the next response to those before it.
+		var samples, stamps []telem.Alignment
+		next := func() relay.Response {
+			GinkgoHelper()
 			var got relay.Response
 			Eventually(res.Outlet()).Should(Receive(&got))
-			var values, stamps []telem.Alignment
 			for key, s := range got.Frame.Entries() {
-				if key == data {
-					values = append(values, s.Alignment)
-				}
-				if key == clock {
-					stamps = append(stamps, s.Alignment)
+				for i := range uint32(s.Len()) {
+					if key == owedData {
+						samples = append(samples, s.Alignment.AddSamples(i))
+					}
+					if key == owedClock {
+						stamps = append(stamps, s.Alignment.AddSamples(i))
+					}
 				}
 			}
-			Expect(stamps).To(Equal(values))
-			samples = append(samples, values...)
-			if acked = acked || got.Ack; acked && !sent {
-				sent = true
-				writes.Inlet() <- timed(buffered)
-			}
+			return got
 		}
+		for acked := false; !acked; {
+			acked = next().Ack
+		}
+		// The streamer can take the ack before the last frames that it buffered. The
+		// stamps come once it sent them all.
+		seconds := make([]telem.TimeStamp, ahead)
+		for i := range seconds {
+			seconds[i] = telem.TimeStamp(i + 1)
+		}
+		writes.Inlet() <- relay.Response{Frame: frame.NewUnary(
+			owedClock,
+			onClock(telem.NewSeriesSecondsTSV(seconds...), 0),
+		)}
+		writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
+			channel.Keys{owedData, owedClock},
+			[]telem.Series{
+				onClock(telem.NewSeriesV[float32](1), ahead),
+				onClock(telem.NewSeriesSecondsTSV(ahead+1), ahead),
+			},
+		)}
+		end := telem.NewAlignment(1, ahead)
+		for len(samples) == 0 || samples[len(samples)-1] != end {
+			next()
+		}
+		Expect(stamps).To(ContainElements(samples))
 	})
 })
