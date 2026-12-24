@@ -56,8 +56,7 @@ type options struct {
 	fail map[FaultOp]set.Set[string]
 	// where holds, keyed by operation, the tests of the paths that fail.
 	where map[FaultOp]func(name string) bool
-	// beforeWrite runs at the start of every File.Write and File.WriteAt, with the path
-	// of the file.
+	// beforeWrite runs at the start of every File.Write and File.WriteAt.
 	beforeWrite func(name string)
 	// beforeRemove runs at the start of every FS.Remove.
 	beforeRemove func()

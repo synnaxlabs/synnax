@@ -1113,12 +1113,16 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     add_samples(trigger_fr, pressure_ch, {now}, std::vector{10.0f});
     input_frames->push_back(std::move(trigger_fr));
 
+    // A stage drops samples stamped before its entry. An hour ahead puts these after
+    // the entry however long the task takes to start.
+    const auto after_entry = now + x::telem::HOUR;
+
     // Frame 2: Pressure still low - should stay in pressurize, output 1
-    auto t2 = now + x::telem::MILLISECOND * 100;
+    auto t2 = after_entry + x::telem::MILLISECOND * 100;
     input_frames->push_back(stamped(pressure_ch, t2, 30.0f, x::telem::Alignment(1, 1)));
 
     // Frame 3: Pressure exceeds threshold - should transition to idle, output 0
-    auto t3 = now + x::telem::MILLISECOND * 200;
+    auto t3 = after_entry + x::telem::MILLISECOND * 200;
     input_frames->push_back(stamped(pressure_ch, t3, 60.0f, x::telem::Alignment(1, 2)));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(

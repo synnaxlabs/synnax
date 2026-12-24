@@ -173,24 +173,20 @@ var _ = Describe("FaultyFS", func() {
 
 	It("Should make a write wait for the function given to WithBeforeWrite", func() {
 		fs, f := openWrapped()
-		var names []string
-		fs.SetOptions(WithBeforeWrite(func(name string) {
-			names = append(names, name)
-		}))
+		var name string
+		fs.SetOptions(WithBeforeWrite(func(n string) { name = n }))
 		Expect(f.Write([]byte("more"))).To(Equal(4))
-		Expect(names).To(Equal([]string{"a.bin"}))
+		Expect(name).To(Equal("a.bin"))
 		Expect(f.Close()).To(Succeed())
 	})
 
 	It("Should make a positioned write wait for the function given to WithBeforeWrite",
 		func() {
 			fs, f := openWrapped()
-			var names []string
-			fs.SetOptions(WithBeforeWrite(func(name string) {
-				names = append(names, name)
-			}))
+			var name string
+			fs.SetOptions(WithBeforeWrite(func(n string) { name = n }))
 			Expect(f.WriteAt([]byte("more"), 0)).To(Equal(4))
-			Expect(names).To(Equal([]string{"a.bin"}))
+			Expect(name).To(Equal("a.bin"))
 			Expect(f.Close()).To(Succeed())
 		})
 
