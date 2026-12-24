@@ -1318,11 +1318,13 @@ only, except for the copy of extra times in step 3.
    crash ends it, with no stamp twice. A copy that fails raises a warning status, and
    the next start tries again. Until it succeeds, the Core refuses writes to, deletes
    of, and time range deletes of `<name>_extra`.
-4. **Start check**: After the migrations, a clock that has a Core record must never take
-   a write. The Core starts with an error status that names the channel, the framer
-   refuses writes to that channel, and continuation never picks its key: the Core names
-   these keys to Cesium after this check and before any writer opens (RFC 0121 §5.8). It
-   is the one check that Gorp and Cesium agree.
+4. **Recorded clocks**: After the migrations and before any writer opens, the Core names
+   to Cesium each stored timestamp channel, and each kept channel that timed others,
+   also after a change of its data type (`DB.SetRecordedClocks`, RFC 0121 §5.8). It
+   names the whole set again after a create or a delete of such a channel. Continuation
+   and pause moves never pick one of these keys as a clock, and no delete of other
+   channels takes its stamps. So no stamps of other data reach a user's channel. A kept
+   channel still takes writes, as data on the clock of the write.
 5. **Holders**: Every holder of an index key migrates in its own chain or composition
    step, at its own phase or at the upgrade that retires the records:
 
@@ -1843,10 +1845,11 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
-44. **A clock with a record raises a status at start, never a refused start**: The
-    framer refuses writes to that channel, so no stamps reach it, and the Core stays
-    operational. Rejected: a refused start, under which one bad record stops a running
-    system.
+44. **A clock with a record takes data, never the stamps of other data**: The Core names
+    these channels to Cesium before any writer opens, so no open picks one as a clock,
+    and a task that writes one goes on. Rejected: a refused start, under which one
+    record stops a running system, and a refusal of the writes to that channel, under
+    which the task stops.
 45. **The `time.of` text pass takes path and quoted tokens**: It takes path and quoted
     tokens, not bare ones only, and binds by the live resolver, since it runs on text
     after RFC 0119's flip. Rejected: bare tokens bound by v0.62's binding, which miss a
