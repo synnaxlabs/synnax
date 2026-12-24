@@ -2409,62 +2409,33 @@ var _ = Describe("Writer Behavior", func() {
 								},
 							}
 						})
+						// writeFirst opens a writer on every channel at 10s, then
+						// writes and
+						// commits one frame.
+						writeFirst := func(ctx SpecContext) *clockWriters {
+							GinkgoHelper()
+							keys := []cesium.ChannelKey{
+								index1,
+								basic1,
+								index2,
+								basic2,
+								basic3,
+							}
+							ws := openClocks(ctx, db, 10*telem.SecondTS, keys, chs...)
+							Expect(ws.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+								telem.NewSeriesSecondsTSV(10, 12, 13, 14),
+								telem.NewSeriesV[int64](100, 102, 103, 104),
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+								telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105),
+								telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105),
+							}))).To(Succeed())
+							MustSucceed(ws.Commit(ctx))
+							return ws
+						}
 						It(
 							"Should commit the writes of every channel",
 							func(ctx SpecContext) {
-								ws := openClocks(
-									ctx,
-									db,
-									10*telem.SecondTS,
-									[]cesium.ChannelKey{
-										index1,
-										basic1,
-										index2,
-										basic2,
-										basic3,
-									},
-									chs...,
-								)
-
-								By("Writing telemetry")
-								Expect(ws.Write(ctx, telem.MultiFrame(
-									[]cesium.ChannelKey{
-										index1,
-										basic1,
-										index2,
-										basic2,
-										basic3,
-									},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 12, 13, 14),
-										telem.NewSeriesV[int64](100, 102, 103, 104),
-										telem.NewSeriesSecondsTSV(
-											10,
-											11,
-											12,
-											13,
-											14,
-											15,
-										),
-										telem.NewSeriesV[int64](
-											100,
-											101,
-											102,
-											103,
-											104,
-											105,
-										),
-										telem.NewSeriesV[uint32](
-											100,
-											101,
-											102,
-											103,
-											104,
-											105,
-										),
-									},
-								))).To(Succeed())
-								MustSucceed(ws.Commit(ctx))
+								ws := writeFirst(ctx)
 
 								By("Reading the telemetry to assert they are committed")
 								Eventually(func(g Gomega) {
@@ -2593,59 +2564,7 @@ var _ = Describe("Writer Behavior", func() {
 						It(
 							"Should block subsequent writes if a previous write encounters a commit error",
 							func(ctx SpecContext) {
-								ws := openClocks(
-									ctx,
-									db,
-									10*telem.SecondTS,
-									[]cesium.ChannelKey{
-										index1,
-										basic1,
-										index2,
-										basic2,
-										basic3,
-									},
-									chs...,
-								)
-
-								By("Writing telemetry")
-								Expect(ws.Write(ctx, telem.MultiFrame(
-									[]cesium.ChannelKey{
-										index1,
-										basic1,
-										index2,
-										basic2,
-										basic3,
-									},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 12, 13, 14),
-										telem.NewSeriesV[int64](100, 102, 103, 104),
-										telem.NewSeriesSecondsTSV(
-											10,
-											11,
-											12,
-											13,
-											14,
-											15,
-										),
-										telem.NewSeriesV[int64](
-											100,
-											101,
-											102,
-											103,
-											104,
-											105,
-										),
-										telem.NewSeriesV[uint32](
-											100,
-											101,
-											102,
-											103,
-											104,
-											105,
-										),
-									},
-								))).To(Succeed())
-								MustSucceed(ws.Commit(ctx))
+								ws := writeFirst(ctx)
 								Expect(ws.Close(ctx)).To(Succeed())
 
 								By(
