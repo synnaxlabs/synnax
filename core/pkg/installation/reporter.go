@@ -10,14 +10,12 @@
 package installation
 
 import (
-	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -93,6 +91,9 @@ type Reporter struct {
 	mu struct {
 		sync.Mutex
 		state State
+		// idle is since when a stop of the Core interrupts nothing. It is zero while
+		// a stop does, and before the first call of Activities.
+		idle time.Time
 		// next is the time of the earliest next write.
 		next time.Time
 		// due writes the state at next. It is nil when the file holds the state.
@@ -112,13 +113,9 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := uint32(os.Getpid())
-	started, running, err := processStart(id)
+	id, started, err := thisProcess()
 	if err != nil {
 		return nil, err
-	}
-	if !running {
-		return nil, errors.Newf("failed to find the process %d of the Core", id)
 	}
 	r := &Reporter{cfg: cfg}
 	r.mu.state = State{
@@ -167,10 +164,35 @@ func (r *Reporter) Activities(activities []Activity) {
 	}
 	r.mu.Lock()
 	same := slices.Equal(r.mu.state.Activities, activities)
+	if len(activities) > 0 {
+		r.mu.idle = time.Time{}
+	} else if r.mu.idle.IsZero() {
+		r.mu.idle = r.cfg.Clock.Now()
+	}
 	r.mu.Unlock()
 	if !same {
 		r.update(func(s *State) { s.Activities = activities })
 	}
+}
+
+// Idle returns how long a stop of the Core has interrupted nothing. It returns 0 while
+// a stop does, and before the first call of Activities.
+func (r *Reporter) Idle() time.Duration {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.mu.idle.IsZero() {
+		return 0
+	}
+	return r.cfg.Clock.Now().Sub(r.mu.idle)
+}
+
+// GoBack reports how this computer can undo the last update, or that it cannot when to
+// is nil.
+func (r *Reporter) GoBack(to *GoBack) {
+	r.update(func(s *State) { s.GoBack = to })
 }
 
 // Stopping reports that the Core stops.
