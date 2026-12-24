@@ -827,17 +827,10 @@ func (c *collector) structFuncFromForms(
 			continue
 		}
 		name := naming.GetFieldName(oldField)
-		// A type moving to another resource copies when its shape holds, and
-		// otherwise needs a hand-written step that the build requires.
-		if c.declarationMismatch(oldField.Type, newField.Type) &&
-			c.movedResource(oldField.Type, newField.Type) {
-			if oldField.Optional == newField.Optional &&
-				c.sameShape(oldField.Type, newField.Type) {
-				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
-					oldField.Optional)
-			} else {
-				c.addHandField(&fn, goName, recv+"."+name, name)
-			}
+		if c.addMoved(
+			&fn, oldField.Type, newField.Type, recv+"."+name, name,
+			oldField.Optional, newField.Optional,
+		) {
 			continue
 		}
 		if !oldField.Optional && !newField.Optional &&
@@ -861,8 +854,7 @@ func (c *collector) structFuncFromForms(
 }
 
 // addParents adds a copy to fn of each parent that oldSF and newSF both extend, reading
-// it through recv, and returns the copied parents. A parent that moved to another
-// resource converts as a moved field does.
+// it through recv, and returns the copied parents.
 func (c *collector) addParents(
 	fn *funcData, recv string, oldSF, newSF resolution.StructForm,
 ) []resolution.TypeRef {
@@ -884,13 +876,8 @@ func (c *collector) addParents(
 			continue
 		}
 		accessor := recv + "." + name
-		switch {
-		case !c.declarationMismatch(ext, newExt) || !c.movedResource(ext, newExt):
+		if !c.addMoved(fn, ext, newExt, accessor, name, false, false) {
 			c.addField(fn, ext, accessor, name, false)
-		case c.sameShape(ext, newExt):
-			c.addMovedField(fn, ext, newExt, accessor, name, false)
-		default:
-			c.addHandField(fn, fn.GoName, accessor, name)
 		}
 		copied = append(copied, ext)
 	}
@@ -1145,6 +1132,26 @@ func sameEnumValues(a, b resolution.EnumForm) bool {
 		if old, ok := values[v.Name]; !ok || old != v.Value {
 			return false
 		}
+	}
+	return true
+}
+
+// addMoved adds to fn a field or parent whose type moved to another resource: a copy
+// when the shape holds, else a hand-written step that the build requires. It reports
+// false when the type did not move.
+func (c *collector) addMoved(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+	oldOptional, newOptional bool,
+) bool {
+	if !c.declarationMismatch(oldRef, newRef) || !c.movedResource(oldRef, newRef) {
+		return false
+	}
+	if oldOptional == newOptional && c.sameShape(oldRef, newRef) {
+		c.addMovedField(fn, oldRef, newRef, accessor, goName, oldOptional)
+	} else {
+		c.addHandField(fn, fn.GoName, accessor, goName)
 	}
 	return true
 }

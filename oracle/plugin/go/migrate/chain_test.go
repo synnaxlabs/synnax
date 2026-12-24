@@ -5630,7 +5630,6 @@ Node struct {
 			extended = `
 Node struct extends Entry {
 	key uuid @key
-	format Format
 
 	@go marshal
 	@go migrate
@@ -5639,7 +5638,6 @@ Node struct extends Entry {
 			moved = `
 Node struct extends shared.Entry {
 	key uuid @key
-	format shared.Format
 `
 		)
 		generateParent := func(shared string) (string, error) {
@@ -5666,6 +5664,40 @@ Node struct extends shared.Entry {
 			))
 			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
 		})
+	})
+
+	It("Should copy a union variant payload that moved", func() {
+		const shape = `
+Shape union on type {
+	entry shared.Entry
+
+	@go marshal
+}
+`
+		const holder = `
+Node struct {
+	key uuid @key
+	shape Shape
+
+	@go marshal
+	@go migrate
+}
+`
+		content := MustSucceed(generateMove(
+			types,
+			types+strings.Replace(shape, "shared.Entry", "Entry", 1)+holder,
+			shape+holder,
+			strings.Replace(shape, "\n\t@go marshal\n", "", 1)+`
+Node struct {
+	key uuid @key
+	shape Shape
+}
+`,
+		))
+		Expect(content).To(ContainSubstring(
+			"entry, err := autoMigrateV0EntryToSharedEntry(ctx, variant.Entry)",
+		))
+		Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
 	})
 
 	DescribeTable("Should require a hand-written step when a moved type changes shape",
