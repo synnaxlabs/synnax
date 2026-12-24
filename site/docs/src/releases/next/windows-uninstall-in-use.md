@@ -1,6 +1,5 @@
 ---
 section: minor
-topic: Windows installer
 ---
 
 - The Windows uninstaller of the Core waits up to 30 seconds for a `synnax-server.exe`
