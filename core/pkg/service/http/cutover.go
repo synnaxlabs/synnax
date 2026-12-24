@@ -206,7 +206,7 @@ func (m *move) run(ctx context.Context) error {
 		m.dropDevice(err)
 		return nil
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	); err != nil {
 		return err

@@ -325,6 +325,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   root: resource.ID | null;
   /** Real item overrides; every other resource type falls back to Tree.DefaultItem. */
   items?: Tree.Items;
+  /** The items that take drops on the root, by the type of the root. */
+  rootItems?: Tree.Items;
   listRoot?: Tree.TreeProps["listRoot"];
   /** Extra siblings in the tree's haul context, such as a drop target. */
   extra?: ReactNode;
@@ -373,6 +375,7 @@ export const renderLiveTree = async ({
   client,
   root,
   items = {},
+  rootItems,
   listRoot,
   extra,
   projectClient = client,
@@ -391,7 +394,7 @@ export const renderLiveTree = async ({
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
     <Haul.Provider>
-      <Tree.Provider items={items} contextMenus={contextMenus}>
+      <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
         {SearchableTree == null ? (
           <Tree.Tree root={root} listRoot={listRoot} />
         ) : (
@@ -536,8 +539,8 @@ export const itemName =
     el?.matches(".lyra-text:not(.lyra-tree__item)") === true && el.textContent === name;
 
 /** Finds the rendered tree row containing the given text. */
-export const findTreeRow = async (text: Matcher): Promise<Element> => {
-  const row = (await findTreeLabel(text)).closest(".lyra-tree__item");
+export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
+  const row = (await findTreeLabel(text)).closest<HTMLElement>(".lyra-tree__item");
   if (row == null) throw new Error(`tree row for ${String(text)} not found`);
   return row;
 };
@@ -719,6 +722,21 @@ export const renderToolbar = async (
   );
   return { store };
 };
+
+/**
+ * Returns the empty space below the rows of a tree, which takes drops on the root, or
+ * null when the tree has none.
+ */
+export const queryTreeRootDrop = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".console-tree__root-drop");
+
+/** Finds the empty space below the rows of a tree, which takes drops on the root. */
+export const findTreeRootDrop = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const area = queryTreeRootDrop();
+    if (area == null) throw new Error("no root drop area");
+    return area;
+  });
 
 /** Opens the search of a tree or toolbar and types the term. */
 export const searchTree = (term: string): void => {

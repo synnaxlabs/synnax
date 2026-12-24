@@ -23,13 +23,18 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Group } from "@/feature/group";
+import { Log } from "@/feature/log";
 import { Project } from "@/feature/project";
+import { Schematic } from "@/feature/schematic";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  expandTreeRow,
   findModalButton,
   findTreeRow,
+  getTreeRow,
   HOST_ID,
   renderLiveTree,
   renderTreeContextMenu,
@@ -38,6 +43,7 @@ import { Session } from "@/session";
 import {
   captureBrowserDownloads,
   createTestStore,
+  dragOnto,
   resolveFocusedTab,
 } from "@/testutil";
 
@@ -330,6 +336,78 @@ describe("project tree drop", () => {
     const [moved] = await client.logs.retrieve({ projects: [p.key] });
     expect(moved.key).toBe(l.key);
     expect(moved.group).toBeUndefined();
+  });
+});
+
+describe("project tree drop on a row", () => {
+  const ITEMS: Tree.Items = {
+    ...Project.TREE_ITEMS,
+    ...Log.TREE_ITEMS,
+    ...Schematic.TREE_ITEMS,
+    ...Group.createTreeItems([Log.GROUP_MEMBER, Schematic.GROUP_MEMBER]),
+  };
+
+  // The shared Core holds every project the suite made, so the tree lists only these.
+  const renderProjects = async (...keys: string[]) =>
+    await renderLiveTree({
+      client,
+      root: project.TYPE_RESOURCE_ID,
+      items: ITEMS,
+      listRoot: (c) => [
+        Tree.createSource(
+          c.projects,
+          query.keysRequest(keys),
+          Tree.toResource("project"),
+        ),
+      ],
+    });
+
+  it("should move a visualization dropped on a visualization into its project", async () => {
+    const src = await createProject();
+    const dst = await createProject();
+    const s = await client.schematics.create({
+      project: src.key,
+      name: uniqueName("schematic"),
+    });
+    const l = await client.logs.create({ project: dst.key, name: uniqueName("log") });
+    await renderProjects(src.key, dst.key);
+    await findTreeRow(src.name);
+    expandTreeRow(src.name);
+    expandTreeRow(dst.name);
+    await findTreeRow(s.name);
+    await findTreeRow(l.name);
+    dragOnto(getTreeRow(s.name), getTreeRow(l.name));
+    await waitFor(async () =>
+      expect(
+        (await client.schematics.retrieve({ projects: [dst.key] })).map(
+          ({ key }) => key,
+        ),
+      ).toEqual([s.key]),
+    );
+  });
+
+  it("should move a visualization dropped on a visualization into its group", async () => {
+    const p = await createProject();
+    const g = await client.groups.create({
+      parent: project.resourceID(p.key),
+      name: uniqueName("group"),
+    });
+    const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
+    await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
+    const s = await client.schematics.create({
+      project: p.key,
+      name: uniqueName("schematic"),
+    });
+    await renderProjects(p.key);
+    await findTreeRow(p.name);
+    expandTreeRow(p.name);
+    await findTreeRow(g.name);
+    expandTreeRow(g.name);
+    await findTreeRow(l.name);
+    dragOnto(getTreeRow(s.name), getTreeRow(l.name));
+    await waitFor(async () =>
+      expect((await client.schematics.retrieve({ key: s.key })).group).toBe(g.key),
+    );
   });
 });
 
