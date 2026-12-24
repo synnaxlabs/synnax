@@ -917,7 +917,8 @@ func (c *collector) unionFunc(
 		newForm := variantForm(newUF, nv, c.newTable)
 		vf := c.structFuncFromForms(variantName, "", "", "variant", oldForm, newForm)
 		fn.dropped = fn.dropped || c.dropsField(vf.Fields, oldForm, newForm) ||
-			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type))
+			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type) &&
+				!c.movedResource(ov.Type, nv.Type))
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
