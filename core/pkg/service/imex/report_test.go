@@ -27,7 +27,7 @@ import (
 
 var _ = Describe("ImportOptions.Report", func() {
 	var (
-		reportDB   *gorp.DB
+		reportDB *gorp.DB
 		statuses *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
