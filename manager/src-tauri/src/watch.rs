@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::service::{self, Refusal};
-use crate::snapshot::{Change, Condition, Files, Report, Request, Snapshot, judge};
+use crate::snapshot::{Address, Change, Condition, Files, Report, Request, Snapshot, judge};
 use crate::{copy, tray};
 
 /// The event that carries each new snapshot, and the command that returns the last one.
@@ -29,27 +29,51 @@ const BUSY_INTERVAL: Duration = Duration::from_millis(400);
 /// How long the Core can take to write its first state after the system started it.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Returns the folder with the state of the Core. A developer can give a debug build
-/// another one, with a pretend Core.
-fn state_dir() -> PathBuf {
-    if cfg!(debug_assertions)
-        && let Some(dir) = std::env::var_os("SYNNAX_MANAGER_STATE")
-    {
-        return dir.into();
+/// Returns the folder with the state of a pretend Core, which a developer can give a
+/// debug build.
+fn pretend_dir() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
     }
-    service::state_dir()
+    std::env::var_os("SYNNAX_MANAGER_STATE").map(PathBuf::from)
+}
+
+/// The Core that the tool watches.
+struct Source {
+    /// The folder with its state.
+    dir: PathBuf,
+    change: fn(Change, bool) -> Result<(), Refusal>,
+}
+
+impl Source {
+    /// Returns the Core of this computer. A pretend Core comes from the folder `pretend`,
+    /// and no change of it reaches the system.
+    fn new(pretend: Option<PathBuf>) -> Self {
+        match pretend {
+            Some(dir) => Self {
+                dir,
+                change: |_, _| Err(Refusal::Failed("this Core is a pretend one".into())),
+            },
+            None => Self {
+                dir: service::state_dir(),
+                change: service::change,
+            },
+        }
+    }
 }
 
 struct Inner {
     snapshot: Snapshot,
     report: Option<Report>,
+    /// Whether only an administrator can start the Core.
+    held: bool,
     /// What the Core did when the last change failed.
     failed_in: Option<Condition>,
 }
 
 pub struct Watcher {
     inner: Mutex<Inner>,
-    dir: PathBuf,
+    source: Source,
     wake: SyncSender<()>,
 }
 
@@ -70,9 +94,10 @@ impl Watcher {
                     file_vault: service::is_file_vault_on(),
                 },
                 report: None,
+                held: false,
                 failed_in: None,
             }),
-            dir: state_dir(),
+            source: Source::new(pretend_dir()),
             wake,
         });
         let app = app.clone();
@@ -109,19 +134,19 @@ impl Watcher {
 
     /// Reads the state of the Core.
     fn read(&self) -> Snapshot {
-        let result = Files::read(&self.dir).and_then(|files| {
-            let (service, live) = service::observe(files.report.as_ref())?;
-            Ok((files, service, live))
-        });
+        let result = Files::read(&self.source.dir)
+            .and_then(|files| Ok((service::observe(files.report.as_ref())?, files)));
         let mut inner = self.inner();
         match result {
-            Ok((files, service, live)) => {
+            Ok((seen, files)) => {
+                let held = seen.is_held(&files);
                 let (condition, counts) =
-                    judge(files.report.as_ref(), live, service, files.hold.is_some());
+                    judge(files.report.as_ref(), seen.live, seen.service, held);
                 inner.snapshot.condition = condition;
                 inner.snapshot.state = files.state.filter(|_| counts);
-                inner.snapshot.hold = files.hold;
+                inner.snapshot.hold = files.hold.filter(|_| held);
                 inner.report = files.report;
+                inner.held = held;
             }
             Err(e) => {
                 if inner.snapshot.condition != Condition::Unknown {
@@ -148,9 +173,7 @@ impl Watcher {
     /// Returns the address of the Console that the Core serves, for this computer.
     pub fn console(&self) -> Option<String> {
         let inner = self.inner();
-        let address = inner.report.as_ref()?.addresses.first()?;
-        let scheme = if address.secure { "https" } else { "http" };
-        Some(format!("{scheme}://{}", reachable(&address.host)))
+        inner.report.as_ref()?.addresses.first().map(console_url)
     }
 
     /// Reads the state of the Core now.
@@ -177,14 +200,15 @@ impl Watcher {
                 error: None,
             });
             (
-                inner.snapshot.hold.is_some(),
+                inner.held,
                 inner.report.as_ref().map(|report| report.process),
             )
         };
         self.check();
         let app = app.clone();
+        let make = self.source.change;
         thread::spawn(move || {
-            let result = service::change(change, held);
+            let result = make(change, held);
             let watcher = app.state::<Self>();
             if result.is_ok() && change == Change::Start {
                 watcher.wait_for_start(process);
@@ -226,15 +250,16 @@ impl Watcher {
     }
 }
 
-/// Returns `address`, a host and a port that the Core listens on, as this computer
-/// reaches it.
-fn reachable(address: &str) -> String {
-    match address.rsplit_once(':') {
-        Some(("" | "0.0.0.0" | "[::]" | "127.0.0.1" | "[::1]", port)) => {
-            format!("localhost:{port}")
-        }
-        _ => address.to_owned(),
-    }
+/// Returns the URL of the Console at an address that the Core listens on, as this
+/// computer reaches it.
+fn console_url(address: &Address) -> String {
+    let scheme = if address.secure { "https" } else { "http" };
+    let host = match address.host.as_str() {
+        "" | "0.0.0.0" | "::" | "127.0.0.1" | "::1" => "localhost".to_owned(),
+        host if host.contains(':') => format!("[{host}]"),
+        host => host.to_owned(),
+    };
+    format!("{scheme}://{host}:{}", address.port)
 }
 
 #[cfg(test)]
@@ -242,15 +267,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reaches_the_core_on_this_computer() {
-        for (address, want) in [
-            (":9090", "localhost:9090"),
-            ("0.0.0.0:9090", "localhost:9090"),
-            ("[::]:9090", "localhost:9090"),
-            ("127.0.0.1:9091", "localhost:9091"),
-            ("synnax.example.com:9090", "synnax.example.com:9090"),
+    fn opens_the_console_on_this_computer() {
+        for (host, secure, want) in [
+            ("", false, "http://localhost:9090"),
+            ("0.0.0.0", false, "http://localhost:9090"),
+            ("::", false, "http://localhost:9090"),
+            ("127.0.0.1", false, "http://localhost:9090"),
+            ("::1", false, "http://localhost:9090"),
+            ("fd00::12", false, "http://[fd00::12]:9090"),
+            (
+                "synnax.example.com",
+                true,
+                "https://synnax.example.com:9090",
+            ),
         ] {
-            assert_eq!(reachable(address), want);
+            let address = Address {
+                host: host.into(),
+                port: 9090,
+                secure,
+            };
+            assert_eq!(console_url(&address), want);
         }
+    }
+
+    #[test]
+    fn never_changes_the_system_for_a_pretend_core() {
+        let source = Source::new(Some("pretend".into()));
+        assert_eq!(source.dir, PathBuf::from("pretend"));
+        for change in [
+            Change::Start,
+            Change::Stop,
+            Change::Restart,
+            Change::SetPort { port: 9091 },
+        ] {
+            for held in [false, true] {
+                let Err(Refusal::Failed(reason)) = (source.change)(change, held) else {
+                    panic!("{change:?} is refused");
+                };
+                assert_eq!(reason, "this Core is a pretend one");
+            }
+        }
+    }
+
+    #[test]
+    fn watches_the_core_of_this_computer() {
+        assert_eq!(Source::new(None).dir, service::state_dir());
     }
 }

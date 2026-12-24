@@ -88,6 +88,7 @@ struct Cause {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Address {
     pub host: String,
+    pub port: u16,
     pub secure: bool,
 }
 
@@ -179,6 +180,25 @@ pub enum Service {
     Stopping,
     /// launchd does not say, so only the process of the Core counts.
     Unsaid,
+}
+
+/// What the system says about the Core.
+#[derive(Clone, Copy, Debug)]
+pub struct Observation {
+    pub service: Service,
+    /// Whether the process that wrote the report is the one of the service.
+    pub live: bool,
+    /// Whether the service is disabled, as Windows says it. None on macOS.
+    pub disabled: Option<bool>,
+}
+
+impl Observation {
+    /// Returns whether an administrator holds the Core. On Windows, `hold.json` can stay
+    /// after its hold, because another program keeps it open, so only the start type of
+    /// the service counts there.
+    pub fn is_held(&self, files: &Files) -> bool {
+        self.disabled.unwrap_or(files.hold.is_some())
+    }
 }
 
 /// Returns what the Core does, and whether `report` still counts.
@@ -306,6 +326,29 @@ mod tests {
             judge(Some(&failed), false, Service::Starting, false),
             (Condition::Failed, true)
         );
+    }
+
+    #[test]
+    fn counts_a_hold_on_windows_only_while_the_service_is_disabled() {
+        let leftover = || Files {
+            hold: Some(json!({ "user": "ana" })),
+            ..Files::default()
+        };
+        for (files, disabled, want) in [
+            (leftover(), Some(false), false),
+            (leftover(), Some(true), true),
+            (Files::default(), Some(true), true),
+            (Files::default(), Some(false), false),
+            (leftover(), None, true),
+            (Files::default(), None, false),
+        ] {
+            let observation = Observation {
+                service: Service::Stopped,
+                live: false,
+                disabled,
+            };
+            assert_eq!(observation.is_held(&files), want);
+        }
     }
 
     #[test]

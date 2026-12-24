@@ -225,9 +225,9 @@ const Facts = (): ReactElement | null => {
   const { addresses, version, data } = state;
   return (
     <Group>
-      {addresses.map(({ host }) => (
-        <Line key={host} label="Address">
-          <CopyValue name="address">{host}</CopyValue>
+      {addresses.map(Core.formatAddress).map((address) => (
+        <Line key={address} label="Address">
+          <CopyValue name="address">{address}</CopyValue>
         </Line>
       ))}
       <Line label="Version">

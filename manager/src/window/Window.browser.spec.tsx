@@ -67,6 +67,15 @@ describe("Window", () => {
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
   });
 
+  it("should show a Core that works in full, with no scroll", async () => {
+    const { container } = await renderWindow(
+      pretendSnapshot("running", { snapshot: { fileVault: true } }),
+    );
+    const groups = container.querySelector(".manager-window__groups");
+    if (groups == null) throw new Error("the window has no groups");
+    expect(groups.scrollHeight).toBeLessThanOrEqual(groups.clientHeight);
+  });
+
   it("should reach every note when the window has no room for all of them", async () => {
     const { getByRole } = await renderWindow(
       pretendSnapshot("running", {

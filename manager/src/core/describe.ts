@@ -9,10 +9,14 @@
 
 import type { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
-import type { TimeStamp } from "@synnaxlabs/x";
+import { type TimeStamp, url } from "@synnaxlabs/x";
 
 import { startSentence, toSentence } from "@/core/sentence";
 import type { Condition, Snapshot } from "@/core/snapshot";
+
+/** @returns the host and port that a person types to reach the Core. */
+export const formatAddress = ({ host, port }: installation.Address): string =>
+  url.formatAddress(host, port);
 
 const TITLES: Record<Condition, string> = {
   running: "Running",

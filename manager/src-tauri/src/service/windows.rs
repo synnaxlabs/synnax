@@ -24,10 +24,10 @@ use windows::Win32::Security::{
 use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
 use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE};
 use windows::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_HANDLE,
-    SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING,
-    StartServiceW,
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
+    QueryServiceStatusEx, SC_HANDLE, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_DISABLED,
+    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+    SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, StartServiceW,
 };
 use windows::Win32::System::Threading::{
     GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
@@ -41,7 +41,7 @@ use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
 use super::{Refusal, read_answer};
-use crate::snapshot::{Change, Report, Service};
+use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
 /// The Core, which stands beside the folder of the tool.
@@ -89,8 +89,10 @@ fn open(access: u32) -> windows::core::Result<Handle> {
 }
 
 /// Returns what Windows says about the service, and whether its process wrote `report`.
-pub fn observe(report: Option<&Report>) -> Result<(Service, bool), String> {
-    let status = status().map_err(|e| e.to_string())?;
+pub fn observe(report: Option<&Report>) -> Result<Observation, String> {
+    let (status, disabled) = open(SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
+        .and_then(|service| Ok((status(&service)?, is_disabled(&service)?)))
+        .map_err(|e| e.to_string())?;
     let service = match status.dwCurrentState {
         SERVICE_RUNNING => Service::Running,
         SERVICE_START_PENDING => Service::Starting,
@@ -99,11 +101,14 @@ pub fn observe(report: Option<&Report>) -> Result<(Service, bool), String> {
     };
     let live = status.dwProcessId != 0
         && report.is_some_and(|report| report.process == status.dwProcessId);
-    Ok((service, live))
+    Ok(Observation {
+        service,
+        live,
+        disabled: Some(disabled),
+    })
 }
 
-fn status() -> windows::core::Result<SERVICE_STATUS_PROCESS> {
-    let service = open(SERVICE_QUERY_STATUS)?;
+fn status(service: &Handle) -> windows::core::Result<SERVICE_STATUS_PROCESS> {
     let mut buffer = [0; size_of::<SERVICE_STATUS_PROCESS>()];
     let mut needed = 0;
     // SAFETY: The buffer has the size of the status, which is plain numbers.
@@ -118,6 +123,23 @@ fn status() -> windows::core::Result<SERVICE_STATUS_PROCESS> {
             .as_ptr()
             .cast::<SERVICE_STATUS_PROCESS>()
             .read_unaligned())
+    }
+}
+
+fn is_disabled(service: &Handle) -> windows::core::Result<bool> {
+    // The largest answer that Windows gives, with the alignment of the pointers in it.
+    let mut buffer = [0_u64; 1024];
+    let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+    let mut needed = 0;
+    // SAFETY: The buffer has the alignment and the size for the answer.
+    unsafe {
+        QueryServiceConfigW(
+            service.0,
+            Some(config),
+            size_of_val(&buffer) as u32,
+            &raw mut needed,
+        )?;
+        Ok((*config).dwStartType == SERVICE_DISABLED)
     }
 }
 

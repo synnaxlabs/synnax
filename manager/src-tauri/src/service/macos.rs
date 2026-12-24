@@ -17,7 +17,7 @@ use security_framework::authorization::{Authorization, AuthorizationItemSetBuild
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
 use super::{Refusal, read_answer};
-use crate::snapshot::{Change, Report, Service};
+use crate::snapshot::{Change, Observation, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
 const SOCKET: &str = "/var/run/com.synnaxlabs.core.control.sock";
@@ -33,14 +33,18 @@ pub fn state_dir() -> PathBuf {
 
 /// Returns what launchd says about the service, and whether the process that wrote
 /// `report` still lives.
-pub fn observe(report: Option<&Report>) -> Result<(Service, bool), String> {
+pub fn observe(report: Option<&Report>) -> Result<Observation, String> {
     let live = match report {
         Some(report) => {
             process_start(report.process).map_err(|e| e.to_string())? == Some(report.started)
         }
         None => false,
     };
-    Ok((Service::Unsaid, live))
+    Ok(Observation {
+        service: Service::Unsaid,
+        live,
+        disabled: None,
+    })
 }
 
 /// Returns when the process started, to the millisecond, as the Core writes it. Any user

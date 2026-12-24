@@ -32,7 +32,7 @@ const Header = (): ReactElement => {
   const { variant, title, reason } = Core.describe(core);
   const { host, condition, state } = core;
   const running = condition === "running";
-  const address = state?.addresses.at(0)?.host;
+  const address = state?.addresses.at(0);
   return (
     <Flex.Box y gap="small" className={CSS.BE("panel", "body")}>
       <Flex.Box x align="center" justify="between" gap="medium">
@@ -49,13 +49,13 @@ const Header = (): ReactElement => {
         <Flex.Box x align="center" justify="between" gap="medium">
           <Flex.Box x align="center" gap="small" className={CSS.BE("panel", "address")}>
             <Text.Text level="small" color={9} overflow="fade">
-              {address}
+              {Core.formatAddress(address)}
             </Text.Text>
             <Button.Copy
               variant="text"
               size="tiny"
               textColor={8}
-              text={address}
+              text={Core.formatAddress(address)}
               tooltip="Copy address"
             />
           </Flex.Box>

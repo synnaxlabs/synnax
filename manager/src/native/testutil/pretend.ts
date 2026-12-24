@@ -83,7 +83,7 @@ export const pretendSnapshot = (
     process: 412,
     started: ago(TimeSpan.hours(27)),
     updated: TimeStamp.now(),
-    addresses: [{ host: "test-cell-2:9090", secure: false }],
+    addresses: [{ host: "test-cell-2", port: 9090, secure: false }],
     activities: RECORDINGS,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],

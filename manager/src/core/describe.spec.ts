@@ -19,6 +19,16 @@ const describeCause = (
   condition: Core.Condition = "failed",
 ): Core.Description => Core.describe(pretendSnapshot(condition, { state: { cause } }));
 
+describe("Core.formatAddress", () => {
+  it.each([
+    ["test-cell-2", "test-cell-2:9090"],
+    ["10.0.0.4", "10.0.0.4:9090"],
+    ["::1", "[::1]:9090"],
+  ])("should join the host %s and its port", (host, address) => {
+    expect(Core.formatAddress({ host, port: 9090, secure: false })).toBe(address);
+  });
+});
+
 describe("Core.describe", () => {
   it.each<[Core.Condition, string, string]>([
     ["running", "success", "Running"],
