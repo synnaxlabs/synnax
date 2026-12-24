@@ -44,6 +44,8 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -92,8 +94,11 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 		kv   vfs.FS
 		disk *FaultyFS
 		full *atomic.Bool
-		n    testutil.Node
-		stop func()
+		// clock and partSize are those of storage, or zero for its defaults.
+		clock    xtime.Clock
+		partSize telem.Size
+		n        testutil.Node
+		stop     func()
 		// daqTime timed ai0 at 1 to 3 s. No channel has a sample at its stamps at 5 s
 		// and 7 s.
 		daqTime, ai0 channelv1.Channel
@@ -111,6 +116,8 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			KVFS:        kv,
 			TSFS:        logFS{FS: disk, full: full},
 			LogFileSize: storagetestutil.LogFileSize,
+			PartSize:    partSize,
+			Clock:       clock,
 			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys, err := clocks.Take(ctx, n)
 				return keys.Uint32(), err
@@ -152,6 +159,7 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		kv, disk, full = vfs.NewMem(), WrapFaultyFS(xfs.NewMem()), &atomic.Bool{}
+		clock, partSize = nil, 0
 		start(ctx)
 		storeV062(ctx, n, []string{"trig"}, func([]channelv1.Channel) {})
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
@@ -376,6 +384,67 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			_, _, err = w.Commit()
 			return err
 		}),
+	)
+
+	It("Should say that storage cannot read the times of a copy to do, not to start "+
+		"the Core again",
+		func(ctx SpecContext) {
+			stop()
+			now := timetestutil.NewClock(time.Now())
+			clock, partSize = now, telem.Byte
+			start(ctx)
+			// The first switch of the log seals the segments, and the second one moves
+			// their records to a part.
+			for range 2 {
+				Eventually(now.Deadlines).Should(ContainElement(
+					BeTemporally("==", now.Now().Add(24*time.Hour)),
+				))
+				now.Advance(25 * time.Hour)
+			}
+			Eventually(func() ([]string, error) {
+				files, err := disk.List("data/cesium")
+				return lo.FilterMap(files, func(f xfs.FileInfo, _ int) (string, bool) {
+					return f.Name(), strings.HasSuffix(f.Name(), ".part")
+				}), err
+			}).ShouldNot(BeEmpty())
+			disk.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+				return strings.HasSuffix(name, ".seg")
+			}))
+			l := restart(ctx)
+			to := owed(ctx)
+			Expect(to).ToNot(BeNil())
+			Expect(l.Close(ctx)).To(Succeed())
+			disk.SetOptions()
+			stop()
+			start(ctx)
+			disk.SetOptions(WithFailWhere(FaultOpReadAt, func(name string) bool {
+				return strings.HasSuffix(name, ".part")
+			}))
+			l = MustSucceed(layer.Open(ctx, n))
+			disk.SetOptions()
+			const advice = "Storage cannot read them, and the log of the Core names " +
+				"the file that failed"
+			Expect(l.Channel.CheckOwedTimes(*to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"old times of `daq_time` are not copied to this channel yet. "+advice,
+				)),
+			))
+			Expect(told(ctx, l, "channel_extra_times")).To(HaveExactElements(
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("takes no writes and no deletes until"),
+					ContainSubstring("`daq_time`: "),
+					ContainSubstring(advice),
+					Not(ContainSubstring("Start the Core again")),
+				)),
+			))
+			Expect(l.Close(ctx)).To(Succeed())
+			l = restart(ctx)
+			Expect(owed(ctx)).To(BeNil())
+			expectExtra(ctx, l)
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		SpecTimeout(30*time.Second),
 	)
 
 	It("Should start with a delete to finish, and finish it at the next start",

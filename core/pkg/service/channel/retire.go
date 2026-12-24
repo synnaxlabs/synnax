@@ -312,6 +312,22 @@ func (w Writer) setNames(ctx context.Context, names map[Key]string) error {
 // failed.
 const extraTimesStatusKey = "channel_extra_times"
 
+// owedCopy is a copy of CopyExtraTimes that failed.
+type owedCopy struct {
+	// path is the path of the clock.
+	path string
+	err  error
+}
+
+// advice returns the sentence that tells a person how the copy gets made.
+func (o owedCopy) advice() string {
+	if errors.Is(o.err, cesium.ErrPartReadFailed) {
+		return "Storage cannot read them, and the log of the Core names the file that " +
+			"failed"
+	}
+	return "Start the Core again to copy them"
+}
+
 // CopyExtraTimes makes each copy that RetireIndexes left to do, and clears its mark. A
 // copy that a crash or an error ended goes on where it stopped. A copy that fails
 // raises a warning status that names its clock and keeps its mark for the next start.
@@ -324,10 +340,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var (
-		failed []string
-		owed   = make(map[Key]string)
-	)
+	owed := make(map[Key]owedCopy)
 	for _, key := range slices.Sorted(maps.Keys(clocks)) {
 		c := clocks[key]
 		if c.Extra == nil {
@@ -345,8 +358,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 				zap.String("channel", c.Path),
 				zap.Error(err),
 			)
-			failed = append(failed, fmt.Sprintf("`%s`: %s", c.Path, err.Error()))
-			owed[*c.Extra] = c.Path
+			owed[*c.Extra] = owedCopy{path: c.Path, err: err}
 			continue
 		}
 		s.cfg.L.Info(
@@ -367,24 +379,33 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.owedTimes = owed
 	s.mu.Unlock()
-	return s.reportFailedCopies(ctx, failed)
+	return s.reportOwedCopies(ctx, owed)
 }
 
-// reportFailedCopies sets the warning status of CopyExtraTimes for failed, a line for
-// each clock whose copy failed, or deletes it when there is none.
-func (s *Service) reportFailedCopies(ctx context.Context, failed []string) error {
+// reportOwedCopies sets the warning status of CopyExtraTimes, which names each copy of
+// owed, or deletes it when there is none.
+func (s *Service) reportOwedCopies(ctx context.Context, owed map[Key]owedCopy) error {
+	copies := make([]string, 0, len(owed))
+	for _, key := range slices.Sorted(maps.Keys(owed)) {
+		o := owed[key]
+		copies = append(
+			copies, fmt.Sprintf("`%s`: %s. %s.", o.path, o.err.Error(), o.advice()),
+		)
+	}
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
-		if len(failed) == 0 {
+		if len(copies) == 0 {
 			return w.Delete(ctx, extraTimesStatusKey)
 		}
 		return w.Set(ctx, &status.Status[any]{
 			Key:     extraTimesStatusKey,
 			Variant: status.VariantWarning,
 			Message: "Failed to copy the times of old time channels",
-			Description: "These times have no sample of another channel. They are " +
-				"still in storage, and the Core tries again at its next start. " +
-				strings.Join(failed, "; "),
+			Description: "These times have no sample of another channel, so each old " +
+				"time channel gets a new channel for them. The times are still in " +
+				"storage. The new channel takes no writes and no deletes until they " +
+				"are copied to it. " +
+				strings.Join(copies, " "),
 			Time: telem.Now(),
 		})
 	})
@@ -397,12 +418,12 @@ func (s *Service) CheckOwedTimes(keys ...Key) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, key := range keys {
-		if path, ok := s.mu.owedTimes[key]; ok {
+		if o, ok := s.mu.owedTimes[key]; ok {
 			return channel.Error{Key: key, Err: errors.Wrapf(
 				validate.ErrValidation,
-				"old times of `%s` are not copied to this channel yet. Start the Core "+
-					"again to copy them",
-				path,
+				"old times of `%s` are not copied to this channel yet. %s",
+				o.path,
+				o.advice(),
 			)}
 		}
 	}
