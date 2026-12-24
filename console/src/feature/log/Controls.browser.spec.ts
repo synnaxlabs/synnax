@@ -190,7 +190,8 @@ describe("log/Controls search", () => {
   it("should name the Cancel shortcut in the search toggle while open", async () => {
     await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     await openSearch("err");
-    await act(async () => await userEvent.hover(await searchToggle()));
+    const toggle = await searchToggle();
+    await act(async () => await userEvent.hover(toggle));
     expect((await screen.findByRole("tooltip")).textContent).toMatch(/^Close search/);
   });
 
