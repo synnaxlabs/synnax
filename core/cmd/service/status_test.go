@@ -93,6 +93,26 @@ var _ = Describe("FormatStatus", func() {
 		))
 	})
 
+	It("Should print no control character of a client or a program", func() {
+		core := state(installation.PhaseRunning)
+		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+		}}
+		core.Activities = []installation.Activity{{
+			Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: "Note\x1b]0;x\abook\r\n"},
+			},
+		}}
+		Expect(format(service.StatusInfo{
+			Installed: true,
+			ProcessID: 42,
+			Core:      core,
+		})).To(And(
+			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("  Client  Note ]0;x book  \n"),
+		))
+	})
+
 	It("Should say that it cannot read the state, and show the rest", func() {
 		Expect(format(service.StatusInfo{
 			Installed:  true,
@@ -205,7 +225,7 @@ var _ = Describe("FormatStatus", func() {
 		Expect(os.WriteFile(
 			log,
 			[]byte(`{"level":"info","ts":1,"msg":"fine"}`+"\n"+
-				`{"level":"error","ts":2,"msg":"broken","error":"no disk"}`+"\n"),
+				`{"level":"error","ts":2,"msg":"broken","error":"no\ndisk"}`+"\n"),
 			0o600,
 		)).To(Succeed())
 		info := service.StatusInfo{Installed: true, State: "Stopped", LogFile: log}

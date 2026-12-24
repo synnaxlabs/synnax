@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -183,7 +185,22 @@ func stateSince(dir string, began telem.TimeStamp) (*installation.State, error) 
 func stopError(dir string, began telem.TimeStamp) error {
 	state, err := stateSince(dir, began)
 	if state != nil && state.Phase == installation.PhaseFailed && state.Cause != nil {
-		return errors.Newf("the Core did not start: %s", state.Cause.Base().Message)
+		return errors.Newf(
+			"the Core did not start: %s",
+			Printable(state.Cause.Base().Message),
+		)
 	}
 	return withHint("the Core stopped before it was ready", err)
+}
+
+// Printable returns text with a space in place of each control character. A client or
+// another program can choose a part of what the Core reports, and must not control the
+// terminal of the person who reads it.
+func Printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }

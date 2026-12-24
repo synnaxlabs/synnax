@@ -150,7 +150,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Step:    %s\n", launch.StepText(core.Step))
 	}
 	if core.Cause != nil {
-		c.Printf("Cause:   %s\n", core.Cause.Base().Message)
+		c.Printf("Cause:   %s\n", launch.Printable(core.Cause.Base().Message))
 	}
 	if !running {
 		return
@@ -179,7 +179,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, activity.Base().Name)
+		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
 	}
 }
 

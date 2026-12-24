@@ -97,13 +97,13 @@ var _ = Describe("Launch", func() {
 	It("Should return the cause of a Core that fails", func(ctx SpecContext) {
 		cfg.Start = func() error {
 			open().Close(&installation.Cause{Variant: installation.PortInUseCause{
-				BaseCause: installation.BaseCause{Message: "port 9090 is in use"},
+				BaseCause: installation.BaseCause{Message: "port 9090 is\x1b in use"},
 				Port:      9090,
 			}})
 			return nil
 		}
 		Expect(launch.Launch(ctx, out, cfg)).
-			To(MatchError("the Core did not start: port 9090 is in use"))
+			To(MatchError("the Core did not start: port 9090 is  in use"))
 	})
 
 	It("Should not blame an old cause for a Core that stops with none", func(
@@ -274,6 +274,17 @@ var _ = Describe("Launch", func() {
 			)))
 		})
 	})
+})
+
+var _ = Describe("Printable", func() {
+	DescribeTable("Should replace each control character", func(text, printed string) {
+		Expect(launch.Printable(text)).To(Equal(printed))
+	},
+		Entry("none", "Prüfstand 1 → ok", "Prüfstand 1 → ok"),
+		Entry("escape", "\x1b[31mred", " [31mred"),
+		Entry("line end", "a\r\nb", "a  b"),
+		Entry("delete and C1", "a\x7fb\u009bc", "a b c"),
+	)
 })
 
 var _ = Describe("StepText", func() {
