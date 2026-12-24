@@ -113,8 +113,16 @@ var _ = Describe("Check: a writer timed by a source whose first takeover goes to
 					}))
 				}
 				if count > written {
-					MustSucceed2(d.Write(ctx, telem.UnaryFrame(
-						timed, telem.NewSeriesV(seconds[written:count]...),
+					times := make([]telem.TimeStamp, 0, count-written)
+					for _, s := range seconds[written:count] {
+						times = append(times, telem.TimeStamp(s))
+					}
+					MustSucceed2(d.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{d.Clocks()[0], timed},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(times...),
+							telem.NewSeriesV(seconds[written:count]...),
+						},
 					), nil))
 					written = count
 				}

@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -60,12 +59,18 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 	}
 	write := func(w *writer.Writer, values ...int64) bool {
 		GinkgoHelper()
-		return MustSucceed(w.Write(frame.NewUnary(data, telem.NewSeriesV(values...))))
+		seconds := make([]telem.TimeStamp, len(values))
+		for i, v := range values {
+			seconds[i] = telem.TimeStamp(9 + v)
+		}
+		return MustSucceed(w.Write(timedFrame(
+			w, seconds, channel.Keys{data}, telem.NewSeriesV(values...),
+		)))
 	}
 
 	DescribeTable(
-		"Should store at Close the samples that a commit of the writer asked "+
-			"for while it held control",
+		"Should store the samples that a commit of the writer held, and no other, "+
+			"when another writer takes the channel",
 		func(ctx SpecContext, auto, beforeLoss bool, want [][]int64) {
 			c := open(ctx, "source", src, 100, false)
 			DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
@@ -75,11 +80,13 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 			Expect(
 				c.Write(clockedFrame(c, channel.Keys{src}, 10, 11, 12, 13)),
 			).To(BeTrue())
-			Expect(write(a, 1, 2, 3)).To(BeTrue())
-			By("Holding the commit, as the source has not committed its stamps")
-			_, authorized := MustSucceed2(a.Commit())
+			end, authorized := MustSucceed2(c.Commit())
+			Expect(end).To(Equal(13*telem.SecondTS + 1))
 			Expect(authorized).To(BeTrue())
-			Expect(readSecond(ctx, host, data, 10)).To(BeEmpty())
+			Expect(write(a, 1, 2, 3)).To(BeTrue())
+			end, authorized = MustSucceed2(a.Commit())
+			Expect(end).To(Equal(12*telem.SecondTS + 1))
+			Expect(authorized).To(BeTrue())
 			if beforeLoss {
 				Expect(write(a, 4)).To(BeTrue())
 			}
@@ -92,9 +99,6 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 			if !beforeLoss {
 				Expect(write(a, 4)).To(BeFalse())
 			}
-			end, authorized := MustSucceed2(c.Commit())
-			Expect(end).To(Equal(13*telem.SecondTS + 1))
-			Expect(authorized).To(BeTrue())
 			Expect(a.Close()).To(Succeed())
 			for i, w := range want {
 				Expect(
