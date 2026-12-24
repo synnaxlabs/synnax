@@ -588,6 +588,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(uses[0]).To(ContainElement(
 			HaveField("Holder.Key", id.Key),
 		))
+		Expect(told(ctx, l, "index log")).To(BeEmpty())
 		Expect(names(ctx, l)).To(ConsistOf(channels))
 	})
 
