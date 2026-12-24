@@ -554,7 +554,8 @@ mod tests {
         assert_eq!(source.dir, PathBuf::from("pretend"));
         for change in changes() {
             for held in [false, true] {
-                let Err(Refusal::Failed(reason)) = (source.change)(change, held, Input::default()) else {
+                let Err(Refusal::Failed(reason)) = (source.change)(change, held, Input::default())
+                else {
                     panic!("{change:?} is refused");
                 };
                 assert_eq!(reason, "this Core is a pretend one");

@@ -162,12 +162,7 @@ fn core(watcher: State<'_, Watcher>) -> Snapshot {
 }
 
 #[tauri::command]
-fn change(
-    app: AppHandle,
-    watcher: State<'_, Watcher>,
-    change: Change,
-    password: Option<String>,
-) {
+fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change, password: Option<String>) {
     watcher.change(&app, change, password);
 }
 
