@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -198,7 +199,10 @@ var _ = Describe("Update", func() {
 	})
 
 	It("Should update the Core when it cannot show the steps", func(ctx SpecContext) {
-		Expect(os.WriteFile(h.cfg.StateDir, nil, 0o600)).To(Succeed())
+		// No file can replace a folder that holds something.
+		Expect(os.MkdirAll(
+			filepath.Join(h.cfg.StateDir, "update.json", "x"), 0o700,
+		)).To(Succeed())
 		h.cfg.Start = func(context.Context, io.Writer) error { return nil }
 		h.cfg.Stop = func() error { return nil }
 		Expect(from(ctx, false)).To(MatchError(
@@ -360,7 +364,7 @@ var _ = Describe("Update", func() {
 
 		It("Should end the wait when the version is already installed",
 			func(ctx SpecContext) {
-				Expect(os.Rename(h.next, h.cfg.Installation.Binary)).To(Succeed())
+				versiontest.WriteBinary(h.cfg.Installation.Binary, "0.61.0")
 				Expect(resume(ctx, true)).To(Succeed())
 				Expect(h.calls).To(BeEmpty())
 				Expect(h.update().Phase).To(Equal(installation.UpdatePhaseDone))
