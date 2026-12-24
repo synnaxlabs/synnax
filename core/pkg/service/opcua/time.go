@@ -123,14 +123,14 @@ func restoreTimeEntry(
 	old msgpack.EncodedJSON,
 	c *ReadConfig,
 ) error {
+	if c.Time == nil {
+		return nil
+	}
 	var before struct {
 		Channels []v2.ReadChannel `json:"channels"`
 	}
 	if err := old.Unmarshal(&before); err != nil {
 		return err
-	}
-	if c.Time == nil {
-		return restoreTimeChannels(ctx, tx, before.Channels, c)
 	}
 	at := slices.IndexFunc(before.Channels, func(ch v2.ReadChannel) bool {
 		return ch.IsIndex && !ch.Disabled
@@ -151,31 +151,6 @@ func restoreTimeEntry(
 	}
 	c.Time = nil
 	c.Channels = slices.Insert(c.Channels, at, entry)
-	return restoreTimeChannels(ctx, tx, before.Channels, c)
-}
-
-// restoreTimeChannels gives each entry of c the channel that its entry in before has,
-// when that channel was an index channel until the upgrade. The decode of c cleared it,
-// since it has no record. The entries of c are those of before, in order.
-func restoreTimeChannels(
-	ctx context.Context,
-	tx gorp.Tx,
-	before []v2.ReadChannel,
-	c *ReadConfig,
-) error {
-	entries := make([]readEntry, len(before))
-	for i, ch := range before {
-		entries[i] = readEntry{channel: ch.Channel}
-	}
-	facts, err := entryFacts(ctx, tx, entries)
-	if err != nil {
-		return err
-	}
-	for i, ch := range before {
-		if facts[ch.Channel].IsIndex {
-			c.Channels[i].Channel = ch.Channel
-		}
-	}
 	return nil
 }
 
