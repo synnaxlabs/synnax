@@ -90,7 +90,7 @@ var _ = Describe("Cutover", func() {
 			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
 		).To(Succeed())
 		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
-			return s.Description, s.Message == "Changed limits in the upgrade"
+			return s.Description, s.Message == "Changed limits in the update"
 		})
 	}
 
@@ -300,6 +300,20 @@ var _ = Describe("Cutover", func() {
 			To(Equal(30*telem.Second - telem.Millisecond))
 		Expect(limitReports(ctx)).To(HaveExactElements(And(
 			ContainSubstring("`client_timeout_ms` 60000 is now 29999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report the default client timeout that the session timeout cuts", func(
+		ctx SpecContext,
+	) {
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"session_timeout_ms": 2000,
+		})
+		Expect(s.Connection.ClientTimeout).To(Equal(1999 * telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 5000 is now 1999"),
 			Not(ContainSubstring("session_timeout_ms")),
 		)))
 	})

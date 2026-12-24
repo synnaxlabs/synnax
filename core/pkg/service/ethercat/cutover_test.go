@@ -120,6 +120,16 @@ var _ = Describe("Cutover", func() {
 		return s
 	}
 
+	// entryReports returns the text of each report of PDO entries that a move left out.
+	entryReports := func(ctx SpecContext) []string {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			return s.Description, s.Message == "Removed PDO entries in the update"
+		})
+	}
+
 	masters := func(ctx SpecContext, svc *ethercat.Service) []master.Master {
 		GinkgoHelper()
 		var ms []master.Master
@@ -393,6 +403,9 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Inputs[0].PDOName).To(Equal(new("Channel 1")))
 		Expect(s.PDOs.Outputs).To(HaveLen(1))
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
+		Expect(entryReports(ctx)).To(HaveExactElements(
+			HaveSuffix("left them out: `Value 0x6000:01`, `Value 0x6000:01`."),
+		))
 	})
 
 	It("Should keep a serial number wider than 32 bits", func(ctx SpecContext) {
@@ -504,20 +517,35 @@ var _ = Describe("Cutover", func() {
 		Entry("with a name that is no interface", "not an interface", 77, "by itself"),
 	)
 
+	It("Should keep a slave without its entries of no bits", func(ctx SpecContext) {
+		entry := func(pdo, index, bits int) map[string]any {
+			return map[string]any{
+				"name": "Value", "pdo_index": pdo, "index": index, "bit_length": bits,
+			}
+		}
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"pdos": map[string]any{
+				"inputs":  []any{entry(0x1A00, 0x6000, 0), entry(0x1A00, 0x6001, 16)},
+				"outputs": []any{entry(0x1600, 0x7000, 0), entry(0x1600, 0x7001, 16)},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.PDOs.Inputs).To(HaveExactElements(HaveField("Index", uint16(0x6001))))
+		Expect(s.PDOs.Outputs).To(HaveExactElements(HaveField("Index", uint16(0x7001))))
+		Expect(entryReports(ctx)).To(HaveExactElements(
+			HaveSuffix("left them out: `Value 0x6000:00`, `Value 0x7000:00`."),
+		))
+	})
+
 	It("Should drop an invalid slave and leave it out of its master", func(
 		ctx SpecContext,
 	) {
 		good := create(ctx, "ethercat", map[string]any{"network": "eth0"})
-		bad := create(ctx, "ethercat", map[string]any{
-			"network":  "eth0",
-			"position": 1,
-			"pdos": map[string]any{"inputs": []any{map[string]any{
-				"name":       "Value",
-				"pdo_index":  0x1A00,
-				"index":      0x6000,
-				"bit_length": 0,
-			}}},
-		})
+		bad := create(ctx, "ethercat", map[string]any{"network": "eth0", "position": 1})
+		bad.Name = ""
+		Expect(gorp.WrapWriter[device.Key, *device.Device](cdb).Set(ctx, &bad)).
+			To(Succeed())
 		svc := open(ctx)
 		dropped(ctx, bad)
 		ms := masters(ctx, svc)

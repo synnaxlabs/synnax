@@ -125,12 +125,12 @@ var _ = Describe("Cutover", func() {
 				HaveField("Name", dev.Name),
 				HaveField("Owner", BeNil()),
 				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "Removed device in the upgrade"),
+				HaveField("Message", "Deleted device in the update"),
 				HaveField(
 					"Description",
-					"The upgrade could not move this `NI` device: "+
+					"The update could not move this `NI` device: "+
 						"bad host; bad port. Add the device again, and select it in its "+
-						"tasks. A backup from before the upgrade still holds it.",
+						"tasks. A backup from before the update still holds it.",
 				),
 			)))
 		})
@@ -148,9 +148,55 @@ var _ = Describe("Cutover", func() {
 				HaveField("Time", BeNumerically(">", 0)),
 			)))
 		})
+
+		It("Should replace the bytes that are not UTF-8", func(ctx SpecContext) {
+			dev.Name = "a\xff"
+			Expect(device.Report(ctx, tx, stat, dev, "Moved", "b\xff")).To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", "a\uFFFD"),
+				HaveField("Description", "b\uFFFD"),
+			)))
+		})
+	})
+
+	Describe("ReportPorts", func() {
+		It("Should name each port once, in order", func(ctx SpecContext) {
+			Expect(device.ReportPorts(
+				ctx, tx, stat, dev, []string{"DIO1", "AIN9", "DIO1"},
+			)).To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Removed ports in the update"),
+				HaveField(
+					"Description",
+					"This device does not have these ports, so the "+
+						"update left them out: `AIN9`, `DIO1`.",
+				),
+			)))
+		})
+
+		It("Should do nothing with no ports", func(ctx SpecContext) {
+			Expect(device.ReportPorts(ctx, tx, stat, dev, nil)).To(Succeed())
+			Expect(reports(ctx)).To(BeEmpty())
+		})
 	})
 
 	Describe("Decode", func() {
+		DescribeTable("Should refuse a text that is not UTF-8",
+			func(change func(*device.Device)) {
+				change(&dev)
+				var p struct{}
+				Expect(device.Decode(dev, &p)).To(MatchError(validate.ErrValidation))
+			},
+			Entry("the key", func(d *device.Device) { d.Key = "\xff" }),
+			Entry("the name", func(d *device.Device) { d.Name = "\xff" }),
+			Entry("the location", func(d *device.Device) { d.Location = "\xff" }),
+			Entry("the model", func(d *device.Device) { d.Model = "\xff" }),
+			Entry("a property", func(d *device.Device) {
+				d.Properties = msgpack.EncodedJSON{"a": "\xff"}
+			}),
+		)
+
 		It("Should decode the properties and keep the defaults", func() {
 			p := struct {
 				Identifier string `json:"identifier"`

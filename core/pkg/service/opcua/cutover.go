@@ -243,29 +243,43 @@ func timeouts(c legacyConnection, conn *server.Connection) {
 	}
 }
 
-// reportTimeouts reports each timeout of c that took another value in conn, because a
-// server does not accept it.
+// reportTimeouts reports each timeout of c, or the default of one that c does not set,
+// that took another value in conn, because a server does not accept it.
 func (m move) reportTimeouts(
 	ctx context.Context,
 	d device.Device,
 	c legacyConnection,
 	conn server.Connection,
 ) error {
-	var changes []string
+	var (
+		changes []string
+		def     server.Connection
+	)
+	def.SetDefaults()
 	for _, t := range []struct {
-		name string
-		ms   int64
-		next telem.TimeSpan
+		name      string
+		ms        int64
+		def, next telem.TimeSpan
 	}{
-		{"client_timeout_ms", c.ClientTimeoutMs, conn.ClientTimeout},
+		{"client_timeout_ms", c.ClientTimeoutMs, def.ClientTimeout, conn.ClientTimeout},
 		{
 			"secure_channel_lifetime_ms",
 			c.SecureChannelLifetimeMs,
+			def.SecureChannelLifetime,
 			conn.SecureChannelLifetime,
 		},
-		{"session_timeout_ms", c.SessionTimeoutMs, conn.SessionTimeout},
+		{
+			"session_timeout_ms",
+			c.SessionTimeoutMs,
+			def.SessionTimeout,
+			conn.SessionTimeout,
+		},
 	} {
-		if next := int64(t.next / telem.Millisecond); t.ms > 0 && t.ms != next {
+		// A device with no value had the default.
+		if t.ms <= 0 {
+			t.ms = int64(t.def / telem.Millisecond)
+		}
+		if next := int64(t.next / telem.Millisecond); t.ms != next {
 			changes = append(
 				changes,
 				fmt.Sprintf("`%s` %d is now %d", t.name, t.ms, next),
@@ -276,7 +290,7 @@ func (m move) reportTimeouts(
 		return nil
 	}
 	return device.Report(
-		ctx, m.tx, m.cfg.Status, d, "Changed limits in the upgrade", fmt.Sprintf(
+		ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(
 			"A server does not accept these values, so each took the nearest one: %s.",
 			strings.Join(changes, ", "),
 		),

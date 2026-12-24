@@ -13,8 +13,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -32,40 +34,157 @@ type location struct {
 	// query holds the parameters that v0.62.1 sent with each request.
 	query []xhttp.QueryParam
 	login *url.Userinfo
+	// notes tell what the parse left out.
+	notes []string
 }
 
-// mergeAuth makes the user info of l the basic auth of a server with no auth. A bearer
-// or basic auth takes its place, as in v0.62.1. It takes out of l what an API key
-// replaces, and returns a note for each change.
-func (l *location) mergeAuth(a *legacyAuth) []string {
-	var notes []string
-	// A key with no value sent no credentials, so the user info stands.
+// percent matches each percent sign, with the escape that it starts, if any.
+var percent = regexp.MustCompile("%([0-9A-Fa-f]{2})?")
+
+// escapePercents escapes each percent sign of s that starts no escape, which curl sent
+// as it was. Each escape of the result decodes.
+func escapePercents(s string) string {
+	return percent.ReplaceAllStringFunc(s, func(match string) string {
+		if match == "%" {
+			return "%25"
+		}
+		return match
+	})
+}
+
+// parseLogin sets the login of l from info, the user info of a host. A user name that
+// is not UTF-8 leaves the login out, with a note.
+func (l *location) parseLogin(info string) {
+	if info == "" {
+		return
+	}
+	name, password, hasPassword := strings.Cut(info, ":")
+	name = unescape(name, url.PathUnescape)
+	password = unescape(password, url.PathUnescape)
+	switch {
+	case !utf8.ValidString(name):
+		l.notes = append(
+			l.notes,
+			"The user name and the password of the host are left "+
+				"out, because the user name is not UTF-8.",
+		)
+	case hasPassword:
+		l.login = url.UserPassword(name, password)
+	default:
+		l.login = url.User(name)
+	}
+}
+
+// unescape decodes s with decode. A percent sign that starts no escape stays.
+func unescape(s string, decode func(string) (string, error)) string {
+	if decoded, err := decode(escapePercents(s)); err == nil {
+		return decoded
+	}
+	return s
+}
+
+// httpMessages returns the messages of icds that are HTTP requests.
+func httpMessages(icds map[icd.Key]icd.ICD) []icd.Message {
+	var out []icd.Message
+	for _, ic := range icds {
+		for _, msg := range ic.Messages {
+			if msg.HTTP != nil {
+				out = append(out, msg)
+			}
+		}
+	}
+	return out
+}
+
+// requestName returns the method and the path of r with no query, for a note.
+func requestName(r icd.HTTPRequest) string {
+	path, _, _ := strings.Cut(r.Path, "?")
+	return fmt.Sprintf("`%s %s`", r.Method, path)
+}
+
+const authorization = "Authorization"
+
+// loginAuth makes the login of l the basic auth of a. When each request of icds and the
+// health check with the headers checked set their own Authorization header, v0.62.1
+// never sent the login, so loginAuth leaves it out. It returns a note for each change.
+func (l *location) loginAuth(
+	a *legacyAuth,
+	icds map[icd.Key]icd.ICD,
+	checked []xhttp.Header,
+) []string {
+	requests := httpMessages(icds)
+	var own []string
+	for _, msg := range requests {
+		if slices.ContainsFunc(msg.HTTP.Parameters, func(p icd.HTTPParameter) bool {
+			return p.Location == icd.HTTPParameterLocationHeader &&
+				strings.EqualFold(p.Name, authorization)
+		}) {
+			own = append(own, requestName(*msg.HTTP))
+		}
+	}
+	all := len(own) == len(requests)
+	if slices.ContainsFunc(checked, func(h xhttp.Header) bool {
+		return strings.EqualFold(h.Name, authorization)
+	}) {
+		own = append(own, "the health check")
+	} else {
+		all = false
+	}
+	if all {
+		return []string{"Each request of this server sets its own `Authorization` " +
+			"header, so the user name and the password of the host are left out."}
+	}
+	password, _ := l.login.Password()
+	*a = legacyAuth{
+		Type:     "basic",
+		Username: l.login.Username(),
+		Password: password,
+	}
+	notes := []string{"The user name and the password of the host are now the basic " +
+		"auth of the server."}
+	if len(own) > 0 {
+		slices.Sort(own)
+		notes = append(notes, fmt.Sprintf(
+			"The server sends it in place of the `Authorization` header that these "+
+				"set: %s.",
+			strings.Join(slices.Compact(own), ", "),
+		))
+	}
+	return notes
+}
+
+// mergeAuth makes the login of l the basic auth of a server with no auth, as loginAuth
+// does. A bearer or basic auth takes its place, as in v0.62.1, an empty token included.
+// It takes out of l what an API key replaces, and returns a note for each change.
+func (l *location) mergeAuth(
+	a *legacyAuth,
+	icds map[icd.Key]icd.ICD,
+	checked []xhttp.Header,
+) []string {
+	// A key with no value sent no credentials, so the login stands.
 	if a.Type == "api_key" && a.Key == "" {
 		a.Type = "none"
 	}
 	switch a.Type {
 	case "", "none":
 		if l.login != nil {
-			password, _ := l.login.Password()
-			*a = legacyAuth{
-				Type:     "basic",
-				Username: l.login.Username(),
-				Password: password,
-			}
-			notes = append(
-				notes,
-				"The user name and the password of the host are now the "+
-					"basic auth of the server. They take the place of an `Authorization` "+
-					"header that a request sets.",
-			)
+			return l.loginAuth(a, icds, checked)
+		}
+	case "bearer":
+		// A secret cannot be empty.
+		if a.Token == "" {
+			a.Type = "none"
+			return []string{"The bearer token of the server is empty, so the server " +
+				"has no auth now."}
 		}
 	case "api_key":
+		var notes []string
 		if l.login != nil {
 			notes = append(notes, "The server sends its API key, so the user name and "+
 				"the password of the host are left out.")
 		}
 		if a.SendAs != "query_param" {
-			break
+			return notes
 		}
 		query := lo.Reject(l.query, func(q xhttp.QueryParam, _ int) bool {
 			return q.Parameter == a.Parameter
@@ -77,29 +196,50 @@ func (l *location) mergeAuth(a *legacyAuth) []string {
 			))
 		}
 		l.query = query
+		return notes
 	}
-	return notes
+	return nil
 }
 
 // parseQuery returns the parameters of the raw query of a URL that have a name, in
-// order. A name or a value that does not decode stays as it is.
+// order and decoded. A percent sign that starts no escape stays as it is.
 func parseQuery(raw string) []xhttp.QueryParam {
-	decode := func(s string) string {
-		if decoded, err := url.QueryUnescape(s); err == nil {
-			return decoded
-		}
-		return s
-	}
 	var out []xhttp.QueryParam
 	for pair := range strings.SplitSeq(raw, "&") {
 		if name, value, _ := strings.Cut(pair, "="); name != "" {
 			out = append(out, xhttp.QueryParam{
-				Parameter: decode(name),
-				Value:     decode(value),
+				Parameter: unescape(name, url.QueryUnescape),
+				Value:     unescape(value, url.QueryUnescape),
 			})
 		}
 	}
 	return out
+}
+
+// keepText returns the parameters of query whose name and value are UTF-8, the only
+// text that a record can hold, and a note for each one that it leaves out of source.
+func keepText(query []xhttp.QueryParam, source string) ([]xhttp.QueryParam, []string) {
+	var (
+		kept  []xhttp.QueryParam
+		notes []string
+	)
+	for _, q := range query {
+		switch {
+		case !utf8.ValidString(q.Parameter):
+			notes = append(notes, fmt.Sprintf(
+				"A parameter of the %s is left out, because its name is not UTF-8.",
+				source,
+			))
+		case !utf8.ValidString(q.Value):
+			notes = append(notes, fmt.Sprintf(
+				"The parameter `%s` of the %s is left out, because its value is not "+
+					"UTF-8.", q.Parameter, source,
+			))
+		default:
+			kept = append(kept, q)
+		}
+	}
+	return kept, notes
 }
 
 // queryNames returns the name of each query parameter of params.
@@ -151,16 +291,13 @@ func (l *location) takeAPIKey(
 	checked []xhttp.QueryParam,
 ) []string {
 	if len(l.query) != 1 || l.query[0].Value == "" ||
-		(a.Type != "" && a.Type != "none") {
+		!utf8.ValidString(l.query[0].Parameter) || (a.Type != "" && a.Type != "none") {
 		return nil
 	}
 	q := l.query[0]
-	for _, ic := range icds {
-		for _, msg := range ic.Messages {
-			if msg.HTTP != nil &&
-				queryNames(msg.HTTP.Parameters).Contains(q.Parameter) {
-				return nil
-			}
+	for _, msg := range httpMessages(icds) {
+		if queryNames(msg.HTTP.Parameters).Contains(q.Parameter) {
+			return nil
 		}
 	}
 	if slices.Contains(lo.Map(checked, parameterAt), q.Parameter) {
@@ -225,10 +362,9 @@ func (m *move) moveQuery(
 			})); err != nil {
 				return nil, err
 			}
-			path, _, _ := strings.Cut(msg.HTTP.Path, "?")
 			for name := range kept {
 				notes = append(notes, fmt.Sprintf(
-					"`%s %s` keeps its own `%s`.", msg.HTTP.Method, path, name,
+					"%s keeps its own `%s`.", requestName(*msg.HTTP), name,
 				))
 			}
 		}

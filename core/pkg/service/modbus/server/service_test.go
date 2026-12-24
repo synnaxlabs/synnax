@@ -195,6 +195,9 @@ var _ = Describe("Service", func() {
 			Entry("a host with a path", func(s *server.Server) {
 				s.Connection = tcp("plc/1")
 			}),
+			Entry("a host that ends in a number and a dot", func(s *server.Server) {
+				s.Connection = tcp("300.1.1.1.")
+			}),
 			Entry("a host that ends in a number", func(s *server.Server) {
 				s.Connection = tcp("10.0.0.256")
 			}),
@@ -305,6 +308,8 @@ var _ = Describe("Service", func() {
 			Entry("hostname with an underscore", "modbus_sim"),
 			Entry("IPv4", "10.0.0.5"),
 			Entry("IPv6", "fe80::1"),
+			Entry("IPv6 with a zone", "fe80::1%eth0"),
+			Entry("hostname with a final dot", "plc.local."),
 		)
 
 		It("Should accept two reads of one address as different values",

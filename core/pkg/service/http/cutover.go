@@ -12,7 +12,6 @@ package http
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -175,23 +174,28 @@ func (m *move) run(ctx context.Context) error {
 	if p.Version == 0 {
 		p.Auth = m.v0Auth(p)
 	}
-	notes := loc.mergeAuth(&p.Auth)
-	next.Address, next.BasePath = loc.address, loc.basePath
-	next.Transport = transport(p)
-	notes = append(notes, setLimits(&next, p)...)
-	if p.HealthCheck != nil {
-		next.HealthCheck = m.healthCheck(*p.HealthCheck)
-	}
 	var icds map[icd.Key]icd.ICD
-	if len(loc.query) > 0 {
+	if len(loc.query) > 0 || loc.login != nil {
 		if icds, err = m.serverICDs(ctx, key); err != nil {
 			return err
 		}
 	}
+	next.Address, next.BasePath = loc.address, loc.basePath
+	next.Transport = transport(p)
+	notes := slices.Concat(loc.notes, setLimits(&next, p))
+	if p.HealthCheck != nil {
+		var dropped []string
+		next.HealthCheck, dropped = m.healthCheck(*p.HealthCheck)
+		notes = append(notes, dropped...)
+	}
+	notes = append(notes, loc.mergeAuth(&p.Auth, icds, next.HealthCheck.Headers)...)
 	notes = append(
 		notes,
 		loc.takeAPIKey(&p.Auth, icds, next.HealthCheck.QueryParams)...,
 	)
+	var dropped []string
+	loc.query, dropped = keepText(loc.query, "host")
+	notes = append(notes, dropped...)
 	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
 	for _, q := range lo.UniqBy(loc.query, parameterOf) {
 		if slices.Contains(own, q.Parameter) {
@@ -228,7 +232,7 @@ func (m *move) run(ctx context.Context) error {
 	if notes = append(notes, moved...); len(notes) > 0 {
 		if err := device.Report(
 			ctx, m.tx, m.svc.cfg.Status, m.d,
-			"Changed server in the upgrade", strings.Join(notes, " "),
+			"Changed server in the update", strings.Join(notes, " "),
 		); err != nil {
 			return err
 		}
@@ -240,7 +244,7 @@ func (m *move) run(ctx context.Context) error {
 	}
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
-		m.legacyWrites(p, m.bindings[next.Key])...,
+		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
 	)
 	return m.bind(ctx, next.Key)
 }
@@ -292,14 +296,28 @@ func parseLocation(raw string) (location, error) {
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
-	u, err := url.Parse("http://" + rest)
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	host, tail := rest[:end], rest[end:]
+	var loc location
+	if info, after, ok := strings.CutLast(host, "@"); ok {
+		host = after
+		loc.parseLogin(info)
+	}
+	u, err := url.Parse("http://" + host + escapePercents(tail))
 	switch {
 	case err != nil:
 		return location{}, errors.New("location is not a valid URL")
 	case u.Hostname() == "":
 		return location{}, errors.New("location has no host")
 	}
-	addr := net.Address{Host: u.Hostname()}
+	name, err := device.NormalHost(u.Hostname())
+	if err != nil {
+		return location{}, err
+	}
+	addr := net.Address{Host: name}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
@@ -307,12 +325,13 @@ func parseLocation(raw string) (location, error) {
 		}
 		addr.Port = new(uint16(port))
 	}
-	return location{
-		address:  addr,
-		basePath: u.EscapedPath(),
-		query:    parseQuery(u.RawQuery),
-		login:    u.User,
-	}, nil
+	loc.address, loc.query = addr, parseQuery(u.RawQuery)
+	// The Driver sends the base path as it stands here, as v0.62.1 did.
+	if end = strings.IndexAny(tail, "?#"); end >= 0 {
+		tail = tail[:end]
+	}
+	loc.basePath = strings.ReplaceAll(tail, " ", "%20")
+	return loc, nil
 }
 
 func transport(p legacyProperties) tls.Transport {
@@ -369,11 +388,6 @@ func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 		v   auth.AuthVariant
 		err error
 	)
-	// A secret cannot be empty, and an empty value sends no credentials.
-	if a.Type == "bearer" && a.Token == "" {
-		m.warn("moved an HTTP device with an empty token with no auth")
-		a.Type = "none"
-	}
 	switch a.Type {
 	case "", "none":
 		v = auth.NoneAuth{}
@@ -412,8 +426,8 @@ func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
-// with a warning.
-func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
+// with a warning. It returns a note for each parameter that it leaves out.
+func (m *move) healthCheck(h legacyHealthCheck) (server.HealthCheck, []string) {
 	next := server.HealthCheck{
 		Method: xhttp.Method(h.Method),
 		Path:   strings.TrimSpace(h.Path),
@@ -428,19 +442,10 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 			next.Headers = append(next.Headers, header)
 		}
 	}
-	// A query that does not parse stays in the path, which fails validation below.
-	path, query, ok := strings.Cut(next.Path, "?")
-	if values, err := url.ParseQuery(query); ok && err == nil {
-		next.Path = path
-		for _, name := range slices.Sorted(maps.Keys(values)) {
-			for _, value := range values[name] {
-				next.QueryParams = append(
-					next.QueryParams,
-					xhttp.QueryParam{Parameter: name, Value: value},
-				)
-			}
-		}
-	}
+	path, query, _ := strings.Cut(next.Path, "?")
+	next.Path = path
+	var notes []string
+	next.QueryParams, notes = keepText(parseQuery(query), "health check")
 	for _, q := range h.QueryParams {
 		if q.Parameter != "" {
 			next.QueryParams = append(next.QueryParams, q)
@@ -454,7 +459,7 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 		next = server.HealthCheck{}
 		next.SetDefaults()
 	}
-	return next
+	return next, notes
 }
 
 // response converts r, or returns nil with a warning when its value does not match its

@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -311,7 +312,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		next.Identifier = ""
 		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
 	}
-	m.entries(r, &next)
+	left := m.entries(r, &next)
 	m.settings(r, &next)
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
@@ -319,6 +320,9 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 			return false, err
 		}
 		return false, m.drop(ctx, r.Device, err.Error())
+	}
+	if err := m.reportEntries(ctx, r, left); err != nil {
+		return false, err
 	}
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
@@ -331,13 +335,14 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)
 }
 
-// entries sets the PDO entries of next from r. It drops, with a warning, an entry
-// whose PDO index is not in the range of its direction.
-func (m move) entries(r legacyRow, next *slave.Slave) {
-	p := r.props
-	for _, e := range p.PDOs.Inputs {
-		if e.PDOIndex < minInputPDO || e.PDOIndex > maxInputPDO {
-			m.warn(r.Device, "dropped an input entry of an EtherCAT slave", e)
+// entries sets the PDO entries of next from r. It returns the entries that it leaves
+// out: those with no bits, and those whose PDO index is not in the range of their
+// direction. A 0.62 Driver stored the length of an entry of 256 bits as 0.
+func (m move) entries(r legacyRow, next *slave.Slave) []string {
+	var left []string
+	for _, e := range r.props.PDOs.Inputs {
+		if e.BitLength == 0 || e.PDOIndex < minInputPDO || e.PDOIndex > maxInputPDO {
+			left = append(left, e.String())
 			continue
 		}
 		next.PDOs.Inputs = append(next.PDOs.Inputs, slave.InputEntry{
@@ -345,9 +350,9 @@ func (m move) entries(r legacyRow, next *slave.Slave) {
 			PDOIndex: e.PDOIndex,
 		})
 	}
-	for _, e := range p.PDOs.Outputs {
-		if e.PDOIndex < minOutputPDO || e.PDOIndex > maxOutputPDO {
-			m.warn(r.Device, "dropped an output entry of an EtherCAT slave", e)
+	for _, e := range r.props.PDOs.Outputs {
+		if e.BitLength == 0 || e.PDOIndex < minOutputPDO || e.PDOIndex > maxOutputPDO {
+			left = append(left, e.String())
 			continue
 		}
 		next.PDOs.Outputs = append(next.PDOs.Outputs, slave.OutputEntry{
@@ -355,6 +360,23 @@ func (m move) entries(r legacyRow, next *slave.Slave) {
 			PDOIndex: e.PDOIndex,
 		})
 	}
+	return left
+}
+
+// reportEntries reports the PDO entries that the move of r left out. It does nothing
+// with none.
+func (m move) reportEntries(ctx context.Context, r legacyRow, left []string) error {
+	if len(left) == 0 {
+		return nil
+	}
+	return device.Report(
+		ctx, m.tx, m.cfg.Status, r.Device, "Removed PDO entries in the update",
+		fmt.Sprintf(
+			"These entries have no bits or a PDO index out of range, so the update "+
+				"left them out: `%s`.",
+			strings.Join(left, "`, `"),
+		),
+	)
 }
 
 // settings sets the catalog settings of next from r. It drops, with a warning, settings
@@ -386,6 +408,11 @@ func (m move) settings(r legacyRow, next *slave.Slave) {
 	next.Settings = &s
 }
 
+// String returns the name of e and its address in the object dictionary.
+func (e legacyEntry) String() string {
+	return fmt.Sprintf("%s 0x%04X:%02X", e.Name, e.Index, e.SubIndex)
+}
+
 func (e legacyEntry) entry() slave.PDOEntry {
 	out := slave.PDOEntry{
 		Name:      e.Name,
@@ -400,15 +427,6 @@ func (e legacyEntry) entry() slave.PDOEntry {
 	return out
 }
 
-func (m move) warn(d device.Device, msg string, entries ...legacyEntry) {
-	fields := make([]zap.Field, 0, 2+2*len(entries))
-	fields = append(fields, zap.String("key", d.Key), zap.String("name", d.Name))
-	for _, e := range entries {
-		fields = append(
-			fields,
-			zap.String("entry", e.Name),
-			zap.Uint16("pdo", e.PDOIndex),
-		)
-	}
-	m.ins.L.Warn(msg, fields...)
+func (m move) warn(d device.Device, msg string) {
+	m.ins.L.Warn(msg, zap.String("key", d.Key), zap.String("name", d.Name))
 }

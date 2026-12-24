@@ -239,6 +239,9 @@ func (m *move) run(ctx context.Context) error {
 	if err != nil {
 		return m.dropDevice(ctx, err)
 	}
+	if m.d.Location, err = device.NormalHost(m.d.Location); err != nil {
+		return m.dropDevice(ctx, err)
+	}
 	next := m.newBroker(key, p)
 	b, err := m.bindingsOf(ctx, key)
 	if err != nil {
@@ -326,7 +329,7 @@ func (m *move) reportClientCertificate(
 	}
 	return device.Report(
 		ctx, m.tx, m.svc.cfg.Status, m.d,
-		"Client certificate not moved in the upgrade",
+		"Client certificate not moved in the update",
 		fmt.Sprintf(
 			"The Core cannot use the certificate file `%s` with the key file `%s`. "+
 				"Add the client certificate again, and select it for this broker.",
@@ -335,16 +338,16 @@ func (m *move) reportClientCertificate(
 	)
 }
 
-// pemBlocks returns the CERTIFICATE blocks of b, or every other block when certs is
-// false. A legacy file can hold both a certificate and its key.
-func pemBlocks(b []byte, certs bool) []byte {
+// keyBlocks returns the blocks of b that are not certificates. A legacy file can hold
+// both a certificate and its key.
+func keyBlocks(b []byte) []byte {
 	var out []byte
 	for {
 		var block *pem.Block
 		if block, b = pem.Decode(b); block == nil {
 			return out
 		}
-		if (block.Type == "CERTIFICATE") == certs {
+		if block.Type != "CERTIFICATE" {
 			out = append(out, pem.EncodeToMemory(block)...)
 		}
 	}
@@ -408,9 +411,9 @@ func (m *move) transport(
 	key, err := m.createCertificate(ctx, certificate.Certificate{
 		Variant: certificate.StoredCertificate{
 			Base: certificate.Base{Name: m.d.Name + " client"},
-			Pem:  string(pemBlocks(chain, true)),
+			Pem:  device.Certificates(chain),
 		},
-	}, pemBlocks(privateKey, false))
+	}, keyBlocks(privateKey))
 	if errors.Is(err, validate.ErrValidation) {
 		return tls.Transport{Variant: t}, nil
 	}

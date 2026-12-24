@@ -419,7 +419,7 @@ var _ = Describe("DeviceMigration", func() {
 		},
 		Entry(
 			"user info in a URL that does not parse",
-			"me:hunter2@10.0.0.5/%zz",
+			"me:hunter2@10.0.0.5/\x01",
 			"location is not a valid URL",
 		),
 		Entry(
@@ -510,7 +510,7 @@ var _ = Describe("DeviceMigration", func() {
 				To(Succeed())
 			Expect(all).To(ContainElement(And(
 				HaveField("Name", dev.Name),
-				HaveField("Message", "Changed server in the upgrade"),
+				HaveField("Message", "Changed server in the update"),
 				HaveField("Description", And(
 					ContainSubstring(
 						"the user name and the password of the host are left",

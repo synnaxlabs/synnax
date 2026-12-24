@@ -216,6 +216,26 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.Address.Port).To(Equal(new(uint16(5020))))
 		})
 
+		DescribeTable("Should move a host that v0.62.1 opened",
+			func(ctx SpecContext, host, moved string) {
+				s := move(ctx, map[string]any{
+					"connection": map[string]any{"host": host, "port": 502},
+				})
+				tcp := variant[server.TCPConnection](s.Connection.Variant)
+				Expect(tcp.Address.Host).To(BeEquivalentTo(moved))
+			},
+			Entry("with leading zeros", "192.168.001.005", "192.168.1.5"),
+			Entry("with an underscore", "pump_plc", "pump_plc"),
+			Entry("with a final dot", "plc.local.", "plc.local."),
+			Entry("with an IPv6 zone", "fe80::1%eth0", "fe80::1%eth0"),
+		)
+
+		It("Should drop a host that can mean two addresses", func(ctx SpecContext) {
+			dropped(ctx, map[string]any{
+				"connection": map[string]any{"host": "192.168.1.010", "port": 502},
+			})
+		})
+
 		It("Should move a serial connection", func(ctx SpecContext) {
 			s := move(ctx, map[string]any{
 				"connection": map[string]any{
@@ -306,7 +326,7 @@ var _ = Describe("Cutover", func() {
 			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
 				To(Succeed())
 			Expect(all).To(ContainElement(And(
-				HaveField("Message", "Changed limits in the upgrade"),
+				HaveField("Message", "Changed limits in the update"),
 				HaveField("Description", And(
 					ContainSubstring("`timeout_ms` 90000 is now 60000"),
 					ContainSubstring("`retries` 300 is now 10"),

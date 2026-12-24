@@ -161,7 +161,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if len(changes) > 0 {
 		if err := device.Report(
-			ctx, m.tx, m.cfg.Status, d, "Changed limits in the upgrade", fmt.Sprintf(
+			ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(
 				"These values were out of range, so each took the nearest one: %s.",
 				strings.Join(changes, ", "),
 			),
@@ -217,9 +217,13 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 		if c.Host == "" || c.Port == 0 {
 			return next, "the device has no host or port"
 		}
+		host, err := device.NormalHost(c.Host)
+		if err != nil {
+			return next, err.Error()
+		}
 		tcp := server.TCPConnection{
 			BaseConnection: base,
-			Address:        net.Address{Host: c.Host},
+			Address:        net.Address{Host: host},
 			UnitID:         unitID(c.UnitID, 255),
 		}
 		if c.Port != defaultPort {

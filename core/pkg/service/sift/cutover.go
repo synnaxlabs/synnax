@@ -163,7 +163,11 @@ func parseURI(uri string) (xnet.Address, error) {
 	if strings.ContainsAny(t, "/?#") || u.User != nil {
 		return xnet.Address{}, errors.New("uri is not host:port")
 	}
-	addr := xnet.Address{Host: u.Hostname()}
+	host, err := device.NormalHost(u.Hostname())
+	if err != nil {
+		return xnet.Address{}, err
+	}
+	addr := xnet.Address{Host: host}
 	if u.Port() == "" {
 		return addr, nil
 	}

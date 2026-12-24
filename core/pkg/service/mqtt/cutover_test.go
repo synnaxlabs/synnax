@@ -143,6 +143,17 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(b.Sparkplug.Groups).To(Equal([]string{"g1", "g2"}))
 	})
 
+	It("Should store the normal form of an address", func(ctx SpecContext) {
+		dev := create(ctx, "mqtt", map[string]any{})
+		dev.Location = "192.168.001.005"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Address.Host).
+			To(BeEquivalentTo("192.168.1.5"))
+	})
+
 	It("Should store the password as a secret", func(ctx SpecContext) {
 		b := move(ctx, map[string]any{"username": "user", "password": "pw"})
 		a, ok := b.Auth.Variant.(broker.UsernameAuth)
@@ -293,7 +304,7 @@ var _ = Describe("DeviceMigration", func() {
 				To(Succeed())
 			Expect(all).To(ContainElement(And(
 				HaveField("Name", dev.Name),
-				HaveField("Message", "Client certificate not moved in the upgrade"),
+				HaveField("Message", "Client certificate not moved in the update"),
 				HaveField("Description", And(
 					ContainSubstring("`"+cert+"`"),
 					ContainSubstring("`"+key+"`"),

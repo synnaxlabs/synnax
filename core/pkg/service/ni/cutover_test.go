@@ -432,11 +432,11 @@ var _ = Describe("Cutover", func() {
 				To(Succeed())
 			Expect(all).To(ContainElement(And(
 				HaveField("Name", "SimB"),
-				HaveField("Message", "Removed device in the upgrade"),
+				HaveField("Message", "Deleted device in the update"),
 			)))
 			Expect(all).ToNot(ContainElement(And(
 				HaveField("Name", "SimA"),
-				HaveField("Message", "Removed device in the upgrade"),
+				HaveField("Message", "Deleted device in the update"),
 			)))
 		},
 		Entry("devices", false),
@@ -742,33 +742,62 @@ var _ = Describe("Cutover", func() {
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 
-	DescribeTable(
-		"Should drop a device that cannot move",
-		func(ctx SpecContext, props msgpack.EncodedJSON) {
+	It("Should drop a device whose properties do not decode", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"analogInput":   map[string]any{"channels": "none"},
+			},
+		})
+		expectDropped(ctx, openNI(ctx), "01BB4F2A")
+	})
+
+	DescribeTable("Should leave out and report a key that names no port",
+		func(ctx SpecContext, kind, port string, value any) {
+			keys := createChannels(ctx, 1)
+			props := msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"analogInput": map[string]any{
+					"channels": map[string]any{"0": keys[0]},
+				},
+			}
+			if kind == "analogInput" {
+				props[kind] = map[string]any{
+					"channels": map[string]any{"0": keys[0], port: value},
+				}
+			} else {
+				props[kind] = map[string]any{"channels": map[string]any{port: value}}
+			}
 			createLegacy(ctx, legacy.Device{
-				Key:        "01BB4F2A",
-				Name:       "Module",
-				Make:       "NI",
-				Properties: props,
+				Key: "01BB4F2A", Name: "Module", Make: "NI", Properties: props,
 			})
-			expectDropped(ctx, openNI(ctx), "01BB4F2A")
+			d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
+			Expect(d.AnalogInput.Channels).
+				To(Equal(map[uint16]channel.Key{0: keys[0]}))
+			var all []status.Status[any]
+			Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", "Module"),
+				HaveField("Message", "Removed ports in the update"),
+				HaveField("Description", ContainSubstring("`"+port+"`")),
+			)))
 		},
-		Entry("properties that do not decode", msgpack.EncodedJSON{
-			"resource_name": "Dev1",
-			"analogInput":   map[string]any{"channels": "none"},
-		}),
-		Entry("a port that is not a number", msgpack.EncodedJSON{
-			"resource_name": "Dev1",
-			"counterInput":  map[string]any{"channels": map[string]any{"ctr": 1}},
-		}),
-		Entry("a digital line that is not a number", msgpack.EncodedJSON{
-			"resource_name": "Dev1",
-			"digitalInput":  map[string]any{"channels": map[string]any{"0lx": 1}},
-		}),
-		Entry("a digital line with no port", msgpack.EncodedJSON{
-			"resource_name": "Dev1",
-			"digitalInput":  map[string]any{"channels": map[string]any{"3": 1}},
-		}),
+		Entry("an analog input", "analogInput", "ai0", 1),
+		Entry("a port above the range", "analogInput", "70000", 1),
+		Entry("an analog output", "analogOutput", "ao0", map[string]any{"command": 1}),
+		Entry("a counter input", "counterInput", "ctr", 1),
+		Entry("a digital line that is not a number", "digitalInput", "0lx", 1),
+		Entry("a digital line with no port", "digitalInput", "3", 1),
+		Entry(
+			"a digital output line",
+			"digitalOutput",
+			"xl0",
+			map[string]any{"command": 1},
+		),
 	)
 
 	It("Should run once", func(ctx SpecContext) {

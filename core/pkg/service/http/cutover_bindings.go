@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -324,8 +325,13 @@ func (b binding) action() (server.Action, error) {
 }
 
 // legacyWrites returns a write binding for each command channel of p that no binding
-// in bound writes. A legacy key has the form "METHOD /path#field".
-func (m *move) legacyWrites(p legacyProperties, bound []binding) []binding {
+// in bound writes, with the parameters of query in its request. A legacy key has the
+// form "METHOD /path#field".
+func (m *move) legacyWrites(
+	p legacyProperties,
+	bound []binding,
+	query []xhttp.QueryParam,
+) []binding {
 	taken := make(set.Set[channel.Key])
 	for _, b := range bound {
 		if b.write {
@@ -354,6 +360,7 @@ func (m *move) legacyWrites(p legacyProperties, bound []binding) []binding {
 		out = append(out, binding{
 			method:  xhttp.Method(method),
 			path:    rest[:i],
+			query:   lo.UniqBy(query, parameterOf),
 			channel: ch,
 			field:   new(field),
 			write:   true,

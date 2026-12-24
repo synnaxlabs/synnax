@@ -339,7 +339,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 				To(Succeed())
 			return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
 				return s.Description, s.Name == dev.Name &&
-					s.Message == "Changed server in the upgrade"
+					s.Message == "Changed server in the update"
 			})
 		}
 
@@ -547,6 +547,26 @@ var _ = Describe("DeviceMigration bindings", func() {
 					HaveField("Channel", virtual.Key()),
 					HaveField("Field", HaveValue(Equal(field))),
 				),
+			))
+		},
+	)
+
+	It("Should give a stored command channel the parameters of the host",
+		func(ctx SpecContext) {
+			dev.Location += "?site=a&token=x&site=b"
+			dev.Properties = map[string]any{
+				"version": 1,
+				"write": map[string]any{
+					"PUT /setpoint#" + fieldKey(m, 1).String(): virtual.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			Expect(move(ctx).Writes).To(HaveExactElements(
+				HaveField("Request.Query", Equal([]xhttp.QueryParam{
+					{Parameter: "site", Value: "a"},
+					{Parameter: "token", Value: "x"},
+				})),
 			))
 		},
 	)

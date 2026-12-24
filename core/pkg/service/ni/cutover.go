@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	devicev2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
@@ -38,9 +39,9 @@ import (
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
 // moved device keeps its status. Of the ports of a device that write into one channel,
 // the first in port number order keeps it. A device with no resource name takes its key
-// as one. A device whose properties do not decode, whose typed row is invalid, or that
-// is simulated and shares its resource name on its rack is dropped. Every NI device
-// leaves the legacy table.
+// as one. A device whose properties do not decode, whose rack does not exist, whose
+// typed row is invalid, or that is simulated and shares its resource name on its rack
+// is dropped. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -130,6 +131,18 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	for i, d := range rows {
 		if err := legacy.Decode(d, &props[i]); err != nil {
 			if err = c.drop(ctx, d, err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		exists, err := gorp.NewRetrieve[rack.Key, *rack.Rack]().
+			Where(gorp.MatchKeys[rack.Key, *rack.Rack](d.Rack)).
+			Exists(ctx, c.tx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if err = c.drop(ctx, d, "its rack does not exist"); err != nil {
 				return err
 			}
 			continue
@@ -303,10 +316,7 @@ func (c cutover) moveDevice(
 	d legacy.Device,
 	p legacyProperties,
 ) error {
-	next, err := typedDevice(d, p)
-	if err != nil {
-		return c.drop(ctx, d, err.Error())
-	}
+	next, unknown := typedDevice(d, p)
 	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
 		if key, ok := c.chassis[*d.Parent]; ok {
@@ -366,6 +376,9 @@ func (c cutover) moveDevice(
 		return err
 	}
 	c.moved.Add(next.Key)
+	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
+		return err
+	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
@@ -416,8 +429,10 @@ func line(key string) (uint16, uint8, error) {
 }
 
 // typedDevice converts the legacy device d with properties p into an NI device with no
-// key. An identifier that a 0.62 Core would refuse is cleared.
-func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
+// key. An identifier that a 0.62 Core would refuse is cleared. It also returns the
+// ports that it leaves out because their keys are not port numbers.
+func typedDevice(d legacy.Device, p legacyProperties) (device.Device, []string) {
+	var unknown []string
 	next := device.Device{
 		Rack:          d.Rack,
 		Name:          d.Name,
@@ -444,14 +459,16 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		}
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.AnalogInput.Channels[n] = ch
 	}
 	for k, pair := range p.AnalogOutput.Channels {
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.AnalogOutput[n] = device.AnalogOutputChannels{
 			Command: optional(pair.Command),
@@ -461,23 +478,23 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 	for k, ch := range p.CounterInput.Channels {
 		n, err := port(k)
 		if err != nil {
-			return device.Device{}, err
+			unknown = append(unknown, k)
+			continue
 		}
 		next.CounterInput[n] = device.CounterInputChannels{Channel: optional(ch)}
 	}
-	if err := digitalPorts(&next, p); err != nil {
-		return device.Device{}, err
-	}
-	return next, nil
+	return next, append(unknown, digitalPorts(&next, p)...)
 }
 
 // digitalPorts converts the digital lines of p onto next. Each legacy key is
-// <port>l<line>.
-func digitalPorts(next *device.Device, p legacyProperties) error {
+// <port>l<line>. It returns the keys that it leaves out because they have another form.
+func digitalPorts(next *device.Device, p legacyProperties) []string {
+	var unknown []string
 	for k, ch := range p.DigitalInput.Channels {
 		pn, ln, err := line(k)
 		if err != nil {
-			return err
+			unknown = append(unknown, k)
+			continue
 		}
 		in, ok := next.DigitalInput[pn]
 		if !ok {
@@ -493,7 +510,8 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		}
 		pn, ln, err := line(k)
 		if err != nil {
-			return err
+			unknown = append(unknown, k)
+			continue
 		}
 		out, ok := next.DigitalOutput[pn]
 		if !ok {
@@ -507,5 +525,5 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		}
 		next.DigitalOutput[pn] = out
 	}
-	return nil
+	return unknown
 }

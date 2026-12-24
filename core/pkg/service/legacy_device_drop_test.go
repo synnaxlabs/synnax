@@ -201,7 +201,7 @@ var _ = Describe("Legacy device drop", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(all).To(ContainElement(And(
 			HaveField("Name", unknown.Name),
-			HaveField("Message", "Removed device in the upgrade"),
+			HaveField("Message", "Deleted device in the update"),
 		)))
 		tableEmpty(ctx)
 	})
