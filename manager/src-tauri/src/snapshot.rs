@@ -1,0 +1,346 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! What the tool knows about the Core on this computer, as the pages get it.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// What the Core on this computer does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Condition {
+    Running,
+    Starting,
+    Stopping,
+    /// An administrator stopped the Core, so only an administrator can start it.
+    Held,
+    Stopped,
+    /// The Core ended without a stop.
+    Crashed,
+    /// The Core ends each time that it starts.
+    Failed,
+    /// The system did not answer, or its answer does not match the state of the Core.
+    Unknown,
+}
+
+/// A change of the Core that a person can ask for.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Change {
+    Start,
+    Stop,
+    Restart,
+    SetPort { port: u16 },
+}
+
+/// The last change that a person asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Request {
+    pub change: Change,
+    /// Why the change failed. None while the system works on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Snapshot {
+    /// The name of this computer.
+    pub host: String,
+    pub condition: Condition,
+    /// What the Core wrote last, as it wrote it. None when that no longer counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<Request>,
+    pub icon_hidden: bool,
+    /// Whether FileVault holds the start of this Mac until a person logs in.
+    pub file_vault: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Starting,
+    Running,
+    Stopping,
+    Stopped,
+    Failed,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Cause {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Address {
+    pub host: String,
+    pub secure: bool,
+}
+
+/// The parts of `core.json` that the tool itself reads.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Report {
+    phase: Phase,
+    step: String,
+    /// The ID of the process of the Core.
+    pub process: u32,
+    /// When that process started, in nanoseconds since 1970.
+    pub started: i64,
+    #[serde(default)]
+    pub addresses: Vec<Address>,
+    #[serde(default)]
+    cause: Option<Cause>,
+}
+
+impl Report {
+    /// What a Core that starts does. A Core that starts again after a failure keeps the
+    /// cause of that failure, so it does not change between the two again and again.
+    fn start(&self) -> Condition {
+        if self.cause.is_some() {
+            Condition::Failed
+        } else {
+            Condition::Starting
+        }
+    }
+
+    /// What the Core did, now that its process is gone.
+    fn end(&self) -> Condition {
+        match (self.phase, &self.cause) {
+            (Phase::Stopping | Phase::Stopped, _) => Condition::Stopped,
+            (Phase::Running, _) | (Phase::Starting, None) => Condition::Crashed,
+            (Phase::Starting, Some(_)) => Condition::Failed,
+            // The last step of a start is the one of the Driver, so this Core served.
+            (Phase::Failed, Some(cause))
+                if self.step == "driver" && cause.kind != "driver_unavailable" =>
+            {
+                Condition::Crashed
+            }
+            (Phase::Failed, _) => Condition::Failed,
+        }
+    }
+}
+
+/// The files in the state folder.
+#[derive(Default)]
+pub struct Files {
+    pub state: Option<Value>,
+    pub report: Option<Report>,
+    pub hold: Option<Value>,
+}
+
+impl Files {
+    /// Reads the state folder `dir`. It returns an error for a file that the tool cannot
+    /// read, and None for each file that does not exist.
+    pub fn read(dir: &Path) -> Result<Self, String> {
+        let state = read(&dir.join("core.json"))?;
+        let report = match &state {
+            Some(state) => Some(Report::deserialize(state).map_err(|e| format!("core.json: {e}"))?),
+            None => None,
+        };
+        Ok(Self {
+            state,
+            report,
+            hold: read(&dir.join("hold.json"))?,
+        })
+    }
+}
+
+fn read(path: &Path) -> Result<Option<Value>, String> {
+    match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// What the system says about the service of the Core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub enum Service {
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    /// launchd does not say, so only the process of the Core counts.
+    Unsaid,
+}
+
+/// Returns what the Core does, and whether `report` still counts.
+///
+/// `live` tells whether the process that wrote `report` is the one of the service.
+pub fn judge(
+    report: Option<&Report>,
+    live: bool,
+    service: Service,
+    held: bool,
+) -> (Condition, bool) {
+    if live && let Some(report) = report {
+        match report.phase {
+            Phase::Starting => return (report.start(), true),
+            Phase::Running => return (Condition::Running, true),
+            Phase::Stopping => return (Condition::Stopping, true),
+            // The process ends in a moment.
+            Phase::Stopped | Phase::Failed => {}
+        }
+    }
+    match service {
+        // A new process did not write yet.
+        Service::Starting => {
+            let condition = report.map_or(Condition::Starting, Report::start);
+            return (condition, condition == Condition::Failed);
+        }
+        Service::Stopping => return (Condition::Stopping, true),
+        Service::Running if !live => return (Condition::Unknown, false),
+        Service::Running | Service::Stopped | Service::Unsaid => {}
+    }
+    if held {
+        return (Condition::Held, true);
+    }
+    (report.map_or(Condition::Stopped, Report::end), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn report(phase: &str, step: &str, cause: Option<&str>) -> Report {
+        Report::deserialize(json!({
+            "phase": phase,
+            "step": step,
+            "process": 412,
+            "started": 1_700_000_000_000_000_000_i64,
+            "cause": cause.map(|kind| json!({ "type": kind, "message": "" })),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn judges_a_core_that_lives() {
+        for (phase, cause, want) in [
+            ("starting", None, Condition::Starting),
+            ("starting", Some("port_in_use"), Condition::Failed),
+            ("running", None, Condition::Running),
+            ("stopping", None, Condition::Stopping),
+        ] {
+            let report = report(phase, "port", cause);
+            for service in [Service::Unsaid, Service::Running, Service::Starting] {
+                assert_eq!(judge(Some(&report), true, service, false), (want, true));
+            }
+        }
+    }
+
+    #[test]
+    fn judges_a_core_that_is_gone() {
+        for (phase, step, cause, want) in [
+            ("starting", "data", None, Condition::Crashed),
+            ("starting", "port", Some("port_in_use"), Condition::Failed),
+            ("running", "driver", None, Condition::Crashed),
+            ("stopping", "driver", None, Condition::Stopped),
+            ("stopped", "driver", None, Condition::Stopped),
+            ("failed", "port", Some("port_in_use"), Condition::Failed),
+            (
+                "failed",
+                "driver",
+                Some("driver_unavailable"),
+                Condition::Failed,
+            ),
+            ("failed", "driver", Some("disk_full"), Condition::Crashed),
+        ] {
+            let report = report(phase, step, cause);
+            for service in [Service::Unsaid, Service::Stopped] {
+                assert_eq!(judge(Some(&report), false, service, false), (want, true));
+                assert_eq!(
+                    judge(Some(&report), false, service, true),
+                    (Condition::Held, true)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn judges_a_core_that_never_wrote() {
+        for (service, held, want) in [
+            (Service::Unsaid, false, Condition::Stopped),
+            (Service::Stopped, false, Condition::Stopped),
+            (Service::Stopped, true, Condition::Held),
+        ] {
+            assert_eq!(judge(None, false, service, held), (want, true));
+        }
+        assert_eq!(
+            judge(None, false, Service::Running, false),
+            (Condition::Unknown, false)
+        );
+    }
+
+    #[test]
+    fn drops_the_report_of_an_older_process() {
+        let old = report("running", "driver", None);
+        assert_eq!(
+            judge(Some(&old), false, Service::Starting, false),
+            (Condition::Starting, false)
+        );
+        assert_eq!(
+            judge(Some(&old), false, Service::Running, false),
+            (Condition::Unknown, false)
+        );
+        let failed = report("failed", "port", Some("port_in_use"));
+        assert_eq!(
+            judge(Some(&failed), false, Service::Starting, false),
+            (Condition::Failed, true)
+        );
+    }
+
+    #[test]
+    fn reads_the_state_folder() {
+        let dir = std::env::temp_dir().join(format!("synnax-manager-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = Files::read(&dir).unwrap();
+        assert!(files.state.is_none() && files.report.is_none() && files.hold.is_none());
+        std::fs::write(dir.join("hold.json"), r#"{"user":"ana"}"#).unwrap();
+        assert_eq!(
+            Files::read(&dir).unwrap().hold,
+            Some(json!({ "user": "ana" }))
+        );
+        std::fs::write(dir.join("core.json"), r#"{"phase":"later"}"#).unwrap();
+        assert!(Files::read(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn speaks_the_language_of_the_pages() {
+        assert_eq!(
+            serde_json::from_value::<Change>(json!({ "type": "set_port", "port": 9091 })).unwrap(),
+            Change::SetPort { port: 9091 }
+        );
+        assert_eq!(
+            serde_json::to_value(Condition::Held).unwrap(),
+            json!("held")
+        );
+        let request = Request {
+            change: Change::Stop,
+            error: None,
+        };
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            json!({ "change": { "type": "stop" } })
+        );
+    }
+}

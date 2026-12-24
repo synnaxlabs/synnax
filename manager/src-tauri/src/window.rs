@@ -11,7 +11,7 @@
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-const LABEL: &str = "window";
+pub const LABEL: &str = "window";
 const WIDTH: f64 = 420.0;
 const HEIGHT: f64 = 540.0;
 

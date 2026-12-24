@@ -10,7 +10,9 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tauri::{LogicalPosition, LogicalSize, Monitor, Rect, WebviewWindow, WindowEvent};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_RBUTTON,
+};
 
 use super::place::{Area, place};
 
@@ -158,7 +160,7 @@ impl Inner {
         };
         let cursor = cursor.to_logical::<f64>(anchor.scale);
         // SAFETY: The function only reads the state of a key.
-        let down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+        let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
         anchor.icon.holds(cursor.x, cursor.y) && (down(VK_LBUTTON) || down(VK_RBUTTON))
     }
 }
