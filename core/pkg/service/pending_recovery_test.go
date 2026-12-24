@@ -242,7 +242,10 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 		GinkgoHelper()
 		clocks := MustSucceed(channel.RetiredClocks(ctx, n.DB))
 		Expect(clocks).To(HaveKey(daqTime.Key()))
-		return clocks[daqTime.Key()].Extra
+		if c := clocks[daqTime.Key()]; c.CopyOwed() {
+			return c.Extra
+		}
+		return nil
 	}
 	// told returns the statuses with key, which are one or none.
 	told := func(ctx SpecContext, l *service.Layer, key string) []status.Status[any] {

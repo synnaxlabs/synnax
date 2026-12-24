@@ -39,7 +39,7 @@ var _ = Describe("ImportOptions.Warn", func() {
 		}))
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: warnDB}))
 	})
-	DescribeTable("Should store the warning only for a person who may",
+	DescribeTable("Should store the status only for a person who may",
 		func(
 			ctx SpecContext,
 			allows func(access.Action, resource.ID) bool,
@@ -48,8 +48,11 @@ var _ = Describe("ImportOptions.Warn", func() {
 			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			opts := imex.ImportOptions{Allows: allows}
 			Expect(warnDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return opts.Warn(ctx, tx, statuses, ins, status.Status[any]{
-					Name: "Press", Message: "Imported a part", Description: "Why",
+				return opts.Report(ctx, tx, statuses, ins, status.Status[any]{
+					Variant:     status.VariantInfo,
+					Name:        "Press",
+					Message:     "Imported a part",
+					Description: "Why",
 				})
 			})).To(Succeed())
 			var all []status.Status[any]
@@ -60,7 +63,7 @@ var _ = Describe("ImportOptions.Warn", func() {
 				Expect(all[0].Name).To(Equal("Press"))
 				Expect(all[0].Message).To(Equal("Imported a part"))
 				Expect(all[0].Description).To(Equal("Why"))
-				Expect(all[0].Variant).To(Equal(status.VariantWarning))
+				Expect(all[0].Variant).To(Equal(status.VariantInfo))
 				Expect(all[0].Time).ToNot(BeZero())
 			}
 			entries := logs.FilterMessage("Imported a part").All()

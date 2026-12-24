@@ -14,7 +14,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -68,11 +67,6 @@ type indexImport struct {
 	statuses     *status.Service
 }
 
-// config returns the config of the import service.
-func (i indexImport) config() imex.ServiceConfig {
-	return imex.ServiceConfig{Moves: i.moves, PlanMove: i.planMove}
-}
-
 // isV062 reports whether env is a file of v0.62 whose links move.
 func isV062(env imex.Envelope) bool {
 	last, ok := lastV062[env.Type]
@@ -86,8 +80,8 @@ func isArc(env imex.Envelope) bool {
 		env.Type == arcversions.FileType(arc.TypeModule)
 }
 
-// planMove implements imex.ServiceConfig.PlanMove. It plans no move for an Arc, whose
-// reads move to nodes and calls and not to a channel.
+// planMove is programImport.planMove for a file of a record that is no Arc. It plans no
+// move for an Arc, whose reads move to nodes and calls and not to a channel.
 func (i indexImport) planMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -174,7 +168,7 @@ func (i indexImport) moves(
 	return importMove{
 		indexImport: i,
 		name:        env.Name,
-		allows:      allowsOf(opts),
+		opts:        opts,
 		moved:       make(map[gorp.Target]gorp.Target),
 	}.move
 }
@@ -183,8 +177,8 @@ func (i indexImport) moves(
 type importMove struct {
 	indexImport
 	// name is the name of the imported record.
-	name   string
-	allows func(access.Action, resource.ID) bool
+	name string
+	opts imex.ImportOptions
 	// moved holds what move returned for each channel, so that two references share one
 	// new channel and one warning.
 	moved map[gorp.Target]gorp.Target
@@ -240,7 +234,7 @@ func (m importMove) replace(
 	tx gorp.Tx,
 	clock channel.RetiredClock,
 ) (gorp.Target, bool, error) {
-	p, err := m.plan(ctx, tx, clock, m.allows)
+	p, err := m.plan(ctx, tx, clock, allowsOf(m.opts))
 	if err != nil || p.stays {
 		return gorp.Target{}, false, err
 	}
@@ -272,9 +266,9 @@ func (m importMove) warn(
 	clock channel.RetiredClock,
 	problem string,
 ) error {
-	opts := imex.ImportOptions{Allows: m.allows}
-	return opts.Warn(ctx, tx, m.statuses, m.ins, status.Status[any]{
+	return m.opts.Report(ctx, tx, m.statuses, m.ins, status.Status[any]{
 		Name:    m.name,
+		Variant: status.VariantWarning,
 		Message: "Imported without a time channel",
 		Description: fmt.Sprintf(
 			"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
@@ -288,11 +282,10 @@ func (m importMove) warn(
 // label names the channel of clock by its name, or by its key when the importer may not
 // retrieve it. It names no folder, since the reader of a warning may not see it.
 func (m importMove) label(clock channel.RetiredClock) string {
-	if !m.allows(access.ActionRetrieve, channel.ResourceID(clock.Key)) {
+	if !allowsOf(m.opts)(access.ActionRetrieve, channel.ResourceID(clock.Key)) {
 		return fmt.Sprintf("with key %d", clock.Key)
 	}
-	name := clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:]
-	return "`" + name + "`"
+	return "`" + indexChannel(clock).Name + "`"
 }
 
 // importPlan is what an import does with a link that reads a removed index.
@@ -349,7 +342,9 @@ func (i indexImport) plan(
 	}
 	p := importPlan{source: source.Key}
 	// A folder that is gone leaves the channel beside its source.
-	for _, at := range []string{clock.Path, beside(source.Path, clock.Path)} {
+	for _, at := range []string{
+		clock.Path, sibling(source.Path, indexChannel(clock).Name),
+	} {
 		if p.place, ok, err = i.channels.VacantPlace(ctx, snap, at); err != nil {
 			return importPlan{}, err
 		}
@@ -385,12 +380,6 @@ func visiblePath(
 		return "", err
 	}
 	return channel.PathTexts(paths)[0], nil
-}
-
-// beside returns the path in the folder of path with the name at the end of name.
-func beside(path, name string) string {
-	folder := path[:strings.LastIndexByte(path, channel.PathSeparator)+1]
-	return folder + name[strings.LastIndexByte(name, channel.PathSeparator)+1:]
 }
 
 // channel returns the time channel of clock with its users that have a record and that

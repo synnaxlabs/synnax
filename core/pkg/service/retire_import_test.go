@@ -532,6 +532,9 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		id := importFile(ctx, env, allowAll)
 		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
 		Expect(warnings(ctx)).To(BeEmpty())
+		// A later import of the record must not take it for a v0.62 file.
+		Expect(MustSucceed(l.ImEx.Export(ctx, n.DB, id)).Version).
+			To(BeNumerically(">", env.Version))
 	})
 
 	DescribeTable("Should move the command channel of a task that writes to a device",

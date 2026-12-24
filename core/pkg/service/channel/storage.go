@@ -117,7 +117,7 @@ func unheld(
 		return nil, err
 	}
 	for _, c := range retired {
-		if c.Extra != nil {
+		if c.CopyOwed() {
 			recorded.Add(c.Key)
 		}
 	}

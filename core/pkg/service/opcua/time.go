@@ -287,6 +287,7 @@ func importTimes(
 	c.Channels = append(c.Channels[:at:at], c.Channels[at+1:]...)
 	return status.Status[any]{
 		Name:    name,
+		Variant: status.VariantWarning,
 		Message: "Imported a task with some channels disabled",
 		Description: fmt.Sprintf(
 			"A read now stores all its values at one time. The file gives more than "+

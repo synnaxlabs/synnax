@@ -77,7 +77,7 @@ var _ = Describe("Users of a retired clock", func() {
 			keys[i] = key(l)
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).RetireIndexes(ctx, keys, nil, nil, nil)
+			return svc.NewWriter(tx).RetireIndexes(ctx, keys, nil, nil, nil, nil)
 		})).To(Succeed())
 	}
 	remove := func(ctx SpecContext, local distchannel.LocalKey) {

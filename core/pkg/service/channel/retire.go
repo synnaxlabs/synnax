@@ -82,13 +82,14 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // gone maps an index to its new name of FreeName. The channel of kept takes that name,
 // or the index itself when keys does not hold it.
 //
-// extra maps an index of keys to a channel of CreateExtra in the same transaction. The
-// next Service.CopyExtraTimes after the commit copies the stamps of the index that time
-// no other channel there.
+// extra maps an index of keys to a channel of CreateExtra in the same transaction. For
+// each index of owed, the next Service.CopyExtraTimes after the commit copies the
+// stamps of the index that time no other channel there.
 func (w Writer) RetireIndexes(
 	ctx context.Context,
 	keys Keys,
 	kept, extra map[Key]Key,
+	owed set.Set[Key],
 	gone map[Key]string,
 ) error {
 	names, err := w.newNames(ctx, keys, kept, gone)
@@ -103,7 +104,7 @@ func (w Writer) RetireIndexes(
 		return err
 	}
 	users := usersOf(facts, keys)
-	if err = w.createRetired(ctx, users, extra); err != nil {
+	if err = w.createRetired(ctx, users, extra, owed); err != nil {
 		return err
 	}
 	if err = ClearIndexFacts(
@@ -145,7 +146,7 @@ func (w Writer) RecordUsers(ctx context.Context, keys Keys) error {
 	return w.createRetired(ctx, lo.PickBy(
 		usersOf(facts, keys),
 		func(_ Key, users Keys) bool { return len(users) > 0 },
-	), nil)
+	), nil, nil)
 }
 
 // usersOf returns the data channels in facts that each index of indexes times, in key
@@ -165,11 +166,12 @@ func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
 }
 
 // createRetired writes the RetiredClock of each index that users holds, with its
-// channels, and its channel in extra.
+// channels, and its channel in extra, which a copy goes to when owed holds the index.
 func (w Writer) createRetired(
 	ctx context.Context,
 	users map[Key]Keys,
 	extra map[Key]Key,
+	owed set.Set[Key],
 ) error {
 	if len(users) == 0 {
 		return nil
@@ -189,11 +191,24 @@ func (w Writer) createRetired(
 	clocks := lo.Map(indexes, func(c Channel, i int) *RetiredClock {
 		r := &RetiredClock{Key: c.Key(), Path: texts[i], Users: users[c.Key()]}
 		if to, ok := extra[r.Key]; ok {
-			r.Extra = &to
+			r.Extra, r.Copied = &to, !owed.Contains(r.Key)
 		}
 		return r
 	})
 	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
+}
+
+// RecordExtra makes extra the channel for the stamps of the retired clock with key that
+// time no channel, in place of the one that its RetiredClock names. No stamps are
+// copied there. It fails with query.ErrNotFound when key has no RetiredClock.
+func (w Writer) RecordExtra(ctx context.Context, key, extra Key) error {
+	return w.svc.retiredClocks.NewUpdate().
+		Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+		Change(func(_ gorp.Context, c *RetiredClock) *RetiredClock {
+			c.Extra, c.Copied = &extra, true
+			return c
+		}).
+		Exec(ctx, w.tx)
 }
 
 // FreeName returns the first free name after the one of the channel with key in its
@@ -334,13 +349,14 @@ func (o owedCopy) advice() string {
 	return "Start the Core again to copy them"
 }
 
-// CopyExtraTimes makes each copy that RetireIndexes left to do, and clears its mark. A
+// CopyExtraTimes makes each copy that RetireIndexes left to do, and marks it as made. A
 // copy that a crash or an error ended goes on where it stopped. A copy that fails
-// raises a warning status that names its clock and keeps its mark for the next start.
+// raises a warning status that names its clock and stays to do for the next start.
 // Until a copy succeeds, CheckOwedTimes refuses the channel that it goes to. While
 // storage cannot read a file of the clock, the copy fails at each start. CopyExtraTimes
-// returns an error when it cannot read or write the marks, and when ctx ends. It runs
-// outside a transaction, since storage follows none, and before any writer opens.
+// returns an error when it cannot read or write what is left to do, and when ctx ends.
+// It runs outside a transaction, since storage follows none, and before any writer
+// opens.
 func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	clocks, err := RetiredClocks(ctx, s.db)
 	if err != nil {
@@ -349,7 +365,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	owed := make(map[Key]owedCopy)
 	for _, key := range slices.Sorted(maps.Keys(clocks)) {
 		c := clocks[key]
-		if c.Extra == nil {
+		if !c.CopyOwed() {
 			continue
 		}
 		var n int64
@@ -375,7 +391,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 		if err = s.retiredClocks.NewUpdate().
 			Where(gorp.MatchKeys[Key, *RetiredClock](key)).
 			Change(func(_ gorp.Context, c *RetiredClock) *RetiredClock {
-				c.Extra = nil
+				c.Copied = true
 				return c
 			}).
 			Exec(ctx, s.db); err != nil {
@@ -463,7 +479,7 @@ func (s *Service) forgetRetired(
 	held, records := set.New(storedKeys(stored)...), set.New(recorded...)
 	return s.retiredClocks.NewDelete().
 		Where(gorp.Match(func(_ gorp.Context, c *RetiredClock) (bool, error) {
-			return c.Extra == nil && !held.Contains(c.Key) &&
+			return !c.CopyOwed() && !held.Contains(c.Key) &&
 				!slices.ContainsFunc(c.Users, records.Contains), nil
 		})).
 		Exec(ctx, s.db)

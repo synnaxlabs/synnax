@@ -31,12 +31,14 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -59,8 +61,8 @@ func (i programImport) retired(
 	if err != nil {
 		return arc.RetiredIndexes{}, err
 	}
-	p.pass.tx = tx
-	names, err := p.bind(ctx, p.pass.arcProgram(a))
+	p.tx = tx
+	names, err := p.bind(ctx, arcProgram(i.arcs, a))
 	return arc.RetiredIndexes{Names: names, Convert: p.convert}, err
 }
 
@@ -74,11 +76,9 @@ func (i programImport) open(
 	allows := allowsOf(opts)
 	return importPass{
 		programImport: i,
-		pass: retirePass{
-			indexRetirement: indexRetirement{arcs: i.arcs},
-		},
-		snap:   snap,
-		clocks: clocks,
+		opts:          opts,
+		snap:          snap,
+		clocks:        clocks,
 		names: importNames{
 			Resolver: resolver.New(i.channels, snap),
 			gone:     make(map[string]channel.Key),
@@ -144,17 +144,15 @@ func (i programImport) planMove(
 	if err != nil {
 		return "", false, err
 	}
-	if _, err = p.bind(ctx, p.pass.arcProgram(a)); err != nil {
+	if _, err = p.bind(ctx, arcProgram(p.arcs, a)); err != nil {
 		return "", false, err
 	}
 	m, err := p.plan(ctx, a)
-	if errors.Is(err, access.ErrDenied) {
-		return "", false, nil
-	}
 	if err != nil {
-		return "", false, err
+		// The import then keeps the Arc as it is, with a warning.
+		return "", false, ctx.Err()
 	}
-	held := p.pass.arcProgram(withProgram(a, m.Program)).held
+	held := arcProgram(p.arcs, withProgram(a, m.Program)).held
 	path, moves, err = m.target(ctx, p, key)
 	// A node that sets a level moves to each data channel, and is no read.
 	return path, moves || !slices.Contains(held, key), err
@@ -163,9 +161,9 @@ func (i programImport) planMove(
 // importPass is the import of one Arc of a v0.62 file.
 type importPass struct {
 	programImport
-	// pass writes what the import reports. An import that is only planned leaves its tx
-	// nil.
-	pass retirePass
+	// tx takes what the import writes. It is nil for an import that is only planned.
+	tx   gorp.Tx
+	opts imex.ImportOptions
 	// snap is what the import reads.
 	snap   gorp.Snapshot
 	clocks map[channel.Key]channel.RetiredClock
@@ -308,11 +306,20 @@ func (p importPass) standing(
 }
 
 // convert moves a off the index channels (retired.Convert), and reports what changed
-// and what a person must change, as the upgrade did. When it cannot, a stays as it was,
-// with a warning.
+// and what a person must change, as the upgrade did. When it cannot plan the move, or
+// the Core refuses a new channel, a stays as it was, with a warning. It fails when a
+// write fails for another reason.
 func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 	name := a.Base().Name
-	converted, res, err := p.move(ctx, *a)
+	m, err := p.plan(ctx, *a)
+	var to map[channel.Key]channel.Key
+	if err == nil && m.Parsed {
+		to, err = p.create(ctx, m.extra)
+		if err != nil &&
+			!errors.IsAny(err, validate.ErrValidation, license.ErrLicense) {
+			return err
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return err
@@ -322,13 +329,15 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 				"uses an old time channel. To read one, write `time.of` and a data "+
 				"channel, such as `time.of(ai_0)`. The cause: "+err.Error())
 	}
-	*a = converted
-	if st, ok := programStatus(name, res); ok {
+	if m.Parsed {
+		*a = withProgram(*a, retired.Retarget(m.Program, m.facts, to))
+	}
+	if st, ok := programStatus(name, m.Result); ok {
 		if err = p.tell(ctx, st); err != nil {
 			return err
 		}
 	}
-	return p.reportUnknown(ctx, p.pass.arcProgram(*a))
+	return p.reportUnknown(ctx, arcProgram(p.arcs, *a))
 }
 
 // programMove is how the import moves an Arc.
@@ -371,29 +380,11 @@ func (m programMove) target(
 	return path, writes || len(to) > 0, err
 }
 
-// move returns a with each use of an index channel replaced, and what replaced it. The
-// channel for the times that a writes with no data is its last write.
-func (p importPass) move(
-	ctx context.Context,
-	a arc.Arc,
-) (arc.Arc, retired.Result, error) {
-	m, err := p.plan(ctx, a)
-	if err != nil || !m.Parsed {
-		return a, m.Result, err
-	}
-	to, err := p.create(ctx, m.extra)
-	if err != nil {
-		return a, m.Result, err
-	}
-	m.Program = retired.Retarget(m.Program, m.facts, to)
-	return withProgram(a, m.Program), m.Result, nil
-}
-
 // plan returns how a moves off the index channels, and writes nothing. It returns an
 // error that wraps access.ErrDenied when a needs a channel that the importer may not
 // create.
 func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
-	prog := p.pass.arcProgram(a)
+	prog := arcProgram(p.arcs, a)
 	timing := make(map[channel.Key]channel.Keys)
 	indexes := make(map[channel.Key]string, len(p.clocks))
 	for key, clock := range p.clocks {
@@ -459,25 +450,41 @@ func (p importPass) index(
 	return ch, err
 }
 
+// recordedExtra returns the channel that the upgrade or an import made for the times
+// that time no channel of clock, or false when there is none, or none that still holds
+// times.
+func (p importPass) recordedExtra(
+	ctx context.Context,
+	clock channel.RetiredClock,
+) (channel.Channel, bool, error) {
+	if clock.Extra == nil {
+		return channel.Channel{}, false, nil
+	}
+	live, _, err := retrieveReadable(
+		ctx,
+		p.snap,
+		channel.Keys{*clock.Extra},
+		func(resource.ID) bool { return true },
+	)
+	if err != nil || len(live) == 0 || live[0].DataType != telem.TimestampT {
+		return channel.Channel{}, false, err
+	}
+	return live[0], true, nil
+}
+
 // extraChannel returns the channel that takes the times that a program writes to index
-// with no data: the one that the upgrade created, when no other channel has its name,
-// or else a new one beside a data channel of index, which has no key yet.
+// with no data: the recorded one, or a new one beside a data channel of index, which
+// has no key yet. It never takes a channel by its name, which can hold other data.
 func (p importPass) extraChannel(
 	ctx context.Context,
 	index retired.Channel,
 ) (channel.Channel, error) {
-	name := indexChannel(p.clocks[index.Key]).Name
-	var live []channel.Channel
-	if err := p.channels.NewRetrieve().
-		Where(channel.MatchNames(name+"_extra")).
-		Entries(&live).
-		Exec(ctx, p.snap); err != nil {
-		return channel.Channel{}, err
+	clock := p.clocks[index.Key]
+	if c, ok, err := p.recordedExtra(ctx, clock); err != nil ||
+		ok && p.readable(c.ResourceID()) {
+		return c, err
 	}
-	if len(live) == 1 && live[0].DataType == telem.TimestampT &&
-		p.readable(live[0].ResourceID()) {
-		return live[0], nil
-	}
+	name := indexChannel(clock).Name
 	source, _ := index.Source(nil)
 	users, _, err := retrieveReadable(
 		ctx, p.snap, channel.Keys{source.Key}, p.readable,
@@ -486,7 +493,7 @@ func (p importPass) extraChannel(
 		return channel.Channel{}, err
 	}
 	place, _, err := p.channels.VacantPlace(
-		ctx, p.snap, beside(source.Path, name+"_extra"),
+		ctx, p.snap, sibling(source.Path, name+"_extra"),
 	)
 	return channel.Channel{
 		Name:     place.Name,
@@ -539,7 +546,9 @@ func (p importPass) extra(
 	return extra, nil
 }
 
-// create creates each of extra that has no key, and returns the key of each.
+// create creates each of extra that has no key, and returns the key of each. It records
+// each new channel, so the next import finds it. A clock keeps a recorded channel that
+// only the importer may not see, or that a copy still goes to.
 func (p importPass) create(
 	ctx context.Context,
 	extra map[channel.Key]channel.Channel,
@@ -559,11 +568,23 @@ func (p importPass) create(
 	if len(created) == 0 {
 		return to, nil
 	}
-	if err := p.channels.NewWriter(p.pass.tx).CreateMany(ctx, &created); err != nil {
+	w := p.channels.NewWriter(p.tx)
+	if err := w.CreateMany(ctx, &created); err != nil {
 		return nil, err
 	}
 	for n, c := range created {
-		to[of[n]] = c.Key()
+		clock := p.clocks[of[n]]
+		to[clock.Key] = c.Key()
+		_, held, err := p.recordedExtra(ctx, clock)
+		if err != nil {
+			return nil, err
+		}
+		if held || clock.CopyOwed() {
+			continue
+		}
+		if err = w.RecordExtra(ctx, clock.Key, c.Key()); err != nil {
+			return nil, err
+		}
 	}
 	return to, nil
 }
@@ -654,15 +675,9 @@ func (p importPass) warn(ctx context.Context, name, message, description string)
 		Variant:     status.VariantWarning,
 		Message:     message,
 		Description: description,
-		Time:        telem.Now(),
 	})
 }
 
-// tell stores st, or logs it when the importer may not create a status.
 func (p importPass) tell(ctx context.Context, st status.Status[any]) error {
-	if !p.allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
-		return imex.ImportOptions{Allows: p.allows}.
-			Warn(ctx, p.pass.tx, p.statuses, p.ins, st)
-	}
-	return p.statuses.NewWriter(p.pass.tx).Set(ctx, &st)
+	return p.opts.Report(ctx, p.tx, p.statuses, p.ins, st)
 }

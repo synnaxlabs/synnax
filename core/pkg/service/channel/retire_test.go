@@ -226,7 +226,7 @@ var _ = Describe("RetireIndexes", func() {
 	}
 	retire := func(ctx SpecContext, keys ...channel.Key) error {
 		return inTx(ctx, func(w channel.Writer) error {
-			return w.RetireIndexes(ctx, keys, nil, nil, nil)
+			return w.RetireIndexes(ctx, keys, nil, nil, nil, nil)
 		})
 	}
 	retired := func(ctx SpecContext) map[channel.Key]channel.RetiredClock {
@@ -397,6 +397,7 @@ var _ = Describe("RetireIndexes", func() {
 					channel.Keys{index.Key()},
 					map[channel.Key]channel.Key{index.Key(): kept.Key()},
 					nil,
+					nil,
 					gone,
 				)
 			})).To(Succeed())
@@ -476,7 +477,7 @@ var _ = Describe("RetireIndexes", func() {
 				for _, key := range left {
 					gone[key] = MustSucceed(w.FreeName(ctx, key, nil))
 				}
-				return w.RetireIndexes(ctx, keys, kept, nil, gone)
+				return w.RetireIndexes(ctx, keys, kept, nil, nil, gone)
 			})).To(Succeed())
 			for i, key := range got {
 				var ch channel.Channel
@@ -506,7 +507,7 @@ var _ = Describe("RetireIndexes", func() {
 					ctx, index.Key(), set.New(index.Name+"_2", index.Name+"_4"),
 				))
 				return w.RetireIndexes(
-					ctx, nil, nil, nil, map[channel.Key]string{index.Key(): name},
+					ctx, nil, nil, nil, nil, map[channel.Key]string{index.Key(): name},
 				)
 			})).To(Succeed())
 			var got channel.Channel
@@ -529,7 +530,7 @@ var _ = Describe("RetireIndexes", func() {
 		failed := errors.New("a later step failed")
 		Expect(inTx(ctx, func(w channel.Writer) error {
 			return errors.Join(
-				w.RetireIndexes(ctx, channel.Keys{index.Key()}, nil, nil, nil),
+				w.RetireIndexes(ctx, channel.Keys{index.Key()}, nil, nil, nil, nil),
 				failed,
 			)
 		})).To(MatchError(failed))
@@ -547,6 +548,27 @@ var _ = Describe("RetireIndexes", func() {
 		restricted := restrict(ctx, node.DB, index.Key())
 		Expect(retire(ctx, index.Key())).To(MatchError(restricted))
 		Expect(retired(ctx)).To(BeEmpty())
+	})
+
+	Describe("RecordExtra", func() {
+		It("Should name the channel, with no copy to do", func(ctx SpecContext) {
+			Expect(retire(ctx, index.Key())).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, index.Key(), bare.Key())
+			})).To(Succeed())
+			Expect(retired(ctx)[index.Key()]).To(SatisfyAll(
+				HaveField("Extra", HaveValue(Equal(bare.Key()))),
+				HaveField("Copied", BeTrue()),
+			))
+		})
+
+		It("Should fail for a channel that is no retired clock", func(
+			ctx SpecContext,
+		) {
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, data.Key(), bare.Key())
+			})).To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	Describe("CopyExtraTimes", func() {
@@ -567,7 +589,9 @@ var _ = Describe("RetireIndexes", func() {
 					ctx,
 					channel.Keys{key},
 					nil,
-					map[channel.Key]channel.Key{key: extra.Key()}, nil,
+					map[channel.Key]channel.Key{key: extra.Key()},
+					set.New(key),
+					nil,
 				)
 			})).To(Succeed())
 			return extra
@@ -585,7 +609,10 @@ var _ = Describe("RetireIndexes", func() {
 			GinkgoHelper()
 			clocks := MustSucceed(channel.RetiredClocks(ctx, node.DB))
 			Expect(clocks).To(HaveKey(key))
-			return clocks[key].Extra
+			if c := clocks[key]; c.CopyOwed() {
+				return c.Extra
+			}
+			return nil
 		}
 		marks := []telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS}
 		stampsOf := func(ctx SpecContext, key channel.Key) []telem.TimeStamp {
@@ -646,7 +673,9 @@ var _ = Describe("RetireIndexes", func() {
 					ctx,
 					channel.Keys{index.Key()},
 					nil,
-					map[channel.Key]channel.Key{index.Key(): bare.Key()}, nil,
+					map[channel.Key]channel.Key{index.Key(): bare.Key()},
+					set.New(index.Key()),
+					nil,
 				)
 			})).To(Succeed())
 			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
@@ -674,6 +703,65 @@ var _ = Describe("RetireIndexes", func() {
 				samples, _ := read(ctx)
 				Expect(samples).To(Equal([]float64{1, 2, 3}))
 				Expect(owed(ctx, index.Key())).To(BeNil())
+				Expect(retired(ctx)[index.Key()]).To(SatisfyAll(
+					HaveField("Extra", HaveValue(Equal(extra.Key()))),
+					HaveField("Copied", BeTrue()),
+				))
+			},
+		)
+
+		It("Should make a copy once", func(ctx SpecContext) {
+			extra := keep(ctx, index.Key())
+			// The stamps of the deleted samples then time no channel either.
+			Expect(node.Framer.DeleteTimeRange(
+				ctx, channel.Keys{data.Key()}, telem.TimeRangeMax,
+			)).To(Succeed())
+			Expect(svc.Close()).To(Succeed())
+			svc = open(ctx)
+			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
+		})
+
+		It("Should copy nothing to the channel of an index that is not in owed", func(
+			ctx SpecContext,
+		) {
+			var extra channel.Channel
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				var err error
+				if extra, err = w.CreateExtra(ctx, index.Key()); err != nil {
+					return err
+				}
+				return w.RetireIndexes(
+					ctx,
+					channel.Keys{index.Key()},
+					nil,
+					map[channel.Key]channel.Key{index.Key(): extra.Key()},
+					nil,
+					nil,
+				)
+			})).To(Succeed())
+			Expect(retired(ctx)[index.Key()]).To(SatisfyAll(
+				HaveField("Extra", HaveValue(Equal(extra.Key()))),
+				HaveField("Copied", BeTrue()),
+			))
+			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+			Expect(stampsOf(ctx, extra.Key())).To(BeEmpty())
+		})
+
+		It("Should forget a clock with a copy when storage and its channels are gone",
+			func(ctx SpecContext) {
+				keep(ctx, index.Key())
+				Expect(inTx(ctx, func(w channel.Writer) error {
+					return w.Delete(ctx, data.Key(), false)
+				})).To(Succeed())
+				// The first start deletes the storage, and the next one the entry.
+				for range 2 {
+					Expect(svc.Close()).To(Succeed())
+					svc = open(ctx)
+				}
+				Expect(node.Storage.TS.Keys()).
+					ToNot(ContainElement(liveKey(index.Key())))
+				Expect(retired(ctx)).ToNot(HaveKey(index.Key()))
 			},
 		)
 
@@ -742,7 +830,9 @@ var _ = Describe("RetireIndexes", func() {
 					ctx,
 					channel.Keys{index.Key()},
 					nil,
-					map[channel.Key]channel.Key{index.Key(): lost.Key()}, nil,
+					map[channel.Key]channel.Key{index.Key(): lost.Key()},
+					set.New(index.Key()),
+					nil,
 				), failed)
 			})).To(MatchError(failed))
 			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
@@ -839,7 +929,7 @@ var _ = Describe("RetireIndexes", func() {
 				Change(func(
 					_ gorp.Context, c *channel.RetiredClock,
 				) *channel.RetiredClock {
-					c.Extra = nil
+					c.Copied = true
 					return c
 				}).Exec(ctx, node.DB)).To(Succeed())
 			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())

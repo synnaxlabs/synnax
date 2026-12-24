@@ -164,9 +164,11 @@ type RetiredClock struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Path is the path that the index channel had.
 	Path string `json:"path" msgpack:"path"`
-	// Extra is the channel that the stamps of the clock that time no channel are still
-	// to be copied to. Absent when no copy is left to do.
+	// Extra is the channel for the stamps of the clock that time no channel. The
+	// upgrade or an import made it. Absent when neither did.
 	Extra *Key `json:"extra,omitzero" msgpack:"extra,omitempty"`
+	// Copied is true when no copy of stamps to extra is left to do.
+	Copied bool `json:"copied" msgpack:"copied"`
 	// Users are the data channels that the index timed by its v0.62 records, in rising
 	// order of key. A channel that is deleted later stays in it.
 	Users []Key `json:"users" msgpack:"users"`
