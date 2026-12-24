@@ -23,6 +23,7 @@ const TITLES: Record<Condition, string> = {
   running: "Running",
   starting: "Starting",
   stopping: "Stopping",
+  updating: "Updating",
   held: "Stopped",
   stopped: "Stopped",
   crashed: "Stopped by itself",
@@ -34,6 +35,7 @@ const VARIANTS: Record<Condition, Status.Variant> = {
   running: "success",
   starting: "loading",
   stopping: "loading",
+  updating: "loading",
   held: "warning",
   stopped: "warning",
   crashed: "error",
@@ -115,9 +117,28 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
   }
 };
 
-const formatTime = (time: TimeStamp): string => time.toString("dateTime", "local");
+/** @returns the time as the person reads it. */
+export const formatTime = (time: TimeStamp): string =>
+  time.toString("dateTime", "local");
 
-const describeReason = ({ condition, state, hold }: Snapshot): Reason => {
+const describeUpdate = ({ from, step, undo }: installation.Update): Reason => {
+  // The panel shows the step instead of a reason.
+  const reason = "";
+  if (undo)
+    return { reason, detail: "Nothing records until the earlier version starts." };
+  if (step === "restore")
+    return {
+      reason,
+      detail: `The new version does not work. Nothing records until ${from} starts.`,
+    };
+  const now =
+    step === "download"
+      ? "The Core still records until the next step."
+      : "Nothing records during the update.";
+  return { reason, detail: `${now} If a step fails, ${from} comes back by itself.` };
+};
+
+const describeReason = ({ condition, state, hold, update }: Snapshot): Reason => {
   switch (condition) {
     case "running":
       return { reason: "", detail: "" };
@@ -127,6 +148,9 @@ const describeReason = ({ condition, state, hold }: Snapshot): Reason => {
     }
     case "stopping":
       return { reason: "Saving what is left", detail: "Saving what is left" };
+    case "updating":
+      if (update != null) return describeUpdate(update);
+      return { reason: "This can take a moment", detail: "This can take a moment" };
     case "held": {
       const who = hold == null ? "An administrator" : `\`${hold.user}\``;
       const when = hold == null ? "" : `, ${formatTime(hold.created)}`;
@@ -177,9 +201,18 @@ export interface Description extends Reason {
   title: string;
 }
 
+const describeTitle = ({ condition, update }: Snapshot): string => {
+  const title = TITLES[condition];
+  if (condition !== "updating" || update == null) return title;
+  const { from, to, step, undo } = update;
+  if (step === "restore") return `Going back to ${from}`;
+  if (to == null) return title;
+  return undo ? `Going back to ${to}` : `${title} to ${to}`;
+};
+
 /** @returns the words that every surface of the tool shows for the snapshot. */
 export const describe = (snapshot: Snapshot): Description => ({
   variant: VARIANTS[snapshot.condition],
-  title: TITLES[snapshot.condition],
+  title: describeTitle(snapshot),
   ...describeReason(snapshot),
 });

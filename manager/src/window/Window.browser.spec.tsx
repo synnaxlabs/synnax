@@ -15,11 +15,11 @@ import { page } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot } from "@/native/testutil";
+import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Window } from "@/window";
 
 const renderWindow = async (snapshot: Core.Snapshot) => {
-  await page.viewport(420, 540);
+  await page.viewport(420, 564);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot)}>
       <Window />
@@ -121,6 +121,21 @@ describe("Window", () => {
     expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
     expect(isInView(text)).toBe(true);
     expect(isInView(getByRole("button", { name: "Try again" }).element())).toBe(true);
+  });
+
+  it("should give the width of a long name to the button beside it", async () => {
+    const name = "Combustion chamber thermocouples of the second stage, left side";
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", {
+        state: { activities: [{ ...ACTIVITIES[0], name }] },
+        snapshot: { update: pretendUpdate({ phase: "waiting" }) },
+      }),
+    );
+    const label = getByText(/^Waits for Combustion/).element();
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    const button = getByRole("button", { name: /^Update now/ }).element();
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+    expect(button.getBoundingClientRect().right).toBeLessThan(window.innerWidth);
   });
 
   it("should show the whole path of the data folder", async () => {

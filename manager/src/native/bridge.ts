@@ -27,6 +27,12 @@ export interface Bridge {
   change: (change: Core.Change) => void;
   /** Reads the state of the Core again now. */
   check: () => void;
+  /** Looks for a new release now. The snapshot tells what it finds. */
+  checkRelease: () => void;
+  /** Lets the person choose a file, then asks in the window whether to install it. */
+  chooseFile: () => void;
+  /** Hides the error of the last update, also after the tool starts again. */
+  dismissUpdate: () => void;
   /** Opens the Console of this Core in the browser. */
   openConsole: () => void;
   /** Opens the window, or brings it to the front, and asks the question in it. */

@@ -49,6 +49,15 @@
     color: var(--pluto-error-z);
 }
 
+:is(
+        .manager-window__mark--update,
+        .manager-window__mark--update_file,
+        .manager-window__mark--resume_update
+    )
+    > svg {
+    color: var(--pluto-secondary-z);
+}
+
 .manager-window__detail {
     padding: 0 3rem;
     text-align: center;
@@ -96,8 +105,15 @@
     flex-shrink: 0;
 }
 
-.manager-window__value {
+/* A long value gives up its own width, never that of the label or of a button. */
+.manager-window__values {
     min-width: 0;
+}
+
+/* The word of the button ends where the other values end. */
+.manager-window__update {
+    margin-right: -1rem;
+    padding: 0 1rem;
 }
 
 .manager-window__check {

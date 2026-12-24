@@ -12,7 +12,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot } from "@/native/testutil";
+import {
+  pretend,
+  PRETEND_GO_BACK,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 import { Window } from "@/window";
 
 const renderWindow = (
@@ -24,7 +29,10 @@ const renderWindow = (
   const spies = {
     change: vi.fn(),
     check: vi.fn(),
+    checkRelease: vi.fn(),
+    chooseFile: vi.fn(),
     closeWindow: vi.fn(),
+    dismissUpdate: vi.fn(),
     minimizeWindow: vi.fn(),
     openConsole: vi.fn(),
     showIcon: vi.fn(),
@@ -64,16 +72,19 @@ const buttonNames = (): string[] =>
     .map(({ textContent }) => textContent.trim())
     .filter((name) => name.length > 0);
 
+const SEARCH = ["Check for updates", "Update from a file…"];
+
 describe("Window", () => {
   describe("state", () => {
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop", "Open Console"]],
+      ["running", ["Restart", "Stop", "Open Console", ...SEARCH]],
       ["starting", []],
       ["stopping", []],
+      ["updating", []],
       ["held", ["Start Core"]],
-      ["stopped", ["Start Core"]],
-      ["crashed", ["Start Core"]],
-      ["failed", ["Use another port", "Try again"]],
+      ["stopped", ["Start Core", ...SEARCH]],
+      ["crashed", ["Start Core", ...SEARCH]],
+      ["failed", ["Use another port", "Try again", ...SEARCH]],
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
@@ -236,6 +247,163 @@ describe("Window", () => {
       fireEvent.blur(input);
       fireEvent.click(button(/^Use port 9090/));
       expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("updates", () => {
+    const latest = { latest: "0.64.0" };
+
+    it("should show each step of an update, and no fact that is about to change", () => {
+      renderWindow(pretendSnapshot("updating"));
+      expect(screen.getByText("Updating to 0.64.0")).toBeTruthy();
+      expect(screen.getByText("Install the new version")).toBeTruthy();
+      expect(screen.queryByText("Version")).toBeNull();
+    });
+
+    it("should update at once when nothing records", () => {
+      const { change } = renderWindow(
+        pretendSnapshot("running", { state: { activities: [] }, snapshot: latest }),
+      );
+      fireEvent.click(button("Update to 0.64.0"));
+      const question = within(
+        screen.getByRole("alertdialog", { name: "Update from 0.63.0 to 0.64.0?" }),
+      );
+      expect(question.queryByText("After recording")).toBeNull();
+      expect(change).not.toHaveBeenCalled();
+      fireEvent.click(question.getByRole("button", { name: /^Update/ }));
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "update",
+        version: "0.64.0",
+        whenIdle: false,
+      });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it.each([
+      [/^Update now/, false],
+      [/^After recording/, true],
+    ])("should let the person choose %s while something records", (name, whenIdle) => {
+      const { change } = renderWindow(pretendSnapshot("running", { snapshot: latest }));
+      fireEvent.click(button("Update to 0.64.0"));
+      expect(screen.getByText("Load cells")).toBeTruthy();
+      expect(screen.getByText("Stays stopped")).toBeTruthy();
+      fireEvent.click(button(name));
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "update",
+        version: "0.64.0",
+        whenIdle,
+      });
+    });
+
+    it("should let the native side ask about a file, and never see its path", () => {
+      const { change, chooseFile, ask, setCore } = renderWindow(pretendSnapshot());
+      fireEvent.click(button("Update from a file…"));
+      expect(chooseFile).toHaveBeenCalledOnce();
+      setCore(pretendSnapshot("running", { snapshot: { file: "core.exe" } }));
+      ask("update_file");
+      expect(screen.getByText("core.exe")).toBeTruthy();
+      fireEvent.click(button(/^After recording/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "update_file",
+        whenIdle: true,
+      });
+    });
+
+    it("should show the download of an update that then waits", () => {
+      const download = pretendUpdate({ step: "download", whenIdle: true });
+      const { setCore } = renderWindow(
+        pretendSnapshot("running", { snapshot: { ...latest, update: download } }),
+      );
+      expect(screen.getByText("Getting 0.64.0")).toBeTruthy();
+      expect(screen.queryByText("Update to 0.64.0")).toBeNull();
+      expect(screen.queryByText("Update from a file…")).toBeNull();
+      const update = { ...download, to: undefined };
+      setCore(pretendSnapshot("running", { snapshot: { update } }));
+      expect(screen.getByText("Checking the file")).toBeTruthy();
+    });
+
+    describe("that wait", () => {
+      const update = pretendUpdate({ phase: "waiting", step: "download" });
+      const waiting = (activities?: string[]): Core.Snapshot => {
+        const snapshot = pretendSnapshot("running", { snapshot: { update } });
+        if (activities == null || snapshot.state == null) return snapshot;
+        const [first] = snapshot.state.activities;
+        const named = activities.map((name) => ({ ...first, name }));
+        return { ...snapshot, state: { ...snapshot.state, activities: named } };
+      };
+
+      it.each([
+        [["A"], "Waits for A"],
+        [["A", "B"], "Waits for A and B"],
+        [["A", "B", "C"], "Waits for A and 2 more"],
+        [[], "Nothing is recording, so it starts soon"],
+      ])("should say what the update waits for with %o", (activities, text) => {
+        renderWindow(waiting(activities));
+        expect(screen.getByText("0.64.0 installs after recording")).toBeTruthy();
+        expect(screen.getByText(text)).toBeTruthy();
+      });
+
+      it("should cancel the update", () => {
+        const { change } = renderWindow(waiting());
+        fireEvent.click(button(/^Cancel update/));
+        expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_update" });
+      });
+
+      it("should ask before it interrupts the recordings", () => {
+        const { change } = renderWindow(waiting());
+        fireEvent.click(button(/^Update now/));
+        expect(change).not.toHaveBeenCalled();
+        expect(screen.getByText("Recording now")).toBeTruthy();
+        fireEvent.click(button(/^Update now/));
+        expect(change).toHaveBeenCalledExactlyOnceWith({ type: "resume_update" });
+      });
+    });
+
+    it("should say what a check that the person asked for finds", () => {
+      const { checkRelease, setCore } = renderWindow(pretendSnapshot());
+      const check = (snapshot: Partial<Core.Snapshot>): void =>
+        setCore({ ...pretendSnapshot(), ...snapshot });
+      fireEvent.click(button("Check for updates"));
+      expect(checkRelease).toHaveBeenCalledOnce();
+      check({ check: "checking" });
+      fireEvent.click(button("Check for updates"));
+      expect(checkRelease).toHaveBeenCalledOnce();
+      expect(screen.getByText("Checking…")).toBeTruthy();
+      check({ check: "done" });
+      expect(screen.getByText("Up to date")).toBeTruthy();
+      check({ check: "done", latest: "0.64.0" });
+      expect(screen.queryByText("Up to date")).toBeNull();
+      check({ check: "failed" });
+      expect(screen.getByText(/^Can't reach docs\.synnaxlabs\.com/)).toBeTruthy();
+    });
+
+    it("should go back only after a question", () => {
+      const goBack = PRETEND_GO_BACK;
+      const { change } = renderWindow(
+        pretendSnapshot("running", { state: { goBack } }),
+      );
+      fireEvent.click(button(/^Go back to 0\.62\.1/));
+      expect(change).not.toHaveBeenCalled();
+      expect(screen.getByText("Recording now")).toBeTruthy();
+      fireEvent.click(button(/^Go back/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "go_back" });
+    });
+
+    it("should let a Core that cannot start go back", () => {
+      const goBack = PRETEND_GO_BACK;
+      renderWindow(pretendSnapshot("failed", { state: { goBack } }));
+      expect(button(/^Go back to 0\.62\.1/)).toBeTruthy();
+    });
+
+    it("should say why the last update failed until the person dismisses it", () => {
+      const update = pretendUpdate({ phase: "failed", error: "the disk is full" });
+      const { dismissUpdate } = renderWindow(
+        pretendSnapshot("running", { snapshot: { update } }),
+      );
+      expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
+      expect(screen.getByText("The disk is full.")).toBeTruthy();
+      fireEvent.click(button("Dismiss"));
+      expect(dismissUpdate).toHaveBeenCalledOnce();
     });
   });
 

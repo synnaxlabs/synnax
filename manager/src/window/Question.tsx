@@ -28,6 +28,10 @@ const ICONS: Record<Core.Question, ReactElement> = {
   stop: <Icon.Stop />,
   restart: <Icon.Refresh />,
   port: <Icon.Edit />,
+  update: <Icon.Download />,
+  update_file: <Icon.Download />,
+  resume_update: <Icon.Download />,
+  go_back: <Icon.Undo />,
 };
 
 const PORTS = { lower: 1, upper: 65536 };
@@ -67,19 +71,96 @@ const Port = ({ close }: AnswerProps): ReactElement => {
   );
 };
 
+interface UpdateProps extends AnswerProps {
+  /** Returns the change that installs the update, now or once nothing records. */
+  makeChange: (whenIdle: boolean) => Core.Change;
+  interrupts: boolean;
+}
+
+const Update = ({ makeChange, interrupts, close }: UpdateProps): ReactElement => (
+  <>
+    <Change.Button
+      change={makeChange(false)}
+      onAsk={close}
+      variant={interrupts ? "outlined" : "filled"}
+    >
+      {interrupts ? "Update now" : "Update"}
+    </Change.Button>
+    {interrupts && (
+      <Change.Button change={makeChange(true)} onAsk={close} variant="filled">
+        After recording
+      </Change.Button>
+    )}
+  </>
+);
+
 export interface QuestionProps extends AnswerProps {
   question: Core.Question;
 }
+
+interface AnswersProps extends QuestionProps {
+  interrupts: boolean;
+}
+
+const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement => {
+  const { latest = "" } = Native.useCore();
+  const props = { onAsk: close, variant: "filled" } as const;
+  const interruptStatus = interrupts ? "error" : undefined;
+  switch (question) {
+    case "port":
+      return <Port close={close} />;
+    case "stop":
+      return (
+        <Change.Button {...props} change={{ type: "stop" }} status="error">
+          Stop
+        </Change.Button>
+      );
+    case "restart":
+      return (
+        <Change.Button {...props} change={{ type: "restart" }} status={interruptStatus}>
+          Restart
+        </Change.Button>
+      );
+    case "update":
+      return (
+        <Update
+          makeChange={(whenIdle) => ({ type: "update", version: latest, whenIdle })}
+          interrupts={interrupts}
+          close={close}
+        />
+      );
+    case "update_file":
+      return (
+        <Update
+          makeChange={(whenIdle) => ({ type: "update_file", whenIdle })}
+          interrupts={interrupts}
+          close={close}
+        />
+      );
+    case "resume_update":
+      return (
+        <Change.Button {...props} change={{ type: "resume_update" }}>
+          Update now
+        </Change.Button>
+      );
+    case "go_back":
+      return (
+        <Change.Button {...props} change={{ type: "go_back" }} status="error">
+          Go back
+        </Change.Button>
+      );
+  }
+};
 
 /** The question before a change. It takes over the window. */
 export const Question = ({ question, close }: QuestionProps): ReactElement => {
   const core = Native.useCore();
   const { message, detail } = Core.describeQuestion(question, core);
   // The tasks that a person must start again come first, so a long list hides none.
-  const activities = (core.state?.activities ?? []).toSorted(
+  const activities = Core.listInterrupted(question, core).toSorted(
     (a, b) => Number(Core.staysStopped(b)) - Number(Core.staysStopped(a)),
   );
-  const interrupts = question !== "port" && activities.length > 0;
+  const interrupts = activities.length > 0;
   return (
     <div
       role="alertdialog"
@@ -118,14 +199,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
             <Button.Button onClick={close} autoFocus>
               Cancel
             </Button.Button>
-            <Change.Button
-              change={{ type: question }}
-              onAsk={close}
-              variant="filled"
-              status={question === "stop" || interrupts ? "error" : undefined}
-            >
-              {question === "stop" ? "Stop" : "Restart"}
-            </Change.Button>
+            <Answers question={question} interrupts={interrupts} close={close} />
           </Flex.Box>
         )}
       </Hero>
