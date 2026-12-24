@@ -135,7 +135,8 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   /**
    * timeOf names a stored channel whose stamps the samples take. Use it to add data to
    * times that are already stored. Each write holds `time`, and the Core refuses a
-   * write with a time at which that channel has no stored sample.
+   * write with a time at which that channel has no stored sample. While the disk of the
+   * Core is full, a write fails with a DiskFullError.
    */
   timeOf: channel.lookupZ.optional(),
 });
@@ -164,6 +165,7 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
   // The key of the control subject of the writer, in the reply to an open.
@@ -183,6 +185,12 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * True if the Core streamed a write since the last commit and did not save it,
+   * because its disk was full. Each such write is reported at one commit only. The
+   * writer saves again once the disk has room.
+   */
+  unsaved: boolean;
 }
 
 const authorityParamsZ = z
@@ -409,8 +417,10 @@ export class Writer {
    */
   async commitResult(): Promise<CommitResult> {
     if (this.endErr != null) throw this.endErr;
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const { end, authorized, unsaved } = await this.execute({
+      command: WriterCommand.Commit,
+    });
+    return { end, authorized, unsaved };
   }
 
   /**

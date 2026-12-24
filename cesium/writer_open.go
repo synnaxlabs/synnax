@@ -66,6 +66,11 @@ type Group struct {
 	//
 	// [OPTIONAL]
 	Adaptive bool
+	// Clock is the clock of an Unstored group, such as the clock of a stored writer
+	// that the group streams in place of. The group then picks no clock.
+	//
+	// [OPTIONAL]
+	Clock channel.Key
 }
 
 // ErrNoSampleAtStart is the error of an open of a writer whose group has TimeOf, when
@@ -202,6 +207,11 @@ func (c WriterConfig) Validate() error {
 				)
 				v.Ternary(path+"time_of", c.Start.IsZero(), "needs a start")
 			}
+			v.Ternary(
+				path+"clock",
+				g.Clock != 0 && (!c.Unstored || g.TimeOf != 0),
+				"needs an unstored writer and no time_of",
+			)
 			v.Ternary(
 				path+"adaptive",
 				g.Adaptive && g.TimeOf != 0,

@@ -160,6 +160,15 @@ class InProgressError(Error):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "idempotency.in_progress"
 
 
+class DiskFullError(Error):
+    """Raised by a write that only stores samples while the disk of the Core is full.
+    Write the samples again later. A writer that also streams goes on, and its
+    commit_result says that samples were not saved.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "storage.full"
+
+
 class RouteError(Error):
     """Raised when an API routing error occurs, such as a 404."""
 
@@ -272,6 +281,9 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
 
     if encoded.type == InProgressError.TYPE:
         return InProgressError(encoded.data)
+
+    if encoded.type == DiskFullError.TYPE:
+        return DiskFullError(encoded.data)
 
     if encoded.type.startswith(RouteError.TYPE):
         if encoded.data is None:
