@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -79,19 +81,31 @@ var _ = Describe("Cutover", func() {
 		).To(Succeed())
 	})
 
+	reports := func(ctx SpecContext) []status.Status[any] {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, tx)).To(Succeed())
+		return lo.Filter(all, func(s status.Status[any], _ int) bool {
+			return s.Variant == status.VariantWarning && s.Owner == nil
+		})
+	}
+
 	Describe("Drop", func() {
-		It("Should log a warning that names the device and leave it in place", func(
+		It("Should warn, report the device, and leave it in place", func(
 			ctx SpecContext,
 		) {
 			core, logs := observer.New(zap.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			device.Drop(
+			Expect(device.Drop(
+				ctx,
+				tx,
 				alamos.New("drop", alamos.WithLogger(logger)),
+				stat,
 				dev,
-				"bad properties",
-			)
+				"bad host\nbad port",
+			)).To(Succeed())
 			entries := logs.FilterMessage(
 				"dropped a legacy device that cannot move to its typed table",
 			).All()
@@ -100,13 +114,61 @@ var _ = Describe("Cutover", func() {
 				"key":    dev.Key,
 				"name":   dev.Name,
 				"make":   dev.Make,
-				"reason": "bad properties",
+				"reason": "bad host\nbad port",
 			}))
 			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
 				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Name),
+				HaveField("Owner", BeNil()),
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Removed device in the upgrade"),
+				HaveField(
+					"Description",
+					"The upgrade could not move this `NI` device: "+
+						"bad host; bad port. Add the device again, and select it in its "+
+						"tasks. A backup from before the upgrade still holds it.",
+				),
+			)))
+		})
+	})
+
+	Describe("Report", func() {
+		It("Should name a device with no name by its key", func(ctx SpecContext) {
+			dev.Name = ""
+			Expect(device.Report(ctx, tx, stat, dev, "Moved", "Look at it.")).
+				To(Succeed())
+			Expect(reports(ctx)).To(HaveExactElements(And(
+				HaveField("Name", dev.Key),
+				HaveField("Message", "Moved"),
+				HaveField("Description", "Look at it."),
+				HaveField("Time", BeNumerically(">", 0)),
+			)))
+		})
+	})
+
+	Describe("Decode", func() {
+		It("Should decode the properties and keep the defaults", func() {
+			p := struct {
+				Identifier string `json:"identifier"`
+				Port       int    `json:"port"`
+			}{Port: 502}
+			Expect(device.Decode(dev, &p)).To(Succeed())
+			Expect(p.Identifier).To(Equal("dev1"))
+			Expect(p.Port).To(Equal(502))
+		})
+
+		It("Should keep a value out of its error", func() {
+			dev.Properties = msgpack.EncodedJSON{"port": "hunter2"}
+			var p struct {
+				Port int `json:"port"`
+			}
+			err := device.Decode(dev, &p)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).ToNot(MatchError(ContainSubstring("hunter2")))
 		})
 	})
 

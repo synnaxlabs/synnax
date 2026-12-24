@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -294,6 +295,117 @@ var _ = Describe("DeviceMigration bindings", func() {
 			))
 		},
 	)
+
+	Describe("A host with a query", func() {
+		// params returns the name and the default of each query parameter of each
+		// request
+		// of ic.
+		params := func(ctx SpecContext) [][]xhttp.QueryParam {
+			GinkgoHelper()
+			var got icd.ICD
+			Expect(icdSvc.NewRetrieve().
+				Where(icd.MatchKeys(ic.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			var out [][]xhttp.QueryParam
+			for _, msg := range got.Messages {
+				if msg.HTTP == nil {
+					continue
+				}
+				out = append(out, lo.Map(msg.HTTP.Parameters, func(
+					p icd.HTTPParameter, _ int,
+				) xhttp.QueryParam {
+					Expect(p.Location).To(Equal(icd.HTTPParameterLocationQuery))
+					return xhttp.QueryParam{
+						Parameter: p.Name,
+						Value:     lo.FromPtr(p.Default),
+					}
+				}))
+			}
+			return out
+		}
+		at := func(ctx SpecContext, location string) {
+			GinkgoHelper()
+			dev.Location, dev.Name = location, uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+			})).To(Succeed())
+		}
+		report := func(ctx SpecContext) []string {
+			GinkgoHelper()
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+				return s.Description, s.Name == dev.Name &&
+					s.Message == "Moved the query of the host in the upgrade"
+			})
+		}
+
+		It("Should add nothing for no parameter", func(ctx SpecContext) {
+			at(ctx, "10.0.0.5/a?")
+			store(ctx, []http.ReadEndpoint{read("/status")}, nil)
+			move(ctx)
+			Expect(params(ctx)).To(Equal([][]xhttp.QueryParam{{{Parameter: "unit"}}}))
+			Expect(report(ctx)).To(BeEmpty())
+		})
+
+		It("Should add each parameter to each request and the health check", func(
+			ctx SpecContext,
+		) {
+			at(ctx, "10.0.0.5/a?token=hunter2&area=1%202&flag")
+			disabled := read("/spare")
+			disabled.Disabled = true
+			store(ctx,
+				[]http.ReadEndpoint{read("/status", bind(1, value.Key())), disabled},
+				[]http.WriteEndpoint{write("/setpoint", virtual.Key())},
+			)
+			host := []xhttp.QueryParam{
+				{Parameter: "token", Value: "hunter2"},
+				{Parameter: "area", Value: "1 2"},
+				{Parameter: "flag"},
+			}
+			s := move(ctx)
+			Expect(s.BasePath).To(Equal("/a"))
+			Expect(s.HealthCheck.QueryParams).To(Equal(host))
+			own := append([]xhttp.QueryParam{{Parameter: "unit"}}, host...)
+			Expect(params(ctx)).To(Equal([][]xhttp.QueryParam{own, own, host}))
+			Expect(s.Reads).To(HaveLen(1))
+			Expect(s.Reads[0].Request.Query).To(ConsistOf(append(
+				[]xhttp.QueryParam{{Parameter: "unit", Value: "c"}}, host...,
+			)))
+			Expect(report(ctx)).To(HaveExactElements(Not(ContainSubstring("hunter2"))))
+		})
+
+		It("Should keep the value of a request that sets the same parameter", func(
+			ctx SpecContext,
+		) {
+			dev.Properties = map[string]any{
+				"version": 1,
+				"health_check": map[string]any{
+					"path": "/health?unit=f&unit=k",
+				},
+			}
+			at(ctx, "10.0.0.5?unit=hunter2&area=1&area=2")
+			store(ctx, []http.ReadEndpoint{read("/status", bind(1, value.Key()))}, nil)
+			s := move(ctx)
+			// The Driver sends the last value of a name in a health check.
+			Expect(s.HealthCheck.QueryParams).To(Equal([]xhttp.QueryParam{
+				{Parameter: "unit", Value: "f"},
+				{Parameter: "unit", Value: "k"},
+				{Parameter: "area", Value: "1"},
+			}))
+			Expect(s.Reads[0].Request.Query).To(ConsistOf(
+				xhttp.QueryParam{Parameter: "unit", Value: "c"},
+				xhttp.QueryParam{Parameter: "area", Value: "1"},
+			))
+			Expect(report(ctx)).To(HaveExactElements(And(
+				ContainSubstring("`GET /status` keeps its own `unit`."),
+				ContainSubstring("The host repeated `area`"),
+				Not(ContainSubstring("hunter2")),
+			)))
+		})
+	})
 
 	It("Should bind each write endpoint to its command channel", func(ctx SpecContext) {
 		store(ctx, nil, []http.WriteEndpoint{write("/setpoint", value.Key())})

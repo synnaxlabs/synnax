@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -462,15 +463,46 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should drop each slave of an invalid master", func(ctx SpecContext) {
-		a := create(ctx, "ethercat", map[string]any{"network": "not an interface"})
-		b := create(ctx, "ethercat", map[string]any{"network": ""})
-		svc := open(ctx)
-		dropped(ctx, a)
-		dropped(ctx, b)
-		Expect(masters(ctx, svc)).To(BeEmpty())
-		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
-	})
+	DescribeTable(
+		"Should keep a slave with no usable network under a master with no network",
+		func(ctx SpecContext, network string, serial int, next string) {
+			d := create(ctx, "ethercat", map[string]any{
+				"network":      network,
+				"position":     1,
+				"serial":       serial,
+				"vendor_id":    2,
+				"product_code": 3,
+			})
+			onNetwork := create(ctx, "ethercat", map[string]any{
+				"network": "eth0", "position": 1,
+			})
+			svc := open(ctx)
+			s := slaveOf(ctx, svc, d)
+			Expect(s.Name).To(Equal(d.Name))
+			Expect(slaveOf(ctx, svc, onNetwork).Master).ToNot(Equal(s.Master))
+			var mst master.Master
+			Expect(svc.Masters.NewRetrieve().
+				Where(master.MatchKeys(s.Master)).
+				Entry(&mst).
+				Exec(ctx, cdb)).To(Succeed())
+			Expect(mst.Name).To(Equal("No network"))
+			Expect(mst.Interface).To(Equal("none"))
+			Expect(mst.Slaves).To(Equal([]uuid.UUID{s.Key}))
+			var all []status.Status[any]
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
+				To(Succeed())
+			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
+				return s.Message == "No network interface"
+			})).To(HaveExactElements(And(
+				HaveField("Name", d.Name),
+				HaveField("Owner", BeNil()),
+				HaveField("Description", ContainSubstring(next)),
+			)))
+		},
+		Entry("with a serial number", "", 77, "moves to its network by itself"),
+		Entry("with no serial number", "", 0, "select the found device in each task"),
+		Entry("with a name that is no interface", "not an interface", 77, "by itself"),
+	)
 
 	It("Should drop an invalid slave and leave it out of its master", func(
 		ctx SpecContext,

@@ -30,3 +30,7 @@ topic: Channels
   when a task needs it. A warning names each use of it.
 - A user who can read a calculated channel can read its times. Access to `temp_f_time`
   no longer gives them.
+- The same is true for a channel that you write: access to its data channel gives its
+  times, and access to its time channel alone gives nothing. The upgrade takes the time
+  channel out of each access policy and never adds the data channel. If a policy names
+  only the time channel, add `retrieve` on the data channel to it.

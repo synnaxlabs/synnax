@@ -280,6 +280,42 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
+		It("Should give a limit out of its range the nearest value", func(
+			ctx SpecContext,
+		) {
+			s := move(ctx, map[string]any{
+				"connection": map[string]any{
+					"host":       "10.0.0.5",
+					"port":       502,
+					"timeout_ms": 90_000,
+					"retries":    300,
+				},
+				"requests": map[string]any{
+					"max_registers": 0,
+					"max_gap":       70_000,
+					"delay_ms":      -1,
+				},
+			})
+			tcp := variant[server.TCPConnection](s.Connection.Variant)
+			Expect(tcp.Timeout).To(Equal(60 * telem.Second))
+			Expect(tcp.Retries).To(Equal(uint8(10)))
+			Expect(s.RequestPolicy.MaxReadRegisters).To(BeEquivalentTo(1))
+			Expect(s.RequestPolicy.MaxGap).To(BeEquivalentTo(125))
+			Expect(s.RequestPolicy.Delay).To(BeZero())
+			var all []status.Status[any]
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Message", "Changed limits in the upgrade"),
+				HaveField("Description", And(
+					ContainSubstring("`timeout_ms` 90000 is now 60000"),
+					ContainSubstring("`retries` 300 is now 10"),
+					ContainSubstring("`max_registers` 0 is now 1"),
+					ContainSubstring("`delay_ms` -1 is now 0"),
+				)),
+			)))
+		})
+
 		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,

@@ -363,6 +363,14 @@ func (m *move) createCertificate(
 	return c.Base().Key, nil
 }
 
+// readKeyPair reads the client certificate and key files of p. It returns false when it
+// cannot read both.
+func readKeyPair(p legacyProperties) (chain, key []byte, ok bool) {
+	chain, chainErr := os.ReadFile(filepath.Clean(p.CertFile))
+	key, keyErr := os.ReadFile(filepath.Clean(p.KeyFile))
+	return chain, key, chainErr == nil && keyErr == nil
+}
+
 // transport returns the transport of p. A client certificate that the Core cannot use
 // stays out of it. The server trust never changes for a file that cannot be read.
 func (m *move) transport(
@@ -393,9 +401,8 @@ func (m *move) transport(
 	if p.CertFile == "" || p.KeyFile == "" {
 		return tls.Transport{Variant: t}, nil
 	}
-	chain, chainErr := os.ReadFile(filepath.Clean(p.CertFile))
-	privateKey, keyErr := os.ReadFile(filepath.Clean(p.KeyFile))
-	if chainErr != nil || keyErr != nil {
+	chain, privateKey, ok := readKeyPair(p)
+	if !ok {
 		return tls.Transport{Variant: t}, nil
 	}
 	key, err := m.createCertificate(ctx, certificate.Certificate{

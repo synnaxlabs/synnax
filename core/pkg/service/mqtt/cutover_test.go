@@ -257,6 +257,63 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
+	It("Should trust only a CA file that cannot be read", func(ctx SpecContext) {
+		b := move(ctx, map[string]any{"secure": true, "ca_file": "/missing/ca.pem"})
+		ca, ok := asTLS(b).ServerTrust.Variant.(tls.CertificateAuthorityServerTrust)
+		Expect(ok).To(BeTrue())
+		var c certificate.Certificate
+		Expect(certSvc.NewRetrieve().
+			Where(certificate.MatchKeys(ca.Certificate)).
+			Entry(&c).
+			Exec(ctx, db)).To(Succeed())
+		f, ok := c.Variant.(certificate.FileCertificate)
+		Expect(ok).To(BeTrue())
+		Expect(f.Path).To(Equal("/missing/ca.pem"))
+	})
+
+	DescribeTable(
+		"Should move a broker without a client certificate that it cannot use",
+		func(ctx SpecContext, files func() (cert, key string)) {
+			cert, key := files()
+			certs := MustSucceed(certSvc.NewRetrieve().Count(ctx, db))
+			dev := create(ctx, "mqtt", map[string]any{
+				"secure":    true,
+				"ca_file":   "/plant/ca.pem",
+				"cert_file": cert,
+				"key_file":  key,
+			})
+			run(ctx)
+			t := asTLS(MustSucceed(retrieve(ctx, dev)))
+			Expect(t.ClientCertificate).To(BeNil())
+			Expect(t.ServerTrust.Variant).
+				To(BeAssignableToTypeOf(tls.CertificateAuthorityServerTrust{}))
+			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs + 1))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Client certificate not moved in the upgrade"),
+				HaveField("Description", And(
+					ContainSubstring("`"+cert+"`"),
+					ContainSubstring("`"+key+"`"),
+				)),
+			)))
+		},
+		Entry("no key file", func() (string, string) {
+			return "/plant/client.pem", ""
+		}),
+		Entry("an unreadable key file", func() (string, string) {
+			pem, _ := certtestutil.NewPair()
+			return write("client.pem", pem), "/missing/client.key"
+		}),
+		Entry("a key that does not match", func() (string, string) {
+			pem, _ := certtestutil.NewPair()
+			_, other := certtestutil.NewPair()
+			return write("client.pem", pem), write("client.key", other)
+		}),
+	)
+
 	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
@@ -279,9 +336,6 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("a bad keep alive", func() map[string]any {
 			return map[string]any{"keep_alive": 0}
 		}),
-		Entry("a cert file with no key file", func() map[string]any {
-			return map[string]any{"cert_file": "/plant/client.pem"}
-		}),
 		Entry("a Sparkplug host ID with a slash", func() map[string]any {
 			return map[string]any{"sparkplug": map[string]any{"host_id": "a/b"}}
 		}),
@@ -290,26 +344,6 @@ var _ = Describe("DeviceMigration", func() {
 		}),
 		Entry("an empty Sparkplug group", func() map[string]any {
 			return map[string]any{"sparkplug": map[string]any{"groups": []string{""}}}
-		}),
-		Entry("an unreadable CA file", func() map[string]any {
-			return map[string]any{"secure": true, "ca_file": "/missing/ca.pem"}
-		}),
-		Entry("an unreadable key file", func() map[string]any {
-			pem, _ := certtestutil.NewPair()
-			return map[string]any{
-				"secure":    true,
-				"cert_file": write("client.pem", pem),
-				"key_file":  "/missing/client.key",
-			}
-		}),
-		Entry("a key that does not match", func() map[string]any {
-			pem, _ := certtestutil.NewPair()
-			_, other := certtestutil.NewPair()
-			return map[string]any{
-				"secure":    true,
-				"cert_file": write("client.pem", pem),
-				"key_file":  write("client.key", other),
-			}
 		}),
 		Entry("a bad user name after a client certificate", func() map[string]any {
 			pem, key := certtestutil.NewPair()

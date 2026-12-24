@@ -167,7 +167,7 @@ type fieldOf struct {
 	field   icd.FieldKey
 }
 
-// taskICDs returns the ICDs that the enabled endpoints of reads and writes name. An ICD
+// taskICDs returns the ICDs that the endpoints of reads and writes name. An ICD
 // that no longer exists is absent.
 func (s *Service) taskICDs(
 	ctx context.Context,
@@ -178,14 +178,14 @@ func (s *Service) taskICDs(
 	keys := make(set.Set[icd.Key])
 	for _, cfg := range reads {
 		for _, ep := range cfg.Endpoints {
-			if !ep.Disabled && ep.ICD != nil {
+			if ep.ICD != nil {
 				keys.Add(*ep.ICD)
 			}
 		}
 	}
 	for _, cfg := range writes {
 		for _, ep := range cfg.Endpoints {
-			if !ep.Disabled && ep.ICD != nil {
+			if ep.ICD != nil {
 				keys.Add(*ep.ICD)
 			}
 		}

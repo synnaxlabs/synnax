@@ -403,7 +403,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	DescribeTable(
-		"Should keep each of two simulated records with one resource name",
+		"Should report the second of two simulated records with one resource name",
 		func(ctx SpecContext, isChassis bool) {
 			for _, key := range []legacy.Key{"SimA", "SimB"} {
 				createLegacy(ctx, legacy.Device{
@@ -419,11 +419,25 @@ var _ = Describe("Cutover", func() {
 			}
 			svc := openNI(ctx)
 			if isChassis {
-				Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(Equal(2))
-				return
+				var c chassis.Chassis
+				Expect(svc.Chassis.NewRetrieve().Entry(&c).Exec(ctx, node.DB)).
+					To(Succeed())
+				Expect(c.Name).To(Equal("SimA"))
+			} else {
+				Expect(retrieveDevice(ctx, svc, "SimA").Name).To(Equal("SimA"))
+				Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
 			}
-			Expect(retrieveDevice(ctx, svc, "SimA").Name).To(Equal("SimA"))
-			Expect(retrieveDevice(ctx, svc, "SimB").Name).To(Equal("SimB"))
+			var all []status.Status[any]
+			Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", "SimB"),
+				HaveField("Message", "Removed device in the upgrade"),
+			)))
+			Expect(all).ToNot(ContainElement(And(
+				HaveField("Name", "SimA"),
+				HaveField("Message", "Removed device in the upgrade"),
+			)))
 		},
 		Entry("devices", false),
 		Entry("chassis", true),

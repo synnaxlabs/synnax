@@ -18,6 +18,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -95,8 +96,8 @@ const (
 // from ICDs and writes requests to them. A device whose properties do not decode, whose
 // location does not parse, whose location has user info beside an API key, or whose
 // server is invalid is dropped. A device that already has a server is skipped. Every
-// HTTP
-// device leaves legacy, and a task config whose server did not move loses its server.
+// HTTP device leaves legacy, and a task config whose server did not move loses its
+// server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -173,7 +174,6 @@ func (m *move) run(ctx context.Context) error {
 	if err != nil {
 		return m.dropDevice(ctx, err)
 	}
-	loc.takeAPIKey(&p.Auth, m.bindings[key])
 	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
 	next.Timeout = defaultLegacyTimeout
@@ -189,14 +189,14 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
-	own := make(set.Set[string])
-	for _, q := range next.HealthCheck.QueryParams {
-		own.Add(q.Parameter)
+	own := lo.Map(next.HealthCheck.QueryParams, func(q xhttp.QueryParam, _ int) string {
+		return q.Parameter
+	})
+	for _, q := range lo.UniqBy(loc.query, parameterOf) {
+		if !slices.Contains(own, q.Parameter) {
+			next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+		}
 	}
-	next.HealthCheck.QueryParams = append(
-		next.HealthCheck.QueryParams,
-		missing(loc.query, own)...,
-	)
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {

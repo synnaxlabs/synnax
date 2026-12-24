@@ -71,44 +71,41 @@ func parseQuery(raw string) []xhttp.QueryParam {
 	return out
 }
 
-// missing returns the first parameter of each name of query that names lacks.
-func missing(query []xhttp.QueryParam, names set.Set[string]) []xhttp.QueryParam {
-	return lo.UniqBy(
-		lo.Reject(query, func(q xhttp.QueryParam, _ int) bool {
-			return names.Contains(q.Parameter)
-		}),
-		func(q xhttp.QueryParam) string { return q.Parameter },
-	)
-}
-
-// takeAPIKey makes the only parameter of the query of l the API key of a, which the
-// Driver sends with each request and keeps out of its messages. It does nothing when a
-// is a login or a request of bindings sends a parameter of the same name.
-func (l *location) takeAPIKey(a *legacyAuth, bindings []binding) {
-	if len(l.query) != 1 || l.query[0].Value == "" ||
-		(a.Type != "" && a.Type != "none") {
-		return
-	}
-	q := l.query[0]
-	for _, b := range bindings {
-		if slices.ContainsFunc(b.query, func(own xhttp.QueryParam) bool {
-			return own.Parameter == q.Parameter
-		}) {
-			return
+// addQuery returns params with a query parameter for the first one of each name of
+// query
+// that params lacks. It adds to kept the names of query that params holds.
+func addQuery(
+	params []icd.HTTPParameter,
+	query []xhttp.QueryParam,
+	kept set.Set[string],
+) []icd.HTTPParameter {
+	names := make(set.Set[string])
+	for _, p := range params {
+		if p.Location == icd.HTTPParameterLocationQuery {
+			names.Add(p.Name)
 		}
 	}
-	*a = legacyAuth{
-		Type:      "api_key",
-		SendAs:    "query_param",
-		Parameter: q.Parameter,
-		Key:       q.Value,
+	params = slices.Clone(params)
+	for _, q := range lo.UniqBy(query, parameterOf) {
+		if names.Contains(q.Parameter) {
+			kept.Add(q.Parameter)
+			continue
+		}
+		params = append(params, icd.HTTPParameter{
+			Key:      uuid.New(),
+			Name:     q.Parameter,
+			Location: icd.HTTPParameterLocationQuery,
+			Default:  &q.Value,
+		})
 	}
-	l.query = nil
+	return params
 }
 
-// moveQuery adds each parameter of query that a request of the tasks of the server
-// under key lacks to that request, reads the bindings of the server again, and reports
-// the move.
+func parameterOf(q xhttp.QueryParam) string { return q.Parameter }
+
+// moveQuery adds query to each request of the tasks of the server under key, reads the
+// bindings of the server again, and reports the move. A request keeps its own value of
+// a parameter.
 func (m *move) moveQuery(
 	ctx context.Context,
 	key server.Key,
@@ -121,93 +118,65 @@ func (m *move) moveQuery(
 	if err != nil {
 		return err
 	}
-	keys := make(set.Set[icd.Key])
-	for _, cfg := range reads {
-		for _, ep := range cfg.Endpoints {
-			if lo.FromPtr(cfg.Device) == key && ep.ICD != nil {
-				keys.Add(*ep.ICD)
-			}
-		}
-	}
-	for _, cfg := range writes {
-		for _, ep := range cfg.Endpoints {
-			if lo.FromPtr(cfg.Device) == key && ep.ICD != nil {
-				keys.Add(*ep.ICD)
-			}
-		}
-	}
-	icds, err := icdsOf(ctx, m.tx, m.svc.cfg.ICD, keys.Slice(), nil)
+	icds, err := m.svc.taskICDs(
+		ctx,
+		m.tx,
+		lo.Filter(reads, func(c ReadConfig, _ int) bool {
+			return lo.FromPtr(c.Device) == key
+		}),
+		lo.Filter(writes, func(c WriteConfig, _ int) bool {
+			return lo.FromPtr(c.Device) == key
+		}),
+	)
 	if err != nil {
 		return err
 	}
+	var notes []string
 	w := m.svc.cfg.ICD.NewWriter(m.tx)
-	var kept []string
 	for _, ic := range icds {
 		for _, msg := range ic.Messages {
 			if msg.HTTP == nil {
 				continue
 			}
-			params, own := withQuery(msg.HTTP.Parameters, query)
-			path, _, _ := strings.Cut(msg.HTTP.Path, "?")
-			for _, name := range own {
-				kept = append(kept, fmt.Sprintf(
-					"`%s` of `%s %s`", name, msg.HTTP.Method, path,
-				))
-			}
+			kept := make(set.Set[string])
 			if err := w.Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
 				Path:  []string{"messages", msg.Key.String(), "http", "parameters"},
-				Value: params,
+				Value: addQuery(msg.HTTP.Parameters, query, kept),
 			})); err != nil {
 				return err
 			}
+			path, _, _ := strings.Cut(msg.HTTP.Path, "?")
+			for name := range kept {
+				notes = append(notes, fmt.Sprintf(
+					"`%s %s` keeps its own `%s`.", msg.HTTP.Method, path, name,
+				))
+			}
 		}
 	}
-	bindings, err := m.svc.taskBindings(ctx, m.tx)
-	if err != nil {
+	if m.bindings, err = m.svc.taskBindings(ctx, m.tx); err != nil {
 		return err
 	}
-	m.bindings[key] = bindings[key]
-	text := "A host holds no query now, so each request of the tasks of this server and " +
-		"its health check hold the parameters. Add them to each new request."
-	if len(kept) > 0 {
-		slices.Sort(kept)
-		text += " A request sends one value for each name, so these parameters keep the " +
-			"value of the request: " + strings.Join(
-			kept,
-			", ",
-		) + "."
-	}
-	return device.Report(
-		ctx, m.tx, m.svc.cfg.Status, m.d,
-		"Moved the query of the host in the upgrade", text,
-	)
+	return m.reportQuery(ctx, query, notes)
 }
 
-// withQuery returns params with a query parameter for each one of query that it lacks,
-// and the names of query that it holds, which keep their value.
-func withQuery(
-	params []icd.HTTPParameter,
+// reportQuery reports that query moved to each request, with notes on some requests.
+func (m *move) reportQuery(
+	ctx context.Context,
 	query []xhttp.QueryParam,
-) (next []icd.HTTPParameter, kept []string) {
-	names := make(set.Set[string])
-	for _, p := range params {
-		if p.Location == icd.HTTPParameterLocationQuery {
-			names.Add(p.Name)
-		}
+	notes []string,
+) error {
+	for _, q := range lo.FindDuplicatesBy(query, parameterOf) {
+		notes = append(notes, fmt.Sprintf(
+			"The host repeated `%s`, and only its first value stays.", q.Parameter,
+		))
 	}
-	for _, q := range query {
-		if names.Contains(q.Parameter) && !slices.Contains(kept, q.Parameter) {
-			kept = append(kept, q.Parameter)
-		}
-	}
-	next = slices.Clone(params)
-	for _, q := range missing(query, names) {
-		next = append(next, icd.HTTPParameter{
-			Key:      uuid.New(),
-			Name:     q.Parameter,
-			Location: icd.HTTPParameterLocationQuery,
-			Default:  &q.Value,
-		})
-	}
-	return next, kept
+	slices.Sort(notes)
+	return device.Report(
+		ctx, m.tx, m.svc.cfg.Status, m.d,
+		"Moved the query of the host in the upgrade",
+		strings.Join(append([]string{
+			"A host holds no query now, so each request of the tasks of this server and " +
+				"its health check hold the parameters. Add them to each new request.",
+		}, notes...), " "),
+	)
 }

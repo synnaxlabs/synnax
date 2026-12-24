@@ -417,9 +417,6 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].ContextMap()).To(HaveKeyWithValue("reason", reason))
 		},
-		Entry("user info", "me:hunter2@10.0.0.5", "location has user info"),
-		Entry("a query", "10.0.0.5/a?token=hunter2", "location has a query"),
-		Entry("a fragment", "10.0.0.5/a#hunter2", "location has a fragment"),
 		Entry(
 			"user info in a URL that does not parse",
 			"me:hunter2@10.0.0.5/%zz",
@@ -448,8 +445,12 @@ var _ = Describe("DeviceMigration", func() {
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
-		Entry("a location with user info", "me@10.0.0.5", map[string]any{}),
-		Entry("a location with a query", "10.0.0.5/a?b=c", map[string]any{}),
+		Entry("user info beside an API key", "me:pw@10.0.0.5", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type": "api_key", "send_as": "header", "header": "X-Key", "key": "k",
+			},
+		}),
 		Entry("a bad port", "10.0.0.5:99999", map[string]any{}),
 		Entry("undecodable properties", "10.0.0.5", map[string]any{
 			"timeout_ms": "fast",
@@ -458,15 +459,42 @@ var _ = Describe("DeviceMigration", func() {
 			"version": 1,
 			"auth":    map[string]any{"type": "oauth"},
 		}),
-		Entry("an invalid user name", "10.0.0.5", map[string]any{
+		Entry("user info with no user name", ":pw@10.0.0.5", map[string]any{}),
+	)
+
+	DescribeTable("Should move the login of a location and send the same header",
+		func(ctx SpecContext, location, name, password string, props map[string]any) {
+			dev := create(ctx, "http", location, props)
+			run(ctx)
+			s := MustSucceed(retrieve(ctx, dev))
+			Expect(s.Address.Host).To(Equal(net.Host("10.0.0.5")))
+			basic, ok := s.Auth.Variant.(auth.BasicAuth)
+			Expect(ok).To(BeTrue())
+			Expect(basic.Username).To(Equal(name))
+			key := *basic.Password
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, key))[key])).
+				To(Equal(password))
+		},
+		Entry("user info", "me:p%40w@10.0.0.5", "me", "p@w", map[string]any{}),
+		Entry("a user name with a colon", "10.0.0.5", "a", "b:pw", map[string]any{
 			"version": 1,
 			"auth": map[string]any{
-				"type":     "basic",
-				"username": "a:b",
-				"password": "pw",
+				"type": "basic", "username": "a:b", "password": "pw",
+			},
+		}),
+		Entry("user info beside a login", "me:x@10.0.0.5", "you", "pw", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type": "basic", "username": "you", "password": "pw",
 			},
 		}),
 	)
+
+	It("Should leave out the fragment of a location", func(ctx SpecContext) {
+		dev := create(ctx, "http", "10.0.0.5/a#part", map[string]any{})
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).BasePath).To(Equal("/a"))
+	})
 
 	It("Should move each device once", func(ctx SpecContext) {
 		dev := create(ctx, "HTTP", "10.0.0.5", map[string]any{
