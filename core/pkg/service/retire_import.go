@@ -46,6 +46,7 @@ var lastV062 = map[string]imex.Version{
 	string(resource.TypeArc):                 4,
 	arcversions.FileType(arc.TypeAutomation): 4,
 	arcversions.FileType(arc.TypeModule):     4,
+	"ethercat_write":                         3,
 	"http_write":                             4,
 	"labjack_write":                          3,
 	"modbus_write":                           3,

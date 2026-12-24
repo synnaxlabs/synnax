@@ -548,11 +548,29 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
 			Expect(warnings(ctx)).To(BeEmpty())
 		},
+		Entry("over EtherCAT", "ethercat_write", "9110"),
 		Entry("over LabJack", "labjack_write", "7110"),
 		Entry("over Modbus", "modbus_write", "8110"),
 		Entry("over an NI analog output", "ni_analog_write", "2010"),
 		Entry("over an NI digital output", "ni_digital_write", "4010"),
 		Entry("over OPC UA", "opc_write", "6110"),
+	)
+
+	It("Should take the channel out of the list of a Sift stream, as the upgrade does",
+		func(ctx SpecContext) {
+			var env imex.Envelope
+			Expect(json.Unmarshal(fmt.Appendf(nil, `{
+				"type": "sift_stream", "version": 0, "name": "stream",
+				"auto_start": false, "device": "", "asset": "stand", "labels": [],
+				"channels": [%d, %d]
+			}`, channels["feed_time"].Key(), channels["feed_a"].Key()), &env)).
+				To(Succeed())
+			before := pathsOf(ctx)
+			id := importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).To(ConsistOf("read feed_a"))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
 	)
 
 	It("Should name no channel and no folder that the person may not retrieve", func(
