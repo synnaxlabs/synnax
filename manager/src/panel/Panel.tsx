@@ -19,7 +19,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { isMoveKey, moveIndex } from "@synnaxlabs/lyra/util";
 import { box } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, useRef } from "react";
+import { type KeyboardEvent, type ReactElement, useEffect, useRef } from "react";
 
 import { Activity } from "@/activity";
 import { Change } from "@/change";
@@ -159,6 +159,15 @@ export const Panel = (): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
   const resizeRef = useResize<HTMLDivElement>((b) => resizePanel(box.height(b)));
   const combinedRef = useCombinedRefs(ref, resizeRef);
+
+  // The page stays while the panel is closed. Each time that it opens, the keys go to
+  // the menu, with no item in focus until an arrow key.
+  useEffect(() => {
+    const handleOpen = (): void => ref.current?.focus();
+    handleOpen();
+    window.addEventListener("focus", handleOpen);
+    return () => window.removeEventListener("focus", handleOpen);
+  }, []);
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "Escape") return closePanel();

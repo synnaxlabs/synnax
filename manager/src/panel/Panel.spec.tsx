@@ -143,6 +143,16 @@ describe("Panel", () => {
     expect(screen.queryByText("raw")).toBeNull();
   });
 
+  it("should start with no item in focus each time that it opens", () => {
+    renderPanel(pretendSnapshot());
+    const menu = screen.getByRole("menu");
+    expect(document.activeElement).toBe(menu);
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(item("Open Console"));
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(menu);
+  });
+
   it("should move through its items with the arrow keys, and close on Escape", () => {
     const { closePanel } = renderPanel(pretendSnapshot("stopped"));
     const panel = screen.getByRole("menu", { name: "Synnax Core: Stopped" });

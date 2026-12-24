@@ -111,7 +111,8 @@ pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
 
 /// Sends a request to the control job, and returns its answer.
 fn request(line: &str, authorization: &[u8]) -> Result<(), Refusal> {
-    let mut socket = UnixStream::connect(SOCKET)?;
+    let mut socket = UnixStream::connect(SOCKET)
+        .map_err(|e| Refusal::Failed(format!("the Core service does not answer: {e}")))?;
     socket.set_write_timeout(Some(SEND_TIMEOUT))?;
     socket.set_read_timeout(Some(ANSWER_TIMEOUT))?;
     socket.write_all(&[line.as_bytes(), authorization].concat())?;

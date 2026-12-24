@@ -78,6 +78,21 @@ describe("Native.tauri", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("should show the condition of a Core that writes what it does not know", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const activities = [{ type: "forecast", name: "Tomorrow" }];
+    mockCommands({ core: { ...SNAPSHOT, state: { ...SNAPSHOT.state, activities } } });
+    const onChange = vi.fn<(snapshot: Core.Snapshot) => void>();
+    Native.tauri().watchCore(onChange);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      condition: "held",
+      hold: { user: "ana" },
+    });
+    expect(onChange.mock.calls[0][0].state).toBeUndefined();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
   it("should hand on a question from before the page, and each one after", async () => {
     mockCommands({ question: "stop" });
     const onAsk = vi.fn();

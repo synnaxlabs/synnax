@@ -29,13 +29,24 @@ export const conditionZ = z.enum([
 /** What the Core on this computer does now. */
 export type Condition = z.infer<typeof conditionZ>;
 
+// During an update, a newer Core can write what this version of the tool does not know.
+// The tool then still shows the condition, which its own native side finds.
+const readable = <S extends z.ZodType>(schema: S) =>
+  schema.optional().catch(({ error }) => {
+    console.error(error);
+    return undefined;
+  });
+
 export const snapshotZ = z.object({
   /** The name of this computer. */
   host: z.string(),
   condition: conditionZ,
-  /** What the Core wrote last. Absent when it never wrote, or no longer counts. */
-  state: installation.stateZ.optional(),
-  hold: installation.holdZ.optional(),
+  /**
+   * What the Core wrote last. Absent when it never wrote, or when that no longer
+   * counts.
+   */
+  state: readable(installation.stateZ),
+  hold: readable(installation.holdZ),
   /** Absent once the change is done, or when the person declined it. */
   request: requestZ.optional(),
   /** Whether the user hid the icon of the tool. */

@@ -104,8 +104,7 @@ fn title(condition: Condition) -> &'static str {
 /// Puts the icon in the tray. A click on it opens and closes the panel.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(ID)
-        .icon(Frame::Plain.cut(&sheet(app)))
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_templated(Frame::Plain.cut(&sheet(app)))
         .tooltip("Synnax Core")
         .on_tray_icon_event(|icon, event| {
             if let TrayIconEvent::Click {
@@ -143,7 +142,7 @@ impl Icon {
             return;
         };
         let result = icon
-            .set_icon_with_as_template(Some(image), cfg!(target_os = "macos"))
+            .set_icon_templated(Some(image))
             .and_then(|()| icon.set_tooltip(Some(format!("Synnax Core: {}", title(condition)))))
             .and_then(|()| icon.set_visible(!snapshot.icon_hidden));
         match result {

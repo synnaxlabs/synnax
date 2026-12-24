@@ -6,5 +6,5 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/**/*", "eslint.config.ts"]
+  "include": ["src/**/*", "scripts/**/*", "eslint.config.ts"]
 }

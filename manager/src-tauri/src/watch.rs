@@ -29,6 +29,17 @@ const BUSY_INTERVAL: Duration = Duration::from_millis(400);
 /// How long the Core can take to write its first state after the system started it.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Returns the folder with the state of the Core. A developer can give a debug build
+/// another one, with a pretend Core.
+fn state_dir() -> PathBuf {
+    if cfg!(debug_assertions)
+        && let Some(dir) = std::env::var_os("SYNNAX_MANAGER_STATE")
+    {
+        return dir.into();
+    }
+    service::state_dir()
+}
+
 struct Inner {
     snapshot: Snapshot,
     report: Option<Report>,
@@ -61,7 +72,7 @@ impl Watcher {
                 report: None,
                 failed_in: None,
             }),
-            dir: service::state_dir(),
+            dir: state_dir(),
             wake,
         });
         let app = app.clone();
@@ -113,7 +124,9 @@ impl Watcher {
                 inner.report = files.report;
             }
             Err(e) => {
-                eprintln!("failed to read the state of the Core: {e}");
+                if inner.snapshot.condition != Condition::Unknown {
+                    eprintln!("failed to read the state of the Core: {e}");
+                }
                 inner.snapshot.condition = Condition::Unknown;
             }
         }
@@ -143,7 +156,7 @@ impl Watcher {
     /// Reads the state of the Core now.
     pub fn check(&self) {
         // A full channel already holds a wake.
-        drop(self.wake.try_send(()));
+        let _ = self.wake.try_send(());
     }
 
     pub fn set_icon_hidden(&self, hidden: bool) {
