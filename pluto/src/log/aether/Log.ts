@@ -506,6 +506,8 @@ export class Log
 
   // A live log has no line below the view, so either jump starts at its newest match.
   jump(direction: Direction): void {
+    // A search with no pattern has no match, so the log stays as it is.
+    if (this.internal.pattern == null) return;
     if (!this.state.scrolling) {
       this.pause();
       direction = "previous";

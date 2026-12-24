@@ -21,7 +21,7 @@ import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
-import { type log, search } from "@/log/aether";
+import type { log } from "@/log/aether";
 import { use, type UseProps } from "@/log/use";
 import { Canvas } from "@/vis/canvas";
 
@@ -149,12 +149,6 @@ export const Base = ({
     searchedTo,
     jumpStatus,
   } = state;
-
-  // A search with no pattern has no match to jump to, so the log stays as it is.
-  const jump = (direction: log.Direction): void => {
-    const { text = "", mode = "text" } = query ?? {};
-    if (search.compile({ text, mode }) != null) methods.jump(direction);
-  };
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -330,7 +324,9 @@ export const Base = ({
             }
           >
             {empty && emptyContent}
-            <JumpContext value={{ jump, status: jumpStatus }}>{children}</JumpContext>
+            <JumpContext value={{ jump: methods.jump, status: jumpStatus }}>
+              {children}
+            </JumpContext>
           </SearchedToContext>
         </UnseenContext>
       </div>

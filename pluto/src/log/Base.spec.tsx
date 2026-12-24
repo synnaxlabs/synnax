@@ -568,13 +568,6 @@ describe("log/Base", () => {
       expect(jump).toHaveBeenCalledWith("previous");
     });
 
-    it("should not jump for a search with no pattern", () => {
-      const { jump } = setupAether({ empty: false });
-      renderLog({ children: <Jumper />, search: { text: "(", mode: "regex" } });
-      fireEvent.click(screen.getByRole("button", { name: "Jump" }));
-      expect(jump).not.toHaveBeenCalled();
-    });
-
     it("should give children the status of the jump", () => {
       setupAether({ empty: false, jumpStatus: "none" });
       renderLog({ children: <Jumper /> });
