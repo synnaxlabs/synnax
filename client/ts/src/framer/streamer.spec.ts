@@ -72,27 +72,22 @@ const write = async (ch: channel.Channel, values: number[]): Promise<void> => {
 };
 
 describe("Streamer", () => {
-  it("should give a sample the stamp that the Core streams after it", async () => {
+  it("should stream the samples of a timeOf writer with their time", async () => {
     const source = await newStoredChannel(client);
     const data = await newStoredChannel(client);
     const start = TimeStamp.now();
-    const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
-    await using sourceWriter = await client.openWriter({ start, channels: source.key });
-    await sourceWriter.write({ time: stamps.slice(0, 1), [source.key]: [0] });
-    await sourceWriter.commit();
+    const time = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
+    await client.write(start, { time, [source.key]: [0, 0, 0] });
     await using writer = await client.openWriter({
       start,
       channels: data.key,
       timeOf: source.key,
     });
     await using streamer = await client.openStreamer(data.key);
-    await writer.write(data.key, [1, 2, 3]);
-    const frame = new framer.Frame();
-    frame.push(await streamer.read());
+    await writer.write({ time, [data.key]: [1, 2, 3] });
+    const frame = await streamer.read();
     expect(Array.from(frame.get(data.key))).toEqual([1, 2, 3]);
-    await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0] });
-    frame.push(await streamer.read());
-    expect(Array.from(frame.time(data.key))).toEqual(stamps.map((s) => s.valueOf()));
+    expect(Array.from(frame.time(data.key))).toEqual(time.map((t) => t.valueOf()));
   });
 
   describe("standard", () => {

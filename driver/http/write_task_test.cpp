@@ -433,9 +433,7 @@ TEST(HTTPWriteTask, POSTNumericValue) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
@@ -487,9 +485,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
     }));
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
@@ -508,8 +504,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
 TEST(HTTPWriteTask, LogsAnswerOfAcceptedCommand) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.5, cancel);
@@ -531,8 +526,7 @@ TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
         .response_body = "bad request",
     }));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.0, cancel);
@@ -603,9 +597,7 @@ TEST(HTTPWriteTask, Error5xxResponse) {
     }));
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
@@ -820,9 +812,7 @@ TEST(HTTPWriteTask, OneRequestPerSampleInOrder) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(
@@ -852,9 +842,7 @@ TEST(HTTPWriteTask, SequentialSends) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     for (int i = 1; i <= 5; i++) {
         x::telem::Frame frame;
@@ -878,9 +866,7 @@ TEST(HTTPWriteTask, RecoverFromError) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     // First write should succeed.
     x::telem::Frame frame1;
@@ -957,8 +943,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
     x::breaker::Breaker cancel;
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame bad;
@@ -1295,8 +1280,7 @@ TEST(HTTPWriteTask, NewerCommandReplacesRetry) {
         .remaining_failures = 1,
     }));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
@@ -1319,8 +1303,7 @@ TEST(HTTPWriteTask, StopDropsWaitingRetry) {
         }
     );
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
@@ -2117,8 +2100,7 @@ TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
 TEST(HTTPWriteTask, POST500IsNotResent) {
     testutil::Server server(control_server({.status_code = 500}));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
@@ -2273,8 +2255,7 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
     for (const int code: {408, 429}) {
         testutil::Server server(control_server({.status_code = code}));
         ASSERT_NIL(server.start());
-        auto cfg = single_endpoint_cfg();
-        auto [sink, processor] = make_sink(cfg, server.base_url());
+        auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
         send(*sink, 1, 1.0);
         EXPECT_EQ(sink->held_warning().message, "Retrying command") << code;
@@ -2286,8 +2267,7 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
 TEST(HTTPWriteTask, POST425IsResent) {
     testutil::Server server(control_server({.status_code = 425}));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
@@ -2314,8 +2294,7 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
 TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
     testutil::HangupServer server(testutil::Hangup::RESET);
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();

@@ -550,6 +550,39 @@ var _ = Describe("RetireIndexes", func() {
 		Expect(retired(ctx)).To(BeEmpty())
 	})
 
+	Describe("RecordExtra", func() {
+		It("Should name the channel, with no copy to do", func(ctx SpecContext) {
+			Expect(retire(ctx, index.Key())).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, index.Key(), bare.Key())
+			})).To(Succeed())
+			Expect(retired(ctx)[index.Key()]).To(SatisfyAll(
+				HaveField("Extra", HaveValue(Equal(bare.Key()))),
+				HaveField("Copied", BeTrue()),
+			))
+		})
+
+		It("Should write to a mirror table only", func(ctx SpecContext) {
+			Expect(retire(ctx, index.Key())).To(Succeed())
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.NewWriter(tx).RecordExtra(ctx, index.Key(), bare.Key())).
+					To(Succeed())
+				Expect(gorp.ChangesOf(tx)).To(HaveExactElements(HaveField(
+					"Record.Table", BeElementOf(channel.MirrorTables()),
+				)))
+				return nil
+			})).To(Succeed())
+		})
+
+		It("Should fail for a channel that is no retired clock", func(
+			ctx SpecContext,
+		) {
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, data.Key(), bare.Key())
+			})).To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("CopyExtraTimes", func() {
 		// mark removes the record of the index with key, and leaves the copy of its
 		// stamps to CopyExtraTimes.
@@ -833,18 +866,24 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
 		})
 
-		It("Should finish a copy that a crash ended, with no stamp twice", func(
-			ctx SpecContext,
-		) {
-			extra := mark(ctx, index.Key())
-			stamp(ctx, extra.Key(), 5)
-			Expect(svc.Close()).To(Succeed())
-			svc = open(ctx)
-			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
-			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
-			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
-			Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
-		})
+		DescribeTable("Should finish a copy that a crash ended, with no stamp twice",
+			func(ctx SpecContext, copied ...telem.TimeStamp) {
+				extra := mark(ctx, index.Key())
+				stamp(ctx, extra.Key(), copied...)
+				Expect(svc.Close()).To(Succeed())
+				svc = open(ctx)
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(owed(ctx, index.Key())).To(BeNil())
+				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(stampsOf(ctx, extra.Key())).To(Equal(marks))
+			},
+			Entry("a part of the copy", telem.TimeStamp(5)),
+			Entry(
+				"the whole copy, before its mark",
+				telem.TimeStamp(5), telem.TimeStamp(7),
+			),
+		)
 
 		It("Should leave the copy to do when its context ends", func(ctx SpecContext) {
 			extra := mark(ctx, index.Key())

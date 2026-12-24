@@ -13,7 +13,11 @@ import type { z } from "zod";
 
 import { table } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { type MountChild, renderAether } from "@/testutil/internal";
+import {
+  describeChildRenders,
+  type MountChild,
+  renderAether,
+} from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -66,50 +70,7 @@ const mount = (
 
 describe("aether Table", () => {
   describe("priority", () => {
-    it.each([
-      ["data", "low"],
-      ["layout", "high"],
-    ] as const)(
-      "asks for a %s render from a child at %s priority",
-      (reason, priority) => {
-        const recorder = canvasTest.record();
-        const h = renderAether(table.Table, {
-          state: { region: REGION },
-          render: recorder,
-          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
-          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
-        });
-        recorder.clear();
-        h.setChildState("r", canvasTest.Requester.TYPE, { reason });
-        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
-      },
-    );
-
-    it.each([
-      ["the view's requestor", false],
-      ["its own requestor", true],
-    ] as const)(
-      "asks for a tool render at the low priority that a child asks for through %s",
-      (_, keyed) => {
-        const recorder = canvasTest.record();
-        const h = renderAether(table.Table, {
-          state: { region: REGION },
-          render: recorder,
-          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
-          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
-        });
-        recorder.clear();
-        h.setChildState("r", canvasTest.Requester.TYPE, {
-          reason: "tool",
-          priority: "low",
-          keyed,
-        });
-        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
-          priority: "low",
-          reason: "tool",
-        });
-      },
-    );
+    describeChildRenders(table.Table, { region: REGION });
   });
 
   describe("origin", () => {

@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -340,45 +339,37 @@ var _ = Describe("Owed clocks", func() {
 	Describe("End to end", func() {
 		var (
 			host testutil.Node
-			// data takes the stamps of source.
-			source, data channel.Key
+			data channel.Key
+			// w keeps the clock and alignment of each series, as the writer of a
+			// calculation does, so it can send samples ahead of their stamps.
+			w *writer.Writer
 		)
 		BeforeEach(func(ctx SpecContext) {
 			host = testutil.NewNode(ctx)
-			chs := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-				{Name: "owed_source", DataType: telem.Int64T},
-				{Name: "owed_value", DataType: telem.Int64T},
-			}))
-			source, data = chs[0].Key(), chs[1].Key()
+			data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+				Name:     "owed_value",
+				DataType: telem.Float32T,
+				RawKey:   channel.FreeKey,
+				Virtual:  true,
+			}}))[0].Key()
 		})
-		// openSource opens a writer of source from 10 seconds.
-		openSource := func(ctx SpecContext, autoCommit bool) *writer.Writer {
+		// open opens w.
+		open := func(ctx SpecContext) {
 			GinkgoHelper()
-			return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:             channel.Keys{source},
-				Start:            10 * telem.SecondTS,
-				Sync:             new(true),
-				EnableAutoCommit: new(autoCommit),
-				ControlSubject:   control.Subject{Key: "source", Name: "source"},
+			w = MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{data},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: control.Subject{Key: "data", Name: "data"},
+				Aligned:        new(true),
 			}))
 		}
-		// openData opens a writer of data at the stamps of source from 10 seconds.
-		openData := func(ctx SpecContext) *writer.Writer {
-			GinkgoHelper()
-			return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:             channel.Keys{data},
-				TimeOf:           source,
-				Start:            10 * telem.SecondTS,
-				Sync:             new(true),
-				EnableAutoCommit: new(true),
-				ControlSubject:   control.Subject{Key: "data", Name: "data"},
-			}))
-		}
-		// client opens a streamer of keys, and returns a function that encodes the next
+		// client opens a streamer of data, and returns a function that encodes the next
 		// frame that the streamer sends, as the Core does for a client, and returns the
 		// frame that the client decodes.
-		client := func(ctx SpecContext, keys channel.Keys) func() frame.Frame {
+		client := func(ctx SpecContext) func() frame.Frame {
 			GinkgoHelper()
+			keys, dataTypes := channel.Keys{data}, []telem.DataType{telem.Float32T}
 			s := MustSucceed(host.Framer.NewStreamer(relay.StreamerConfig{
 				Keys:        keys,
 				SendOpenAck: new(true),
@@ -391,10 +382,6 @@ var _ = Describe("Owed clocks", func() {
 				Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
 			})
 			Eventually(res.Outlet()).Should(Receive())
-			dataTypes := make([]telem.DataType, len(keys))
-			for i := range dataTypes {
-				dataTypes[i] = telem.Int64T
-			}
 			enc, dec := codec.NewStatic(
 				keys,
 				dataTypes,
@@ -409,143 +396,65 @@ var _ = Describe("Owed clocks", func() {
 				return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, got.Frame))))
 			}
 		}
-		// writeSource writes the samples of source at seconds, each its own second,
-		// through w.
-		writeSource := func(w *writer.Writer, seconds ...telem.TimeStamp) {
+		// send writes n samples of data and the stamps at the seconds as one frame,
+		// each from its own index in one domain, and leaves out the one with no
+		// samples.
+		send := func(from uint32, n int, stampsFrom uint32, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
-			samples := make([]int64, len(seconds))
-			for i, s := range seconds {
-				samples[i] = int64(s)
+			fr := frame.Frame{}
+			if n > 0 {
+				fr = fr.Append(data, values(telem.NewAlignment(1, from), n))
 			}
-			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[source], source},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(seconds...),
-					telem.NewSeries(samples),
-				},
-			))).To(BeTrue())
+			if len(seconds) > 0 {
+				at := telem.NewAlignment(1, stampsFrom)
+				fr = fr.Append(owedClock, stamps(at, seconds...))
+			}
+			Expect(w.Write(fr)).To(BeTrue())
 		}
-		values := func(v ...int64) frame.Frame {
-			return frame.NewUnary(data, telem.NewSeriesV(v...))
-		}
-		secondsAt := func(seconds ...telem.TimeStamp) types.GomegaMatcher {
-			return MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))
+		// expectFrame expects n samples of data and the stamps at the seconds, from
+		// index stampsFrom, in fr.
+		expectFrame := func(
+			fr frame.Frame,
+			n int,
+			stampsFrom uint32,
+			seconds ...telem.TimeStamp,
+		) {
+			GinkgoHelper()
+			Expect(fr.Get(data).Len()).To(Equal(int64(n)))
+			got := fr.Get(owedClock).Series
+			if len(seconds) == 0 {
+				Expect(got).To(BeEmpty())
+				return
+			}
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...)))
+			Expect(got[0].Alignment).To(Equal(telem.NewAlignment(1, stampsFrom)))
 		}
 
 		It("Should encode the later stamps of data ahead of its clock for a client "+
 			"that streams the data alone", func(ctx SpecContext) {
-			next := client(ctx, channel.Keys{data})
-			sw := openSource(ctx, true)
-			clock := sw.Clocks[source]
-			writeSource(sw, 10, 11, 12)
-			w := openData(ctx)
-			Expect(w.Write(values(1, 2, 3, 4, 5))).To(BeTrue())
-			first := next()
-			Expect(first.Get(data).Series).
-				To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 4, 5)))
-			Expect(first.Get(clock).Series).To(ConsistOf(secondsAt(10, 11, 12)))
-			writeSource(sw, 13, 14)
-			rest := next()
-			Expect(rest.KeysSlice()).To(Equal([]channel.Key{clock}))
-			stamps := rest.Get(clock).Series
-			Expect(stamps).To(ConsistOf(secondsAt(13, 14)))
-			Expect(stamps[0].Alignment).
-				To(Equal(first.Get(data).Series[0].Alignment.AddSamples(3)))
-		})
-
-		It("Should encode the later stamps for a client that streams only data ahead "+
-			"of its clock, and again beside the next write", func(ctx SpecContext) {
-			next := client(ctx, channel.Keys{data})
-			sw := openSource(ctx, true)
-			clock := sw.Clocks[source]
-			writeSource(sw, 10, 11, 12)
-			w := openData(ctx)
-			Expect(w.Write(values(1, 2, 3, 4, 5))).To(BeTrue())
-			Expect(next().Get(clock).Series).To(ConsistOf(secondsAt(10, 11, 12)))
-			writeSource(sw, 13, 14)
-			Expect(next().Get(clock).Series).To(ConsistOf(secondsAt(13, 14)))
-			Expect(w.Write(values(6))).To(BeTrue())
-			fr := next()
-			Expect(fr.KeysSlice()).To(ConsistOf(data, clock))
-			Expect(fr.Get(data).Series).To(ConsistOf(MatchSeriesDataV[int64](6)))
-			Expect(fr.Get(clock).Series).To(ConsistOf(secondsAt(13, 14)))
-			writeSource(sw, 15)
-			fr = next()
-			Expect(fr.KeysSlice()).To(Equal([]channel.Key{clock}))
-			Expect(fr.Get(clock).Series).To(ConsistOf(secondsAt(15)))
-		})
-
-		It("Should send the stamps of a write of data ahead of its clock at the next "+
-			"write of the data, once the clock commits them", func(ctx SpecContext) {
-			next := client(ctx, channel.Keys{data})
-			sw := openSource(ctx, false)
-			clock := sw.Clocks[source]
-			writeSource(sw, 10, 11, 12)
-			w := openData(ctx)
-			Expect(w.Write(values(1, 2))).To(BeTrue())
-			first := next()
-			Expect(first.KeysSlice()).To(Equal([]channel.Key{data}))
-			Expect(first.Get(data).Series).
-				To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-			MustCommit(sw)
-			Expect(w.Write(values(3))).To(BeTrue())
-			second := next()
-			Expect(second.Get(data).Series).
-				To(ConsistOf(MatchSeriesDataV[int64](3)))
-			stamps := second.Get(clock).Series
-			Expect(stamps).To(ConsistOf(secondsAt(10, 11, 12)))
-			Expect(stamps[0].Alignment).
-				To(Equal(first.Get(data).Series[0].Alignment))
-		})
-
-		It("Should send a client of the source no repeat of the stamps that a write "+
-			"of data sends once the source commits them", func(ctx SpecContext) {
-			next := client(ctx, channel.Keys{source})
-			sw := openSource(ctx, false)
-			clock := sw.Clocks[source]
-			writeSource(sw, 10, 11, 12)
-			Expect(next().Get(clock).Series).To(ConsistOf(secondsAt(10, 11, 12)))
-			w := openData(ctx)
-			Expect(w.Write(values(1, 2))).To(BeTrue())
-			MustCommit(sw)
-			Expect(w.Write(values(3))).To(BeTrue())
-			writeSource(sw, 13)
-			fr := next()
-			Expect(fr.KeysSlice()).To(ConsistOf(clock, source))
-			Expect(fr.Get(source).Series).To(ConsistOf(MatchSeriesDataV[int64](13)))
-			Expect(fr.Get(clock).Series).To(ConsistOf(secondsAt(13)))
+			next := client(ctx)
+			open(ctx)
+			send(0, 5, 0, 10, 11, 12)
+			expectFrame(next(), 5, 0, 10, 11, 12)
+			send(0, 0, 3, 13, 14)
+			expectFrame(next(), 0, 3, 13, 14)
+			send(5, 1, 0)
+			expectFrame(next(), 1, 0)
+			send(0, 0, 5, 15)
+			expectFrame(next(), 0, 5, 15)
 		})
 
 		It("Should send the stamps of data that is three writes of its clock behind",
 			func(ctx SpecContext) {
-				next := client(ctx, channel.Keys{data})
-				sw := openSource(ctx, false)
-				clock := sw.Clocks[source]
-				writeSource(sw, 10)
-				writeSource(sw, 11)
-				writeSource(sw, 12)
-				w := openData(ctx)
-				Expect(w.Write(values(1, 2, 3))).To(BeTrue())
-				first := next()
-				Expect(first.KeysSlice()).To(Equal([]channel.Key{data}))
-				aligned := first.Get(data).Series[0].Alignment
-				MustCommit(sw)
-				Expect(w.Write(values(4))).To(BeTrue())
-				second := next()
-				Expect(second.Get(data).Series).
-					To(ConsistOf(MatchSeriesDataV[int64](4)))
-				stamps := second.Get(clock).Series
-				Expect(stamps).To(ConsistOf(secondsAt(10, 11, 12)))
-				Expect(stamps[0].Alignment).To(Equal(aligned))
-				writeSource(sw, 13)
-				third := next()
-				Expect(third.KeysSlice()).To(Equal([]channel.Key{clock}))
-				later := third.Get(clock).Series
-				Expect(later).To(ConsistOf(secondsAt(13)))
-				Expect(later[0].Alignment).To(Equal(aligned.AddSamples(3)))
-				// The cleanup closes the data writer first, so stamp 13 of value 4 must
-				// be stored before it.
-				MustCommit(sw)
+				next := client(ctx)
+				open(ctx)
+				send(0, 3, 0)
+				expectFrame(next(), 3, 0)
+				for i, second := range []telem.TimeStamp{10, 11, 12} {
+					send(0, 0, uint32(i), second)
+					expectFrame(next(), 0, uint32(i), second)
+				}
 			},
 		)
 	})

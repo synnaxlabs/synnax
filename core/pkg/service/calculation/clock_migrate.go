@@ -140,6 +140,9 @@ var resetReference = gorp.ReferenceID{
 //     record uses it, and a warning names each use. It stays an index when a record
 //     refuses the delete.
 //
+// An index that times one calculation gets a channel.RetiredClock, so an import of a
+// v0.62 file finds the calculation that its name or key stood for.
+//
 // A stream loses each index that does not stay one from its list, with a warning.
 // ClockMigration changes no text. It reads the tables of every record that holds a
 // channel, so it runs after they open.
@@ -153,6 +156,15 @@ func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 			}
 			retired, err := s.retiredIndexes(ctx, tx, facts)
 			if err != nil || len(retired) == 0 {
+				return err
+			}
+			var alone channel.Keys
+			for _, r := range retired {
+				if len(r.calcs) == 1 {
+					alone = append(alone, r.index.Key())
+				}
+			}
+			if err = s.channels.NewWriter(tx).RecordUsers(ctx, alone); err != nil {
 				return err
 			}
 			p := clockPass{

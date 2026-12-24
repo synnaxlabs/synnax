@@ -335,10 +335,10 @@ var _ = Describe("Takeover", func() {
 			Expect(source.Sync(ctx)).To(Succeed())
 			next = 10
 			from := DeferCloseContext(open(ctx, cesium.Group{Keys: moving, TimeOf: d3}))
-			mustWrite(ctx, from, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10)))
+			step(ctx, from, d1)
 			g := cesium.Group{Keys: moving}
 			if sameSource {
-				g.TimeOf = d3
+				g.TimeOf, next = d3, 10
 			} else {
 				next = 20
 			}
