@@ -365,12 +365,12 @@ func openFactory(
 	var budget runtime.Budget
 	f, err := newHostFactory(ctx, cs)
 	if err != nil {
-		return nil, budget, err
+		return nil, runtime.Budget{}, err
 	}
 	if len(cfg.Module.JoinInputs) > 0 {
 		var h *stljoin.Host
 		if h, err = newJoinHost(cfg, js); err != nil {
-			return nil, budget, err
+			return nil, runtime.Budget{}, err
 		}
 		f = append(f, h)
 	}
@@ -382,7 +382,7 @@ func openFactory(
 			cs,
 			closers,
 		); err != nil {
-			return nil, budget, err
+			return nil, runtime.Budget{}, err
 		}
 		f = append(f, mod)
 	}
