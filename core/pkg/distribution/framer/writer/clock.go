@@ -17,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -214,77 +213,6 @@ type clockWriter struct {
 	skipLacked func(cesium.ChannelKey) bool
 	// types holds the data type of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
-	// watched holds the controller of each key of member, in their order, and seen its
-	// turns at the last write of the group. ended is true from the end of the domain
-	// for a turn on the key until the session writes the key. All are empty for a
-	// session with no gates.
-	watched []*controlled
-	seen    []uint64
-	ended   []bool
-}
-
-// watchTurns starts to watch the turns of each key of the group, from those that the
-// last session on its clock had seen.
-func (cs *controls) watchTurns(c *clockWriter, g *gates) {
-	if c.skipLacked == nil {
-		return
-	}
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	for _, key := range c.member.keys {
-		ctl := g.controlled[channel.Key(key)]
-		c.watched, c.seen = append(c.watched, ctl), append(c.seen, ctl.left[c.clock])
-		if c.shares {
-			ctl.source.Store(c.group.followed)
-		}
-	}
-	c.ended = make([]bool, len(c.watched))
-}
-
-// leaveTurns records the turns that the session of c has seen, for the next session on
-// its clock.
-func (cs *controls) leaveTurns(c *clockWriter) {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	for i, ctl := range c.watched {
-		if c.seen[i] == 0 {
-			continue
-		}
-		if ctl.left == nil {
-			ctl.left = make(map[cesium.ChannelKey]uint64)
-		}
-		ctl.left[c.clock] = c.seen[i]
-	}
-}
-
-// takeTurn counts a move of key i of the group to the session, while key i has
-// followers.
-func (c *clockWriter) takeTurn(i int) {
-	if c.watched[i].followers.Load() > 0 {
-		c.seen[i] = c.watched[i].turns.Add(1)
-	}
-}
-
-// lostTurn reports whether the domain of the group must end before the write of fr: a
-// channel with followers lost a turn to another session since the last write of the
-// group, or the session lacks it and fr stamps others of the group. While the session
-// writes none of that channel after an end, the domain holds none of its samples, so it
-// needs no other end until its next sample, which starts a domain of its own.
-func (c *clockWriter) lostTurn(fr cesium.Frame) bool {
-	lost, refused := false, c.lackedAtRead(c.clock)
-	for i, ctl := range c.watched {
-		key := c.member.keys[i]
-		turns, lacked := ctl.turns.Load(), c.lackedAtRead(key)
-		turned := turns != c.seen[i] || (lacked && !refused)
-		c.seen[i] = turns
-		if turned && !c.ended[i] && ctl.followers.Load() > 0 {
-			lost, c.ended[i] = true, true
-		}
-		if c.ended[i] && !lacked && holdsSamples(fr, key) {
-			lost, c.ended[i] = true, false
-		}
-	}
-	return lost
 }
 
 // readControl returns the skip of a Cesium call. For a session with gates, it reads
@@ -338,8 +266,7 @@ func (c *clockWriter) readWrite(
 }
 
 // Write writes fr through the own writer of the group. It reads control and waits as
-// readWrite does. A session with gates and an own writer only streams, so the write
-// loses the samples of each channel with followers that it streams.
+// readWrite does.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
@@ -350,16 +277,7 @@ func (c *clockWriter) Write(
 	if err != nil {
 		return fr, false, err
 	}
-	written, refused, err := c.own.Write(ctx, fr, skip)
-	if err != nil {
-		return written, refused, err
-	}
-	for i, ctl := range c.watched {
-		if ctl.followers.Load() > 0 && holdsSamples(written, c.member.keys[i]) {
-			ctl.lose()
-		}
-	}
-	return written, refused, nil
+	return c.own.Write(ctx, fr, skip)
 }
 
 // holds reports whether fr holds a series of one of keys.

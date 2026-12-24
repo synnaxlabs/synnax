@@ -33,9 +33,6 @@ func (s *session) writeShared(
 	if _, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain); err != nil {
 		return st, false, err
 	}
-	if err := s.endLostTurn(ctx, c, st); err != nil {
-		return st, false, err
-	}
 	// Each move moves at least one key, so the moves end. A wait moves none, nor does a
 	// holder that closed.
 	for moves := 0; moves <= len(s.route); {
@@ -62,26 +59,6 @@ func (s *session) writeShared(
 		}
 	}
 	return st, false, errors.New("the writes of a frame moved no held key")
-}
-
-// endLostTurn ends the domain of the clock of c when another session took a turn on a
-// channel of c that times the channels of a time_of writer. The samples that the
-// time_of writer wrote for that turn wait on the next stamps of the domain. With no
-// end, they would land on the stamps of st, which come later, also when the session
-// lacks that channel and st holds only the others. The end commits the samples of the
-// group, as a move of its keys does.
-func (s *session) endLostTurn(
-	ctx context.Context,
-	c *clockWriter,
-	st cesium.Frame,
-) error {
-	if s.timeOf != 0 || !c.lostTurn(st) {
-		return nil
-	}
-	c.entry.mu.RLock()
-	defer c.entry.mu.RUnlock()
-	_, err := s.w.EndDomain(ctx, nil, c.clock)
-	return err
 }
 
 // lackedAtRead reports whether the session lacked control of key when the running call
@@ -136,13 +113,6 @@ func (s *session) takeHeld(
 		return true, nil
 	}
 	wait, members, hErr := takeOver(ctx, s.ts, entries, c.member, held, keys)
-	if hErr == nil && members && wait == nil {
-		for i, k := range c.member.keys {
-			if slices.Contains(keys, k) {
-				c.takeTurn(i)
-			}
-		}
-	}
 	closed := s.controls.left.Load() != left
 	unlock()
 	switch {

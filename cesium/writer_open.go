@@ -35,10 +35,6 @@ import (
 // to another clock, or its alignment does not go on, the commit splits there, and each
 // key starts a new segment on the new clock. Writer.Clocks returns the clock of the
 // source at Start, and each series that a write returns names the clock of its samples.
-// A sample written before that of the source waits for it. When the source goes on
-// without a sample there or on another clock, its stretch ends, or a delete takes the
-// sample out, a commit drops the waiting samples. A later write then fails with
-// ErrSamplesDropped, and so does Close when a commit asked to store them.
 type Group struct {
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key

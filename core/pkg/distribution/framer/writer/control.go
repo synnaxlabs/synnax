@@ -54,44 +54,12 @@ type controls struct {
 	mu   sync.Mutex
 }
 
-// controlled is the controller of one channel, with the number of holds on it: its
-// gates, the groups that start with it, and its followers.
+// controlled is the controller of one channel, with the number of gates on it.
 type controlled struct {
 	c     *controller.Controller
 	gates int
-	// followers counts the groups that take the stamps of the channel.
-	followers atomic.Int64
-	// turns counts the turns of sessions on the channel while it has followers: each
-	// move of the channel to another writer, and each lose.
-	turns atomic.Uint64
-	// lost counts the turns whose samples streamed and are not stored.
-	lost atomic.Uint64
-	// source is the channel whose stamps the last session that stored the channel took,
-	// or nil when it wrote the stamps itself.
-	source atomic.Pointer[controlled]
-	// left holds, for each clock that a session wrote the channel on and closed, the
-	// turns that the session had seen. The next session on the clock can go on in its
-	// domain, so it starts from them. The mu of controls guards it.
-	left map[cesium.ChannelKey]uint64
 	// entry is the entry of the group whose first channel this is, or nil.
 	entry *groupEntry
-}
-
-// lose counts a turn that streamed samples of the channel and did not store them, while
-// the channel has followers. A follower counts the samples of the channel, so it cannot
-// find the time of a later value. The values that already wait do so on the clock of
-// the channel, which the session of its source writes, so that is a turn there too.
-func (c *controlled) lose() {
-	if c.followers.Load() == 0 {
-		return
-	}
-	c.lost.Add(1)
-	// Two channels can take their times from each other.
-	seen := make(set.Set[*controlled], 1)
-	for ctl := c; ctl != nil && !seen.Contains(ctl); ctl = ctl.source.Load() {
-		seen.Add(ctl)
-		ctl.turns.Add(1)
-	}
 }
 
 // groupEntry returns the entry of the group whose first channel is ch, creating it with
@@ -113,27 +81,12 @@ func (cs *controls) groupEntry(ch channel.Channel) (*groupEntry, error) {
 	return ctl.entry, nil
 }
 
-// follow counts a group that takes the stamps of source, and holds the controller of
-// source as a gate does, until releaseGroups.
-func (cs *controls) follow(source channel.Channel) (*controlled, error) {
-	ctl, err := cs.acquire(source)
-	if err != nil {
-		return nil, err
-	}
-	ctl.followers.Add(1)
-	return ctl, nil
-}
-
-// releaseGroups drops the group of each handle of ws, and its holds on the controllers
-// that groupEntry and follow take.
+// releaseGroups drops the group of each handle of ws, and its hold on the controller
+// that groupEntry takes.
 func (cs *controls) releaseGroups(ws []*clockWriter) {
 	for _, c := range ws {
 		cs.leaveGroup(c.group, c.member.keys)
 		cs.release(channel.Key(c.entry.first))
-		if c.group.followed != nil {
-			c.group.followed.followers.Add(-1)
-			cs.release(c.group.source.Key())
-		}
 	}
 }
 
@@ -153,10 +106,6 @@ type group struct {
 	// source is the channel whose stamps time the group, or nil for a group that writes
 	// the stamps of the clock that storage picked for it.
 	source *channel.Channel
-	// followed is the controller of source, or nil with no source. lost is its count of
-	// lost turns at the open.
-	followed *controlled
-	lost     uint64
 	// w is the writer that stores the group, and clock the clock that names the group
 	// in w. w is nil until the open ends, and for a session that only streams. The mu
 	// of controls guards both.
@@ -321,8 +270,6 @@ func (cs *controls) notify(transfers []transfer) {
 type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
-	// controlled holds the controller of each channel with a gate.
-	controlled map[channel.Key]*controlled
 	// flight is the running write, which marks each gate whose control it reads.
 	flight *controller.Flight
 	// dropped holds the leased channels of the running write that lost control while it
@@ -343,10 +290,9 @@ func (cs *controls) openGates(
 		cfg.Start = telem.Now()
 	}
 	g = &gates{
-		controls:   cs,
-		byKey:      make(map[channel.Key]*gate, len(channels)),
-		controlled: make(map[channel.Key]*controlled, len(channels)),
-		flight:     controller.NewFlight(),
+		controls: cs,
+		byKey:    make(map[channel.Key]*gate, len(channels)),
+		flight:   controller.NewFlight(),
 	}
 	defer func() {
 		if err != nil {
@@ -410,7 +356,7 @@ func (g *gates) open(
 		g.controls.release(key)
 		return transfers, channel.Error{Key: key, Err: err}
 	}
-	g.byKey[key], g.controlled[key] = gt, ctl
+	g.byKey[key] = gt
 	return append(transfers, t), nil
 }
 

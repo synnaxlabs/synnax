@@ -146,20 +146,6 @@ func openTestDBOn(
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	db := newTestDBOn(ctx, fsys, r, extra...)
-	DeferCloseContext(db.DB)
-	StartRun(db.Run)
-	return db
-}
-
-// newTestDBOn opens a test DB that the caller runs and closes.
-func newTestDBOn(
-	ctx context.Context,
-	fsys fs.FS,
-	r *testRelay,
-	extra ...cesium.Option,
-) *testDB {
-	GinkgoHelper()
 	// The DB takes the identity of the files in fsys, as the Core keeps it.
 	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
 	opts := append(
@@ -171,7 +157,8 @@ func newTestDBOn(
 		},
 		extra...,
 	)
-	db := MustSucceed(cesium.Open(ctx, "", opts...))
+	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
+	StartRun(db.Run)
 	db.SetRecordedClocks(nil)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:           db,

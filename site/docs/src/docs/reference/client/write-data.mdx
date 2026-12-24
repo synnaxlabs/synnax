@@ -756,8 +756,7 @@ A write with no `time` is not valid either, unless the writer
 For the second case, open the writer with <Client.Var py="time_of" ts="timeOf" /> set to
 that channel, and with a `start` that is the time of one of its samples. The new samples
 then take the stored times in order. Use this to add the results of an analysis to the
-times of the data that you analyzed. When another writer streams samples of that channel
-and does not store them, later writes fail. Open a new writer to go on.
+times of the data that you analyzed.
 
 ### Rule 2
 

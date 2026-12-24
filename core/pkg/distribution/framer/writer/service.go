@@ -113,13 +113,7 @@ type Config struct {
 	TimeGroups []channel.Keys
 	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
 	// its sample at Start. Samples written ahead of the source wait until the source
-	// commits their stamps. The writer drops the samples that wait when another writer
-	// meanwhile writes the source, or a channel that is written in one group with it,
-	// when the source goes on without a sample there, and when a delete takes that
-	// sample out. Close and a later write then fail with cesium.ErrSamplesDropped.
-	// Each write also fails after samples of the source stream that no writer stores. A
-	// sample written ahead of a source writer that only persists can take a later
-	// sample that is already stored. Needs Start.
+	// commits their stamps. Needs Start.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
