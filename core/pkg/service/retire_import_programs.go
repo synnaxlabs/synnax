@@ -83,6 +83,7 @@ func (i programImport) open(
 			Resolver: resolver.New(i.channels, snap),
 			gone:     make(map[string]channel.Key),
 			stands:   make(map[channel.Key]channel.Key),
+			shared:   make(set.Set[string]),
 		},
 		allows: allows,
 		readable: func(id resource.ID) bool {
@@ -184,6 +185,9 @@ type importNames struct {
 	gone map[string]channel.Key
 	// stands holds the index channel that each live channel at its old name is for.
 	stands map[channel.Key]channel.Key
+	// shared holds the names in NFC that an index channel had and that another index or
+	// live channel has too. The import warns of each.
+	shared set.Set[string]
 }
 
 // Resolve implements symbol.Resolver.
@@ -261,9 +265,12 @@ func (p importPass) bind(
 		if stand == 0 {
 			gone = append(gone, index)
 		}
-		path := norm.NFC.String(p.clocks[index.Key()].Path)
-		if others == 0 && holders[index.Name] == 1 {
-			p.names.gone[norm.NFC.String(index.Name)] = index.Key()
+		path, name := norm.NFC.String(p.clocks[index.Key()].Path),
+			norm.NFC.String(index.Name)
+		if others > 0 || holders[index.Name] > 1 {
+			p.names.shared.Add(name)
+		} else {
+			p.names.gone[name] = index.Key()
 			if stand != 0 {
 				p.names.stands[stand] = index.Key()
 			}
@@ -595,7 +602,8 @@ func (p importPass) reportUnknown(ctx context.Context, prog storedProgram) error
 			}
 			name := ref.Name.String()
 			if !bound || sym != nil || seen.Contains(name) ||
-				modules.Contains(ref.Name.Head) {
+				modules.Contains(ref.Name.Head) ||
+				p.names.shared.Contains(norm.NFC.String(name)) {
 				continue
 			}
 			held, err := p.channels.NewRetrieve().

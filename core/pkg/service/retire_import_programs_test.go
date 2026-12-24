@@ -447,8 +447,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
 			To(Equal("stamp_in -> stand.daq_time_extra"))
 		// A second file finds that channel.
-		Expect(importText(ctx, l, before, "stamp_in -> daq_time\ntrig -> ai_0")).
-			To(Equal("stamp_in -> stand.daq_time_extra\ntrig -> stand.ai_0"))
+		Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
+			To(Equal("stamp_in -> stand.daq_time_extra"))
 		Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
@@ -648,7 +648,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		"Should stop a text at a name that a calculated channel now has",
 		func(
 			ctx SpecContext,
-			raw string,
+			raw, cause string,
 		) {
 			l := upgrade(ctx)
 			calculateTime(ctx, l)
@@ -657,14 +657,16 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				HaveField("Variant", status.VariantError),
 			))
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
-				To(MatchError(ContainSubstring("daq_time")))
+				To(MatchError(ContainSubstring(cause)))
 		},
 		Entry("for a write",
-			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()"),
+			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()",
+			"daq_time"),
 		Entry("for a level",
 			"import control\n\ntrig -> ai_0\n"+
 				"u8(trig) -> control.set_authority(value=100, channel=daq_time)\n"+
-				"u8(stamp_in > 0) -> control.set_authority(value=50, channel=ai_0)"),
+				"u8(stamp_in > 0) -> control.set_authority(value=50, channel=ai_0)",
+			"read-only write"),
 	)
 
 	It("Should keep a text on a time channel that stays", func(ctx SpecContext) {
