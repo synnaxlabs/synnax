@@ -18,6 +18,7 @@ import type { Condition, Snapshot } from "@/core/snapshot";
 export const formatAddress = ({ host, port }: installation.Address): string =>
   url.formatAddress(host, port);
 
+// The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
   running: "Running",
   starting: "Starting",
