@@ -11,7 +11,6 @@ package service_test
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"

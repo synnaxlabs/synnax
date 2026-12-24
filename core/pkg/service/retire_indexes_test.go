@@ -897,7 +897,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Entry("with a read of the time channel",
 				func() (from, to channelv1.Channel) { return daqTime, stampIn },
 				"import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n",
-				HaveField("Message", "Moved to the time of a data channel")),
+				HaveField("Message", "Check a time channel")),
 			Entry("with a write of times that no data has",
 				func() (from, to channelv1.Channel) { return stampIn, daqTime },
 				"stamp_in -> daq_time_extra\n",

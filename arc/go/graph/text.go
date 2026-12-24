@@ -35,10 +35,11 @@ var ErrNoText = errors.New("graph has no text form")
 // the program of g writes. root must resolve the channels that the nodes of g name. The
 // text leaves out each node with no edges that reads a channel, holds a constant, or
 // writes a channel. A constant that an edge carries into a param other than the trigger
-// becomes a value of that param, and a not becomes a call of a function that the text
-// declares, so the programs then differ. ToText returns an error that wraps ErrNoText
-// and names each node and function with no text form. It returns a lookup error of root
-// that is not about a missing symbol as it is.
+// becomes a value of that param, a comparison of a constant with a node turns around,
+// and a not becomes a call of a function that the text declares, so the programs then
+// differ. ToText returns an error that wraps ErrNoText and names each node and function
+// with no text form. It returns a lookup error of root that is not about a missing
+// symbol as it is.
 func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
@@ -166,6 +167,10 @@ func (w *textWriter) resolveNodes() {
 		if h, ok := logicHelpers[typ]; ok && !w.isFunction(typ) {
 			tn.name = w.helper(typ, h)
 		}
+		// A graph holds each number as a float64, and the node takes only a u8.
+		if tn.name == "control.set_authority" {
+			w.failf("node %s (%s) never starts in a graph", n.Key, tn.name)
+		}
 		w.nodes[n.Key] = tn
 	}
 	for _, e := range w.g.Edges {
@@ -177,7 +182,42 @@ func (w *textWriter) resolveNodes() {
 		src.out = append(src.out, e)
 		tgt.in = append(tgt.in, e)
 	}
+	w.turnComparisons()
 	w.inlineConstants()
+}
+
+// turned maps each comparison to the one that gives the same result when its inputs
+// trade places.
+var turned = map[string]string{
+	"ge": "le", "gt": "lt", "le": "ge", "lt": "gt", "eq": "eq", "ne": "ne",
+}
+
+// turnComparisons turns around each comparison of a constant with another node, as in
+// gt(b=500) for 500 < a, so that the edge of the other node feeds its trigger.
+func (w *textWriter) turnComparisons() {
+	for _, n := range w.nodes {
+		to, ok := turned[n.name]
+		if !ok || w.isFunction(n.name) || !w.constantFirst(n) {
+			continue
+		}
+		n.name = to
+		for i, e := range n.in {
+			if e.Target.Param == ir.LHSInputParam {
+				n.in[i].Target.Param = ir.RHSInputParam
+			} else {
+				n.in[i].Target.Param = ir.LHSInputParam
+			}
+		}
+	}
+}
+
+// constantFirst reports whether a constant feeds the first input of the comparison n,
+// and another node the second.
+func (w *textWriter) constantFirst(n *textNode) bool {
+	return len(n.in) == 2 && !slices.ContainsFunc(n.in, func(e Edge) bool {
+		constant := w.nodes[e.Source.Node].name == "constant"
+		return constant != (e.Target.Param == ir.LHSInputParam)
+	})
 }
 
 // inlineConstants writes each constant that an edge carries into a param other than

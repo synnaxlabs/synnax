@@ -175,14 +175,16 @@ var _ = Describe("Graph upgrade", func() {
 					Expect(autoStarts(ctx, n, t)).To(BeTrue())
 					Expect(taskStatuses(ctx, l.Status, n, t)).To(BeEmpty())
 				}
-				Expect(MustSucceed(l.Arc.CompileProgram(ctx, key)).Nodes).To(HaveLen(4))
+				Expect(MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.Nodes).
+					To(HaveLen(4))
 				Expect(kept(ctx, l)).To(HaveExactElements(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "Kept as a graph"),
 					HaveField("Description", SatisfyAll(
 						ContainSubstring("edges feed 2 params of node ge"),
-						ContainSubstring("The Arc goes on as it is."),
+						ContainSubstring("The Arc goes on as it is"),
 						ContainSubstring("write the program as text"),
+						HaveSuffix("export it: the file lists its nodes and connections."),
 					)),
 				)))
 			}

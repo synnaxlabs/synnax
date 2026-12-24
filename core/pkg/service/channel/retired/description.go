@@ -63,10 +63,15 @@ func Description(res Result) string {
 		if ch.Extra != "" {
 			path = fmt.Sprintf("`%s`, the new name of `%s`", ch.Extra, ch.Path)
 		}
+		// The upgrade can write a graph as text after this, which has other places.
+		subject := "It"
+		if res.Program.Graph == nil {
+			subject = "On " + places(group) + ", it"
+		}
 		lines = append(lines, fmt.Sprintf(
-			"On %s, it reads %s. That channel no longer gets the times of %s, only "+
-				"those that a task or an Arc writes to it.",
-			places(group), path,
+			"%s reads %s. That channel no longer gets the times of %s, only those that "+
+				"a task or an Arc writes to it.",
+			subject, path,
 			join(lo.Map(ch.Users, func(u User, _ int) string {
 				return "`" + u.Path + "`"
 			})),

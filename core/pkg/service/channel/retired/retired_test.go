@@ -1206,6 +1206,26 @@ var _ = Describe("Convert", func() {
 		Expect(res.Stops).To(ConsistOf(HaveField("Line", 6)))
 	})
 
+	It("Should name no node of a graph that reads a channel that stays", func(
+		ctx SpecContext,
+	) {
+		f := facts()
+		stays := daq
+		stays.Stays, stays.Extra = true, "daq_time_2"
+		f.Channels = map[channel.Key]retired.Channel{daqTime: stays}
+		res := MustSucceed(retired.Convert(ctx, retired.Program{Graph: &graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": {"type": "on", "channel": float64(daqTime)},
+			},
+		}}, f))
+		Expect(retired.Description(res)).To(Equal(
+			"It reads `daq_time_2`, the new name of `daq_time`. That channel no longer " +
+				"gets the times of `ai_0` and `rig.ai 1`, only those that a task or an " +
+				"Arc writes to it.",
+		))
+	})
+
 	DescribeTable("Should leave a time channel that a function takes",
 		func(ctx SpecContext, text string, lines ...any) {
 			res := MustSucceed(retired.Convert(ctx, program(text), facts()))
