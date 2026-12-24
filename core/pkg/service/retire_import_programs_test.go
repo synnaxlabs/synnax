@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"encoding/json/v2"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,6 +58,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		daqTime, ai0, ai1 channelv1.Channel
 		// allows are the rights of the importer.
 		allows func(access.Action, resource.ID) bool
+		// files counts the files of a spec.
+		files int
 	)
 	// write stores a sample of each of channels at each of stamps on daqTime.
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
@@ -83,6 +86,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		allows = func(access.Action, resource.ID) bool { return true }
+		files = 0
 		n = testutil.NewNode(ctx)
 		channels := []string{"trig", "stamp_in", "doubled_time", "doubled"}
 		storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
@@ -129,13 +133,30 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		})).To(Succeed())
 	}
 
-	// fileOf returns a file of version with an Arc named pump of source.
+	// calculateTime creates a calculated channel daq_time of the times of ai_0.
+	calculateTime := func(ctx context.Context, l *service.Layer) {
+		GinkgoHelper()
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Calculation.NewWriter(tx).CreateTimeOf(
+				ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
+			)
+			return err
+		})).To(Succeed())
+	}
+
+	// fileOf returns a file of version with an Arc of source. The first file of a spec
+	// names it pump, the second pump_2, and so on.
 	fileOf := func(version int, source any) (env imex.Envelope) {
 		GinkgoHelper()
+		files++
+		name := "pump"
+		if files > 1 {
+			name += "_" + strconv.Itoa(files)
+		}
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
 			"version": version,
 			"type":    "arc-automation",
-			"name":    "pump",
+			"name":    name,
 			"source":  source,
 		})), &env)).To(Succeed())
 		return env
@@ -143,7 +164,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	textOf := func(raw string) map[string]any {
 		return map[string]any{"mode": "text", "text": map[string]any{"raw": raw}}
 	}
-	// importSource imports a file of version with an Arc named pump of source.
+	// importSource imports a file of version with an Arc of source.
 	importSource := func(
 		ctx context.Context,
 		l *service.Layer,
@@ -198,8 +219,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	}
 	// report is what a status tells a person.
 	type report struct {
-		variant              status.Variant
-		message, description string
+		Variant              status.Variant
+		Message, Description string
 	}
 	told := func(ctx context.Context, l *service.Layer, name string) []report {
 		GinkgoHelper()
@@ -259,9 +280,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				"u8(trig) -> control.set_authority(value=100)\n"+
 				"u8(trig) -> control.set_authority(value=150, channel=ai_0)", true),
 		Entry("with levels that cross",
-			"import control\n\nauthority 50\n1.0 -> ai_0\n1.0 -> ai_1\n"+
+			"import control\n\ntrig -> ai_0\n"+
 				"u8(trig) -> control.set_authority(value=100, channel=daq_time)\n"+
-				"u8(stamp_in > 0) -> control.set_authority(value=70, channel=ai_0)",
+				"u8(stamp_in > 0) -> control.set_authority(value=50, channel=ai_0)",
 			false),
 		Entry("that does not parse", "daq_time -> -> stamp_in", false),
 		Entry("with no time channel", "trig -> ai_0", false),
@@ -437,6 +458,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				access.ActionRetrieve: {
 					{Type: resource.TypeChannel}, {Type: resource.TypeGroup},
 				},
+				access.ActionUpdate: {{Type: resource.TypeArcDirectory}},
 			}
 			for action, objects := range rights {
 				grants[action] = append(grants[action], objects...)
@@ -484,8 +506,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 					To(Equal("stamp_in -> daq_time"))
 				Expect(names(ctx, l)).To(ConsistOf(channels))
 				Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
-					HaveField("variant", status.VariantWarning),
-					HaveField("description", ContainSubstring(want)),
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Description", ContainSubstring(want)),
 				)))
 				// A text that needs no new channel converts.
 				Expect(importAs(ctx, l, "daq_time -> stamp_in", rights)).
@@ -538,23 +560,26 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("daq_time -> stamp_in"))
 		Expect(told(ctx, l, "pump")).ToNot(ContainElement(
-			HaveField("description", ContainSubstring("ai_1")),
+			HaveField("Description", ContainSubstring("ai_1")),
 		))
+		Expect(told(ctx, l, "pump_2")).To(BeEmpty())
 	})
 
 	It("Should keep a name that a new channel took, and warn once", func(
 		ctx SpecContext,
 	) {
 		l := upgrade(ctx)
-		Expect(l.Channel.NewWriter(n.DB).Create(ctx, &channel.Channel{
-			Name: "daq_time", DataType: telem.TimestampT, Virtual: true,
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name: "daq_time", DataType: telem.TimestampT, Virtual: true,
+			})
 		})).To(Succeed())
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("daq_time -> stamp_in"))
 		Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
-			HaveField("variant", status.VariantWarning),
-			HaveField("message", "Kept a channel name that several channels hold"),
-			HaveField("description", ContainSubstring(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Kept a channel name that several channels hold"),
+			HaveField("Description", ContainSubstring(
 				"which 2 channels hold. A file from an older Core cannot tell which one "+
 					"it means, so the import kept the name. It reads the top-level "+
 					"channel, as a bare name now does. To read another, use its path. "+
@@ -567,9 +592,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		ctx SpecContext,
 	) {
 		l := upgrade(ctx)
-		MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
-			ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
-		))
+		calculateTime(ctx, l)
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("import time\n\ntime.of(ai_1) -> stamp_in"))
 		Expect(told(ctx, l, "pump")).To(HaveLen(1))
@@ -582,12 +605,10 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			raw string,
 		) {
 			l := upgrade(ctx)
-			MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
-				ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
-			))
+			calculateTime(ctx, l)
 			key := importSource(ctx, l, before, textOf(raw))
 			Expect(told(ctx, l, "pump")).To(HaveExactElements(
-				HaveField("variant", status.VariantError),
+				HaveField("Variant", status.VariantError),
 			))
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("daq_time")))
@@ -595,9 +616,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Entry("for a write",
 			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()"),
 		Entry("for a level",
-			"import control\n\nauthority 50\n1.0 -> ai_0\n1.0 -> ai_1\n"+
+			"import control\n\ntrig -> ai_0\n"+
 				"u8(trig) -> control.set_authority(value=100, channel=daq_time)\n"+
-				"u8(stamp_in > 0) -> control.set_authority(value=70, channel=ai_0)"),
+				"u8(stamp_in > 0) -> control.set_authority(value=50, channel=ai_0)"),
 	)
 
 	It("Should keep a text on a time channel that stays", func(ctx SpecContext) {
@@ -640,13 +661,13 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(importText(ctx, l, before, raw)).To(Equal(want))
 		Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
-			HaveField("message", message),
-			HaveField("description", ContainSubstring(description)),
+			HaveField("Message", message),
+			HaveField("Description", ContainSubstring(description)),
 		)))
 	},
 		Entry("by its quoted path",
-			"\"Stand A.clock\" -> stamp_in",
-			"import time\n\ntime.of('Stand A'.pressure) -> stamp_in",
+			"'Stand A.clock' -> stamp_in",
+			"import time\n\ntime.of('Stand A.pressure') -> stamp_in",
 			"Moved to the time of a data channel",
 			"clock"),
 		Entry(
@@ -675,6 +696,6 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			},
 		}))
 		Expect(importText(ctx, l, after, raw)).To(Equal(raw))
-		Expect(told(ctx, l, "pump")).To(HaveLen(1))
+		Expect(told(ctx, l, "pump_2")).To(BeEmpty())
 	})
 })
