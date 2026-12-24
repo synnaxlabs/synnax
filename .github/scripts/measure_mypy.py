@@ -80,6 +80,8 @@ def main() -> int:
         samples.append(row)
         if len(samples) % 6 == 1:
             print(row, flush=True)
+            top = out("ps", "-Aro", "%cpu=,time=,comm=").splitlines()[:6]
+            print("top", [" ".join(x.split()) for x in top], flush=True)
         time.sleep(EVERY)
     print("exit", done.returncode, "seconds", round(time.monotonic() - start))
     for key in (

@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-latest]
+        os: [macos-26-intel]
         directory: [client/py, x/py]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
