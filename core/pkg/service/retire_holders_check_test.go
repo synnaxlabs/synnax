@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -50,6 +51,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -903,10 +905,8 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		Entry("at the second start", 2),
 	)
 
-	// remove deletes one of daq_time and ai_0, or its samples.
-	type remove func(
-		ctx SpecContext, db *gorp.DB, l *service.Layer, index, data channel.Key,
-	) error
+	// remove deletes a channel or its samples.
+	type remove func(ctx SpecContext, db *gorp.DB, l *service.Layer, key channel.Key) error
 	deleteChannel := func(
 		ctx SpecContext, db *gorp.DB, l *service.Layer, key channel.Key,
 	) error {
@@ -914,37 +914,73 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			return l.Channel.NewWriter(tx).Delete(ctx, key, false)
 		})
 	}
+	deleteSamples := func(
+		ctx SpecContext, _ *gorp.DB, l *service.Layer, key channel.Key,
+	) error {
+		return l.Framer.DeleteTimeRange(ctx, channel.Keys{key}, telem.TimeRangeMax)
+	}
+	// deleteReader deletes the task that writes daq_time, and then daq_time.
+	deleteReader := func(
+		ctx SpecContext, db *gorp.DB, l *service.Layer, key channel.Key,
+	) error {
+		GinkgoHelper()
+		var reader task.Task
+		Expect(l.Task.NewRetrieve().
+			Where(task.MatchTypes(kafka.ReadTaskType)).
+			Entry(&reader).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Delete(ctx, reader.Key, false)
+		})).To(Succeed())
+		return deleteChannel(ctx, db, l, key)
+	}
+	heldByTask := WithTransform(func(err error) string {
+		restricted, _ := errors.AsType[gorp.RestrictError](err)
+		return restricted.Holder.Table + " " + restricted.Reference
+	}, Equal("kafka_read_config topics.records.messages.bindings.channel"))
 
+	// stays holds the channels that keep their samples. A delete that works must leave
+	// no sample of name, and a refused one must take nothing.
 	DescribeTable("Should keep the samples of the others through a delete", func(
-		ctx SpecContext, starts int, del remove, indexStays, dataStays bool,
+		ctx SpecContext,
+		starts int,
+		name string,
+		del remove,
+		outcome OmegaMatcher,
+		stays ...string,
 	) {
 		n := testutil.NewNode(ctx)
-		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		store(ctx, n, kafkaRead(false), "trig -> stamp_in", false)
 		for range starts - 1 {
 			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
 		}
 		l := MustSucceed(layer.Open(ctx, n))
-		var index channel.Channel
-		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchPaths("daq_time")).
-			Entry(&index).
-			Exec(ctx, n.DB)).To(Succeed())
-		if err := del(ctx, n.DB, l, index.Key(), data[0]); err != nil {
-			// A refused delete must take nothing.
-			AddReportEntry("refused", err.Error())
-			indexStays, dataStays = true, true
+		keys := make(map[string]channel.Key)
+		for _, path := range []string{"daq_time", "ai_0", "ai_1"} {
+			var ch channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchPaths(path)).
+				Entry(&ch).
+				Exec(ctx, n.DB)).To(Succeed())
+			keys[path] = ch.Key()
 		}
+		Expect(del(ctx, n.DB, l, keys[name])).To(outcome)
 		stamps := []telem.TimeStamp{
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 		}
 		check := func(l *service.Layer) {
 			GinkgoHelper()
-			Expect(timesOf(ctx, l, data[1])).To(Equal(stamps), "ai_1")
-			if dataStays {
-				Expect(timesOf(ctx, l, data[0])).To(Equal(stamps), "ai_0")
+			for _, path := range stays {
+				Expect(timesOf(ctx, l, keys[path])).To(Equal(stamps), path)
 			}
-			if indexStays {
-				Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps), "daq_time")
+			if slices.Contains(stays, "daq_time") {
+				Expect(readTimes(ctx, l, keys["daq_time"])).To(Equal(stamps))
+			}
+			// A deleted channel has no record to read by.
+			if !slices.Contains(stays, name) && MustSucceed(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(keys[name])).
+				Exists(ctx, n.DB)) {
+				Expect(timesOf(ctx, l, keys[name])).To(BeEmpty(), name)
 			}
 		}
 		check(l)
@@ -953,34 +989,25 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		check(MustOpenContext(layer.Open(ctx, n)))
 	},
 		lo.FlatMap([]int{1, 2}, func(starts, _ int) []TableEntry {
-			name := func(what string) string {
-				return fmt.Sprintf("of %s after start %d", what, starts)
+			entry := func(
+				what, name string, del remove, outcome OmegaMatcher, stays ...any,
+			) TableEntry {
+				return Entry(
+					fmt.Sprintf("of %s after start %d", what, starts),
+					append([]any{starts, name, del, outcome}, stays...)...,
+				)
 			}
 			return []TableEntry{
-				Entry(name("ai_0"), starts, remove(func(
-					ctx SpecContext, db *gorp.DB, l *service.Layer, _, data channel.Key,
-				) error {
-					return deleteChannel(ctx, db, l, data)
-				}), true, false),
-				Entry(name("the samples of ai_0"), starts, remove(func(
-					ctx SpecContext, _ *gorp.DB, l *service.Layer, _, data channel.Key,
-				) error {
-					return l.Framer.DeleteTimeRange(
-						ctx, channel.Keys{data}, telem.TimeRangeMax,
-					)
-				}), true, false),
-				Entry(name("daq_time"), starts, remove(func(
-					ctx SpecContext, db *gorp.DB, l *service.Layer, index, _ channel.Key,
-				) error {
-					return deleteChannel(ctx, db, l, index)
-				}), false, true),
-				Entry(name("the samples of daq_time"), starts, remove(func(
-					ctx SpecContext, _ *gorp.DB, l *service.Layer, index, _ channel.Key,
-				) error {
-					return l.Framer.DeleteTimeRange(
-						ctx, channel.Keys{index}, telem.TimeRangeMax,
-					)
-				}), false, true),
+				entry("ai_0", "ai_0", deleteChannel, Succeed(), "daq_time", "ai_1"),
+				entry("the samples of ai_0", "ai_0", deleteSamples, Succeed(),
+					"daq_time", "ai_1"),
+				entry("daq_time, which a task writes", "daq_time", deleteChannel,
+					heldByTask, "daq_time", "ai_0", "ai_1"),
+				entry("daq_time once its task is gone", "daq_time", deleteReader,
+					Succeed(), "ai_0", "ai_1"),
+				entry("the samples of daq_time", "daq_time", deleteSamples,
+					MatchError(ContainSubstring("needs these timestamps")),
+					"daq_time", "ai_0", "ai_1"),
 			}
 		}),
 	)
