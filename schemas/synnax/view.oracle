@@ -76,6 +76,9 @@ View union on type Type extends Base {
         where status.Where? {
             @doc value "selects the statuses the view shows. An absent where shows all."
         }
+        sort  StatusSort = newest {
+            @doc value "is the order of the statuses."
+        }
 
         @doc value "is a saved view of statuses."
     }
@@ -161,4 +164,18 @@ ChannelLayout enum {
     }
 
     @doc value "is how a channel view shows its channels."
+}
+
+StatusSort enum {
+    newest = "newest" {
+        @doc value "puts the status with the latest time first."
+    }
+    oldest = "oldest" {
+        @doc value "puts the status with the earliest time first."
+    }
+    name   = "name" {
+        @doc value "puts the statuses in order of name."
+    }
+
+    @doc value "is the order of the statuses in a status view."
 }

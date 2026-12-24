@@ -16,11 +16,13 @@ import * as z from "zod";
  * action sequence the undo stack should replay to revert the handler's effect.
  * `targets` is the set of document keys the handler touched, used by consumers
  * to invalidate undoables targeting overlapping resources when a remote
- * session emits a competing action.
+ * session emits a competing action. `touches` names targets that the action
+ * invalidates for other undoables, but that do not invalidate its own undoable.
  */
 export interface HandlerResult<A> {
   inverse: A[];
   targets: readonly string[];
+  touches?: readonly string[];
 }
 
 /**
@@ -32,12 +34,13 @@ export const NO_OP_RESULT: HandlerResult<never> = { inverse: [], targets: [] };
 
 /**
  * Result returned by a reduceAll application: the new state, the inverse
- * sequence that reverts the whole batch, and the union of all targets touched.
+ * sequence that reverts the whole batch, and the unions of all targets and touches.
  */
 export interface ReduceAllResult<S, A> {
   next: S;
   inverse: A[];
   targets: readonly string[];
+  touches: readonly string[];
 }
 
 /**
@@ -265,14 +268,15 @@ const copyPlain = <T>(value: T): T => {
  * createReduceAll lifts a per-variant `reduceOne` switch into a batched
  * reducer. The returned function applies each action against an Immer draft of
  * `state` in order, accumulates the inverses in reverse application order so a
- * single undo replays them correctly, and unions the touched targets. The caller's
- * actions stay unchanged.
+ * single undo replays them correctly, and unions the targets and the touches. The
+ * caller's actions stay unchanged.
  */
 export const createReduceAll =
   <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
   (state: S, actions: A[]): ReduceAllResult<S, A> => {
     const inverse: A[] = [];
     const targetsSet = new Set<string>();
+    const touchesSet = new Set<string>();
     const next = produce(state, (draft) => {
       for (const action of actions) {
         // Immer does not draft an object that an action puts into the draft, so a later
@@ -281,9 +285,15 @@ export const createReduceAll =
         const result = reduceOne(draft, copyPlain(action));
         if (result.inverse.length > 0) inverse.unshift(...result.inverse);
         for (const t of result.targets) targetsSet.add(t);
+        for (const t of result.touches ?? []) touchesSet.add(t);
       }
     });
-    return { next, inverse, targets: Array.from(targetsSet) };
+    return {
+      next,
+      inverse,
+      targets: Array.from(targetsSet),
+      touches: Array.from(touchesSet),
+    };
   };
 
 /**

@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <latch>
 #include <map>
 #include <mutex>
 #include <set>
@@ -3020,6 +3021,195 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileALongOutageReplays) {
     ASSERT_EQ(server->persisted_values().size(), outage);
     ASSERT_EQ(server->starts().front(), x::telem::Timestamp(0));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief a Core on a slow link. Each open and commit moves the clock by a round trip
+/// that is longer than a backlog slice, and each replayed frame moves it by a fifth of
+/// a slice.
+class SlowLinkCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::vector<size_t> commits;
+    std::vector<size_t> live_commits;
+    std::vector<float> values;
+    std::latch opens{1};
+
+    class Writer final : public ::driver::pipeline::Writer {
+        SlowLinkCore &core;
+        const bool backlog;
+        size_t frames = 0;
+
+    public:
+        Writer(SlowLinkCore &core, const bool backlog): core(core), backlog(backlog) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            this->frames++;
+            if (this->backlog)
+                this->core.clock->advance(SLICE.chrono() / FRAMES_PER_SLICE);
+            std::lock_guard lock(this->core.mu);
+            this->core.values.push_back(fr.at<float>(1, 0));
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            this->core.clock->advance(ROUND_TRIP.chrono());
+            if (!this->backlog && this->core.on_live_commit)
+                this->core.on_live_commit();
+            std::lock_guard lock(this->core.mu);
+            auto &sizes = this->backlog ? this->core.commits : this->core.live_commits;
+            sizes.push_back(std::exchange(this->frames, 0));
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    static constexpr auto SLICE = 50 * x::telem::MILLISECOND;
+    static constexpr auto ROUND_TRIP = 2 * SLICE;
+    static constexpr int FRAMES_PER_SLICE = 5;
+
+    const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
+
+    /// @brief called while the live writer waits for a commit. Set it before start().
+    std::function<void()> on_live_commit;
+
+    /// @brief lets the writers open.
+    void start() { this->opens.count_down(); }
+
+    /// @returns the frames in each commit of the backlog writer, in order.
+    std::vector<size_t> committed() {
+        std::lock_guard lock(this->mu);
+        return this->commits;
+    }
+
+    /// @returns the frames in each commit of the live writer, in order.
+    std::vector<size_t> live_committed() {
+        std::lock_guard lock(this->mu);
+        return this->live_commits;
+    }
+
+    /// @returns the values that both writers wrote, in order.
+    std::vector<float> written() {
+        std::lock_guard lock(this->mu);
+        return this->values;
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        this->opens.wait();
+        this->clock->advance(ROUND_TRIP.chrono());
+        return {
+            std::make_unique<Writer>(*this, config.mode == synnax::framer::PersistOnly),
+            x::errors::NIL
+        };
+    }
+
+    /// @returns the config of a forwarder of the frames of header that uses clock.
+    [[nodiscard]] ForwarderConfig
+    config(const std::shared_ptr<spool::Spool> &spool, SegmentHeader header) const {
+        return {
+            .backlog_slice = SLICE,
+            .spool = spool,
+            .segment_header = std::move(header),
+            .clock = [clock = this->clock] { return clock->now(); },
+        };
+    }
+};
+
+/// @brief it should fill each slice of a replay with frames when the round trip to the
+/// Core is longer than the slice, with one commit for each slice and none at the end of
+/// the segment, which has no more frames to confirm.
+TEST_F(ForwarderSpoolTest, FillsEachSliceOfAReplayOnASlowLink) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 4 * SlowLinkCore::FRAMES_PER_SLICE);
+    const auto core = std::make_shared<SlowLinkCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1}},
+        core->config(this->spool, fixed_header(header))
+    );
+    core->start();
+    ASSERT_TRUE(this->awaited(
+        [&] { return this->spool->segments().empty(); },
+        "this->spool->segments().empty()"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->committed(), (std::vector<size_t>{5, 5, 5, 5}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should end a slice at the commit of the last frames of a segment when that
+/// commit passes the end of the slice, so live frames wait for one commit.
+TEST_F(ForwarderSpoolTest, EndsASliceAtTheEndOfASegmentOnASlowLink) {
+    const auto header = task_header();
+    for (int segment = 0; segment < 2; segment++) {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 3; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(3 * segment + i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto core = std::make_shared<SlowLinkCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1}},
+        core->config(this->spool, fixed_header(header))
+    );
+    core->start();
+    ASSERT_TRUE(this->awaited(
+        [&] { return this->spool->segments().empty(); },
+        "this->spool->segments().empty()"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->committed(), (std::vector<size_t>{3, 3}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send the live frames that queue during a commit of the live writer
+/// before the next slice of a replay, so they wait for one round trip, and send one
+/// slice after them though they commit too.
+TEST_F(ForwarderSpoolTest, SendsTheFramesOfALiveCommitBeforeTheNextSlice) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 4);
+    const auto core = std::make_shared<SlowLinkCore>();
+    auto cfg = core->config(this->spool, fixed_header(header));
+    cfg.commit_frames = 1;
+    Forwarder forwarder(core, {.channels = {1}}, cfg);
+    float live = 10;
+    core->on_live_commit = [&] {
+        if (live < 16) EXPECT_NIL(forwarder.write(stamped(live++)));
+    };
+    ASSERT_NIL(forwarder.write(stamped(live++)));
+    core->start();
+    ASSERT_AWAITED_SAME(core->written().size(), 10);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(
+        core->written(),
+        (std::vector<float>{0, 10, 11, 1, 12, 13, 2, 14, 15, 3})
+    );
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should commit once the commit interval passes only after it sends the
+/// frames that it took from the queue, so none of them waits for the commit.
+TEST_F(ForwarderSpoolTest, CommitsAfterTheFramesItTookFromTheQueue) {
+    const auto core = std::make_shared<SlowLinkCore>();
+    auto cfg = core->config(this->spool, segment_header());
+    cfg.commit_interval = x::telem::TimeSpan(0);
+    Forwarder forwarder(core, {.channels = {1}}, cfg);
+    float live = 0;
+    core->on_live_commit = [&] {
+        while (live < 4)
+            EXPECT_NIL(forwarder.write(stamped(live++)));
+    };
+    ASSERT_NIL(forwarder.write(stamped(live++)));
+    core->start();
+    ASSERT_AWAITED_SAME(core->written().size(), 4);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->live_committed(), (std::vector<size_t>{1, 3}));
+    ASSERT_EQ(core->written(), (std::vector<float>{0, 1, 2, 3}));
 }
 
 /// @brief it should send a live frame that the task read before the live writer

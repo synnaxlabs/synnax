@@ -52,8 +52,8 @@ const holderTimeout = 5 * time.Second
 
 // listen binds the port of l. It returns a *PortInUseError when another program holds
 // the port.
-func listen(l Listener) (net.Listener, error) {
-	lis, err := net.Listen("tcp", l.bindAddress())
+func (s *Server) listen(ctx context.Context, l Listener) (net.Listener, error) {
+	lis, err := s.Listen(ctx, "tcp", l.bindAddress())
 	if err == nil || !isPortInUse(err) {
 		return lis, err
 	}

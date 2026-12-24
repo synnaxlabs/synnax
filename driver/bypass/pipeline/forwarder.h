@@ -276,8 +276,9 @@ struct ForwarderConfig {
     /// or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
     /// @brief the shortest time between two commits of a spill replay. Each commit
-    /// syncs the read offset to the disk. The live writer also commits at most this
-    /// long after a send, so the Core confirms the frames it took.
+    /// syncs the read offset to the disk. The live writer also commits once this long
+    /// passes and it has sent the frames it took from the queue, so the Core confirms
+    /// them.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
     /// @brief the most frames between two commits of a spill replay or of the live
     /// writer. After a lost Core writer, the Core can hold the frames since the last
@@ -354,7 +355,8 @@ struct ForwarderConfig {
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
     /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, held_wait, and the time between live overlaps.
+    /// of paced writes, held_wait, the slices of a replay, and the time between live
+    /// overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -1437,15 +1439,18 @@ class Forwarder {
     /// @brief commits writer once commit_interval passes since the last commit, or once
     /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
     /// confirms that it took the ops that the live writer sent.
-    x::errors::Error confirm_due(::driver::pipeline::Writer &writer) {
+    /// @param more true while batch holds ops to send. commit_interval then waits for
+    /// them, since each op after the commit would wait a round trip for it.
+    x::errors::Error
+    confirm_due(::driver::pipeline::Writer &writer, const bool more = false) {
         if (this->unconfirmed.empty()) return x::errors::NIL;
         const auto frames = this->unconfirmed.size();
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
             (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
              (frames < MIN_UNCONFIRMED_FRAMES &&
               this->budget->held_sent() < this->budget->size() / UNCONFIRMED_SHARE)) &&
-            std::chrono::steady_clock::now() - this->confirmed_at <
-                this->commit_interval)
+            (more || std::chrono::steady_clock::now() - this->confirmed_at <
+                         this->commit_interval))
             return x::errors::NIL;
         // A writer that lacks control of a channel still gets the reply of the Core.
         if (const auto err = writer.commit();
@@ -2480,6 +2485,10 @@ class Forwarder {
     /// backlog writer waits, so a replay on the live writer does not hold back newer
     /// frames. It also yields and sets regroup at a frame whose dropped channels are
     /// not backlog_dropped.
+    /// @param writer sits at a commit, since a commit reports each write that the Core
+    /// refused since the last one, and the replay counts only its own frames.
+    /// @param deadline the time on clock after which it yields with SPILL_YIELD at the
+    /// next commit.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
@@ -2489,11 +2498,6 @@ class Forwarder {
         const bool ordered = false
     ) {
         this->end_spill(run);
-        // A commit reports each write that the Core refused since the last commit, so
-        // this one keeps refused live writes out of the count of replayed frames.
-        if (const auto c_err = writer.commit();
-            c_err && !c_err.matches(x::errors::UNAUTHORIZED))
-            return c_err;
         while (!run.keys.empty()) {
             if (this->expired()) {
                 this->share(run);
@@ -2510,7 +2514,7 @@ class Forwarder {
             size_t unconfirmed = 0;
             size_t frames = 0;
             std::vector<Sent> sent;
-            auto committed_at = std::chrono::steady_clock::now();
+            auto committed_at = this->clock();
             // Commits the frames before offset at, so the marks of the segment can
             // move past them. Returns the error that ends the replay, if any.
             const auto confirm = [&](const std::uint64_t at) -> x::errors::Error {
@@ -2542,7 +2546,7 @@ class Forwarder {
                 unconfirmed = 0;
                 frames = 0;
                 sent.clear();
-                committed_at = std::chrono::steady_clock::now();
+                committed_at = this->clock();
                 if (const auto o_err = reader->commit(at)) {
                     LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                                  << " failed to store the read offset of spill segment "
@@ -2654,12 +2658,14 @@ class Forwarder {
                     sent.push_back(sent_of(*fr, reader->offset()));
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    const auto now = std::chrono::steady_clock::now();
+                    const auto now = this->clock();
                     if (!marked && !alone && frames < this->commit_frames &&
                         now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
-                const auto c_err = writer.commit();
+                // The end of a segment with no frame since the last commit has nothing
+                // to confirm.
+                const auto c_err = frames > 0 ? writer.commit() : x::errors::NIL;
                 if (c_err) {
                     if (c_err.matches(HELD)) {
                         this->held_frames = std::max<size_t>(frames, 1);
@@ -2694,7 +2700,7 @@ class Forwarder {
                 unconfirmed = 0;
                 frames = 0;
                 sent.clear();
-                committed_at = std::chrono::steady_clock::now();
+                committed_at = this->clock();
                 if (fr) {
                     if (const auto o_err = reader->commit()) {
                         LOG(WARNING)
@@ -2708,7 +2714,7 @@ class Forwarder {
                         // none after one that it took.
                         if (marked && !c_err) reader->clear_sent();
                     }
-                    if (std::chrono::steady_clock::now() >= deadline) {
+                    if (this->clock() >= deadline) {
                         reader.reset();
                         return SPILL_YIELD;
                     }
@@ -2718,6 +2724,12 @@ class Forwarder {
                 reader.reset();
                 if (const auto rm_err = this->spool->remove(key))
                     this->hand_off_sent(key, end, rm_err);
+                // The commit can pass the deadline on a slow link, and one more frame
+                // would then cost one more commit.
+                if (run.keys.size() > 1 && this->clock() >= deadline) {
+                    run.keys.pop_front();
+                    return SPILL_YIELD;
+                }
                 break;
             }
             run.keys.pop_front();
@@ -3101,7 +3113,7 @@ class Forwarder {
         auto err = this->replay(
             *this->backlog_writer,
             *this->backlog,
-            now + this->backlog_slice,
+            this->clock() + this->backlog_slice,
             this->held_expired,
             true
         );
@@ -3398,7 +3410,8 @@ class Forwarder {
             if (replay) this->confirm();
             this->report();
             if (!replay) {
-                if (const auto err = this->confirm_due(writer)) return err;
+                if (const auto err = this->confirm_due(writer, !this->batch.empty()))
+                    return err;
             }
         }
         return x::errors::NIL;
@@ -3596,8 +3609,15 @@ class Forwarder {
                 this->cv.notify_one();
             });
             x::errors::Error op_err;
+            // A live commit and a slice each hold back live frames for a round trip, so
+            // the frames queued during the commit go before the next slice. That slice
+            // then runs even after another commit, so the backlog always moves.
+            bool live_first = false;
+            auto confirmed = this->confirmed_at;
             while (!op_err) {
-                op_err = this->step_backlog();
+                live_first = !live_first && this->confirmed_at != confirmed;
+                confirmed = this->confirmed_at;
+                if (!live_first) op_err = this->step_backlog();
                 if (op_err) break;
                 const auto until = this->take_deadline();
                 if (this->take(until ? &*until : nullptr)) {

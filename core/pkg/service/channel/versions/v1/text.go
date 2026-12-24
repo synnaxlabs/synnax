@@ -71,7 +71,7 @@ var CalculationTextMigration = migrate.New(
 				if err != nil {
 					return err
 				}
-				if err = StageKept(ctx, tx, c.ResourceID(), "", res[0]); err != nil {
+				if err := StageKept(ctx, tx, c.ResourceID(), "", res[0]); err != nil {
 					return err
 				}
 				c.Expression = res[0].Text

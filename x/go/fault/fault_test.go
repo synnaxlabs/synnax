@@ -10,6 +10,8 @@
 package fault_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -115,6 +117,51 @@ var _ = Describe("Guard", func() {
 
 		It("Should not exit when nothing panicked", func() {
 			exits.Guard("windows").Check(nil)
+			Expect(exits.Codes()).To(BeEmpty())
+		})
+	})
+
+	Describe("Handler", func() {
+		serve := func(os string, value any) {
+			GinkgoHelper()
+			h := exits.Guard(os).Handler(
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					panic(value)
+				}),
+			)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			Expect(func() { h.ServeHTTP(httptest.NewRecorder(), req) }).
+				To(PanicWith(value))
+		}
+
+		It("Should exit on a hardware fault on Windows", func() {
+			serve("windows", HardwareFault)
+			Expect(exits.Codes()).To(Equal([]int{2}))
+		})
+
+		It("Should leave a hardware fault to net/http on other OSes", func() {
+			serve("linux", HardwareFault)
+			Expect(exits.Codes()).To(BeEmpty())
+		})
+
+		DescribeTable("Should leave a software panic to net/http",
+			func(os string) {
+				serve(os, "boom")
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+			Entry("on Windows", "windows"),
+			Entry("on Linux", "linux"),
+		)
+
+		It("Should serve with the handler when it does not panic", func() {
+			h := exits.Guard("windows").Handler(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusTeapot)
+				}),
+			)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			Expect(rec.Code).To(Equal(http.StatusTeapot))
 			Expect(exits.Codes()).To(BeEmpty())
 		})
 	})

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group/versions"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // MoveMembers moves the records in groups that belong to the top parent of their group,
@@ -138,6 +140,49 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 				Where(gorp.Match(func(_ gorp.Context, g *Group) (bool, error) {
 					return g.Scope == resource.TypeBuiltin, nil
 				})).
+				Exec(ctx, tx)
+		},
+	)
+}
+
+// ProjectFolderDeleteMigration returns a migration that deletes every project folder: a
+// project group whose chain has no project at its top, such as a group that held
+// projects, a group under one, or a group in a cycle. It logs a warning for each one.
+// The service layer runs it after the project chain drops the group of each project.
+func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
+	return migrate.New(
+		"v63_delete_project_folders",
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			var all []Group
+			if err := gorp.BindValues(s.table.NewRetrieve(), &all).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			byKey := make(map[string]Group, len(all))
+			for _, g := range all {
+				byKey[g.Key.String()] = g
+			}
+			var keys []Key
+			for _, g := range all {
+				if g.Scope != resource.TypeProject {
+					continue
+				}
+				if top, ok := groupv1.TopParent(g, byKey); ok &&
+					top.Type == resource.TypeProject {
+					continue
+				}
+				ins.L.Warn(
+					"deleted a project folder",
+					zap.Stringer("key", g.Key),
+					zap.String("name", g.Name),
+				)
+				keys = append(keys, g.Key)
+			}
+			if len(keys) == 0 {
+				return nil
+			}
+			return s.table.NewDelete().
+				Where(gorp.MatchKeys[Key, *Group](keys...)).
 				Exec(ctx, tx)
 		},
 	)
@@ -263,8 +308,10 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
-// The commit carries a create action that holds the stored group. Create returns an
-// error wrapping validate.ErrValidation when a group with g.Key exists.
+// A project group with no parent is a validation error, as a project group sits only
+// under a project. The commit carries a create action that holds the stored group.
+// Create returns an error wrapping validate.ErrValidation when a group with g.Key
+// exists.
 func (w Writer) Create(ctx context.Context, g *Group) error {
 	if g.Key == uuid.Nil() {
 		g.Key = uuid.New()
@@ -277,7 +324,7 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 		if g.Scope == "" {
 			g.Scope = scope
 		}
-		if err = checkScope(*g, scope); err != nil {
+		if err := checkScope(*g, scope); err != nil {
 			return err
 		}
 	}
@@ -290,6 +337,9 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 // insert creates g, whose name the rule of its scope has checked.
 func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
+		return err
+	}
+	if err := checkTopLevel(*g); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
@@ -320,16 +370,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = checkName(w.rules, &next); err != nil {
+				if err := checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
 			}
 			stored = next.Name
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
+			}
+			if err = checkTopLevel(next); err != nil {
+				return nil, err
 			}
 			var scope resource.Type
 			if next.Parent != nil {
@@ -341,7 +394,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if next.Parent != nil {
-				if err = checkScope(next, scope); err != nil {
+				if err := checkScope(next, scope); err != nil {
 					return nil, err
 				}
 			}
@@ -396,8 +449,9 @@ func checkName(rules map[resource.Type]NameRule, g *Group) error {
 
 // SetParent moves the groups with keys under parent, or to the top level when parent is
 // nil, by applying a set parent action to each. Each group's scope must match the scope
-// of parent. A group that holds a rack, device, or project cannot move under a new top
-// parent. A move under a new top parent runs the MoveMembers hook.
+// of parent, and a project group cannot move to the top level. A group that holds a
+// rack or device cannot move under a new top parent. A move under a new top parent runs
+// the MoveMembers hook.
 func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key) error {
 	act := NewSetParentAction(SetParentPayload{Parent: parent})
 	for _, k := range keys {
@@ -466,6 +520,18 @@ func (w Writer) parentScope(
 			parent.Type,
 		), "parent")
 	}
+}
+
+// checkTopLevel returns a validation error when g is a project group with no parent, as
+// a project group sits only under a project.
+func checkTopLevel(g Group) error {
+	if g.Parent != nil || g.Scope != resource.TypeProject {
+		return nil
+	}
+	return validate.PathedError(errors.Wrap(
+		validate.ErrValidation,
+		"a project group sits only under a project",
+	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

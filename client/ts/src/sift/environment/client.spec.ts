@@ -15,8 +15,8 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import { sift } from "@/sift";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   recordStream,
@@ -236,36 +236,18 @@ describe("Sift environment", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const e = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await other.sift.environments.retrieve({ key: e.key });
       await waitForStreamLive(other.connection);
-      const local = client.sift.environments.watch(e.key);
-      const remote = other.sift.environments.watch(e.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.sift.environments.dispatch(
-          e.key,
-          sift.environment.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.sift.environments.dispatch(
+            e.key,
+            sift.environment.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.sift.environments.watch(e.key),
+        remote: other.sift.environments.watch(e.key),
+      });
     });
 
     it("should set and clear the port of the address in both sessions", async () => {

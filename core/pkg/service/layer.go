@@ -624,7 +624,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
-				l.Panel.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1690,6 +1689,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
+			l.Group.ProjectFolderDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
@@ -2021,6 +2021,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
@@ -2075,6 +2076,7 @@ var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
 	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
 	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
 	gorp.ReferenceID{Table: "video", Name: "channel"},
@@ -2318,7 +2320,7 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 			}
 			w := svc.NewWriter(tx)
 			for _, k := range keys {
-				if err = w.Delete(ctx, k, false); err != nil {
+				if err := w.Delete(ctx, k, false); err != nil {
 					return err
 				}
 			}

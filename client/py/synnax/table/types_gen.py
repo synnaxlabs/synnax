@@ -18,8 +18,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import channel as channel_, color, group as group_, project as project_
 from synnax.resource import ID
-from x import color as color_, filter, notation as notation_, telem, text
+from x import color as color_, filter, notation as notation_, spatial, telem, text
 from x.filter import shorthand
+
+SPARKLINE_STYLE_LINE: Literal["line"] = "line"
+
+SPARKLINE_STYLE_AREA: Literal["area"] = "area"
+
+
+SparklineStyle = Literal["line", "area"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -52,6 +59,39 @@ class Column(BaseModel):
     size: float = Field(default=72, ge=1, allow_inf_nan=False)
 
 
+class Sparkline(BaseModel):
+    """Is a small plot of recent samples, which a value cell draws.
+
+    Attributes:
+        visible: Is true when the cell draws the sparkline.
+        value_location: Is where the cell places its value while the sparkline is
+            visible. A hidden sparkline leaves the value in the center.
+        overlaid: Is true when the sparkline fills the cell behind the value. When
+            false, it takes the free space beside, above, or below the value, and draws
+            behind it when there is none.
+        style: Is how the sparkline draws its samples.
+        redline_visible: Is true when the sparkline tints the bands of the cell's
+            redline.
+        time_span: Is the span of time that the sparkline shows.
+        channels: Are the channels that the sparkline draws beside the channel of the
+            cell, on the same scale.
+    """
+
+    visible: bool = False
+    value_location: spatial.LocationXY = Field(
+        default_factory=lambda: spatial.LocationXY(x="left", y="center")
+    )
+    overlaid: bool = False
+    style: SparklineStyle = "line"
+    redline_visible: bool = False
+    time_span: telem.TimeSpan = Field(
+        default=telem.TimeSpan(120000000000), ge=1000000000, le=3600000000000
+    )
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+
+
 class Order(BaseModel):
     """Is a sort of tables.
 
@@ -62,45 +102,6 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
-
-
-class TextCellConfig(BaseModel):
-    """Is the configuration for static text cells."""
-
-    variant: Literal["text"] = "text"
-    value: str = ""
-    level: text.Level = "h5"
-    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
-    align: FlexAlignment = "center"
-    fill_color: color.Ref | None = None
-    text_color: color.Ref | None = None
-
-
-class ValueCellConfig(BaseModel):
-    """Is the configuration for live telemetry value cells."""
-
-    variant: Literal["value"] = "value"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
-    fill_color: color.Ref | None = None
-    level: text.Level = "h5"
-    text_color: color.Ref | None = None
-    units: str = ""
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
-    )
-    staleness_color: color.Ref | None = None
-
-
-# Is the configuration of one cell. The variant selects which Pluto cell component
-# renders the cell.
-CellConfig = Annotated[
-    TextCellConfig | ValueCellConfig,
-    Field(discriminator="variant"),
-]
 
 
 class Where(BaseModel):
@@ -161,16 +162,44 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class Cell(BaseModel):
-    """Is one cell of a row, with its key and config.
+class TextCellConfig(BaseModel):
+    """Is the configuration for static text cells."""
 
-    Attributes:
-        key: Is the unique identifier for this cell within the table.
-        config: Is the content the cell draws and its settings.
-    """
+    variant: Literal["text"] = "text"
+    value: str = ""
+    level: text.Level = "h5"
+    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
+    align: FlexAlignment = "center"
+    fill_color: color.Ref | None = None
+    text_color: color.Ref | None = None
 
-    key: str
-    config: CellConfig
+
+class ValueCellConfig(BaseModel):
+    """Is the configuration for live telemetry value cells."""
+
+    variant: Literal["value"] = "value"
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    rolling_average: int = Field(default=1, ge=1, le=65535)
+    precision: int | None = Field(default=None, ge=0, le=17)
+    notation: notation_.Notation = "standard"
+    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
+    fill_color: color.Ref | None = None
+    level: text.Level = "h5"
+    text_color: color.Ref | None = None
+    units: str = ""
+    staleness_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+    )
+    staleness_color: color.Ref | None = None
+    sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
+
+
+# Is the configuration of one cell. The variant selects which Pluto cell component
+# renders the cell.
+CellConfig = Annotated[
+    TextCellConfig | ValueCellConfig,
+    Field(discriminator="variant"),
+]
 
 
 class RetrieveRequest(BaseModel):
@@ -191,6 +220,18 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class Cell(BaseModel):
+    """Is one cell of a row, with its key and config.
+
+    Attributes:
+        key: Is the unique identifier for this cell within the table.
+        config: Is the content the cell draws and its settings.
+    """
+
+    key: str
+    config: CellConfig
 
 
 class Row(BaseModel):
