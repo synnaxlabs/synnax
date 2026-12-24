@@ -379,23 +379,23 @@ var _ = Describe("Chunks of a variable type", func() {
 		Expect(counts(note, chunks)).To(Equal([]int{1, 1, 1, 1}))
 	})
 
-	// wide writes n samples of 1 to n seconds to each of count channels of dt, on one
+	// wide writes 10 samples of 1 to 10 seconds to each of 8 channels of dt, on one
 	// clock, or each on its own when apart is set, and returns the channels.
 	wide := func(
 		ctx context.Context,
 		db *cesium.DB,
 		dt telem.DataType,
-		count, n int,
 		apart bool,
 	) []cesium.ChannelKey {
 		GinkgoHelper()
+		const count, n = 8, 10
 		stamps := make([]telem.TimeStamp, n)
 		for i := range stamps {
 			stamps[i] = telem.TimeStamp(i + 1)
 		}
 		data := telem.Series{
 			DataType: dt,
-			Data:     make([]byte, dt.Density().Size(int64(n))),
+			Data:     make([]byte, dt.Density().Size(n)),
 		}
 		var (
 			keys   = make([]cesium.ChannelKey, count)
@@ -429,7 +429,7 @@ var _ = Describe("Chunks of a variable type", func() {
 		) {
 			const size = 32
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(size))
-			keys := wide(ctx, db, dt, 8, 10, apart)
+			keys := wide(ctx, db, dt, apart)
 			chunks := auto(ctx, db, prev, cesium.IteratorConfig{
 				Channels: keys,
 				Timed:    keys,
@@ -462,7 +462,7 @@ var _ = Describe("Chunks of a variable type", func() {
 
 	It("Should not cut an automatic span whose channels fit", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(32))
-		keys := wide(ctx, db, telem.Int64T, 8, 10, false)
+		keys := wide(ctx, db, telem.Int64T, false)
 		chunks := auto(ctx, db, false, cesium.IteratorConfig{
 			Channels:      keys,
 			AutoChunkSize: 3,
@@ -472,7 +472,7 @@ var _ = Describe("Chunks of a variable type", func() {
 
 	It("Should not cut the points of a limit", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(8))
-		keys := wide(ctx, db, telem.Int64T, 8, 10, false)
+		keys := wide(ctx, db, telem.Int64T, false)
 		chunks := auto(ctx, db, false, cesium.IteratorConfig{
 			Channels: keys,
 			Reduction: telem.Reduction{
@@ -489,7 +489,7 @@ var _ = Describe("Chunks of a variable type", func() {
 		ctx SpecContext,
 	) {
 		db, all := open(ctx, even, stretches, cesium.WithChunkSize(64))
-		keys := wide(ctx, db, telem.Int64T, 8, 10, true)
+		keys := wide(ctx, db, telem.Int64T, true)
 		chunks := auto(ctx, db, false, cesium.IteratorConfig{
 			Channels: append([]cesium.ChannelKey{text}, keys...),
 		})
