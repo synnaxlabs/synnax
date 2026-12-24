@@ -3457,6 +3457,43 @@ describe("log/aether/Log", () => {
       expect(copied(["abc"], selection)).toEqual([]);
     });
 
+    it("should be empty while a drag holds no character", () => {
+      const { leaf } = setup(valued("abc", "defg"), NARROW, BARE);
+      leaf.render();
+      leaf.press(at(leaf, 0, 10), false);
+      expect(leaf.state.selectionEmpty).toBe(false);
+      leaf.drag(at(leaf, 1, -1));
+      expect(leaf.state.selectionEmpty).toBe(true);
+      expect(selectedText(leaf)).toBe("");
+      leaf.drag(at(leaf, 1, 2));
+      expect(leaf.state.selectionEmpty).toBe(false);
+      expect(selectedText(leaf)).toBe("de");
+    });
+
+    it("should be empty once the entries of its characters are evicted", () => {
+      const entries = valued("abc", "defg");
+      const { leaf, source } = setup(entries, NARROW, {
+        ...BARE,
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 1,
+        selectionEndChar: 0,
+      });
+      expect(leaf.state.selectionEmpty).toBe(false);
+      source.setEntries(entries.slice(1));
+      source.notify();
+      expect(leaf.state.selectionEmpty).toBe(true);
+    });
+
+    it("should not be empty for a blank line selected whole", () => {
+      const { leaf } = setup(valued(""), NARROW, {
+        ...BARE,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      expect(leaf.state.selectionEmpty).toBe(false);
+    });
+
     it("should keep the date of a line cut only at its end", () => {
       const shown = { timestampsHidden: false, channelNamesHidden: true };
       const whole = copied(["abc"], { selectionStart: 0, selectionEnd: 0 }, shown);
@@ -3502,6 +3539,41 @@ describe("log/aether/Log", () => {
         [0, box.width(NARROW)],
         [PADDING, 3 * CHAR],
       ]);
+    });
+
+    describe("across a day row", () => {
+      // The rows are a day row, an entry, a day row, and an entry.
+      const bandsAfter = (from: [number, number], to: [number, number]) => {
+        const entries = ["2026-11-03T12:00:00", "2026-11-04T12:00:00"].map((date) => ({
+          channelKey: 1,
+          timestamp: new TimeStamp(new Date(date)),
+          value: "abc",
+        }));
+        const { leaf, recorder } = setup(entries, REGION_500, {
+          timestampsHidden: false,
+          channelNamesHidden: true,
+        });
+        leaf.render();
+        leaf.press(at(leaf, ...from), false);
+        leaf.drag(at(leaf, ...to));
+        recorder.clear();
+        leaf.render();
+        return recorder.lower2d.calls
+          .filter(({ op, args }) => op === "rect" && args[2] === box.width(REGION_500))
+          .map(({ args }) => (Number(args[1]) - PADDING) / leaf.lineHeight);
+      };
+
+      it("should not band the day row a drag ends on", () => {
+        expect(bandsAfter([1, 2], [2, 4])).toEqual([]);
+      });
+
+      it("should not band the day row a reversed drag starts on", () => {
+        expect(bandsAfter([2, 4], [1, 2])).toEqual([]);
+      });
+
+      it("should band a day row between selected characters", () => {
+        expect(bandsAfter([1, 2], [3, 2])).toEqual([2]);
+      });
     });
 
     it("should give a wide character two columns of a selection box", () => {
