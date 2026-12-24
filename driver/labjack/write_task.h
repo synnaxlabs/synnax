@@ -65,10 +65,10 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     ):
         ::synnax::labjack::WriteConfig(::synnax::labjack::WriteConfig::parse(parser)) {
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
-        for (const auto &parsed: this->channels) {
+        for (size_t i = 0; i < this->channels.size(); i++) {
             auto ch = std::visit(
                 [](const auto &c) { return std::make_unique<OutputChan>(c); },
-                parsed
+                this->channels[i]
             );
             if (!ch->enabled) continue;
             if (ch->cfg.cmd_channel == 0 || ch->cfg.state_channel == 0) {
@@ -78,8 +78,16 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 );
                 continue;
             }
-            state_to_cmd[ch->cfg.state_channel] = ch->cfg.cmd_channel;
-            this->outputs[ch->cfg.cmd_channel] = std::move(ch);
+            const auto cmd = ch->cfg.cmd_channel;
+            const auto state = ch->cfg.state_channel;
+            if (!this->outputs.try_emplace(cmd, std::move(ch)).second) {
+                parser.field_err(
+                    "channels." + std::to_string(i) + ".cmd_channel",
+                    "another channel in the task takes commands from it"
+                );
+                continue;
+            }
+            state_to_cmd[state] = cmd;
         }
         if (this->outputs.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
