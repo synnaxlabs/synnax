@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -765,6 +766,43 @@ var _ = Describe("Picked clocks", func() {
 		},
 			Entry("in memory", false),
 			Entry("in parts", true),
+		)
+
+		It(
+			"Should refuse an open with a key that it times while its part cannot be read",
+			func(ctx SpecContext) {
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11))
+				switchTwice(now, taken)
+				// The records of d1 stay in memory, so only those of idx are lost.
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    chTypes,
+					Clock:    idx,
+					Channels: []cesium.ChannelKey{d1},
+					Start:    10 * telem.SecondTS,
+				}))
+				mustWrite(ctx, w, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10, 11)))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				faults := &errorLog{}
+				start(ctx, cesium.WithClock(now), faults.handler())
+				Expect(fs.Rename(partFile, "held")).To(Succeed())
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  chTypes,
+					Groups: []cesium.Group{group(idx, d1)},
+					Start:  20 * telem.SecondTS,
+				})).Error().To(matchTimesAnother("groups.0.keys"))
+				Expect(faults.sent()).To(ContainElement(MatchError(place.ErrCorrupt)))
+				Expect(fs.Rename("held", partFile)).To(Succeed())
+			},
 		)
 
 		It("Should delete a range across the change", func(ctx SpecContext) {
