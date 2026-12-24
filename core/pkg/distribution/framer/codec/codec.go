@@ -657,10 +657,8 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	if err != nil {
 		return err
 	}
-	for _, msi := range mergedSeries {
-		if err = checkLength(msi.key, msi.series); err != nil {
-			return err
-		}
+	if err = checkLengths(mergedSeries); err != nil {
+		return err
 	}
 	h := newEncodeHeader(
 		mergedSeries,
@@ -673,27 +671,6 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	h.fgs.extended = ext != 0
 	c.buf.Resize(h.byteArraySize + c.planSize(ext))
 	c.buf.Reset()
-	c.writeHeader(h, ext)
-	if overridesPresentFlagPos.Get(ext) {
-		c.buf.Uint32(c.nextOverride(0))
-		for i, msi := range mergedSeries {
-			c.writeKey(h.fgs, msi.key)
-			c.writeOverride(i, msi.series)
-			c.writeSeries(h.fgs, msi.series)
-		}
-	} else {
-		for _, msi := range mergedSeries {
-			c.writeKey(h.fgs, msi.key)
-			c.writeSeries(h.fgs, msi.series)
-		}
-	}
-	c.commit(ext, &currState.enc)
-	return nil
-}
-
-// writeHeader writes the fields that come before the series to c.buf: those of h, the
-// sequence number, and those of the extended flags ext.
-func (c *Codec) writeHeader(h encodeHeader, ext byte) {
 	c.buf.Uint8(h.fgs.encode())
 	c.buf.Uint32(c.mu.seqNum)
 	if h.fgs.extended {
@@ -715,6 +692,31 @@ func (c *Codec) writeHeader(h encodeHeader, ext byte) {
 	if h.fgs.equalAlignments && !h.fgs.zeroAlignments {
 		c.buf.Uint64(uint64(h.alignment))
 	}
+	if overridesPresentFlagPos.Get(ext) {
+		c.buf.Uint32(c.nextOverride(0))
+		for i, msi := range mergedSeries {
+			c.writeKey(h.fgs, msi.key)
+			c.writeOverride(i, msi.series)
+			c.writeSeries(h.fgs, msi.series)
+		}
+	} else {
+		for _, msi := range mergedSeries {
+			c.writeKey(h.fgs, msi.key)
+			c.writeSeries(h.fgs, msi.series)
+		}
+	}
+	c.commit(ext, &currState.enc)
+	return nil
+}
+
+// checkLengths returns the error of checkLength for the first of series that has one.
+func checkLengths(series []mergedSeriesInfo) error {
+	for _, msi := range series {
+		if err := checkLength(msi.key, msi.series); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sortSeries sorts the series in src that currState requests, and the time series under
