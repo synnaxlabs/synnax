@@ -88,7 +88,7 @@ const displacedCells = (
   rows.forEach((row, y) =>
     row.cells.forEach((cellKey, x) => {
       if ((rowShifts?.[y] ?? 0) !== 0 || (colShifts?.[x] ?? 0) !== 0)
-        keys.push(cellKey, Cell.redlineKey(cellKey));
+        keys.push(cellKey, Cell.redlineKey(cellKey), Cell.stateKey(cellKey));
     }),
   );
   return keys;

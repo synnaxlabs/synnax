@@ -10,8 +10,7 @@
 import "@/schematic/node/general/button/button.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { Button as Base } from "@synnaxlabs/lyra/button";
-import { color } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEventHandler, ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -45,41 +44,31 @@ export const Button = ({
   fillColor,
   size = "medium",
   mode = "fire",
-  onClickDelay: delay,
+  onClickDelay,
   disabled,
 }: ButtonProps): ReactElement => {
-  const symbolColor = color.rgbaString(fillColor);
   const style: CSSProperties = {
-    [Primitive.SYMBOL_COLOR]: symbolColor,
     textAlign: label == null ? undefined : Label.TEXT_ALIGNS[label.align],
     maxInlineSize: label?.maxInlineSize,
   };
-  const press = BaseButton.usePress({
-    mode,
-    onClickDelay: delay,
-    disabled,
-    onClick,
-    onMouseDown,
-    onMouseUp,
-  });
   return (
     <Primitive.Div orientation={orientation}>
-      <Base.Button
-        variant="filled"
-        className={CSS.cls(
-          CSS.symbolColored,
-          CSS.B("symbol-button"),
-          disabled === true && CSS.BM("symbol-button", "disabled"),
-        )}
+      <BaseButton.Button
+        className={CSS.B("symbol-button")}
         style={style}
-        {...press}
+        fillColor={fillColor}
+        mode={mode}
+        onClickDelay={onClickDelay}
+        onClick={onClick}
+        onMouseDown={onMouseDown}
+        onMouseUp={onMouseUp}
         disabled={disabled}
         size={size}
         level={nodeSize.LEVELS[size]}
         direction={label?.direction}
       >
         {text}
-      </Base.Button>
+      </BaseButton.Button>
       <Handle.Rectangle
         orientation={orientation}
         left={0}

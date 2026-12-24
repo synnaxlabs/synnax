@@ -19,6 +19,8 @@
     --pluto-switch-width: 5rem;
     --pluto-switch-height: 2.5rem;
     --pluto-switch-gap: 0.25rem;
+    --pluto-switch-on-track: var(--pluto-primary-m1);
+    --pluto-switch-on-knob: var(--pluto-primary-p1);
 
     /* Travel = width - knob - both gaps, which reduces to width - height. */
     --pluto-switch-travel: calc(var(--pluto-switch-width) - var(--pluto-switch-height));
@@ -78,12 +80,27 @@
     }
 
     input:checked ~ .lyra-input__switch-indicator {
-        background: var(--pluto-primary-m1);
+        background: var(--pluto-switch-on-track);
     }
 
     input:checked ~ .lyra-input__switch-indicator::before {
         transform: translateX(var(--pluto-switch-travel));
-        background: var(--pluto-primary-p1);
+        background: var(--pluto-switch-on-knob);
+    }
+
+    /* A held switch carries its knob to the other side over the delay. */
+    &.lyra--held .lyra-input__switch-indicator::before {
+        transform: translateX(var(--pluto-switch-travel));
+        transition: transform var(--pluto-switch-delay) linear;
+    }
+
+    &.lyra--held input:checked ~ .lyra-input__switch-indicator::before {
+        transform: none;
+    }
+
+    /* The knob rests between the two sides, so the switch reads as neither. */
+    &.lyra--indeterminate .lyra-input__switch-indicator::before {
+        transform: translateX(calc(var(--pluto-switch-travel) / 2));
     }
 
     &.lyra--disabled {
@@ -105,7 +122,7 @@
             background: color-mix(
                 in srgb,
                 var(--pluto-gray-l3),
-                var(--pluto-primary-m1)
+                var(--pluto-switch-on-track)
             );
         }
 
@@ -113,7 +130,7 @@
             background: color-mix(
                 in srgb,
                 var(--pluto-gray-l6),
-                var(--pluto-primary-p1)
+                var(--pluto-switch-on-knob)
             );
         }
     }

@@ -7,14 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
-import { Channel } from "@/channel";
 import { FillField, primaryFallback } from "@/schematic/node/common/form/Color";
 import { ControlIconField } from "@/schematic/node/common/form/Control";
 import { VALUE_WIDTH_INPUT_PROPS } from "@/schematic/node/common/form/input";
@@ -25,7 +22,7 @@ import { Command as BaseCommand } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
-const path = deep.path<{ commandChannel: channel.Key; inlineSize: number }>();
+const path = deep.path<{ inlineSize: number }>();
 
 export interface CommandProps extends FormProps {
   /** stateSection is the section that picks the state the symbol shows. */
@@ -34,30 +31,21 @@ export interface CommandProps extends FormProps {
   appearance?: ReactNode;
 }
 
-const CommandTelemForm = ({ stateSection }: Pick<CommandProps, "stateSection">) => {
-  const { value, onChange } = Base.useField(path);
-  const handleSinkChange = (v: channel.Key | null): void =>
-    onChange(BaseCommand.withChannel(value, v ?? 0));
-  return (
-    <Base.Sections x>
-      {stateSection}
-      <Base.Section title="Command">
-        <Input.Item label="Channel" padHelpText={false}>
-          <Channel.SelectSingle
-            allowNone
-            value={value.commandChannel}
-            onChange={handleSinkChange}
-          />
-        </Input.Item>
-        <BaseCommand.DelayField />
-        <ControlIconField />
-      </Base.Section>
-      <Base.Section title="Staleness">
-        <Staleness.TimeoutField />
-      </Base.Section>
-    </Base.Sections>
-  );
-};
+const CommandTelemForm = ({
+  stateSection,
+}: Pick<CommandProps, "stateSection">): ReactElement => (
+  <Base.Sections x>
+    {stateSection}
+    <Base.Section title="Command">
+      <BaseCommand.ChannelField />
+      <BaseCommand.DelayField />
+      <ControlIconField />
+    </Base.Section>
+    <Base.Section title="Staleness">
+      <Staleness.TimeoutField />
+    </Base.Section>
+  </Base.Sections>
+);
 
 /** The form of a symbol that shows a state and writes a value to a command channel. */
 export const Command = ({

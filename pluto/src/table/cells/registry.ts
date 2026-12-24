@@ -9,11 +9,32 @@
 
 import { NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import type { Theming } from "@synnaxlabs/lyra/theming";
+import { type color, deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
 import { type CellProps, Text } from "@/table/cells/Cells";
-import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
+import {
+  ButtonForm,
+  SelectForm,
+  SetpointForm,
+  SwitchForm,
+} from "@/table/cells/ControlForms";
+import {
+  Button,
+  CONTROL_NAMES,
+  Select,
+  Setpoint,
+  Switch,
+} from "@/table/cells/Controls";
+import {
+  colorFallbacks,
+  controlColorFallback,
+  type FormProps,
+  ReadoutForm,
+  TextForm,
+} from "@/table/cells/Forms";
 import { Readout } from "@/table/cells/Readout";
 
 export const variantZ = table.cellConfigTypeZ;
@@ -50,7 +71,50 @@ const text: Spec<"text"> = {
   schema: table.CELL_CONFIG_SCHEMAS.text,
 };
 
-export const REGISTRY = { text, readout } as const satisfies {
+const button: Spec<"button"> = {
+  key: "button",
+  name: CONTROL_NAMES.button,
+  Icon: Icon.Click,
+  Form: ButtonForm,
+  Cell: Button,
+  schema: table.CELL_CONFIG_SCHEMAS.button,
+};
+
+const switch_: Spec<"switch"> = {
+  key: "switch",
+  name: CONTROL_NAMES.switch,
+  Icon: Icon.Boolean,
+  Form: SwitchForm,
+  Cell: Switch,
+  schema: table.CELL_CONFIG_SCHEMAS.switch,
+};
+
+const setpoint: Spec<"setpoint"> = {
+  key: "setpoint",
+  name: CONTROL_NAMES.setpoint,
+  Icon: Icon.Sliders,
+  Form: SetpointForm,
+  Cell: Setpoint,
+  schema: table.CELL_CONFIG_SCHEMAS.setpoint,
+};
+
+const select: Spec<"select"> = {
+  key: "select",
+  name: CONTROL_NAMES.select,
+  Icon: Icon.Enumeration,
+  Form: SelectForm,
+  Cell: Select,
+  schema: table.CELL_CONFIG_SCHEMAS.select,
+};
+
+export const REGISTRY = {
+  text,
+  readout,
+  button,
+  switch: switch_,
+  setpoint,
+  select,
+} as const satisfies {
   [V in Variant]: Spec<V>;
 };
 
@@ -69,3 +133,31 @@ export const resolveSpec = (variant: string): Spec => {
  */
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
+
+const isControl = (variant: Variant): boolean => variant in CONTROL_NAMES;
+
+/** @returns the fill a cell paints while its fill color is absent. */
+export const fillFallback = ({ variant }: Config, theme: Theming.Theme): color.Color =>
+  isControl(variant) ? controlColorFallback(theme) : colorFallbacks.fillColor();
+
+/**
+ * @returns the config of a cell after a change to another variant. A field that both
+ * variants have keeps its value. The channel that a readout shows and the channel that
+ * reports the state of a control carry over to each other. No channel that a cell only
+ * reads becomes one that it sends commands to.
+ */
+export const changeConfig = <V extends Variant>(
+  config: Config,
+  variant: V,
+): ConfigOf<V> => {
+  const from: record.Unknown = { ...config };
+  if ("channel" in config) from.stateChannel = config.channel;
+  if ("stateChannel" in config) from.channel = config.stateChannel;
+  // The fill of a control is its own color, and any other fill is behind the content.
+  if (isControl(config.variant) !== isControl(variant)) delete from.fillColor;
+  return deep.overrideValidItems(
+    defaultConfig(variant),
+    from,
+    REGISTRY[variant].schema as z.ZodType<ConfigOf<V>>,
+  );
+};

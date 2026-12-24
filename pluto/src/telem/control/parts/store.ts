@@ -67,8 +67,11 @@ export interface Config {
 
 const NOTICE = TimeSpan.seconds(3);
 
-/** @returns whether a person at a schematic is behind a subject. */
-const isPerson = ({ source }: control.Subject): boolean => source?.type === "schematic";
+const VIEW_TYPES = new Set(["schematic", "table"]);
+
+/** @returns whether a person at a schematic or a table is behind a subject. */
+const isPerson = ({ source }: control.Subject): boolean =>
+  source != null && VIEW_TYPES.has(source.type);
 
 /** @returns the keys of the users behind the subjects that are people. */
 export const userKeysOf = (states: aetherControl.HeldState[]): user.Key[] => {

@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A connected dialog matches its trigger, which can be narrower than the search box. */
+.pluto-command-select__dialog {
+    min-width: 30rem;
+}
+
+/* The select draws its trigger inside a frame, which must not add to the border. */
+.pluto-command-select .lyra-btn.lyra-dialog__trigger {
+    border-width: 1px;
+}

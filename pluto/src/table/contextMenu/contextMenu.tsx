@@ -21,6 +21,7 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
+import { Control } from "@/telem/control";
 
 export interface DefaultProps {
   resourceKey: table.Key;
@@ -99,6 +100,21 @@ const fullySelectedCols = (
 const targetIndices = (index: number | null, fullySelected: number[]): number[] => {
   if (index == null) return [];
   return fullySelected.includes(index) ? fullySelected : [index];
+};
+
+interface ControlItemsProps {
+  cellKey: string | null;
+}
+
+// The control items of the control cell under the pointer. Anywhere else, the one item
+// that acts on the whole table.
+const ControlItems = ({ cellKey }: ControlItemsProps): ReactElement => {
+  const commands = Control.Parts.useRead((s) => cellKey != null && s.has(cellKey));
+  return commands === true && cellKey != null ? (
+    <Control.Menu.PartItems part={cellKey} />
+  ) : (
+    <Control.Menu.ToggleItem />
+  );
 };
 
 export const Default = ({
@@ -227,6 +243,7 @@ export const Default = ({
       {editable && (rowIdx != null || colIdx != null || selected.length > 0) && (
         <Menu.Divider />
       )}
+      <ControlItems cellKey={editable ? null : cellKey} />
       {onEditableChange != null && (
         <Menu.Item size="small" itemKey="toggleEdit" onClick={handleToggleEditable}>
           {editable ? <Icon.EditOff /> : <Icon.Edit />}

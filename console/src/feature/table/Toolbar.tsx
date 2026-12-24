@@ -27,7 +27,6 @@ import {
 } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import type { z } from "zod";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -147,15 +146,10 @@ const buildVariantSwapActions = (
   cells: Iterable<[string, Table.Cell.Config]>,
   variant: Table.Cell.Variant,
 ): table.Action[] => {
-  const spec = Table.Cell.REGISTRY[variant];
   const actions: table.Action[] = [];
   for (const [key, cell] of cells) {
     if (cell.variant === variant) continue;
-    const config = deep.overrideValidItems(
-      cell,
-      Table.Cell.defaultConfig(variant),
-      spec.schema as z.ZodType<Table.Cell.Config>,
-    );
+    const config = Table.Cell.changeConfig(cell, variant);
     actions.push(table.setCell({ cell: { key, config } }));
   }
   return actions;
@@ -239,22 +233,23 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
 
-  const levels = new Set(Array.from(cellsByKey.values(), (cell) => cell.level));
-  const commonLevel = levels.size === 1 ? levels.values().next().value : undefined;
-
   return (
     <Form.Sections x>
       <MultiEdit.ColorsSection>
-        <MultiEdit.ColorField
-          label="Text"
-          values={selection.colors("textColor", () =>
-            Table.Cell.colorFallbacks.textColor(theme),
-          )}
-          onChange={(c) => selection.set("textColor", c)}
-        />
+        {selection.has("textColor") && (
+          <MultiEdit.ColorField
+            label="Text"
+            values={selection.colors("textColor", () =>
+              Table.Cell.colorFallbacks.textColor(theme),
+            )}
+            onChange={(c) => selection.set("textColor", c)}
+          />
+        )}
         <MultiEdit.ColorField
           label="Fill"
-          values={selection.colors("fillColor", Table.Cell.colorFallbacks.fillColor)}
+          values={selection.colors("fillColor", (cell) =>
+            Table.Cell.fillFallback(cell, theme),
+          )}
           onChange={(c) => selection.set("fillColor", c)}
         />
         <MultiEdit.SelectionColors
@@ -262,26 +257,30 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           onChange={selection.setColors}
         />
       </MultiEdit.ColorsSection>
-      <Form.Section title="Text">
-        <Input.Item label="Size" padHelpText={false}>
-          <Select.Text.Level
-            value={commonLevel}
-            onChange={(level: text.Level) => selection.set("level", level)}
-          />
-        </Input.Item>
-      </Form.Section>
+      {selection.has("level") && (
+        <Form.Section title="Text">
+          <Input.Item label="Size" padHelpText={false}>
+            <Select.Text.Level
+              value={MultiEdit.common(selection.values("level"))}
+              onChange={(level: text.Level) => selection.set("level", level)}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
       {selection.has("stalenessTimeout") && (
         <MultiEdit.StalenessSection
           timeout={selection.first("stalenessTimeout")}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
         >
-          <MultiEdit.ColorField
-            label="Color"
-            values={selection.colors("stalenessColor", () =>
-              Staleness.resolveColor(undefined, theme),
-            )}
-            onChange={(c) => selection.set("stalenessColor", c)}
-          />
+          {selection.has("stalenessColor") && (
+            <MultiEdit.ColorField
+              label="Color"
+              values={selection.colors("stalenessColor", () =>
+                Staleness.resolveColor(undefined, theme),
+              )}
+              onChange={(c) => selection.set("stalenessColor", c)}
+            />
+          )}
         </MultiEdit.StalenessSection>
       )}
       {selection.has("precision") && (

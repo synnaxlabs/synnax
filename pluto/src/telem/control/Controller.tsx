@@ -53,6 +53,15 @@ const [Context, useContext] = context.create<ContextValue>({
 });
 export { useContext };
 
+/**
+ * @returns whether a view needs a way to take or return control: something in it sends
+ * commands, or it still has control.
+ */
+export const useNeeded = (): boolean => {
+  const { needsControlOf, status } = useContext();
+  return needsControlOf.length > 0 || status === "acquired";
+};
+
 export const Controller = ({
   children,
   onStatusChange,

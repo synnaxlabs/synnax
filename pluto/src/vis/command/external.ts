@@ -8,6 +8,12 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/vis/command/channel";
+export * from "@/vis/command/ChannelField";
+export * from "@/vis/command/ChoiceMenu";
 export * from "@/vis/command/DelayField";
+export * from "@/vis/command/Field";
+export * from "@/vis/command/NumberField";
+export * from "@/vis/command/SelectField";
+export * from "@/vis/command/StateSection";
 export * from "@/vis/command/telem";
 export * from "@/vis/command/useDraft";
