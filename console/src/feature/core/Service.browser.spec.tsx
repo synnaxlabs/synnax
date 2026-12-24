@@ -7,26 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/feature/core";
 import { answerAsService, createInfo, json } from "@/feature/core/testutil";
 import { Modals } from "@/platform/modals";
-import { captureBrowserDownloads, createConsoleWrapper } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  renderWithStatus,
+  type StatusHarness,
+} from "@/testutil";
 
-const renderService = async (): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client: createTestClient() });
-  render(
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
+
+const renderService = async (): Promise<StatusHarness> =>
+  await renderWithStatus(
     <>
       <Core.Service />
       <Modals.Stack />
     </>,
-    { wrapper },
+    { client: createTestClient(), status: CONNECTED },
   );
-};
 
 const openRestart = async (): Promise<HTMLElement> => {
   const restart = await screen.findByRole("button", { name: "Restart" });
@@ -46,6 +55,19 @@ describe("Core.Service", () => {
     expect(screen.getByText("v0.63.0")).toBeTruthy();
     expect(screen.getByText(/, before the update from v0\.62\.1$/)).toBeTruthy();
     expect(screen.getByText("120.5 GB")).toBeTruthy();
+  });
+
+  it("should say that the Console lost the Core, and offer no action", async () => {
+    answerAsService();
+    const { setStatus } = await renderService();
+    expect(await screen.findByText("Running")).toBeTruthy();
+    act(() => setStatus({ ...connection.DEFAULT_STATUS, variant: "loading" }));
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(screen.getByText("Connecting")).toBeTruthy();
+    for (const name of ["Restart", "Save support file"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+    }
   });
 
   it("should show the log, and copy it with a header", async () => {
