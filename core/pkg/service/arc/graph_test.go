@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"encoding/json"
+	"io"
 	"math"
 	"strings"
 
@@ -23,7 +24,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 )
+
+var errRead = errors.New("read failed")
+
+// unreadableTx fails each read.
+type unreadableTx struct{ gorp.Tx }
+
+func (unreadableTx) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
+
+func (unreadableTx) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
+	return nil, errRead
+}
 
 // heldGraph returns an Arc that holds g.
 func heldGraph(g graph.Graph) arc.Arc {
@@ -145,6 +161,27 @@ var _ = Describe("ConvertGraph", func() {
 			})
 			Expect(convert(ctx, &a)).To(MatchError(graph.ErrNoText))
 			Expect(rawOf(a)).To(HavePrefix("// This Arc was a graph"))
+		})
+
+	It("Should keep the graph and return the error when storage fails",
+		func(ctx SpecContext) {
+			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}},
+				Edges: graph.Edges{{
+					Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "b", Param: ir.DefaultInputParam},
+					Kind:   ir.EdgeKindContinuous,
+				}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"a": {"type": "on", "channel": float64(ch.Key())},
+					"b": {"type": "write", "channel": float64(ch.Key())},
+				},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ConvertGraph(ctx, unreadableTx{Tx: tx}, &a)
+			})).To(MatchError(errRead))
+			Expect(a.Base().Source.Variant).To(BeAssignableToTypeOf(arc.GraphSource{}))
 		})
 
 	It("Should keep a graph with no text form as a comment", func(ctx SpecContext) {
