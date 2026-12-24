@@ -238,9 +238,8 @@ fn elevate(command: &str) -> Result<Vec<u8>, Refusal> {
         }
     })?;
     // SAFETY: The process handle is open until the end of this function.
-    let ends_within = |milliseconds| unsafe {
-        WaitForSingleObject(info.hProcess, milliseconds) == WAIT_OBJECT_0
-    };
+    let ends_within =
+        |milliseconds| unsafe { WaitForSingleObject(info.hProcess, milliseconds) == WAIT_OBJECT_0 };
     let answer = read_pipe(&mut pipe, || ends_within(PIPE_INTERVAL)).unwrap_or_else(|e| {
         eprintln!("failed to read the answer: {e}");
         Vec::new()
