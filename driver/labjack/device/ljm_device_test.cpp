@@ -29,9 +29,7 @@ const int WORKING_HANDLE = 0;
 
 /// @brief returns the LJM API over the fake library.
 std::shared_ptr<ljm::API> open_fake_api() {
-    auto [api, err] = ljm::API::load("./driver/labjack/device/libfake_ljm.so");
-    EXPECT_NIL(err);
-    return api;
+    return ASSERT_NIL_P(ljm::API::load("./driver/labjack/device/libfake_ljm.so"));
 }
 
 /// @brief it should refuse a library that lacks a function, and name the function.
