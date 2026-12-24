@@ -33,6 +33,12 @@ var (
 	summer = time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
 )
 
+// nextWinter and nextSummer are after some zones ended their clock changes in 2026.
+var (
+	nextWinter = time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC)
+	nextSummer = time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC)
+)
+
 func zoneAt(loc *time.Location, t time.Time) (string, int) { return t.In(loc).Zone() }
 
 // ruleZone returns the TZif data gen.go builds for testdata/rules.tsv.
@@ -121,22 +127,45 @@ var _ = Describe("Database", func() {
 			Expect(offset).To(Equal(-5 * 3600))
 		})
 
-		DescribeTable("Should keep a zone that ended its clock changes in 2026",
-			func(name, abbreviation string, offset int) {
-				loc := MustSucceed(db.Load(name))
-				for _, t := range []time.Time{
-					time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC),
-					time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC),
-				} {
-					gotAbbreviation, gotOffset := zoneAt(loc, t)
-					Expect(gotAbbreviation).To(Equal(abbreviation))
-					Expect(gotOffset).To(Equal(offset))
-				}
+		DescribeTable(
+			"Should keep a zone that ended its clock changes in 2026",
+			func(name string, t time.Time, abbreviation string, offset int) {
+				gotAbbreviation, gotOffset := zoneAt(MustSucceed(db.Load(name)), t)
+				Expect(gotAbbreviation).To(Equal(abbreviation))
+				Expect(gotOffset).To(Equal(offset))
 			},
-			Entry("Cuba", "America/Havana", "CDT", -4*3600),
-			Entry("Manitoba", "America/Winnipeg", "EST", -5*3600),
-			Entry("the Manitoba alias", "Canada/Central", "EST", -5*3600),
-			Entry("the Northwest Territories", "America/Inuvik", "CST", -6*3600),
+			Entry("Cuba in winter", "America/Havana", nextWinter, "CDT", -4*3600),
+			Entry("Cuba in summer", "America/Havana", nextSummer, "CDT", -4*3600),
+			Entry("Manitoba in winter", "America/Winnipeg", nextWinter, "EST", -5*3600),
+			Entry("Manitoba in summer", "America/Winnipeg", nextSummer, "EST", -5*3600),
+			Entry(
+				"the Manitoba alias in winter",
+				"Canada/Central",
+				nextWinter,
+				"EST",
+				-5*3600,
+			),
+			Entry(
+				"the Manitoba alias in summer",
+				"Canada/Central",
+				nextSummer,
+				"EST",
+				-5*3600,
+			),
+			Entry(
+				"the Northwest Territories in winter",
+				"America/Inuvik",
+				nextWinter,
+				"CST",
+				-6*3600,
+			),
+			Entry(
+				"the Northwest Territories in summer",
+				"America/Inuvik",
+				nextSummer,
+				"CST",
+				-6*3600,
+			),
 		)
 
 		It("Should return the same location for a name loaded twice", func() {

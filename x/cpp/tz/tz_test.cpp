@@ -26,6 +26,10 @@ namespace {
 /// @brief a Saturday in March before daylight time starts, and a day in July.
 constexpr int64_t WINTER = 1'772'895'845;
 constexpr int64_t SUMMER = 1'784'116'800;
+/// @brief a day in December 2026 and in July 2027, after some zones ended their clock
+/// changes.
+constexpr int64_t NEXT_WINTER = 1'798'027'200;
+constexpr int64_t NEXT_SUMMER = 1'815'652'800;
 
 /// @brief returns the TZif data gen.go in x/go/tz builds for rules.tsv.
 std::string rule_zone(const std::string &rule, const uint32_t types = 1) {
@@ -114,29 +118,78 @@ TEST(DatabaseTest, LoadsAFixedZone) {
     EXPECT_EQ(info.offset, -5 * 3600);
 }
 
+struct EndedChangesCase {
+    std::string description;
+    std::string zone;
+    int64_t at;
+    std::string abbreviation;
+    int32_t offset;
+};
+
+class EndedChangesTest : public testing::TestWithParam<EndedChangesCase> {};
+
 /// @brief it should keep a zone that ended its clock changes in 2026 on one offset.
-TEST(DatabaseTest, KeepsAZoneThatEndedItsClockChanges) {
-    struct Case {
-        const char *name;
-        const char *abbreviation;
-        int32_t offset;
-    };
-    constexpr int64_t december_2026 = 1'798'027'200;
-    constexpr int64_t july_2027 = 1'815'652'800;
+TEST_P(EndedChangesTest, KeepsOneOffset) {
+    const auto &param = GetParam();
     Database db;
-    for (const auto &[name, abbreviation, offset]:
-         {Case{"America/Havana", "CDT", -4 * 3600},
-          Case{"America/Winnipeg", "EST", -5 * 3600},
-          Case{"Canada/Central", "EST", -5 * 3600},
-          Case{"America/Inuvik", "CST", -6 * 3600}}) {
-        const auto zone = ASSERT_NIL_P(db.load(name));
-        for (const auto sec: {december_2026, july_2027}) {
-            const auto info = zone->at(sec);
-            EXPECT_EQ(info.abbreviation, abbreviation) << name << " " << sec;
-            EXPECT_EQ(info.offset, offset) << name << " " << sec;
-        }
-    }
+    const auto info = ASSERT_NIL_P(db.load(param.zone))->at(param.at);
+    EXPECT_EQ(info.abbreviation, param.abbreviation);
+    EXPECT_EQ(info.offset, param.offset);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    Zones,
+    EndedChangesTest,
+    testing::Values(
+        EndedChangesCase{"CubaWinter", "America/Havana", NEXT_WINTER, "CDT", -4 * 3600},
+        EndedChangesCase{"CubaSummer", "America/Havana", NEXT_SUMMER, "CDT", -4 * 3600},
+        EndedChangesCase{
+            "ManitobaWinter",
+            "America/Winnipeg",
+            NEXT_WINTER,
+            "EST",
+            -5 * 3600
+        },
+        EndedChangesCase{
+            "ManitobaSummer",
+            "America/Winnipeg",
+            NEXT_SUMMER,
+            "EST",
+            -5 * 3600
+        },
+        EndedChangesCase{
+            "ManitobaAliasWinter",
+            "Canada/Central",
+            NEXT_WINTER,
+            "EST",
+            -5 * 3600
+        },
+        EndedChangesCase{
+            "ManitobaAliasSummer",
+            "Canada/Central",
+            NEXT_SUMMER,
+            "EST",
+            -5 * 3600
+        },
+        EndedChangesCase{
+            "NorthwestTerritoriesWinter",
+            "America/Inuvik",
+            NEXT_WINTER,
+            "CST",
+            -6 * 3600
+        },
+        EndedChangesCase{
+            "NorthwestTerritoriesSummer",
+            "America/Inuvik",
+            NEXT_SUMMER,
+            "CST",
+            -6 * 3600
+        }
+    ),
+    [](const testing::TestParamInfo<EndedChangesCase> &info) {
+        return info.param.description;
+    }
+);
 
 /// @brief it should return the same zone for a name loaded twice.
 TEST(DatabaseTest, ReturnsTheSameZoneForANameLoadedTwice) {

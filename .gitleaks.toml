@@ -75,5 +75,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Base64 of the Go zone database, which matches token patterns by chance."
+description = """
+Removed base64 of the Go zone database, which matches token patterns by chance. The \
+security scan reads the whole Git history, which still holds the file."""
 paths = ['''^x/go/tz/zoneinfo\.gen\.go$''']

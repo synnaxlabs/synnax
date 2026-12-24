@@ -24,7 +24,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -38,6 +37,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/synnaxlabs/x/errors"
 )
 
 const (
@@ -180,7 +181,7 @@ func download(path string) (err error) {
 	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("get %s: %s", url, res.Status)
+		return errors.Newf("get %s: %s", url, res.Status)
 	}
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -188,14 +189,14 @@ func download(path string) (err error) {
 	}
 	sum := sha256.Sum256(data)
 	if got := hex.EncodeToString(sum[:]); got != releaseSHA256 {
-		return fmt.Errorf("%s has the hash %s, not %s", url, got, releaseSHA256)
+		return errors.Newf("%s has the hash %s, not %s", url, got, releaseSHA256)
 	}
 	return os.WriteFile(path, data, 0o600)
 }
 
 func run(name string, args ...string) error {
 	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s: %w\n%s", name, err, out)
+		return errors.Wrapf(err, "%s: %s", name, out)
 	}
 	return nil
 }
