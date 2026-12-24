@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -60,7 +61,9 @@ var _ = Describe("DanglingMigration", func() {
 			row.Cells = append(row.Cells, table.Cell{
 				Key: []string{"cell_0", "cell_1"}[i],
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ValueCellConfig{Channel: k},
+					Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
+						NumericTelemConfig: vis.NumericTelemConfig{Channel: k},
+					}},
 				}),
 			})
 		}
@@ -82,7 +85,7 @@ var _ = Describe("DanglingMigration", func() {
 			Exec(ctx, fresh)).To(Succeed())
 		channels := make([]channel.Key, len(got.Rows[0].Cells))
 		for i, cell := range got.Rows[0].Cells {
-			value, ok := cell.Config.Variant.(table.ValueCellConfig)
+			value, ok := cell.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			channels[i] = value.Channel
 		}

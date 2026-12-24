@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -169,7 +170,9 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 			cfg := defaults.Fill(table.CellConfig{
-				Variant: table.ValueCellConfig{Channel: k},
+				Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
+					NumericTelemConfig: vis.NumericTelemConfig{Channel: k},
+				}},
 			})
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  fmt.Sprintf("c%d", i),
@@ -216,7 +219,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Exec(ctx, c.db)).To(Succeed())
 		keys := make([]channel.Key, len(tbl.Rows[0].Cells))
 		for i, cell := range tbl.Rows[0].Cells {
-			value, ok := cell.Config.Variant.(table.ValueCellConfig)
+			value, ok := cell.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			keys[i] = value.Channel
 		}

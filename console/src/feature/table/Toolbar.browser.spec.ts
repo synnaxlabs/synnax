@@ -202,7 +202,7 @@ describe("table/Toolbar", () => {
     const { key, store } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a"], lastSelected: "a" }),
@@ -318,7 +318,7 @@ describe("table/Toolbar", () => {
         name: uniqueName("table"),
         ...createCellRow({
           a: { variant: "text", value: "Cell A" },
-          b: { variant: "value" },
+          b: { variant: "readout" },
         }),
       },
       preloadedState: (key) =>
@@ -341,7 +341,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
@@ -366,7 +366,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),

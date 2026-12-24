@@ -80,6 +80,7 @@ from synnax import (
     tls,
     udp,
     video,
+    vis,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -335,5 +336,6 @@ __all__ = [
     "tls",
     "udp",
     "video",
+    "vis",
     "websocket",
 ]

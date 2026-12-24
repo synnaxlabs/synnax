@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -244,7 +245,11 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 				Key: "cell",
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ValueCellConfig{Channel: daqTime.Key()},
+					Variant: table.ReadoutCellConfig{ReadoutConfig: vis.ReadoutConfig{
+						NumericTelemConfig: vis.NumericTelemConfig{
+							Channel: daqTime.Key(),
+						},
+					}},
 				}),
 			}}}},
 		}

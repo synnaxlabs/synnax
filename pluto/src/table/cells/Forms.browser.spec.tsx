@@ -19,20 +19,20 @@ import { page } from "vitest/browser";
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.valueCellConfigZ>;
+let methods: Form.ContextValue<typeof table.readoutCellConfigZ>;
 
 const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.valueCellConfigZ>({
-    values: table.valueCellConfigZ.parse({ variant: "value" }),
-    schema: table.valueCellConfigZ,
+  methods = Form.use<typeof table.readoutCellConfigZ>({
+    values: table.readoutCellConfigZ.parse({ variant: "readout" }),
+    schema: table.readoutCellConfigZ,
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof table.valueCellConfigZ> {...methods}>{children}</Form.Form>
+      <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
     </SynnaxWrapper>
   );
 };

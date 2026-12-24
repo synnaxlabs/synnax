@@ -56,8 +56,8 @@ describe("Channel of a value", () => {
   it("should offer no video channel in the form of a table cell", async () => {
     renderForm(
       <Cell.ValueForm />,
-      table.valueCellConfigZ.parse({ variant: "value" }),
-      table.valueCellConfigZ,
+      table.readoutCellConfigZ.parse({ variant: "readout" }),
+      table.readoutCellConfigZ,
       wrapper,
     );
     fireEvent.click(await screen.findByText("Telemetry"));

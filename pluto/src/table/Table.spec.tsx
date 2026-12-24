@@ -47,7 +47,7 @@ const COL_SIZE = 72;
 const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
-  variant: "value",
+  variant: "readout",
   level: "h5",
   textColor: { type: "fixed", value: "#000000" },
 } as const;
@@ -933,7 +933,9 @@ describe("Table", () => {
       const created = await client.tables.create({
         project: project.key,
         name: "sparse_table",
-        rows: [{ size: ROW_SIZE, cells: [{ key: "a", config: { variant: "value" } }] }],
+        rows: [
+          { size: ROW_SIZE, cells: [{ key: "a", config: { variant: "readout" } }] },
+        ],
         columns: [{ size: COL_SIZE }],
       });
       await loadTable(wrapper, created.key);

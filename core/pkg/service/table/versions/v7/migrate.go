@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -71,24 +72,34 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 // becomes a span of at least 1 second, and one that is not a positive number becomes 5
 // seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
 // through 17. The readout gets a hidden sparkline with the default settings.
-func migrateValue(ctx context.Context, old v6.ValueCellConfig) (ReadoutCellConfig, error) {
+func migrateValue(
+	ctx context.Context,
+	old v6.ValueCellConfig,
+) (ReadoutCellConfig, error) {
 	redline, err := xcolor.MigrateScale(ctx, old.Redline)
 	if err != nil {
 		return ReadoutCellConfig{}, err
 	}
-	var r ReadoutCellConfig
-	r.SetDefaults()
-	r.Channel = old.Channel
-	r.RollingAverage = uint16(min(max(old.RollingAverage, 1), math.MaxUint16))
-	r.Precision = migratePrecision(old.Precision)
-	r.Notation = old.Notation
-	r.StalenessTimeout = migrateStalenessTimeout(old.StalenessTimeout)
-	r.StalenessColor = fixed(old.StalenessColor)
-	r.Units = old.Units
-	r.Redline = redline
-	r.TextColor = fixed(old.TextColor)
-	r.FillColor = fixed(old.FillColor)
-	r.Level = old.Level
+	r := ReadoutCellConfig{
+		ReadoutConfig: vis.ReadoutConfig{
+			NumericTelemConfig: vis.NumericTelemConfig{
+				Channel:        old.Channel,
+				RollingAverage: uint16(min(max(old.RollingAverage, 1), math.MaxUint16)),
+				Precision:      migratePrecision(old.Precision),
+				Notation:       old.Notation,
+			},
+			StalenessConfig: vis.StalenessConfig{
+				StalenessTimeout: migrateStalenessTimeout(old.StalenessTimeout),
+			},
+			Units:     old.Units,
+			Redline:   redline,
+			TextColor: fixed(old.TextColor),
+			FillColor: fixed(old.FillColor),
+		},
+		Level:          old.Level,
+		StalenessColor: fixed(old.StalenessColor),
+	}
+	r.Sparkline.SetDefaults()
 	return r, nil
 }
 

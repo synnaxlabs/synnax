@@ -12,6 +12,7 @@ package v14_test
 import (
 	"embed"
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"strings"
 	"uuid"
@@ -29,6 +30,7 @@ import (
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/orc"
+	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,6 +49,14 @@ func loadWire(name string) []byte {
 	GinkgoHelper()
 	raw := MustSucceed(fixtures.ReadFile("testdata/" + name))
 	return MustSucceed(hex.DecodeString(strings.ReplaceAll(string(raw), "\n", "")))
+}
+
+// numeric sets each field of a numeric telemetry config.
+var numeric = v13.NumericTelemConfig{
+	Channel:        1,
+	RollingAverage: 4,
+	Precision:      new(uint8(3)),
+	Notation:       notation.NotationScientific,
 }
 
 func shade(r uint8) *xcolor.Color { return &xcolor.Color{R: r, A: 255} }
@@ -261,6 +271,119 @@ var _ = Describe("MigrateNodeConfig", func() {
 		),
 	)
 
+	DescribeTable("Should keep the settings that a node shares with a table cell",
+		func(ctx SpecContext, old v13.NodeConfigVariant, fields ...string) {
+			out := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{Variant: old}))
+			for _, field := range fields {
+				want := reflect.ValueOf(old).FieldByName(field)
+				Expect(want.IsZero()).To(BeFalse(), "%s is not set", field)
+				Expect(out.Variant).To(HaveField(
+					field, BeEquivalentTo(want.Interface()),
+				))
+			}
+		},
+		Entry(
+			"a button",
+			v13.ButtonNodeConfig{
+				Size:           v13.ComponentSizeLarge,
+				OnClickDelay:   telem.Second,
+				CommandChannel: 1,
+				Mode:           v13.ButtonModePulse,
+			},
+			"Size", "OnClickDelay", "CommandChannel", "Mode",
+		),
+		Entry(
+			"an input",
+			v13.InputNodeConfig{
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				Size:           v13.ComponentSizeLarge,
+				CommandChannel: 1,
+				StateChannel:   2,
+				Dimensions:     spatial.Dimensions{Width: 10, Height: 20},
+				Disabled:       true,
+				InlineSize:     90,
+				OnClickDelay:   telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "Dimensions",
+			"Disabled", "InlineSize", "OnClickDelay",
+		),
+		Entry(
+			"a select",
+			v13.SelectNodeConfig{
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				Size:           v13.ComponentSizeLarge,
+				CommandChannel: 1,
+				StateChannel:   2,
+				InlineSize:     90,
+				Disabled:       true,
+				OnClickDelay:   telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "InlineSize",
+			"Disabled", "OnClickDelay",
+		),
+		Entry(
+			"a setpoint",
+			v13.SetpointNodeConfig{
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				Size:           v13.ComponentSizeLarge,
+				CommandChannel: 1,
+				StateChannel:   2,
+				Dimensions:     spatial.Dimensions{Width: 10, Height: 20},
+				Units:          "psi",
+				Disabled:       true,
+				InlineSize:     90,
+				OnClickDelay:   telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "Dimensions",
+			"Units", "Disabled", "InlineSize", "OnClickDelay",
+		),
+		Entry(
+			"a gauge",
+			v13.GaugeNodeConfig{
+				NumericTelemConfig: numeric,
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				BarWidth: 12,
+				Units:    "psi",
+				Level:    text.LevelH2,
+			},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"BarWidth", "Units", "Level",
+		),
+		Entry(
+			"a value",
+			v13.ValueNodeConfig{
+				NumericTelemConfig: numeric,
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				Units: "psi",
+				Level: text.LevelH2,
+			},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"Units", "Level",
+		),
+		Entry(
+			"a scale",
+			v13.ScaleNodeConfig{ScaleIndicatorConfig: v13.ScaleIndicatorConfig{
+				NumericTelemConfig: numeric,
+				StalenessConfig: v13.StalenessConfig{
+					StalenessTimeout: 3 * telem.Second,
+				},
+				Units: "psi",
+			}},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"Units",
+		),
+	)
+
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
 		b := spatial.Bounds{Lower: 5, Upper: -5}
 		want := spatial.Endpoints{Lower: 5, Upper: -5}
@@ -404,16 +527,6 @@ var _ = Describe("MigrateScaleIndicatorConfig", func() {
 		Entry("reversed", spatial.Bounds{Lower: 9, Upper: 1}),
 		Entry("equal", spatial.Bounds{Lower: 4, Upper: 4}),
 	)
-})
-
-var _ = Describe("MigrateStalenessConfig", func() {
-	It("Should keep the timeout and drop the color", func(ctx SpecContext) {
-		out := MustSucceed(v14.MigrateStalenessConfig(ctx, v13.StalenessConfig{
-			StalenessTimeout: 3 * telem.Second,
-			StalenessColor:   shade(1),
-		}))
-		Expect(out).To(Equal(v14.StalenessConfig{StalenessTimeout: 3 * telem.Second}))
-	})
 })
 
 var _ = Describe("MigrateNode", func() {

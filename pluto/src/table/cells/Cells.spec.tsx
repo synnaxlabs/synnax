@@ -38,7 +38,7 @@ class CapturingValue extends aether.Leaf<typeof valueState> {
   }
 }
 
-const renderValue = (config: Partial<table.ValueCellConfig>): void => {
+const renderValue = (config: Partial<table.ReadoutCellConfig>): void => {
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({
     worker: workerSide,
@@ -50,7 +50,7 @@ const renderValue = (config: Partial<table.ValueCellConfig>): void => {
         <tbody>
           <tr>
             <Cell.Value
-              {...table.valueCellConfigZ.parse({ variant: "value", ...config })}
+              {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
               cellKey="c1"
               box={box.construct(0, 0, 100, 20)}
               selected={false}
@@ -90,7 +90,7 @@ class OldSampleFactory implements telem.Factory {
 
 const renderLiveValue = async (
   channel: number,
-  config: Partial<table.ValueCellConfig> = {},
+  config: Partial<table.ReadoutCellConfig> = {},
   telemFactories: telem.Factory[] = [],
 ) => {
   const Providers = await createAsyncSynnaxWrapper({
@@ -105,8 +105,8 @@ const renderLiveValue = async (
         <tbody>
           <tr>
             <Cell.Value
-              {...table.valueCellConfigZ.parse({
-                variant: "value",
+              {...table.readoutCellConfigZ.parse({
+                variant: "readout",
                 channel,
                 ...config,
               })}
@@ -189,10 +189,10 @@ describe("Cells.Value", () => {
   describe("sparkline", () => {
     const stateOf = async (
       sparkline: Partial<table.Sparkline>,
-      config: Partial<table.ValueCellConfig> = {},
+      config: Partial<table.ReadoutCellConfig> = {},
     ): Promise<z.infer<typeof value.Value.z>> => {
       CapturingValue.states.length = 0;
-      const defaults = table.valueCellConfigZ.parse({ variant: "value" }).sparkline;
+      const defaults = table.readoutCellConfigZ.parse({ variant: "readout" }).sparkline;
       renderValue({ channel: 7, ...config, sparkline: { ...defaults, ...sparkline } });
       await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
       return value.Value.z.parse(CapturingValue.states.at(-1));
@@ -297,8 +297,8 @@ describe("Cells.Value", () => {
         <tbody>
           <tr>
             <Cell.Value
-              {...table.valueCellConfigZ.parse({
-                variant: "value",
+              {...table.readoutCellConfigZ.parse({
+                variant: "readout",
                 textColor: { type: "named", key: text.key },
                 fillColor: { type: "named", key: fill.key },
                 stalenessColor: { type: "named", key: stale.key },

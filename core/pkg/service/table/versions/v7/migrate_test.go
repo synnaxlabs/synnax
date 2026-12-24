@@ -19,6 +19,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -52,15 +53,20 @@ var _ = Describe("MigrateCellConfig", func() {
 				StalenessColor:   &c,
 				StalenessTimeout: 5,
 			}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel:          1,
-				RollingAverage:   1,
-				FillColor:        fixed,
-				TextColor:        fixed,
-				StalenessColor:   fixed,
-				StalenessTimeout: 5 * telem.Second,
-				Redline:          noBands,
-				Sparkline:        sparkline,
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				ReadoutConfig: vis.ReadoutConfig{
+					NumericTelemConfig: vis.NumericTelemConfig{
+						Channel: 1, RollingAverage: 1,
+					},
+					StalenessConfig: vis.StalenessConfig{
+						StalenessTimeout: 5 * telem.Second,
+					},
+					FillColor: fixed,
+					TextColor: fixed,
+					Redline:   noBands,
+				},
+				StalenessColor: fixed,
+				Sparkline:      sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -69,12 +75,17 @@ var _ = Describe("MigrateCellConfig", func() {
 		),
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel:          1,
-				RollingAverage:   1,
-				StalenessTimeout: 5 * telem.Second,
-				Redline:          noBands,
-				Sparkline:        sparkline,
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				ReadoutConfig: vis.ReadoutConfig{
+					NumericTelemConfig: vis.NumericTelemConfig{
+						Channel: 1, RollingAverage: 1,
+					},
+					StalenessConfig: vis.StalenessConfig{
+						StalenessTimeout: 5 * telem.Second,
+					},
+					Redline: noBands,
+				},
+				Sparkline: sparkline,
 			}},
 		),
 	)
@@ -83,7 +94,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{StalenessTimeout: seconds},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.StalenessTimeout).To(Equal(expected))
 		},
@@ -103,7 +114,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{RollingAverage: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.RollingAverage).To(Equal(expected))
 		},
@@ -118,7 +129,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{Precision: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.Precision).To(Equal(expected))
 		},
@@ -180,7 +191,7 @@ var _ = Describe("Migration", func() {
 			Expect(text.FillColor).To(Equal(fixed(1)))
 			Expect(text.TextColor).To(BeNil())
 			Expect(cells[1].Key).To(Equal("value"))
-			value, ok := cells[1].Config.Variant.(v7.ValueCellConfig)
+			value, ok := cells[1].Config.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(value.FillColor).To(Equal(fixed(3)))
 			Expect(value.TextColor).To(Equal(fixed(4)))

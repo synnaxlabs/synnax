@@ -34,7 +34,7 @@ func textCfg(value string) table.CellConfig {
 // valueCfg constructs a complete value cell config with the given unit suffix, matching
 // what a client sends once its own defaults have filled.
 func valueCfg(units string) table.CellConfig {
-	cfg := table.CellConfig{Variant: table.ValueCellConfig{Units: units}}
+	cfg := table.CellConfig{Variant: table.ReadoutCellConfig{Units: units}}
 	cfg = defaults.Fill(cfg)
 	return cfg
 }

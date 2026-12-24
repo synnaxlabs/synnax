@@ -29,7 +29,7 @@ describe("table action wire decode", () => {
                 {
                   size: 36,
                   cells: [
-                    { key: "UnSv19BHjPB", config: { variant: "value" } },
+                    { key: "UnSv19BHjPB", config: { variant: "readout" } },
                     { key: "SMm7XhRkCJM", config: { variant: "text" } },
                   ],
                 },
@@ -101,7 +101,7 @@ describe("table path actions", () => {
     (value) => {
       const state = table.tableZ.parse({
         name: "Readings",
-        rows: [{ key: "r0", cells: [{ key: "a", config: { variant: "value" } }] }],
+        rows: [{ key: "r0", cells: [{ key: "a", config: { variant: "readout" } }] }],
       });
       const precise = table.reduceAll(state, [
         set(configPath("a", "precision"), 2),
