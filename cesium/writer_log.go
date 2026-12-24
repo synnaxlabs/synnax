@@ -429,7 +429,7 @@ func (db *DB) readLogChannels(
 			ch.IsIndex = true
 		} else {
 			own, err := db.engine.partFault(db.engine.storesOwnStamps(key))
-			// An index channel with no segment yet is a clock only by the set that
+			// A recorded channel with no segment yet is a clock only by the set that
 			// SetRecordedClocks gave.
 			own = own || db.anyRecorded(key)
 			times := false
