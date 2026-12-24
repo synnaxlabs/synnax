@@ -615,6 +615,45 @@ Test-Check "An undo to the last stable release removes the tool" {
     Assert (-not (Test-Path "$state\state")) "the undo left the state of the Core"
 }
 
+Test-Check "An updated Core starts by itself once its port is free" {
+    # A service that the last stable release made has no restart after an error, so the
+    # service of the earlier checks goes.
+    Uninstall-Core
+    $null = Install-Core $Stable
+    & $synnax service install --data $data --auto-start --insecure
+    $field = "FailureActionsOnNonCrashFailures"
+    Assert ((Get-ItemProperty $registry).$field -ne 1) `
+        "Core $stableVersion made a service that restarts after an error"
+    Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
+    $cluster = (Wait-Core $stableVersion).cluster_key
+
+    # Another program takes the port between the two Cores.
+    $taker = Start-Job -ArgumentList $port {
+        param($port)
+        $listener = [Net.Sockets.TcpListener]::Create($port)
+        $listener.ExclusiveAddressUse = $true
+        while ($true) {
+            try { $listener.Start(); break } catch { Start-Sleep -Milliseconds 20 }
+        }
+        "taken"
+        while ($true) { Start-Sleep -Seconds 1 }
+    }
+    try {
+        $code = Install-Core $New
+        Assert ((Receive-Job $taker) -eq "taken") "the other program has no port"
+        Assert ($code -eq 2) "the installer exited with $code, not 2"
+        Assert (-not (Test-Path "$data\UPDATE_FAILED")) "the data went back"
+        Assert-Update "done" $stableVersion $newVersion $false
+        $now = (Get-ItemProperty $listed).DisplayVersion
+        Assert ($now -eq $newVersion) "Windows lists Core $now, not $newVersion"
+    } finally { $taker | Remove-Job -Force }
+
+    # No person starts the Core. Windows waits up to a minute between two starts.
+    Assert ((Wait-Core $newVersion 150).cluster_key -eq $cluster) `
+        "the cluster key changed, so the Core started with new data"
+    Wait-Tool $newVersion
+}
+
 if ($failed) {
     Write-Host "Failed checks: $($failed -join '; ')"
     exit 1
