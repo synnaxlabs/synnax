@@ -25,7 +25,7 @@ sets:
 - **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
 - **systemd** -> `journalctl -u synnax -a`.
 - **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
-  `synnax service status` for the last errors.
+  `synnax service status` for the last errors. Both need an administrator.
 - **Other** -> the terminal, or the file that `--log-file-path` sets.
 
 For more detail, start the Core with `--verbose`.
@@ -42,7 +42,8 @@ When the Core cannot start, it logs
 <Problem.Body>
 <Problem.Cause>
 
-The Core uses TLS by default and found no certificate in `/usr/local/synnax/certs`.
+The Core uses TLS by default and found no certificate in `/usr/local/synnax/certs`, or
+in `%LOCALAPPDATA%\Synnax\certs` on Windows.
 
 </Problem.Cause>
 <Problem.Fix>

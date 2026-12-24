@@ -295,16 +295,8 @@ func (db *DB) openLogWriters(
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
 		var err error
-		// A writer whose open picks its clock writes the stamps of that clock.
-		if named != 0 {
-			if err = db.checkStart(cfg); err != nil {
-				return nil, err
-			}
-		}
-		if g.TimeOf != 0 {
-			if cfg.Clock, err = db.timeOfClock(g.TimeOf, start, i); err != nil {
-				return nil, err
-			}
+		if cfg.Clock, err = db.groupClock(cfg, g.TimeOf, start, i); err != nil {
+			return nil, err
 		}
 		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {
 			return nil, err
@@ -330,6 +322,39 @@ func (db *DB) openLogWriters(
 	if cfg.Unstored {
 		return writers, nil
 	}
+	if err := db.openGroups(ctx, opens, writers); err != nil {
+		return nil, err
+	}
+	return writers, nil
+}
+
+// groupClock checks the start of cfg, the config of the group at index i of an open,
+// and returns its clock: that of its source, the channel timeOf, from start, when it
+// has one. A writer whose open picks its clock writes the stamps of that clock.
+func (db *DB) groupClock(
+	cfg WriterConfig,
+	timeOf ChannelKey,
+	start telem.TimeStamp,
+	i int,
+) (ChannelKey, error) {
+	if cfg.Clock != 0 {
+		if err := db.checkStart(cfg); err != nil {
+			return 0, err
+		}
+	}
+	if timeOf != 0 {
+		return db.timeOfClock(timeOf, start, i)
+	}
+	return cfg.Clock, nil
+}
+
+// openGroups opens the writers of opens in order, and closes each writer that it
+// opened when a later one fails.
+func (db *DB) openGroups(
+	ctx context.Context,
+	opens []logGroup,
+	writers []*logWriter,
+) error {
 	for i := range opens {
 		err := db.openGroup(ctx, opens, i)
 		if err == nil {
@@ -338,9 +363,37 @@ func (db *DB) openLogWriters(
 		for _, opened := range slices.Backward(writers[:i]) {
 			err = errors.Join(err, opened.close(context.WithoutCancel(ctx), true))
 		}
-		return nil, err
+		return err
 	}
-	return writers, nil
+	return nil
+}
+
+// namedClock returns the clock channel that cfg names, and an error when it is not of
+// type timestamp or holds samples that another clock times.
+func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
+	clock := channel.Channel{
+		Key:      cfg.Clock,
+		DataType: cfg.Types[cfg.Clock],
+		IsIndex:  true,
+		Index:    cfg.Clock,
+	}
+	if clock.DataType != telem.TimestampT {
+		return channel.Channel{}, channel.Wrap(cfg.Clock, errors.Wrap(
+			validate.ErrValidation,
+			"writer clock must be of type timestamp",
+		))
+	}
+	data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
+	if err != nil {
+		return channel.Channel{}, err
+	}
+	if data {
+		return channel.Channel{}, channel.Wrap(cfg.Clock, errors.Wrap(
+			validate.ErrValidation,
+			"writer clock has samples that another clock times",
+		))
+	}
+	return clock, nil
 }
 
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
@@ -397,27 +450,9 @@ func (db *DB) readLogChannels(
 	}
 	var clock channel.Channel
 	if !picked && !timed {
-		clock = channel.Channel{
-			Key:      cfg.Clock,
-			DataType: cfg.Types[cfg.Clock],
-			IsIndex:  true,
-			Index:    cfg.Clock,
-		}
-		if clock.DataType != telem.TimestampT {
-			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
-				validate.ErrValidation,
-				"writer clock must be of type timestamp",
-			))
-		}
-		data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
-		if err != nil {
+		var err error
+		if clock, err = db.namedClock(cfg); err != nil {
 			return state.WriterConfig{}, err
-		}
-		if data {
-			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
-				validate.ErrValidation,
-				"writer clock has samples that another clock times",
-			))
 		}
 	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
@@ -895,12 +930,7 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 		return fr, false, nil
 	}
 	if w.in.held {
-		for _, k := range fr.RawKeys() {
-			if _, ok := w.byKey[k]; ok || k == w.clock {
-				w.excluded = append(w.excluded, k)
-			}
-		}
-		return fr.ExcludeKeys(w.excluded), true, nil
+		return w.excludeHeld(fr), true, nil
 	}
 	if w.stamps != nil {
 		return w.writeData(ctx, fr, uint32(n), skip)
@@ -947,6 +977,16 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 		w.st.Publish(telem.NewAlignment(w.number, w.next))
 	}
 	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// excludeHeld returns fr without the keys of w, which a held write leaves out.
+func (w *logWriter) excludeHeld(fr Frame) Frame {
+	for _, k := range fr.RawKeys() {
+		if _, ok := w.byKey[k]; ok || k == w.clock {
+			w.excluded = append(w.excluded, k)
+		}
+	}
+	return fr.ExcludeKeys(w.excluded)
 }
 
 // takeClock makes w, a writer of data against the stored stamps of its clock, a writer

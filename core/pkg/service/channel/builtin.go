@@ -227,7 +227,7 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	if err != nil {
 		return err
 	}
-	if err = w.Rename(ctx, h.Key(), name, false); err != nil {
+	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
 		return err
 	}
 	return w.warnRenamed(ctx, "channel", h.Name, name, fmt.Sprintf(

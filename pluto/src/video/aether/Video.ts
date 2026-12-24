@@ -45,7 +45,6 @@ export const videoStateZ = staleness.stateZ.extend({
 
 const CANVAS: render.Canvas2DVariant = "lower2d";
 const CANVASES: render.CanvasVariant[] = [CANVAS];
-const STALE_ALPHA = 0.4;
 
 interface InternalState {
   render: render.Context;
@@ -151,7 +150,7 @@ export class Video extends aether.Leaf<typeof videoStateZ, InternalState> {
     const canvas = ctx[CANVAS];
     canvas.save();
     try {
-      if (stale && !paused) canvas.globalAlpha = STALE_ALPHA;
+      if (stale && !paused) canvas.globalAlpha = staleness.OPACITY;
       const { displayWidth: width, displayHeight: height } = picture;
       canvas.image(picture, fit({ width, height }, region));
     } catch (e) {

@@ -99,6 +99,7 @@ const createTables = (
 
   const metadataPairs = cache.createTable<string, metadata.Pair>({
     name: "range metadata",
+    revivable: true, // A pair that is deleted and set again keeps its key.
     listen: [
       query.createSetListener(metadata.SET_CHANNEL_NAME, metadata.pairZ, {
         key: (changed) => metadata.createPairKey(changed),
@@ -620,14 +621,18 @@ export class Client extends query.Retriever<
   }
 
   private async fetchMetadata(query: Key): Promise<metadata.Pair[]> {
-    const pairs = await this.createMetadataClient(query).list();
-    const result: metadata.Pair[] = Object.entries(pairs).map(([key, value]) => ({
-      range: query,
-      key,
-      value,
-    }));
-    result.forEach((p) => this.metadataPairs.set(metadata.createPairKey(p), p));
-    return result;
+    return await this.metadataPairs.track(async (since) => {
+      const pairs = await this.createMetadataClient(query).list();
+      const result: metadata.Pair[] = Object.entries(pairs).map(([key, value]) => ({
+        range: query,
+        key,
+        value,
+      }));
+      result.forEach((p) =>
+        this.metadataPairs.ingest(metadata.createPairKey(p), p, { since }),
+      );
+      return result;
+    });
   }
 
   getMetadata(range: Key): metadata.Client {

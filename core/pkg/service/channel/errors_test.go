@@ -63,7 +63,7 @@ var _ = Describe("NameErrors", func() {
 		)))
 		Expect(named).To(MatchError(validate.ErrValidation))
 		Expect(named).To(MatchError(err))
-		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
+		Expect(MustBeOK(errors.AsType[cesium.ChannelError](named)).Key).
 			To(Equal(uint32(ch.Key())))
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
 			fmt.Sprintf("write failed: channel %q: bad write", ch.Name),
@@ -131,7 +131,7 @@ var _ = Describe("NameErrors", func() {
 			missing,
 		)))
 		Expect(named).To(MatchError(validate.ErrValidation))
-		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
+		Expect(MustBeOK(errors.AsType[cesium.ChannelError](named)).Key).
 			To(Equal(uint32(ch.Key())))
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
 			fmt.Sprintf(
@@ -185,7 +185,7 @@ var _ = Describe("NameErrors", func() {
 
 	It("Should name the error inside a path error", func(ctx SpecContext) {
 		err := validate.PathedError(channelErr(other.Key()), "index")
-		pathErr := MustBeOk(errors.AsType[validate.PathError](
+		pathErr := MustBeOK(errors.AsType[validate.PathError](
 			svc.NameErrors(ctx, err, nil),
 		))
 		Expect(pathErr.Path).To(Equal([]string{"index"}))

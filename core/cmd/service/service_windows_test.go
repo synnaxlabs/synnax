@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -103,6 +104,25 @@ var _ = Describe("WriteConfig", func() {
 		Expect(configPath).To(BeAnExistingFile())
 		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(configPath)))
 		Expect(string(data)).To(ContainSubstring("listen"))
+	})
+
+	Describe("Access", func() {
+		BeforeEach(func() { SetDACL(tmpDir, "D:(A;OICI;FA;;;WD)") })
+
+		It("Should not let other accounts open a new config file", func() {
+			Expect(service.WriteConfig(configPath)).To(Succeed())
+			Expect(AllowedSIDs(filepath.Dir(configPath))).
+				ToNot(ContainElement(EveryoneSID))
+			Expect(AllowedSIDs(configPath)).ToNot(ContainElement(EveryoneSID))
+		})
+
+		It("Should stop the access of other accounts to an existing file", func() {
+			Expect(os.MkdirAll(filepath.Dir(configPath), 0o755)).To(Succeed())
+			Expect(os.WriteFile(configPath, nil, 0o600)).To(Succeed())
+			Expect(AllowedSIDs(configPath)).To(ContainElement(EveryoneSID))
+			Expect(service.WriteConfig(configPath)).To(Succeed())
+			Expect(AllowedSIDs(configPath)).ToNot(ContainElement(EveryoneSID))
+		})
 	})
 
 	It("Should preserve an existing config file on reinstall", func() {

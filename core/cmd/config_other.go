@@ -7,20 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v3
+//go:build !windows
 
-// WithKey returns a copy of the view with its key set to key.
-func (v View) WithKey(key Key) View {
-	switch variant := v.Variant.(type) {
-	case RangeView:
-		variant.Key = key
-		v.Variant = variant
-	case StatusView:
-		variant.Key = key
-		v.Variant = variant
-	case ChannelView:
-		variant.Key = key
-		v.Variant = variant
-	}
-	return v
-}
+package cmd
+
+import "github.com/spf13/cobra"
+
+const defaultConfigPath = "/usr/local/synnax/config.yaml"
+
+func checkOldConfig(*cobra.Command) error { return nil }
