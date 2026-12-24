@@ -678,10 +678,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Write(c.codes)
 	}
 	if clocksDeclaredFlagPos.Get(ext) {
-		c.buf.Uint32(uint32(len(c.declared)))
-		for _, key := range c.declared {
-			c.buf.Uint32(uint32(key))
-		}
+		c.writeDeclared()
 	}
 	if h.fgs.equalLens {
 		c.buf.Uint32(uint32(h.dataSize))
@@ -693,12 +690,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Uint64(uint64(h.alignment))
 	}
 	if overridesPresentFlagPos.Get(ext) {
-		c.buf.Uint32(c.nextOverride(0))
-		for i, msi := range mergedSeries {
-			c.writeKey(h.fgs, msi.key)
-			c.writeOverride(i, msi.series)
-			c.writeSeries(h.fgs, msi.series)
-		}
+		c.writeOverridden(h.fgs, mergedSeries)
 	} else {
 		for _, msi := range mergedSeries {
 			c.writeKey(h.fgs, msi.key)
@@ -707,6 +699,24 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	}
 	c.commit(ext, &currState.enc)
 	return nil
+}
+
+// writeDeclared writes the count and the keys of the declared clocks to c.buf.
+func (c *Codec) writeDeclared() {
+	c.buf.Uint32(uint32(len(c.declared)))
+	for _, key := range c.declared {
+		c.buf.Uint32(uint32(key))
+	}
+}
+
+// writeOverridden writes series to c.buf, each with its override.
+func (c *Codec) writeOverridden(fgs flags, series []mergedSeriesInfo) {
+	c.buf.Uint32(c.nextOverride(0))
+	for i, msi := range series {
+		c.writeKey(fgs, msi.key)
+		c.writeOverride(i, msi.series)
+		c.writeSeries(fgs, msi.series)
+	}
 }
 
 // checkLengths returns the error of checkLength for the first of series that has one.
