@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -138,10 +137,10 @@ var _ = Describe("Write task with targets", func() {
 	createFree := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:        "free_" + uuid.New().String()[:8],
-			DataType:    telem.Float64T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     "free_" + uuid.New().String()[:8],
+			DataType: telem.Float64T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)

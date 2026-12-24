@@ -35,6 +35,8 @@ var _ = Describe("Pointer log read shutdown", func() {
 		func(ctx SpecContext, prev bool, size int64, emitErr, wantErr error) {
 			db := MustSucceed(cesium.Open(ctx, GinkgoT().TempDir(),
 				cesium.WithChunkSize(size),
+				// Run ends only once the file of the next log is on disk.
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 			runCtx, cancel := context.WithCancel(ctx)
 			stopped := make(chan struct{})
@@ -196,6 +198,7 @@ func openShutdownDB(
 		"",
 		cesium.WithFS(shutdownDisk{disk, reads}),
 		cesium.WithChunkSize(chunkSize),
+		cesium.WithLogFileSize(minLogFileSize),
 	)
 	g.Expect(err).NotTo(HaveOccurred())
 	return db

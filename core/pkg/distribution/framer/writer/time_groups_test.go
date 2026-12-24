@@ -503,7 +503,7 @@ var _ = Describe("Time groups", func() {
 					return errors.Is(err, cesium.ErrNoSampleAtStart)
 				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
-					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no sample at the start. A writer "+
@@ -582,7 +582,7 @@ var _ = Describe("Time groups", func() {
 					return errors.Is(err, cesium.ErrNoSampleAtStart)
 				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
-					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+					return MustBeOK(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no sample at the start. A writer "+
@@ -646,7 +646,7 @@ var _ = Describe("Time groups", func() {
 			refused := SatisfyAll(
 				MatchError(errors.ErrUnsupported),
 				MatchError(ContainSubstring(
-					"a handoff moves no key into or out of a group with a source",
+					"a takeover moves no key into or out of a group with a source",
 				)),
 				MatchError(ContainSubstring(text("channel <%d>", a))),
 				MatchError(ContainSubstring(text("source <%d>", src))),

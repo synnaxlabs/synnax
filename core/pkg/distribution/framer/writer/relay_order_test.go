@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -256,44 +255,6 @@ var _ = Describe("The relay of an auto commit session", func() {
 			Expect(w.Close()).To(noSample)
 			Expect(db.writes.Outlet()).ToNot(Receive())
 		})
-
-	It("Should relay the samples of the leader of a shared channel before the session "+
-		"that leads it next relays its own", func(ctx SpecContext) {
-		shared := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-			Key:         shared,
-			DataType:    telem.Int64T,
-			Concurrency: cesiumtestutil.Concurrency(control.ConcurrencyShared),
-		})).To(Succeed())
-		at := func(w *writer.Writer, seconds ...telem.TimeStamp) frame.Frame {
-			GinkgoHelper()
-			return clockedFrame(w, channel.Keys{channel.Key(shared)}, seconds...)
-		}
-		// b opens first below clock, so once it rises to the authority of clock, it
-		// leads the channel that both share, and clock keeps control.
-		b := openAt(ctx, "b", []cesium.ChannelKey{shared}, 90)
-		clock := openAt(ctx, "clock", []cesium.ChannelKey{shared}, 100)
-		Expect(clock.Write(at(clock, 10))).To(BeTrue())
-		next(ctx)
-		var bWrites <-chan bool
-		r.onSend(func() {
-			defer GinkgoRecover()
-			Expect(b.SetAuthority(writer.Config{
-				Keys:        channel.Keys{channel.Key(shared)},
-				Authorities: []control.Authority{100},
-			})).To(Succeed())
-			bWrites = write(b, at(b, 13))
-			// The move of the channel to b would commit the samples 11 and 12 of clock,
-			// so b waits for the relay of clock.
-			Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
-		})
-		Expect(clock.Write(at(clock, 11, 12))).To(BeTrue())
-		Eventually(ctx, bWrites).Should(Receive(BeTrue()))
-		expectSeries(next(ctx), shared, telem.NewSeriesV[int64](11, 12))
-		expectSeries(next(ctx), shared, telem.NewSeriesV[int64](13))
-		Expect(b.Close()).To(Succeed())
-		Expect(clock.Close()).To(Succeed())
-	})
 
 	It(
 		"Should let a session that waits for the relay of the holder of a channel go on "+

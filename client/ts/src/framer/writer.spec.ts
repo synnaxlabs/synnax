@@ -360,11 +360,16 @@ describe("Writer", () => {
       expect(v).toEqual(123);
     });
 
-    test("write with auto commit on", async () => {
+    test.each([
+      ["on", undefined],
+      ["and alwaysPersist", framer.ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT],
+      ["and a set interval", TimeSpan.milliseconds(100)],
+    ])("write with auto commit %s", async (_, autoIndexPersistInterval) => {
       const data = await newStoredChannel(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: data,
+        autoIndexPersistInterval,
       });
       try {
         await writer.write({
@@ -374,31 +379,11 @@ describe("Writer", () => {
       } finally {
         await writer.close();
       }
-      expect(true).toBe(true);
-
       const f = await client.read(
         new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(11)),
         data.key,
       );
       expect(f.length).toEqual(10);
-    });
-
-    test("write with auto commit and alwaysPersist", async () => {
-      const data = await newStoredChannel(client);
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: data,
-        autoIndexPersistInterval: framer.ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT,
-      });
-      try {
-        await writer.write({
-          time: secondsLinspace(1, 10),
-          [data.key]: randomSeries(10, data.dataType),
-        });
-      } finally {
-        await writer.close();
-      }
-      expect(true).toBe(true);
     });
 
     test("arrivalTimed stamps the writes of a data channel alone", async () => {
@@ -441,24 +426,6 @@ describe("Writer", () => {
       }).rejects.toThrow("takes its time on arrival");
       const f = await client.read(TimeRange.MAX, data.key);
       expect(f.length).toEqual(0);
-    });
-
-    test("write with auto commit and a set interval", async () => {
-      const data = await newStoredChannel(client);
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: data,
-        autoIndexPersistInterval: TimeSpan.milliseconds(100),
-      });
-      try {
-        await writer.write({
-          time: secondsLinspace(1, 10),
-          [data.key]: randomSeries(10, data.dataType),
-        });
-      } finally {
-        await writer.close();
-      }
-      expect(true).toBe(true);
     });
 
     test("write with auto-commit off and incorrect data length validation error", async () => {
@@ -745,7 +712,6 @@ describe("Writer", () => {
         key: 1,
         name: "time",
         dataType: DataType.TIMESTAMP,
-        isIndex: true,
       });
       // A writer whose stream answers only the open, and ends as the spec says.
       const openEndable = async () => {
@@ -946,7 +912,6 @@ describe("Writer", () => {
         key: 1,
         name: "time",
         dataType: DataType.TIMESTAMP,
-        isIndex: true,
       });
 
       test("should throw the error the Core closed the writer with", async () => {

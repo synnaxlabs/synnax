@@ -63,7 +63,7 @@ updates:
 
   # The agent and Sedosaur jobs run these CLIs, which release several times a week.
   - package-ecosystem: npm
-    directory: /.github/agents/cli
+    directory: /infra/agent-cli
     schedule:
       interval: weekly
     cooldown:

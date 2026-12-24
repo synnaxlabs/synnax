@@ -149,6 +149,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		servers:      s.Servers,
 		reads:        read.NewResolver(cfg.ICD, channels),
 		statuses:     cfg.Status,

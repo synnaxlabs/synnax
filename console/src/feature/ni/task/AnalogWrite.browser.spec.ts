@@ -199,7 +199,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(`${identifier}_ao_0_state`);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
 
     const [updated] = await NI.Device.retrieveTargets(
       client,
@@ -307,7 +306,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

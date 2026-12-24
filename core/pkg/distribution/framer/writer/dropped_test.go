@@ -40,6 +40,7 @@ var _ = Describe("Samples dropped at the close of a stream writer", func() {
 			InMemory:  new(true),
 			ClockKeys: newClockKeys,
 		}))
+		st.TS.SetRecordedClocks(nil)
 		DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(st.Run))
 		handled = make(chan error, 10)

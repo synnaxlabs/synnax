@@ -831,31 +831,11 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
-	// A failed state also fails each owner, so the check pass only reports its error.
 	g.Go(func() error {
-		if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
-			e.errorHandler(
-				errors.Wrap(err, "the check of the converted segments stopped"),
-			)
-		}
+		e.runCheck(ctx)
 		return nil
 	})
-	var targets []target
-	orphaned := make(chan error, 1)
-	e.exec(func() {
-		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
-			if t, ok := targetOf(key, seg); ok {
-				targets = append(targets, t)
-			}
-		})
-	})
-	if err := <-orphaned; err != nil {
-		e.errorHandler(errors.Mark(errors.Wrap(
-			err,
-			"the orphan pass failed, and the next start runs it again",
-		), ErrCleanFailed))
-	}
-	e.orphanHead = nil
+	targets := e.orphanPass()
 	e.unregister(count)
 	close(e.ready)
 	e.check.start(targets)
@@ -875,6 +855,38 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		)
 	}
 	return e.finish(errors.Join(logErr, stateErr))
+}
+
+// runCheck runs the check pass until ctx is done. A failed state also fails each
+// owner, so the check pass only reports its error.
+func (e *engine) runCheck(ctx context.Context) {
+	if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
+		e.errorHandler(
+			errors.Wrap(err, "the check of the converted segments stopped"),
+		)
+	}
+}
+
+// orphanPass runs the orphan pass on the executor and returns the targets of the
+// check pass. It reports a failed pass to the error handler.
+func (e *engine) orphanPass() []target {
+	var targets []target
+	orphaned := make(chan error, 1)
+	e.exec(func() {
+		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
+			if t, ok := targetOf(key, seg); ok {
+				targets = append(targets, t)
+			}
+		})
+	})
+	if err := <-orphaned; err != nil {
+		e.errorHandler(errors.Mark(errors.Wrap(
+			err,
+			"the orphan pass failed, and the next start runs it again",
+		), ErrCleanFailed))
+	}
+	e.orphanHead = nil
+	return targets
 }
 
 func (e *engine) finish(err error) error {
@@ -1047,8 +1059,14 @@ func (e *engine) orphans(
 			}
 		}
 	}
-	unread, err := e.scanSegments(keys, name)
-	if err != nil {
+	unread := set.New[ChannelKey]()
+	if err := e.scanSegments(keys, name, func(p state.Part, chs []*state.Channel) {
+		for i, ch := range chs {
+			if mayHold(p, ch) {
+				unread.Add(keys[i])
+			}
+		}
+	}); err != nil {
 		e.countOldFiles(nil, nil)
 		return err
 	}
@@ -1130,13 +1148,15 @@ func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
 	return keys
 }
 
-// scanSegments calls f with each live record of keys in one load. A switch can move
-// a record from the head to a part between loads. It returns the keys that a part it
-// cannot read can hold and sends each such error to the error handler.
+// scanSegments calls f with each live record of keys, which rise, in one load. A switch
+// can move a record from the head to a part between loads. For a part that it cannot
+// read, it sends the error to the error handler and calls unread with the loaded
+// Channels of keys, while the parts that they name stay.
 func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),
-) (set.Set[ChannelKey], error) {
+	unread func(p state.Part, chs []*state.Channel),
+) error {
 	// The registered count keeps the parts that the load names.
 	count := e.register()
 	defer e.unregister(count)
@@ -1156,23 +1176,18 @@ func (e *engine) scanSegments(
 			parts = ch.Parts
 		}
 	}
-	unread := set.New[ChannelKey]()
 	for _, p := range parts {
 		err := scanPart(e.ckpt.Cache(), p, keys, chs, f)
 		if err == nil {
 			continue
 		}
 		if !errors.Is(err, ErrPartReadFailed) {
-			return nil, err
+			return err
 		}
 		e.errorHandler(err)
-		for i, ch := range chs {
-			if mayHold(p, ch) {
-				unread.Add(keys[i])
-			}
-		}
+		unread(p, chs)
 	}
-	return unread, nil
+	return nil
 }
 
 // scanPart calls f with each live record of p, a part, of keys, in rising order, whose

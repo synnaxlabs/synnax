@@ -244,7 +244,6 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
 		Entry("name", "name", "renamed"),
-		Entry("is_index", "is_index", false),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
 		Entry("operations", "operations", []any{}),
@@ -268,13 +267,13 @@ var _ = Describe("Actions", Ordered, func() {
 			channel.NewRemoveAction(channel.RemovePayload{Key: "name"}),
 		),
 		Entry(
-			"a remove of is_index",
-			channel.NewRemoveAction(channel.RemovePayload{Key: "is_index"}),
+			"a remove of virtual",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "virtual"}),
 		),
 		Entry(
-			"a move in is_index",
+			"a move in virtual",
 			channel.NewMoveAction(
-				channel.MovePayload{Path: []string{"is_index"}, Key: "a"},
+				channel.MovePayload{Path: []string{"virtual"}, Key: "a"},
 			),
 		),
 	)

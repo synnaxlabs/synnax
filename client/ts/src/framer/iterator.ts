@@ -24,7 +24,6 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
@@ -107,7 +106,6 @@ export class Iterator {
    * with the given keys within the provided time range.
    * @param retrieveChannels - Resolves channel names to keys and data types.
    * @param client - The stream client allowing streaming of iterated data.
-   * @param readClock - Asks the Core to read a clock.
    * @param opts - See {@link IteratorConfig}.
    */
   static async _open(
@@ -115,11 +113,10 @@ export class Iterator {
     channels: channel.Params,
     retrieveChannels: ChannelRetriever,
     client: WebSocketClient,
-    readClock: ClockReader,
     opts: IteratorConfig = {},
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, channels, readClock);
+    const adapter = await ReadAdapter.open(retrieveChannels, channels);
     client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
@@ -252,7 +249,7 @@ export class Iterator {
       const { keys } = res.frame;
       const series = res.frame.series.map(seriesFromPayload);
       scopeAlignments(series);
-      this.value.push(await this.adapter.adaptStored(new Frame(keys, series)));
+      this.value.push(this.adapter.adapt(new Frame(keys, series)));
     }
   }
 }
