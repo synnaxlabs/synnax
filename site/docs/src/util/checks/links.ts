@@ -10,7 +10,7 @@
 import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 
 import type { Check, Context } from "@/util/checks/check";
-import { locate, locateSource, navRefs, type Ref } from "@/util/checks/crawl";
+import { locate, locateSource, navRefs, postRefs, type Ref } from "@/util/checks/crawl";
 import { attrValues, idValues } from "@/util/checks/html";
 
 // Hosts that block automated requests or answer too slowly to probe; entries skip the
@@ -91,8 +91,9 @@ const checkRef = async (
 };
 
 /**
- * Verifies every link of a page or a nav definition. A broken internal link always
- * fails. A broken external link fails only when strict is true, and warns otherwise.
+ * Verifies every link of a page, a nav definition, or a blog post. A broken internal
+ * link always fails. A broken external link fails only when strict is true, and warns
+ * otherwise.
  */
 export const links = (fullCrawl: boolean, strict: boolean): Check => {
   const refs: Ref[] = [];
@@ -119,14 +120,14 @@ export const links = (fullCrawl: boolean, strict: boolean): Check => {
     finish: async (ctx, report, progress) => {
       // Canary for the attrValues regex silently matching nothing (see tabs.ts).
       if (fullCrawl && anchors === 0) report("no <a href> found: markup has changed");
-      navRefs().forEach(collect);
+      navRefs().concat(postRefs()).forEach(collect);
       let done = 0;
       await Promise.all(
         refs.map(async (ref) => {
           const failure = await checkRef(ctx, ids, ref);
           progress(++done, refs.length);
           if (failure == null) return;
-          // Page refs carry a route; nav refs already resolved a file:line.
+          // Page refs carry a route; the others already resolved a file:line.
           const fromPage = ref.source.startsWith("/");
           const where = fromPage ? locate(ref.source, ref.href) : ref.source;
           const message = `${where} - ${failure.reason}`;
