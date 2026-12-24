@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  deep,
   type destructor,
   id,
   observe,
@@ -171,6 +172,21 @@ interface UsesRecord {
   key: record.Key;
   uses?: unknown[];
 }
+
+/**
+ * Resolves once the cached answer of the watch holds exactly the uses. It waits with no
+ * time limit but the test timeout, since a browser can stall for several seconds.
+ */
+export const waitForUses = async <D extends UsesRecord>(
+  watch: query.Live<D>,
+  uses: resource.ID[],
+): Promise<void> => {
+  await observe.until(
+    watch,
+    () => watch.getCached(),
+    (cached) => query.isLive(cached) && deep.equal(cached.uses, uses),
+  );
+};
 
 export interface UsesFetchSpec<D extends UsesRecord> {
   /** The retrieve route of the records, such as "/secret/retrieve". */

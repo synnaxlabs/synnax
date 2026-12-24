@@ -33,6 +33,7 @@ import {
   spyOnSend,
   waitForEarlierChanges,
   waitForStreamLive,
+  waitForUses,
 } from "@/testutil";
 
 const { pem: PEM, privateKeyPem: PRIVATE_KEY } = CERTIFICATE;
@@ -428,8 +429,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
+        const deleted = client.secrets.watch(privateKey);
+        await observe.until(
+          deleted,
+          () => deleted.getCached(),
+          (cached) => query.Deleted.matches(cached),
         );
         release();
         await fetched;
@@ -466,8 +470,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
+        const deleted = client.secrets.watch(privateKey);
+        await observe.until(
+          deleted,
+          () => deleted.getCached(),
+          (cached) => query.Deleted.matches(cached),
         );
         await client.secrets.create({
           key: privateKey,
@@ -634,7 +641,8 @@ describe("Secret", () => {
         value: "abc",
       });
       const q = { key: s.key, includeUses: true };
-      const off = client.secrets.watch(q).onChange(() => {});
+      const watch = client.secrets.watch(q);
+      const off = watch.onChange(() => {});
       try {
         expect((await client.secrets.retrieve(q)).uses).toEqual([]);
         const r = await client.racks.create({ name: "Uses" });
@@ -643,15 +651,9 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([
-            task.resourceID(t.key),
-          ]),
-        );
+        await waitForUses(watch, [task.resourceID(t.key)]);
         await client.tasks.delete(t.key);
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
-        );
+        await waitForUses(watch, []);
       } finally {
         off();
       }

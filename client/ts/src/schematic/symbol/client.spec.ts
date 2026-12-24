@@ -9,7 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError, TooLargeError } from "@/index";
@@ -22,6 +22,7 @@ import {
   expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   waitForStreamLive,
+  waitForUses,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -681,21 +682,14 @@ describe("Symbol Client", () => {
       await waitForStreamLive(c.connection);
       const created = await createSymbol(c);
       const q = { key: created.key, includeUses: true };
-      const off = c.schematics.symbols.watch(q).onChange(() => {});
+      const watch = c.schematics.symbols.watch(q);
+      const off = watch.onChange(() => {});
       try {
         expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
         const s = await createSchematicUsing(c, created.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
-            schematic.resourceID(s.key),
-          ]),
-        );
+        await waitForUses(watch, [schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
-            [],
-          ),
-        );
+        await waitForUses(watch, []);
       } finally {
         off();
       }
