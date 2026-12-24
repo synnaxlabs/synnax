@@ -163,7 +163,7 @@ var errUnknown = errors.New("the request is not known")
 // A request is one line. The line "start" starts the Core for any user, and fails under
 // a hold. Each other line needs an administrator: "start-held", "stop", "restart", and
 // "set" with a setting and a value. After such a line comes the external form of a
-// macOS authorization, which must give the right ControlRight.
+// macOS authorization, which must give the right controlRight.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err

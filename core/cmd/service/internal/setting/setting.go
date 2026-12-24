@@ -26,8 +26,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Port is the setting that holds the port of the Core.
-const Port = "port"
+// portName is the name of the setting that holds the port of the Core.
+const portName = "port"
 
 // Change is a new value for one setting.
 type Change struct{ port uint16 }
@@ -36,9 +36,9 @@ type Change struct{ port uint16 }
 // validate.ErrValidation for another name, and for a value that the setting cannot
 // have. The error does not repeat the name or the value.
 func Parse(name, value string) (Change, error) {
-	if name != Port {
+	if name != portName {
 		return Change{}, errors.Mark(
-			errors.New("the setting is not known. The one setting is "+Port),
+			errors.New("the setting is not known. The one setting is "+portName),
 			validate.ErrValidation,
 		)
 	}
