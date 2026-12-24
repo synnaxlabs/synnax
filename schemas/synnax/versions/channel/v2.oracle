@@ -131,14 +131,14 @@ PendingDrop struct {
 }
 
 RetiredClock struct {
-    key   Key    {
+    key    Key    {
         @doc value "is the key of the index channel, which still names its samples."
         @key
     }
-    path  string {
+    path   string {
         @doc value "is the path that the index channel had."
     }
-    extra Key?   {
+    extra  Key?   {
         @doc value """
             is the channel for the stamps of the clock that time no channel. The upgrade
             or an import made it. Absent when neither did.
@@ -147,7 +147,7 @@ RetiredClock struct {
     copied bool = false {
         @doc value "is true when no copy of stamps to extra is left to do."
     }
-    users Key[]  {
+    users  Key[]  {
         @doc value """
             are the data channels that the index timed by its v0.62 records, in rising
             order of key. A channel that is deleted later stays in it.
