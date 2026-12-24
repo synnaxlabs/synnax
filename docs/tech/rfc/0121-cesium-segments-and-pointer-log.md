@@ -1193,7 +1193,7 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   group, one that an open writer holds, one that another group of the same open took,
   one whose directory `Open` skipped for a bad or missing channel file, as a create
   refuses that key, one whose last stamp is not before the writer's start, and one that
-  the Core named (`DB.SetRecordedClocks`, NEW, from RFC 0120 Phase 50, §5.1). The Core
+  the Core named (`DB.SetRecordedClocks`, NEW, from RFC 0120 Phase 50, §4.2). The Core
   calls it after its start check and before any writer opens, since that check reads
   `Keys` from the open database. The group with the most keys on one candidate picks
   first, and on a tie the earlier group of the open. Each group takes the candidate that
