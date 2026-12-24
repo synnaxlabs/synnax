@@ -257,7 +257,7 @@ func parseLogEntry(line []byte) (LogEntry, bool) {
 		if err != nil {
 			return LogEntry{}, false
 		}
-		text := printable(fieldText(value))
+		text := Printable(fieldText(value))
 		switch key {
 		case "level":
 			entry.Level = logLevel(text)
@@ -304,9 +304,10 @@ var color = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // PlainText returns text without the codes that color it in a terminal.
 func PlainText(text string) string { return color.ReplaceAllString(text, "") }
 
-// printable returns text as one line that cannot control a terminal. A client or
-// another program can choose a part of what the Core logs.
-func printable(text string) string {
+// Printable returns text as one line that cannot control a terminal: without the codes
+// that color it, and with a space in place of each control character. A client or
+// another program can choose a part of what the Core logs and reports.
+func Printable(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '

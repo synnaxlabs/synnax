@@ -143,6 +143,17 @@ var _ = Describe("Log", func() {
 		})
 	})
 
+	DescribeTable("Printable should return a line that controls no terminal",
+		func(text, printed string) {
+			Expect(installation.Printable(text)).To(Equal(printed))
+		},
+		Entry("with no control character", "Prüfstand 1 → ok", "Prüfstand 1 → ok"),
+		Entry("with a color", "\x1b[31mred\x1b[0m", "red"),
+		Entry("with another escape", "\x1b[2Jcleared", " [2Jcleared"),
+		Entry("with a line end", "a\r\nb", "a  b"),
+		Entry("with a delete and a C1 code", "a\x7fb\u009bc", "a b c"),
+	)
+
 	Describe("ParseLog", func() {
 		It("Should return each part of an entry", func() {
 			entries := installation.ParseLog(

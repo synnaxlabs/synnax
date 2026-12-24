@@ -332,17 +332,6 @@ var _ = Describe("Launch", func() {
 	})
 })
 
-var _ = Describe("Printable", func() {
-	DescribeTable("Should replace each control character", func(text, printed string) {
-		Expect(launch.Printable(text)).To(Equal(printed))
-	},
-		Entry("none", "Prüfstand 1 → ok", "Prüfstand 1 → ok"),
-		Entry("escape", "\x1b[31mred", " [31mred"),
-		Entry("line end", "a\r\nb", "a  b"),
-		Entry("delete and C1", "a\x7fb\u009bc", "a b c"),
-	)
-})
-
 var _ = Describe("StepText", func() {
 	It("Should describe each step with its own sentence", func() {
 		texts := make(set.Set[string])
