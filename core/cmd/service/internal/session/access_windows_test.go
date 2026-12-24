@@ -87,6 +87,16 @@ var _ = Describe("Access to the folders of the service", func() {
 		expectAccess()
 	})
 
+	It("Should close the folder before it opens the state", func(ctx SpecContext) {
+		DropBackupPrivileges()
+		// The folder of another account lets no one make a folder in it until the Core
+		// takes it.
+		SetDACL(filepath.Dir(config), "D:P(D;;0x4;;;WD)(A;OICI;FA;;;WD)")
+		SetOwner(ctx, filepath.Dir(config), LocalSID(windows.WinAccountGuestSid))
+		start(ctx)
+		expectAccess()
+	})
+
 	It("Should finish a change of the access that stopped partway", func(
 		ctx SpecContext,
 	) {

@@ -46,6 +46,8 @@ type Config struct {
 // cannot fix.
 func Run(ctx context.Context, cfg Config) error {
 	ins, data, configErr := readConfig(cfg.Path)
+	// The state folder and the logs are in this folder, so it closes before they open.
+	start.RestrictConfigDir(ins, cfg.Path)
 	reporter, err := installation.OpenReporter(installation.ReporterConfig{
 		Instrumentation: ins.Child("installation"),
 		Dir:             cfg.StateDir,

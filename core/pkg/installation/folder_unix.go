@@ -37,3 +37,5 @@ func secureDir(dir string) error {
 
 // trusted returns true, because only root can create the state folder.
 func trusted(string, bool) (bool, error) { return true, nil }
+
+func removeForeign(string) error { return nil }
