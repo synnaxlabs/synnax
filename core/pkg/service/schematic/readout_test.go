@@ -91,7 +91,6 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.StalenessTimeout = 10 * telem.Second
 			c.StrokeColor = blue
 			c.TextColor = paint(0xd0, 0x37, 0x2f, 255)
-			c.FillColor = paint(0x10, 0x20, 0x30, 0x40)
 			c.Units = "kPa"
 			c.InlineSize = new(uint16(161))
 			c.Level = text.LevelH3
