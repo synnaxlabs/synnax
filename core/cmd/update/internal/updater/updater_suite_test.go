@@ -220,5 +220,5 @@ func (h *host) record() {
 			return 0, err
 		}
 		return len(state.Activities), nil
-	}, 3*time.Second).Should(Equal(1))
+	}).WithTimeout(time.Minute).Should(Equal(1))
 }

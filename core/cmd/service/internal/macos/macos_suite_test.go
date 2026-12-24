@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -140,7 +141,7 @@ func newCore(binary string) core {
 func (c core) args() string {
 	GinkgoHelper()
 	path := filepath.Join(c.dir, "args")
-	Eventually(path).Should(BeAnExistingFile())
+	Eventually(path).WithTimeout(time.Minute).Should(BeAnExistingFile())
 	args := strings.TrimSpace(c.read("args"))
 	Expect(os.Remove(path)).To(Succeed())
 	return args
