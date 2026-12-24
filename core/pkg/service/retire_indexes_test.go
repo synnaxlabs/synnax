@@ -140,34 +140,36 @@ func receiveKafka(
 		To(Succeed())
 }
 
-// unreadFS is a file system whose reads at an offset fail while fails is true.
+// unreadFS is a file system whose reads at an offset fail while fails is true, in each
+// of its directories.
 type unreadFS struct {
 	xfs.FS
-	fails atomic.Bool
+	fails *atomic.Bool
 }
 
-func (f *unreadFS) Sub(name string) (xfs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
+func (f unreadFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
 	}
-	return f, nil
+	return unreadFS{FS: sub, fails: f.fails}, nil
 }
 
-func (f *unreadFS) Open(name string, flag int) (xfs.File, error) {
+func (f unreadFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
 	}
-	return unreadFile{File: file, fs: f}, nil
+	return unreadFile{File: file, fails: f.fails}, nil
 }
 
 type unreadFile struct {
 	xfs.File
-	fs *unreadFS
+	fails *atomic.Bool
 }
 
 func (f unreadFile) ReadAt(p []byte, off int64) (int, error) {
-	if f.fs.fails.Load() {
+	if f.fails.Load() {
 		return 0, errors.New("unreadable block")
 	}
 	return f.File.ReadAt(p, off)
@@ -334,7 +336,8 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		func(
 			ctx SpecContext,
 		) {
-			disk, kv := &unreadFS{FS: xfs.NewMem()}, vfs.NewMem()
+			disk := unreadFS{FS: xfs.NewMem(), fails: new(atomic.Bool)}
+			kv := vfs.NewMem()
 			openStorage := func() storagetestutil.Layer {
 				return storagetestutil.OpenLayer(
 					GinkgoT().Context(),
@@ -363,8 +366,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				To(Equal("import time\n\ntime.of(ai_0) -> stamp_in"))
 			unread := lo.Uniq(lo.Map(
 				logs.FilterMessage(
-					"failed to read the last sample of a channel, so it counts as one "+
-						"with none",
+					"failed to read the last sample of a channel, so it counts as empty",
 				).All(),
 				func(e observer.LoggedEntry, _ int) any { return e.ContextMap()["channel"] },
 			))
