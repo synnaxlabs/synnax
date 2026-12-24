@@ -57,7 +57,10 @@ func listen(l Listener) (net.Listener, error) {
 	if err == nil || !isPortInUse(err) {
 		return lis, err
 	}
-	program, holderErr := portHolder(*l.Address.Port)
+	program, found, holderErr := portHolder(*l.Address.Port)
+	if !found && canBeReserved(err) {
+		return nil, errors.Combine(err, holderErr)
+	}
 	return nil, &PortInUseError{
 		Port:    *l.Address.Port,
 		Program: program,
@@ -65,14 +68,14 @@ func listen(l Listener) (net.Listener, error) {
 	}
 }
 
-// portHolder returns the name of the program that listens on port, or an empty name
-// when it finds none.
-func portHolder(port uint16) (string, error) {
+// portHolder returns the name of the program that listens on port, and whether there is
+// one.
+func portHolder(port uint16) (name string, found bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), holderTimeout)
 	defer cancel()
 	conns, err := psnet.ConnectionsWithContext(ctx, "tcp")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	for _, c := range conns {
 		if c.Status != "LISTEN" || c.Laddr.Port != uint32(port) || c.Pid <= 0 {
@@ -80,9 +83,10 @@ func portHolder(port uint16) (string, error) {
 		}
 		p, err := process.NewProcessWithContext(ctx, c.Pid)
 		if err != nil {
-			return "", err
+			return "", true, err
 		}
-		return p.NameWithContext(ctx)
+		name, err = p.NameWithContext(ctx)
+		return name, true, err
 	}
-	return "", nil
+	return "", false, nil
 }

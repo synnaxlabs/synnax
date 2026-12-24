@@ -18,3 +18,7 @@ import (
 )
 
 func isPortInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
+
+// canBeReserved returns whether err can also mean that the system keeps the port for
+// itself, so that no program holds it.
+func canBeReserved(error) bool { return false }
