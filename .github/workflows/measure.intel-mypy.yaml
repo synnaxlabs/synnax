@@ -1,0 +1,63 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Throwaway: measures mypy on macos-26-intel. Never merge it.
+name: Measure - Intel mypy
+
+on:
+  push:
+    branches: [ci-measure-intel-mypy]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure (${{ matrix.os }}, ${{ matrix.directory }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-latest]
+        directory: [client/py, x/py]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    env:
+      UV_PYTHON: "3.14"
+      UV_LOCKED: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+        with:
+          cache-dependency-glob: uv.lock
+          cache-suffix: measure-${{ matrix.directory }}
+
+      - name: Describe the machine
+        run: |
+          sysctl hw.memsize hw.ncpu hw.physicalcpu machdep.cpu.brand_string
+          echo "image ${ImageOS:-} ${ImageVersion:-}"
+          df -h /
+          uv sync
+          uv run python -c 'import mypy.build as b, sys; print(sys.version, b.__file__)'
+
+      - name: Measure the type check
+        env:
+          TARGETS:
+            ${{ matrix.directory == 'client/py' && './synnax ./examples ./tests' || '.'
+            }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          uv run python "$GITHUB_WORKSPACE/.github/scripts/measure_mypy.py" "${targets[@]}"
