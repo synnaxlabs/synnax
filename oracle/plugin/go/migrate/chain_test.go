@@ -5625,6 +5625,49 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Old:\s+oldVal,`))
 	})
 
+	Describe("a parent that moved", func() {
+		const (
+			extended = `
+Node struct extends Entry {
+	key uuid @key
+	format Format
+
+	@go marshal
+	@go migrate
+}
+`
+			moved = `
+Node struct extends shared.Entry {
+	key uuid @key
+	format shared.Format
+`
+		)
+		generateParent := func(shared string) (string, error) {
+			return generateMove(
+				shared, types+extended, moved+"\n\t@go marshal\n\t@go migrate\n}\n",
+				moved+"}\n",
+			)
+		}
+
+		It("Should copy a parent of the same shape", func() {
+			content := MustSucceed(generateParent(types))
+			Expect(content).To(ContainSubstring(
+				"entry, err := autoMigrateV0EntryToSharedEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+
+		It("Should require a hand-written step when the parent changes shape", func() {
+			content := MustSucceed(generateParent(
+				strings.Replace(types, "value float64", "value int64", 1),
+			))
+			Expect(content).To(ContainSubstring(
+				"entry, err := migrateNodeEntry(ctx, old.Entry)",
+			))
+			Expect(content).To(MatchRegexp(`Entry:\s+entry,`))
+		})
+	})
+
 	DescribeTable("Should require a hand-written step when a moved type changes shape",
 		func(shared, call string) {
 			content := MustSucceed(generateMove(shared, nodeV0, nodeV1, live))

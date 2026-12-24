@@ -861,14 +861,15 @@ func (c *collector) structFuncFromForms(
 }
 
 // addParents adds a copy to fn of each parent that oldSF and newSF both extend, reading
-// it through recv, and returns the copied parents.
+// it through recv, and returns the copied parents. A parent that moved to another
+// resource converts as a moved field does.
 func (c *collector) addParents(
 	fn *funcData, recv string, oldSF, newSF resolution.StructForm,
 ) []resolution.TypeRef {
-	newExtends := make(set.Set[string], len(newSF.Extends))
+	newExtends := make(map[string]resolution.TypeRef, len(newSF.Extends))
 	for _, ext := range newSF.Extends {
 		if newParent, ok := ext.Resolve(c.newTable); ok {
-			newExtends.Add(naming.GetGoName(newParent))
+			newExtends[naming.GetGoName(newParent)] = ext
 		}
 	}
 	var copied []resolution.TypeRef
@@ -878,10 +879,19 @@ func (c *collector) addParents(
 			continue
 		}
 		name := naming.GetGoName(oldParent)
-		if !newExtends.Contains(name) {
+		newExt, ok := newExtends[name]
+		if !ok {
 			continue
 		}
-		c.addField(fn, ext, recv+"."+name, name, false)
+		accessor := recv + "." + name
+		switch {
+		case !c.declarationMismatch(ext, newExt) || !c.movedResource(ext, newExt):
+			c.addField(fn, ext, accessor, name, false)
+		case c.sameShape(ext, newExt):
+			c.addMovedField(fn, ext, newExt, accessor, name, false)
+		default:
+			c.addHandField(fn, fn.GoName, accessor, name)
+		}
 		copied = append(copied, ext)
 	}
 	return copied
