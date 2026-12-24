@@ -173,13 +173,14 @@ interface ChangeSpec {
   denied: (names: string[]) => string;
   /**
    * groups lists the groups in order. plural is true for a change of more than one
-   * record, countOf counts the entries of a group by its effect, and toggledOf counts
-   * the ones that the toggle switches.
+   * record, countOf counts the entries of a group by its effect, toggledOf counts the
+   * ones that the toggle switches, and pathlessOf the ones with no path.
    */
   groups: (
     plural: boolean,
     countOf: (effect: impact.Effect) => number,
     toggledOf: (effect: impact.Effect) => number,
+    pathlessOf: (effect: impact.Effect) => number,
   ) => GroupSpec[];
   /** kept says that count more records keep a link and show a deleted channel. */
   kept: (count: number, plural: boolean) => string;
@@ -280,6 +281,22 @@ const renameDescription = (change: Change): string =>
   change.type === "rename_channel" && change.dataType != null
     ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
     : "Renames the channel.";
+
+/** Says what an import does with the index channels whose replacements it lists. */
+const replacedNote = (one: boolean): string =>
+  one
+    ? "The upgrade removed the index channel that the file names. The import uses this " +
+      "channel in its place."
+    : "The upgrade removed the index channels that the file names. The import uses " +
+      "these channels in their place.";
+
+/** Says what an import does with the index channels that it can only list by key. */
+const pathlessNote = (one: boolean): string =>
+  one
+    ? "The upgrade removed the index channel with this key. The import chooses what to " +
+      "use in its place."
+    : "The upgrade removed the index channels with these keys. The import chooses what " +
+      "to use in their place.";
 
 export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
 
@@ -508,10 +525,12 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
     tooLarge: IMPORT_TOO_LARGE,
-    groups: (_, countOf, toggledOf) => {
+    groups: (_, countOf, toggledOf, pathlessOf) => {
       const oneLink = countOf("keep") === 1;
       const oneDrop = countOf("drop") === 1;
       const oneDetach = countOf("detach") === 1;
+      const pathless = pathlessOf("retarget");
+      const replaced = countOf("retarget") - pathless;
       const linked = oneLink
         ? "The file names the channel by key. On this Core, the key can name a " +
           "different channel."
@@ -529,6 +548,17 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
           effect: "keep",
           title: oneLink ? "Channel linked by key" : "Channels linked by key",
           note: `${linked} ${toggledOf("keep") === 0 ? keptByTask : removable}`,
+        },
+        {
+          effect: "retarget",
+          title:
+            replaced + pathless === 1
+              ? "Index channel with a replacement"
+              : "Index channels with a replacement",
+          note: [
+            ...(replaced > 0 ? [replacedNote(replaced === 1)] : []),
+            ...(pathless > 0 ? [pathlessNote(pathless === 1)] : []),
+          ].join(" "),
         },
         {
           effect: "drop",
@@ -1441,7 +1471,9 @@ const Entries = ({ view, spec, plural, ...rest }: EntriesProps): ReactElement =>
     view.plan.entries.filter((e) => groupOf(e) === effect).length;
   const toggledOf = (effect: impact.Effect): number =>
     view.plan.entries.filter((e) => groupOf(e) === effect && toggles(toggle, e)).length;
-  const groups = spec.groups(plural, countOf, toggledOf);
+  const pathlessOf = (effect: impact.Effect): number =>
+    view.plan.entries.filter((e) => groupOf(e) === effect && e.path == null).length;
+  const groups = spec.groups(plural, countOf, toggledOf, pathlessOf);
   const first = groups.find(({ effect }) => countOf(effect) > 0);
   return (
     <Flex.Box y gap="small" className={CSS.BE("impact", "entries")}>
