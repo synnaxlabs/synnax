@@ -69,10 +69,9 @@ var _ = Describe("A state folder with no space for a new file", Serial, func() {
 
 	It("Should keep the whole old state until then", func() {
 		r.Step(installation.StepDriver)
-		Consistently(func() (installation.Step, error) {
-			state, err := installation.ReadState(dir)
-			return state.Step, err
-		}).WithTimeout(100 * time.Millisecond).Should(Equal(installation.StepConfig))
+		Consistently(installation.ReadState).WithArguments(dir).
+			WithTimeout(100 * time.Millisecond).
+			Should(HaveField("Step", installation.StepConfig))
 		r.Close(nil)
 		Expect(MustSucceed(installation.ReadState(dir)).Step).
 			To(Equal(installation.StepDriver))

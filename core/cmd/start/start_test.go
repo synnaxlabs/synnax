@@ -117,24 +117,20 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(func(g Gomega) {
-				state, err := installation.ReadState(dir)
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(state.Phase).To(Equal(installation.PhaseRunning))
-				g.Expect(state.Step).To(Equal(installation.StepDriver))
-				g.Expect(state.Activities).To(BeEmpty())
-				g.Expect(state.Addresses).To(ConsistOf(And(
+			Eventually(installation.ReadState).WithArguments(dir).Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("Step", installation.StepDriver),
+				HaveField("Activities", BeEmpty()),
+				HaveField("Addresses", ConsistOf(And(
 					HaveField("Host", "127.0.0.1"),
 					HaveField("Port", Not(BeZero())),
 					HaveField("Secure", BeFalse()),
-				)))
-			}).Should(Succeed())
+				))),
+			))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-			Eventually(func() (installation.Phase, error) {
-				state, err := installation.ReadState(dir)
-				return state.Phase, err
-			}).Should(Equal(installation.PhaseStopping))
+			Eventually(installation.ReadState).WithArguments(dir).
+				Should(HaveField("Phase", installation.PhaseStopping))
 		})
 
 		It("Should report the step that failed", func(ctx SpecContext) {

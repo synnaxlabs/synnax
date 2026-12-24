@@ -77,10 +77,8 @@ var _ = Describe("Launch", func() {
 			reporter.Step(installation.StepData)
 			go func() {
 				defer GinkgoRecover()
-				Eventually(func() (installation.Step, error) {
-					state, err := installation.ReadState(dir)
-					return state.Step, err
-				}).Should(Equal(installation.StepData))
+				Eventually(installation.ReadState).WithArguments(dir).
+					Should(HaveField("Step", installation.StepData))
 				time.Sleep(50 * time.Millisecond)
 				reporter.Running([]installation.Address{{
 					Host: "127.0.0.1",
@@ -92,7 +90,7 @@ var _ = Describe("Launch", func() {
 		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
 		Expect(out.String()).
 			To(ContainSubstring(launch.StepText(installation.StepData) + "\n"))
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should return the cause of a Core that fails", func(ctx SpecContext) {
 		cfg.Start = func() error {
@@ -141,10 +139,8 @@ var _ = Describe("Launch", func() {
 
 	It("Should return at once for a Core that serves already", func(ctx SpecContext) {
 		open().Running([]installation.Address{})
-		Eventually(func() (installation.Phase, error) {
-			state, err := installation.ReadState(dir)
-			return state.Phase, err
-		}).Should(Equal(installation.PhaseRunning))
+		Eventually(installation.ReadState).WithArguments(dir).
+			Should(HaveField("Phase", installation.PhaseRunning))
 		time.Sleep(time.Millisecond)
 		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
 	})
