@@ -97,6 +97,7 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		newHistoryCmd(),
 		newRetryCmd(),
 	)
+	customize(group)
 	return group
 }
 
