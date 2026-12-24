@@ -152,6 +152,9 @@ Test-Check "A fresh silent install starts the service" {
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
     $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
     Assert ($path -contains $program) "the installer did not add $program to the PATH"
+    $printed = & "$program\synnax.bat" version
+    Assert ("$printed" -match [regex]::Escape($oldVersion)) `
+        "the synnax command printed '$printed', not the version $oldVersion"
 }
 
 Test-Check "A silent install of a newer version updates the Core" {

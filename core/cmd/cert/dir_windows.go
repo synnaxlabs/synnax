@@ -22,7 +22,7 @@ import (
 const oldDir = "/usr/local/synnax/certs"
 
 // defaultDir returns a folder that only the user of the process and administrators can
-// open. It is relative, as the default data folder is, for a user with no such folder.
+// open. For a user with no such folder, it returns a name that CheckDir refuses.
 func defaultDir() string {
 	local, err := os.UserCacheDir()
 	if err != nil {
@@ -31,11 +31,22 @@ func defaultDir() string {
 	return filepath.Join(local, "Synnax", "certs")
 }
 
-// CheckDir returns validate.ErrValidation when cfg uses the default folder, which holds
-// none of its certificates, and the default folder up to 0.62 holds one.
+// CheckDir returns validate.ErrValidation when cfg uses the default folder, and the
+// user
+// has no such folder, or the certificates are still in the default folder up to 0.62.
 func CheckDir(cfg cert.LoaderConfig) error {
-	if cfg.CertsDir != defaultDir() || holdsCerts(cfg.CertsDir, cfg) ||
-		!holdsCerts(oldDir, cfg) {
+	if cfg.CertsDir != defaultDir() {
+		return nil
+	}
+	if _, err := os.UserCacheDir(); err != nil {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"no default certificates folder (%s), so set --%s",
+			err.Error(),
+			FlagCertsDir,
+		)
+	}
+	if holdsCerts(cfg.CertsDir, cfg) || !holdsCerts(oldDir, cfg) {
 		return nil
 	}
 	old, err := filepath.Abs(oldDir)
@@ -44,8 +55,9 @@ func CheckDir(cfg cert.LoaderConfig) error {
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"Synnax no longer keeps certificates in %s by default. To use the files in it, "+
-			"move them to %s. To make new certificates, delete them",
+		"Synnax no longer keeps certificates in %s by default. To make new "+
+			"certificates, delete the files in it. To keep them, copy them to %s, then "+
+			"delete the old files",
 		old,
 		cfg.CertsDir,
 	)

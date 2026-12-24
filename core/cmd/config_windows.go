@@ -44,9 +44,9 @@ func checkOldConfig(c *cobra.Command) error {
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"Synnax no longer reads %s by default. Check the file, move it to a folder "+
-			"that only administrators can change, and pass its new path with --config. "+
-			"If you do not need the file, delete it",
+		"Synnax no longer reads %s by default. Check the file, copy it to a folder "+
+			"that only administrators can change, delete the old file, and pass the new "+
+			"path with --config. If you do not need the file, delete it",
 		path,
 	)
 }

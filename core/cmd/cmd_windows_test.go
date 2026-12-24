@@ -34,8 +34,8 @@ var _ = Describe("Config file on Windows", func() {
 		Expect(os.MkdirAll(folder, 0o700)).To(Succeed())
 		file := filepath.Join(folder, "config.yaml")
 		Expect(os.WriteFile(file, []byte("insecure: [true"), 0o600)).To(Succeed())
-		// With a file as the parent of the service's folder, a command that does not
-		// stop cannot install a service.
+		// With a file as the parent of the service's folder, and with the data folders
+		// below, a command that does not stop cannot reach a real service or its data.
 		GinkgoT().Setenv("ProgramData", file)
 		old = testutil.UseDrive(dir) + `\usr\local\synnax\config.yaml`
 		root = cmd.NewCmd(start.Options{})
@@ -59,11 +59,11 @@ var _ = Describe("Config file on Windows", func() {
 		Entry("start", "start"),
 		Entry("cert ca", "cert", "ca"),
 		Entry("cert node", "cert", "node", "localhost"),
-		Entry("purge", "purge"),
-		Entry("repair", "repair"),
-		Entry("update undo", "update", "undo"),
-		Entry("update retry", "update", "retry"),
-		Entry("update history", "update", "history"),
+		Entry("purge", "purge", "--data", "data"),
+		Entry("repair", "repair", "--data", "data"),
+		Entry("update undo", "update", "undo", "--data", "data"),
+		Entry("update retry", "update", "retry", "--data", "data"),
+		Entry("update history", "update", "history", "--data", "data"),
 		Entry("service install", "service", "install"),
 	)
 

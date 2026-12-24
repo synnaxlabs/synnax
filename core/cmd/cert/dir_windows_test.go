@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -83,6 +84,17 @@ var _ = Describe("Certificates folder on Windows", func() {
 
 		It("Should return an error when only the old folder has certificates", func() {
 			Expect(cmdcert.CheckDir(cfg)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return an error when the user has no default folder", func() {
+			GinkgoT().Setenv("LocalAppData", "")
+			cmd := &cobra.Command{}
+			cmdcert.AddFlags(cmd)
+			cfg.CertsDir = cmd.Flags().Lookup(cmdcert.FlagCertsDir).DefValue
+			Expect(cmdcert.CheckDir(cfg)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("set --certs-dir")),
+			))
 		})
 
 		It("Should succeed when the default folder has certificates", func() {
