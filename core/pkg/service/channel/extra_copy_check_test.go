@@ -99,9 +99,10 @@ var _ = Describe("Check: a kill between the copy of extra times and its mark", f
 			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
 			clocks := MustSucceed(channel.RetiredClocks(ctx, node.DB))
 			Expect(clocks[clock.Key()].Copied).To(BeTrue())
-			it := MustOpen(node.Framer.OpenIterator(ctx, iterator.Config{
+			it := MustSucceed(node.Framer.OpenIterator(ctx, iterator.Config{
 				Keys: channel.Keys{extra.Key()}, Bounds: telem.TimeRangeMax,
 			}))
+			defer func() { Expect(it.Close()).To(Succeed()) }()
 			var got []telem.TimeStamp
 			for ok := it.SeekFirst() && it.Next(iterator.AutoSpan); ok; ok = it.Next(
 				iterator.AutoSpan,
