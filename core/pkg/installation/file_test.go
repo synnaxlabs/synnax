@@ -104,6 +104,28 @@ var _ = Describe("Files", func() {
 			Expect(entries[0].Name()).To(Equal("hold.json"))
 		})
 
+		It("Should read a hold while writes replace it", func() {
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				for range 30 {
+					// Windows can refuse a write while a read has the file open.
+					Eventually(installation.WriteHold).WithArguments(dir, hold).
+						Should(Succeed())
+				}
+			}()
+			for writing := true; writing; {
+				select {
+				case <-done:
+					writing = false
+				default:
+					Expect(installation.ReadHold(dir)).Error().ToNot(HaveOccurred())
+				}
+			}
+		})
+
 		It("Should reject a hold with no start type", func() {
 			Expect(installation.WriteHold(dir, installation.Hold{User: "ada"})).
 				To(MatchError(validate.ErrValidation))

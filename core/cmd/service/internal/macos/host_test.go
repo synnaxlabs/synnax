@@ -325,6 +325,24 @@ var _ = Describe("Host", func() {
 			Expect(host.Off()).To(BeFalse())
 		})
 
+		It("Should tell a user who may not end it only who can", func(ctx SpecContext) {
+			Expect(host.Install(core)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			launchctl.set("user")
+			Expect(launch.Launch(ctx, GinkgoWriter, launch.Config{
+				Dir:   host.StateDir(),
+				Gate:  host,
+				Start: host.Start,
+				Look: func(*installation.State) (launch.Progress, error) {
+					return launch.ProgressServes, nil
+				},
+			})).To(MatchError(And(
+				ContainSubstring(" stopped the Core on "),
+				HaveSuffix("as an administrator to start it"),
+			)))
+			Expect(host.Off()).To(BeTrue())
+		})
+
 		It("Should change nothing when the service is not installed", func() {
 			Expect(launch.Hold(host.StateDir(), host)).To(MatchError(
 				"the Core service is not installed. Run `sudo synnax service install`",
