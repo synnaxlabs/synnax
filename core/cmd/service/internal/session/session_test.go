@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -104,6 +105,8 @@ var _ = Describe("Run", func() {
 
 	It("Should close the log when the Core stops", func(ctx SpecContext) {
 		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		// The crash log in this folder stays open until the process ends.
+		DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
 		write(valid + "log-file-path: '" + path + "'\n")
 		runCtx, stop := context.WithCancel(ctx)
 		defer stop()
