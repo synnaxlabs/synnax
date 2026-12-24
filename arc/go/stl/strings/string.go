@@ -28,6 +28,14 @@ import (
 // Name is the module name.
 const Name = "strings"
 
+func fromHostFunc(t types.Type) *symbol.Symbol {
+	return symbol.InternalHostFunc(
+		"from_"+t.String(),
+		types.Params{{Name: "value", Type: t}},
+		types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
+	)
+}
+
 func formatHostFunc(t types.Type) *symbol.Symbol {
 	return symbol.InternalHostFunc(
 		"format_"+t.String(),
@@ -74,41 +82,13 @@ func NewSymbols() []*symbol.Symbol {
 			types.Params{{Name: "handle", Type: types.String()}},
 			types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
 		),
-		symbol.InternalHostFunc(
-			"from_i32",
-			types.Params{{Name: "value", Type: types.I32()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_u32",
-			types.Params{{Name: "value", Type: types.U32()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_i64",
-			types.Params{{Name: "value", Type: types.I64()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_u64",
-			types.Params{{Name: "value", Type: types.U64()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_f32",
-			types.Params{{Name: "value", Type: types.F32()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_f64",
-			types.Params{{Name: "value", Type: types.F64()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
-		symbol.InternalHostFunc(
-			"from_bool",
-			types.Params{{Name: "value", Type: types.Bool()}},
-			types.Params{{Name: ir.DefaultOutputParam, Type: types.String()}},
-		),
+		fromHostFunc(types.I32()),
+		fromHostFunc(types.U32()),
+		fromHostFunc(types.I64()),
+		fromHostFunc(types.U64()),
+		fromHostFunc(types.F32()),
+		fromHostFunc(types.F64()),
+		fromHostFunc(types.Bool()),
 		formatHostFunc(types.I32()),
 		formatHostFunc(types.U32()),
 		formatHostFunc(types.I64()),
@@ -263,6 +243,20 @@ func NewHost(
 			}
 			return 0
 		}).Export("len")
+	builder = registerConversions(builder, s)
+	builder = registerFormats(builder, h)
+	if _, err := builder.Instantiate(ctx); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// registerConversions registers the from host functions, which convert a value to a
+// string.
+func registerConversions(
+	builder wazero.HostModuleBuilder,
+	s *ProgramState,
+) wazero.HostModuleBuilder {
 	builder = registerFrom(
 		builder,
 		s,
@@ -305,6 +299,16 @@ func NewHost(
 		}
 		return "false"
 	})
+	return builder
+}
+
+// registerFormats registers the format host functions, which format a value under the
+// spec of a format string.
+func registerFormats(
+	builder wazero.HostModuleBuilder,
+	h *Host,
+) wazero.HostModuleBuilder {
+	s := h.strings
 	builder = registerFormat(
 		builder,
 		h,
@@ -329,8 +333,5 @@ func NewHost(
 			}
 			return s.Create(formatWithSpec(h.memory, ptr, length, str))
 		}).Export("format_str")
-	if _, err := builder.Instantiate(ctx); err != nil {
-		return nil, err
-	}
-	return h, nil
+	return builder
 }

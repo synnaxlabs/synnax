@@ -123,6 +123,21 @@ func newHarnessOn(
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics).To(HaveNoDiagnostics())
+	h := newProgramHarness(ctx, cfg, prog, analyzed, channelDigests...)
+	h.graph = g
+	return h
+}
+
+// newProgramHarness creates a test harness that runs prog, whose analyzed IR is
+// analyzed, on a runtime with cfg.
+func newProgramHarness(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	prog program.Program,
+	analyzed ir.IR,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
@@ -165,7 +180,6 @@ func newHarnessOn(
 	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
 		module:       module,
-		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
@@ -262,56 +276,9 @@ func newTextHarness(
 		root.Parent.AddChild(&s)
 	}
 	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
-	s := MustSucceed(node.New(prog.IR))
-
-	stringsState := stlstrings.NewProgramState()
-	seriesState := series.NewProgramState()
-	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
-		return d.Key
-	})...)
-	channelState := channels.NewProgramState(
-		channelDigests,
-		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	return newProgramHarness(
+		ctx, wazero.NewRuntimeConfigCompiler(), prog, prog.IR, channelDigests...,
 	)
-
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
-	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
-	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
-	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(
-		ctx,
-		wasmRT,
-		stringsState,
-		channelState,
-		discardReport,
-	))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
-
-	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
-	stringsMod.SetMemory(guest.Memory())
-	errorsMod.SetMemory(guest.Memory())
-
-	module := &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       stringsState,
-		Channels:      channelState,
-		NodeKeySetter: statefulMod,
-		BatchCapacity: wasm.DefaultBatchCapacity,
-	}
-	factory := node.CompoundFactory{module, channelMod, mathMod}
-	return &testHarness{
-		module:       module,
-		prog:         prog,
-		analyzed:     prog.IR,
-		state:        s,
-		wasmRT:       wasmRT,
-		guest:        guest,
-		channelState: channelState,
-		factory:      factory,
-	}
 }
 
 // singleFunctionGraph creates a simple graph with one function and one node.

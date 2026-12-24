@@ -212,29 +212,9 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	for i := range n.firsts {
 		n.firsts[i] = before
 	}
-	inputs := make([]join.Input, count)
-	for i := range count {
-		idx, err := cfg.State.ResolveInput(inputParam(i))
-		if err != nil {
-			return nil, err
-		}
-		dataType, ok := cfg.Node.Inputs[idx].Type.ToTelem()
-		if !ok {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"input %d has no data type",
-				i,
-			)
-		}
-		var arrival bool
-		if err := arrivalSchema.Parse(values[arrivalParam(i)], &arrival); err != nil {
-			return nil, err
-		}
-		inputs[i] = join.Input{DataType: dataType, ArrivalTimed: arrival}
-		n.inputs[i], n.types[i], n.arrival[i] = idx, dataType, arrival
-		if h.cfg.Load != nil && i != primary && !arrival {
-			n.loads = append(n.loads, i)
-		}
+	inputs, err := n.resolveInputs(cfg, values)
+	if err != nil {
+		return nil, err
 	}
 	if primary == join.Automatic {
 		if h.cfg.Clock == 0 {
@@ -259,6 +239,40 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	}
 	n.join = j
 	return n, nil
+}
+
+// resolveInputs sets the state index, data type, and arrival of each input of n from
+// cfg
+// and values, the values of its params, and returns the inputs of the join.
+func (n *joinNode) resolveInputs(
+	cfg node.Config,
+	values map[string]any,
+) ([]join.Input, error) {
+	inputs := make([]join.Input, len(n.inputs))
+	for i := range inputs {
+		idx, err := cfg.State.ResolveInput(inputParam(i))
+		if err != nil {
+			return nil, err
+		}
+		dataType, ok := cfg.Node.Inputs[idx].Type.ToTelem()
+		if !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"input %d has no data type",
+				i,
+			)
+		}
+		var arrival bool
+		if err := arrivalSchema.Parse(values[arrivalParam(i)], &arrival); err != nil {
+			return nil, err
+		}
+		inputs[i] = join.Input{DataType: dataType, ArrivalTimed: arrival}
+		n.inputs[i], n.types[i], n.arrival[i] = idx, dataType, arrival
+		if n.cfg.Load != nil && i != n.primary && !arrival {
+			n.loads = append(n.loads, i)
+		}
+	}
+	return inputs, nil
 }
 
 type joinNode struct {
