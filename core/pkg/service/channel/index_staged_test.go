@@ -213,6 +213,7 @@ var _ = Describe("Leaseholder", func() {
 			n := testutil.NewNode(ctx)
 			svc := openService(ctx, n)
 			host := n.Identity.HostKey
+			Expect(svc.HostKey()).To(Equal(host))
 			Expect(svc.Leaseholder(distchannel.NewKey(host, 1))).To(Equal(host))
 			Expect(svc.Leaseholder(distchannel.NewKey(node.KeyFree, 1))).
 				To(Equal(node.KeyFree))

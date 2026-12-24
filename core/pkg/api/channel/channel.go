@@ -819,7 +819,7 @@ func (s *Service) createKey(ch Channel) (channel.Key, error) {
 		}
 		return channel.FreeKey, nil
 	}
-	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.Leaseholder(0) {
+	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.HostKey() {
 		return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
 	}
 	return ch.Key, nil

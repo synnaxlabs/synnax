@@ -1286,8 +1286,11 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
 - **At open**: Cesium refuses a writer whose start lies in stored data of one of its
   keys, a `Bounded` claim that starts inside another claim, and a group whose key of
   stored stamps times itself, naming that key, so no data takes a self-timed key as its
-  clock (RFC 0120 §4.11, hard rule 4). These checks run before continuation leases a key
-  or makes a file, so a refused open costs neither.
+  clock (RFC 0120 §4.11, hard rule 4). An open can write a kept time channel beside a
+  data channel that it once timed when Cesium picks the clock and the newest samples of
+  the kept channel are data on another clock. Until then, and always with a named clock
+  or `time_of`, Cesium refuses it. These checks run before continuation leases a key or
+  makes a file, so a refused open costs neither.
 - **At commit**: Cesium refuses a commit whose time range overlaps any stored pointer or
   reaches another claim. The commits of one writer only touch. The stamps that a write
   adds to a segment strictly increase, so out-of-order writes stay refused. Only a
