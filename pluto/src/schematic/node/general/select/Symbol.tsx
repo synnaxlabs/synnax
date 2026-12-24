@@ -65,15 +65,19 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   const target = options.find((o) => o.value === value)?.key ?? null;
+  const controlled = disabled ? [] : [commandChannel];
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel) && !disabled,
     reading: primitive.isNonZero(stateChannel),
-    lost: Lens.isLost({
-      channel: stateChannel,
-      stale,
-      received: readback != null,
-      deleted,
-    }),
+    lost:
+      taken ||
+      Lens.isLost({
+        channel: stateChannel,
+        stale,
+        received: readback != null,
+        deleted,
+      }),
   });
   return (
     <Grid.Grid
@@ -84,7 +88,12 @@ export const Symbol = ({
       onPlacesChange={onConfigChange}
       {...resize}
     >
-      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Control.State
+        nodeKey={nodeKey}
+        config={control}
+        channels={controlled}
+        deleted={deleted}
+      />
       <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <Label.Label
@@ -95,7 +104,7 @@ export const Symbol = ({
       />
       <Primitive.Select
         value={target}
-        onSend={set}
+        onSend={guard(set)}
         fillColor={resolve(fillColor)}
         orientation={orientation}
         disabled={disabled || deleted}

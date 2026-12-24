@@ -1206,6 +1206,26 @@ var _ = Describe("Convert", func() {
 		Expect(res.Stops).To(ConsistOf(HaveField("Line", 6)))
 	})
 
+	It("Should name no node of a graph that reads a channel that stays", func(
+		ctx SpecContext,
+	) {
+		f := facts()
+		stays := daq
+		stays.Stays, stays.Extra = true, "daq_time_2"
+		f.Channels = map[channel.Key]retired.Channel{daqTime: stays}
+		res := MustSucceed(retired.Convert(ctx, retired.Program{Graph: &graph.Graph{
+			Nodes: graph.Nodes{{Key: "a"}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": {"type": "on", "channel": float64(daqTime)},
+			},
+		}}, f))
+		Expect(retired.Description(res)).To(Equal(
+			"It reads `daq_time_2`, the new name of `daq_time`. That channel no longer " +
+				"gets the times of `ai_0` and `rig.ai 1`, only those that a task or an " +
+				"Arc writes to it.",
+		))
+	})
+
 	DescribeTable("Should leave a time channel that a function takes",
 		func(ctx SpecContext, text string, lines ...any) {
 			res := MustSucceed(retired.Convert(ctx, program(text), facts()))
@@ -1344,8 +1364,9 @@ var _ = Describe("Convert", func() {
 				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it. You can also write the " +
-					"Arc again as text.",
+					"gets the time at which the Arc writes it. The Console can " +
+					"no longer edit a graph, so make this change in a new Arc that " +
+					"you write as text.",
 			))
 		})
 
@@ -1452,7 +1473,8 @@ var _ = Describe("Convert", func() {
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
-					"`rig.ai 1` in its place. You can also write the Arc again as text.",
+					"`rig.ai 1` in its place. The Console can no longer edit a graph, " +
+					"so make this change in a new Arc that you write as text.",
 			))
 		})
 
@@ -1483,8 +1505,9 @@ var _ = Describe("Convert", func() {
 			Expect(res.Parsed).To(BeTrue())
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove line 2 of `f`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it. You can also write the " +
-					"Arc again as text.",
+					"gets the time at which the Arc writes it. The Console can " +
+					"no longer edit a graph, so make this change in a new Arc that " +
+					"you write as text.",
 			))
 			p = copies([2]channel.Key{trig, guard})
 			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}

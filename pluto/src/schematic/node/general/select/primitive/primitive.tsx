@@ -36,7 +36,8 @@ interface RenderProps extends Partial<
   value?: string | null;
   /** readback renders under the field and shows the state the device holds. */
   readback?: ReactNode;
-  onSend: (value: number) => void;
+  /** onSend returns false when the value did not go out, which leaves it an edit. */
+  onSend: (value: number) => boolean | void;
 }
 
 const DIALOG_PROPS: Dialog.DialogProps = {
@@ -108,8 +109,7 @@ export const Select = ({
             size={size}
             level={nodeSize.LEVELS[size]}
             onClick={() => {
-              if (matched == null) return;
-              onSend(matched.value);
+              if (matched == null || onSend(matched.value) === false) return;
               draft.send();
             }}
             onClickDelay={new TimeSpan(onClickDelay ?? 0)}

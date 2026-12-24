@@ -236,7 +236,7 @@ describe("Schematic.Node.itemsOf", () => {
     expect(itemsOf(input)).toEqual(expected);
   });
 
-  it("should give the control chip once a command has a channel", () => {
+  it("should give the control icon once a command has a channel", () => {
     const keysOf = (input: object) => {
       const config = createSetpoint(input);
       if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");

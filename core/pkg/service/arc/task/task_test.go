@@ -1986,6 +1986,106 @@ var _ = Describe("Task", func() {
 		})
 	})
 
+	Describe("Graph converted to text", func() {
+		It("Should set the statuses that the graph of a comparison sets", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtualCh(ctx, "gt_status", telem.Float32T)
+			// alarm returns a graph that sets the status name when ch is above 500.
+			alarm := func(name string) graph.Graph {
+				nodes, configs := buildGraphNodes(
+					graphNodeSpec{
+						key: "on",
+						typ: "on",
+						cfg: map[string]any{"channel": ch.Key()},
+					},
+					graphNodeSpec{
+						key: "constant",
+						typ: "constant",
+						cfg: map[string]any{"value": 500},
+					},
+					graphNodeSpec{key: "gt", typ: "gt"},
+					graphNodeSpec{
+						key: "set",
+						typ: "status.set",
+						cfg: map[string]any{
+							"key_or_name": name,
+							"message":     "Pressure high",
+							"variant":     "error",
+						},
+					},
+				)
+				return graph.Graph{
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{
+						{
+							Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "gt", Param: ir.LHSInputParam},
+						},
+						{
+							Source: ir.Handle{
+								Node:  "constant",
+								Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "gt", Param: ir.RHSInputParam},
+						},
+						{
+							Source: ir.Handle{Node: "gt", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "set", Param: ir.DefaultInputParam},
+						},
+					},
+				}
+			}
+			// run runs factory on samples below and above 500, and returns the
+			// status named name that it sets.
+			run := func(factory driver.Factory, name string) status.Status[struct{}] {
+				GinkgoHelper()
+				t := newTask(ctx, factory)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV[float32](100, 400, 600),
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				var stat status.Status[struct{}]
+				Eventually(func(g Gomega) {
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.Match(func(
+							_ gorp.Context,
+							_ status.Retrieve[struct{}],
+							s *status.Status[struct{}],
+						) (bool, error) {
+							return s.Name == name, nil
+						})).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+				}).Should(Succeed())
+				return stat
+			}
+			fromName := "graph_" + uuid.New().String()[:8]
+			textName := "text_" + uuid.New().String()[:8]
+			root := symbol.NewRoot(
+				resolver.New(channelSvc, db),
+				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
+			)
+			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
+			Expect(text).To(Equal("import ( status )\n\n" + ch.Name +
+				" -> gt(b=500) -> status.set(key_or_name=\"" + textName +
+				"\", message=\"Pressure high\", variant=\"error\")\n"))
+			fromGraph := run(newGraphFactory(alarm(fromName)), fromName)
+			fromText := run(newTextFactory(ctx, arc.Text{Raw: text}), textName)
+			Expect(fromText.Variant).To(Equal(fromGraph.Variant))
+			Expect(fromText.Message).To(Equal(fromGraph.Message))
+			Expect(fromText.Description).To(Equal(fromGraph.Description))
+		})
+	})
+
 	Describe("Time of a calculation", func() {
 		// reading is what an Arc that a time channel fired read in one cycle.
 		type reading struct {
@@ -3028,7 +3128,7 @@ var _ = Describe("Task", func() {
 		}
 
 		named := func(name string) control.Subject {
-			return control.Subject{Key: uuid.New().String(), Name: name}
+			return control.Subject{Name: name}
 		}
 
 		// startProgram starts a task that runs raw, and stops it at cleanup.
@@ -3141,7 +3241,8 @@ var _ = Describe("Task", func() {
 					states, err := controlSvc.Retrieve(ctx, ch.Key())
 					g.Expect(err).ToNot(HaveOccurred())
 					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Key).To(Equal(first.String()))
+					g.Expect(states[0].Subject.Source).
+						To(HaveValue(Equal(control.Reference{Type: "task", Key: first.String()})))
 				}).Should(Succeed())
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
@@ -3326,13 +3427,20 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
 				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
-				a := openHolder(ctx, first, named("Schematic 1"), 150)
+				third := createVirtualCh(ctx, "blocked_third", telem.Uint8T)
+				a := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{first.Key(), third.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{150},
+					ControlSubject: named("Schematic 1"),
+				}))
 				b := openHolder(ctx, second, named("Schematic 2"), 200)
 				defer func() { Expect(b.Close()).To(Succeed()) }()
-				key, _ := startIdle(ctx, 100, "", "", first, second)
+				key, _ := startIdle(ctx, 100, "", "", first, second, third)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. Schematic 2 controls %s[200]. %s",
-					first.Name, second.Name, advice,
+					"Schematic 1 controls %s[150], %s[150]. "+
+						"Schematic 2 controls %s[200]. %s",
+					first.Name, third.Name, second.Name, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
@@ -3399,7 +3507,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					100,
 				)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
@@ -3422,7 +3530,7 @@ var _ = Describe("Task", func() {
 				first := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					120,
 				)
 				defer func() { Expect(first.Close()).To(Succeed()) }()
@@ -3485,7 +3593,7 @@ var _ = Describe("Task", func() {
 				second := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 2"},
+					control.Subject{Name: "Schematic 2"},
 					150,
 				)
 				defer func() { Expect(second.Close()).To(Succeed()) }()
@@ -4916,7 +5024,6 @@ var _ = Describe("Task", func() {
 						Start:       click,
 						Authorities: []control.Authority{200},
 						ControlSubject: control.Subject{
-							Key:  "click",
 							Name: "Schematic",
 						},
 					})
@@ -6386,7 +6493,7 @@ var _ = Describe("Task", func() {
 						Keys:           channel.Keys{ch.Key()},
 						TimeOf:         source.Key(),
 						Start:          start,
-						ControlSubject: control.Subject{Key: ch.Name, Name: ch.Name},
+						ControlSubject: control.Subject{Name: ch.Name},
 					}))
 					DeferClose(w)
 					return func(first int, values ...string) {

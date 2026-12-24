@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/arc/types"
@@ -24,9 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -97,6 +100,54 @@ var _ = Describe("ImEx", func() {
 					Not(HaveKey("program")),
 					Not(HaveKey("status")),
 				))
+			},
+		)
+
+		It("Should carry the nodes, edges, and channel paths of a graph",
+			func(ctx SpecContext) {
+				folder := channeltestutil.UniqueChannelName()
+				edge := graph.Edge{
+					Key:    "e1",
+					Source: ir.Handle{Node: "read", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "write", Param: ir.DefaultInputParam},
+					Kind:   ir.EdgeKindContinuous,
+				}
+				a := newAutomation(arc.Base{
+					Name: "drawn",
+					Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+						Nodes: graph.Nodes{{Key: "read"}, {Key: "write"}},
+						Edges: graph.Edges{edge},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"read": {
+								"type":    "on",
+								"channel": float64(createIn(ctx, folder, "pt").Key()),
+							},
+							"write": {
+								"type":    "write",
+								"channel": float64(createIn(ctx, folder, "out").Key()),
+							},
+						},
+					}}},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &a)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(a.Base().Key)))
+				var body struct {
+					Source struct {
+						Graph graph.Graph `json:"graph"`
+					} `json:"source"`
+				}
+				Expect(json.Unmarshal(MustSucceed(json.Marshal(
+					env, channelSvc.LinkWriter(ctx, db, nil),
+				)), &body)).To(Succeed())
+				g := body.Source.Graph
+				Expect(g.Nodes).To(HaveExactElements(
+					HaveField("Key", "read"), HaveField("Key", "write"),
+				))
+				Expect(g.Edges).To(HaveExactElements(edge))
+				Expect(g.Inputs["read"]).To(HaveKeyWithValue("channel", folder+".pt"))
+				Expect(g.Inputs["write"]).To(HaveKeyWithValue("channel", folder+".out"))
 			},
 		)
 

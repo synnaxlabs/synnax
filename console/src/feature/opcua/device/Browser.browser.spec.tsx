@@ -547,7 +547,10 @@ describe("Browser shared nodes", () => {
         type: OPCUA.Device.BROWSE_COMMAND_TYPE,
         data: { channels: channels.map(variable) },
       });
-      fireEvent.click((await screen.findAllByText(name))[index]);
+      await waitFor(() =>
+        expect(screen.getAllByText(name).length).toBeGreaterThan(index),
+      );
+      fireEvent.click(screen.getAllByText(name)[index]);
       await browse.answered;
     };
     await expand("TankPressure", 0, ["Shared"]);
