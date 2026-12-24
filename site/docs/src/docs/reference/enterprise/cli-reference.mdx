@@ -964,14 +964,31 @@ Two flags are only for `install`:
 
 On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
 Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the
-copy. It refuses when another program is at that path.
+copy. When another program is at that path, `install` keeps it and prints a warning with
+the full path of the installed Core.
+
+### service setup
+
+On Windows and macOS, finishes the first setup of a Core. A new Core makes a random
+password for its root user and keeps it in the `root-password` file of its data folder.
+The command replaces that password with one that you choose, and deletes the file. The
+Core must run.
+
+```bash
+synnax service setup
+```
+
+The command asks for the password twice and does not show it. With no terminal, it reads
+the password from its standard input. When the password in the file no longer logs in,
+for example because someone changed it in the Console, the command changes nothing.
 
 ### service uninstall
 
-Removes the service. It does not delete the config file. On Windows, it does not stop a
-running service, so run `synnax service stop` first. On Linux and macOS, it stops the
-service. On Windows and macOS, it also removes the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool.
+Removes the service. On Windows, it does not stop a running service, so run
+`synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
+macOS, it also removes the
+[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
+data, the logs, and the config file stay.
 
 ```bash
 synnax service uninstall

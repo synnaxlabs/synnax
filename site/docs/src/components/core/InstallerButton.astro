@@ -9,21 +9,33 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
-import Buttons from "@/components/download/Buttons.astro";
+import Buttons, { type Platform } from "@/components/download/Buttons.astro";
 
+export interface Props {
+    os: "macos" | "windows";
+}
+
+const { os } = Astro.props;
 const version = await Astro.locals.releases.documented("core");
+const platforms: Record<Props["os"], Platform> = {
+    macos: {
+        name: "macOS (Apple silicon)",
+        asset: `synnax-setup-v${version}.pkg`,
+        agent: /Macintosh/,
+        icon: Icon.Logo.Apple,
+    },
+    windows: {
+        name: "Windows",
+        asset: `synnax-setup-v${version}.exe`,
+        agent: /Windows NT/,
+        icon: Icon.Logo.Windows,
+    },
+};
 ---
 
 <Buttons
     product="core"
     version={version}
-    platforms={[
-        {
-            name: "Windows",
-            asset: `synnax-setup-v${version}.exe`,
-            agent: /Windows NT/,
-            icon: Icon.Logo.Windows,
-        },
-    ]}
+    platforms={[platforms[os]]}
     label="Download Synnax Core"
 />

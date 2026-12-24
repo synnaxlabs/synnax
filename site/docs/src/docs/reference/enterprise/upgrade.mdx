@@ -11,8 +11,8 @@ import { Note } from "@/components/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
+import InstallerButton from "@/components/core/InstallerButton.astro";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
-import WindowsDownloadButton from "@/components/core/WindowsDownloadButton.astro";
 import { Releases } from "@/components/releases";
 import { mdxOverrides } from "@/components/mdxOverrides";
 
@@ -91,6 +91,11 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 The command works as it does for a
 [Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade).
 
+You can also download and open the new installer. It installs the update once nothing
+records, and the Synnax Core window shows each step:
+
+<InstallerButton os="macos" />
+
 To update with no terminal, use the
 [Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal). It
 can also install the update after the current recordings end.
@@ -112,7 +117,7 @@ same data folder.
 
 Download and run the new installer:
 
-<WindowsDownloadButton />
+<InstallerButton os="windows" />
 
 The installer updates a Core service in the same way as `synnax update`. It waits for
 the new Core to commit the update. If the new Core fails, the installer starts the old
