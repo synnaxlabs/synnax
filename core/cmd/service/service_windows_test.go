@@ -265,8 +265,7 @@ var _ = Describe("The answer flag", func() {
 			windows.KF_FLAG_DEFAULT,
 		))
 		GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
-		Expect(execute("--answer", id)).
-			To(MatchError(ContainSubstring("failed to open the pipe")))
+		Expect(execute("--answer", id)).To(MatchError(execute().Error()))
 		Expect(service.ConfigDir()).To(Equal(filepath.Join(folder, "Synnax")))
 	})
 

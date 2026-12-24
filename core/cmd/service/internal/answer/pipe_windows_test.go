@@ -13,7 +13,7 @@ package answer_test
 
 import (
 	"os"
-	"unsafe"
+	"runtime"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -39,6 +39,9 @@ var _ = Describe("Send", func() {
 		Expect(answer.Send(id, errors.New("no license"))).To(Succeed())
 		Expect(answer.Read(pipe)).To(MatchError("no license"))
 
+		// Windows gives the rights of the client to the thread.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		impersonate := windows.NewLazySystemDLL("advapi32.dll").
 			NewProc("ImpersonateNamedPipeClient")
 		if result, _, err := impersonate.Call(uintptr(handle)); result == 0 {
@@ -51,12 +54,14 @@ var _ = Describe("Send", func() {
 		Expect(windows.OpenThreadToken(
 			windows.CurrentThread(), windows.TOKEN_QUERY, true, &token,
 		)).To(MatchError(windows.ERROR_CANT_OPEN_ANONYMOUS))
-		Expect(unsafe.Pointer(token)).To(BeNil())
+		Expect(token).To(BeZero())
 	})
 
 	DescribeTable("Should open nothing for an ID that can name another file",
 		func(id string) {
-			Expect(answer.Send(id, nil)).To(MatchError(validate.ErrValidation))
+			Expect(answer.Send(id, nil)).To(MatchError(func(err error) bool {
+				return errors.Is(err, validate.ErrValidation)
+			}, "is a validation error"))
 		},
 		Entry("empty", ""),
 		Entry("a path", `..\..\C:\Windows\system.ini`),

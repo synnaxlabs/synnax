@@ -14,6 +14,7 @@ package manager_test
 import (
 	"bufio"
 	"fmt"
+	"log"
 	"os"
 	"testing"
 
@@ -39,8 +40,8 @@ func TestMain(m *testing.M) {
 	switch os.Args[1] {
 	case "register", "unregister":
 		if err := recordCall(); err != nil {
-			fmt.Println(err)
-			os.Exit(1)
+			log.SetFlags(0)
+			log.Fatal(err)
 		}
 	case "open":
 		// The tool stays open until the spec closes its input.

@@ -66,6 +66,7 @@ func packWith(content map[string][]byte, entries ...tar.Header) fstest.MapFS {
 func packTool(version string) fstest.MapFS {
 	GinkgoHelper()
 	folders, program, versionFile := paths()
+	self := MustSucceed(os.Executable())
 	var entries []tar.Header
 	for _, folder := range folders {
 		entries = append(entries, tar.Header{
@@ -74,7 +75,7 @@ func packTool(version string) fstest.MapFS {
 	}
 	return packWith(
 		map[string][]byte{
-			program:     MustSucceed(os.ReadFile(MustSucceed(os.Executable()))),
+			program:     MustSucceed(os.ReadFile(filepath.Clean(self))),
 			versionFile: []byte(version + "\n"),
 		},
 		append(

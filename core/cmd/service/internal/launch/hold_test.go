@@ -193,8 +193,9 @@ var _ = Describe("Hold", func() {
 		})
 
 		It("Should fail when it cannot read the record of a hold", func() {
-			g.off = true
-			Expect(os.Mkdir(filepath.Join(dir, "hold.json"), 0o755)).To(Succeed())
+			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(dir, "hold.json"), []byte("{"), 0o600)).
+				To(Succeed())
 			Expect(launch.CheckStart(dir, g)).
 				To(MatchError(ContainSubstring("hold.json")))
 		})
