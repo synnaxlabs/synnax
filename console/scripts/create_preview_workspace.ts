@@ -467,7 +467,7 @@ const USERS = [
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = process.env.SYNNAX_PASSWORD ?? "seldon";
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "synnax-test-password";
 
 const createUsers = async (client: Synnax): Promise<void> => {
   const roles = await client.access.roles.retrieve({});
