@@ -148,6 +148,20 @@ func run(cmd *cobra.Command, opts Options) (err error) {
 	return serve(cmd.Context(), ins, cfg, restarts)
 }
 
+// watchStdin returns a channel that gets a value when stdin asks the Core to stop, with
+// a keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its
+// goroutine stays until the program exits.
+func watchStdin() <-chan struct{} {
+	c := make(chan struct{}, 1)
+	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	})
+	return c
+}
+
 // serve runs a Core with overrides that logs to ins until it fails, a person stops it,
 // or restarts gets a request.
 func serve(
@@ -166,15 +180,7 @@ func serve(
 	)
 	defer cancel()
 
-	// Listen for a custom stop keyword that can be used in place of a Ctrl+C signal.
-	// A read from stdin cannot be interrupted, so this goroutine runs until exit.
-	stdinC := make(chan struct{}, 1)
-	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
-		select {
-		case stdinC <- struct{}{}:
-		default:
-		}
-	})
+	stdinC := watchStdin()
 
 	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
 	if err != nil {

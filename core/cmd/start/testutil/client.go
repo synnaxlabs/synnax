@@ -71,7 +71,8 @@ func (c Client) Try(path string, body any) (int, []byte) {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	res := MustSucceed(client.Do(req))
+	res, err := client.Do(req)
+	Expect(err).ToNot(HaveOccurred())
 	defer func() { Expect(res.Body.Close()).To(Succeed()) }()
 	return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
 }
