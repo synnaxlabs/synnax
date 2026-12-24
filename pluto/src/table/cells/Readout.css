@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-table__cell--readout > .pluto-table__cell--content {
+    display: flex;
+    padding: 0 1rem;
+    align-items: center;
+    justify-content: center;
+
+    & > * {
+        min-width: 0;
+    }
+}
+
+/* The canvas draws the number and leaves room for the units after it. */
+.pluto-table__units {
+    position: absolute;
+    padding-left: 1rem;
+    white-space: nowrap;
+}
+
+/* The readout sizes it, to match the fill that the canvas draws over it. */
+.pluto-table__bar {
+    position: absolute;
+    overflow: hidden;
+    background: var(--pluto-gray-l3);
+}
+
+.pluto-table__state {
+    height: 100%;
+    background: var(--pluto-table-state, transparent);
+}

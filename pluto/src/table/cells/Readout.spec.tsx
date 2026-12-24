@@ -51,7 +51,7 @@ class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
   }
 }
 
-const renderValue = (config: Partial<table.ReadoutCellConfig>): RenderResult => {
+const renderReadout = (config: Partial<table.ReadoutCellConfig>): RenderResult => {
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({
     worker: workerSide,
@@ -65,7 +65,7 @@ const renderValue = (config: Partial<table.ReadoutCellConfig>): RenderResult => 
       <table>
         <tbody>
           <tr>
-            <Cell.Value
+            <Cell.Readout
               {...table.readoutCellConfigZ.parse({ variant: "readout", ...config })}
               cellKey="c1"
               box={box.construct(0, 0, 100, 20)}
@@ -104,7 +104,7 @@ class OldSampleFactory implements telem.Factory {
   }
 }
 
-const renderLiveValue = async (
+const renderLiveReadout = async (
   channel: number,
   config: Partial<table.ReadoutCellConfig> = {},
   telemFactories: telem.Factory[] = [],
@@ -123,7 +123,7 @@ const renderLiveValue = async (
       <table>
         <tbody>
           <tr>
-            <Cell.Value
+            <Cell.Readout
               {...table.readoutCellConfigZ.parse({
                 variant: "readout",
                 channel,
@@ -143,7 +143,7 @@ const renderLiveValue = async (
   );
 };
 
-describe("Cells.Value deleted channel", () => {
+describe("Cell.Readout deleted channel", () => {
   it("should tint Deleted channel with the stale color once its value went stale", async () => {
     const ch = await client.channels.create({
       name: `cell_${id.create()}`,
@@ -152,7 +152,7 @@ describe("Cells.Value deleted channel", () => {
     });
     await client.channels.delete(ch.key);
     const samples = new OldSampleFactory();
-    const { findByText } = await renderLiveValue(
+    const { findByText } = await renderLiveReadout(
       ch.key,
       {
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
@@ -179,7 +179,7 @@ describe("Cells.Value deleted channel", () => {
       virtual: true,
     });
     await client.channels.delete(ch.key);
-    const { findByText } = await renderLiveValue(ch.key);
+    const { findByText } = await renderLiveReadout(ch.key);
     expect(await findByText("Deleted channel")).toBeTruthy();
   });
 
@@ -189,15 +189,15 @@ describe("Cells.Value deleted channel", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    const { container, queryByText } = await renderLiveValue(ch.key);
+    const { container, queryByText } = await renderLiveReadout(ch.key);
     await waitFor(() => expect(container.querySelector("td")).not.toBeNull());
     expect(queryByText("Deleted channel")).toBeNull();
   });
 });
 
-describe("Cells.Value", () => {
+describe("Cell.Readout", () => {
   it("should send its staleness timeout to the worker in nanoseconds", async () => {
-    renderValue({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
+    renderReadout({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
     await waitFor(() =>
       expect(CapturingValue.states.at(-1)?.stalenessTimeout).toBe(
         Number(TimeSpan.seconds(2).valueOf()),
@@ -212,7 +212,11 @@ describe("Cells.Value", () => {
     ): Promise<z.infer<typeof value.Value.z>> => {
       CapturingValue.states.length = 0;
       const defaults = table.readoutCellConfigZ.parse({ variant: "readout" }).sparkline;
-      renderValue({ channel: 7, ...config, sparkline: { ...defaults, ...sparkline } });
+      renderReadout({
+        channel: 7,
+        ...config,
+        sparkline: { ...defaults, ...sparkline },
+      });
       await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
       return value.Value.z.parse(CapturingValue.states.at(-1));
     };
@@ -293,14 +297,14 @@ describe("Cells.Value", () => {
       smooth: false,
     };
 
-    const renderRedline = async (config: Partial<table.ValueCellConfig>) => {
+    const renderRedline = async (config: Partial<table.ReadoutCellConfig>) => {
       CapturingValue.states.length = 0;
       CapturingBandStrip.states.length = 0;
-      const { container } = renderValue({ channel: 7, ...config });
+      const { container } = renderReadout({ channel: 7, ...config });
       await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
       return {
         cell: container.querySelector<HTMLElement>("td"),
-        bar: container.querySelector<HTMLElement>(".pluto-table__redline"),
+        bar: container.querySelector<HTMLElement>(".pluto-table__bar"),
         footer: value.Value.z.parse(CapturingValue.states.at(-1)).footer,
         strip: CapturingBandStrip.states.at(-1),
       };
@@ -331,7 +335,7 @@ describe("Cells.Value", () => {
       CapturingBandStrip.states.length = 0;
       const samples = new OldSampleFactory();
       const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
-      await renderLiveValue(7, { redline: REDLINE, stalenessTimeout }, [samples]);
+      await renderLiveReadout(7, { redline: REDLINE, stalenessTimeout }, [samples]);
       await expect
         .poll(
           () => {
@@ -347,14 +351,14 @@ describe("Cells.Value", () => {
   // A cell with no data stays blank, as a readout with no data does not.
   it("should send an empty placeholder to the worker", async () => {
     const before = CapturingValue.states.length;
-    renderValue({});
+    renderReadout({});
     await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(before));
     for (const state of CapturingValue.states.slice(before))
       expect(state.placeholder ?? "").toBe("");
   });
 
   it("should send the theme warning color with no staleness color", async () => {
-    renderValue({});
+    renderReadout({});
     const { warning } = theme.themeZ.parse(theme.SYNNAX_LIGHT).colors;
     await waitFor(() =>
       expect(CapturingValue.states.at(-1)?.stalenessColor).toEqual(warning.m1),
@@ -377,7 +381,7 @@ describe("Cells.Value", () => {
       <table>
         <tbody>
           <tr>
-            <Cell.Value
+            <Cell.Readout
               {...table.readoutCellConfigZ.parse({
                 variant: "readout",
                 textColor: { type: "named", key: text.key },

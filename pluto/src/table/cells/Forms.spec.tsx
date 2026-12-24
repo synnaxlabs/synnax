@@ -38,7 +38,7 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
 const renderTab = (tab: string) => {
   const result = render(
     <FormWrapper>
-      <Cell.ValueForm />
+      <Cell.ReadoutForm />
     </FormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
@@ -47,11 +47,11 @@ const renderTab = (tab: string) => {
 
 const renderTelemetryTab = () => renderTab("Telemetry");
 
-describe("ValueForm", () => {
+describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");

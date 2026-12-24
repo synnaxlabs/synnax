@@ -13,7 +13,7 @@ import type { color } from "@synnaxlabs/x";
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 
-/** A state that a node draws: an entry of its enumeration, with its color resolved. */
+/** A state to draw: an entry of its enumeration, with its color resolved. */
 export interface State extends Pick<enumeration.Entry, "key" | "name" | "value"> {
   color?: color.Color;
 }
@@ -23,13 +23,13 @@ export const optionName = ({ name, value }: Pick<State, "name" | "value">): stri
   name || `Option ${value}`;
 
 export interface UseReturn {
-  /** The entries of the enumeration. Empty for a node that names none. */
+  /** The entries of the enumeration. Empty with no enumeration. */
   states: State[];
   /** Set while the enumeration loads, when states is empty. */
   loading: boolean;
 }
 
-/** Returns the states that a node draws: the entries of the enumeration it names. */
+/** Returns the states of an enumeration: its entries, with their colors resolved. */
 export const use = (key: enumeration.Key | undefined): UseReturn => {
   const resolve = Color.useResolve();
   const { data, variant } = Enumeration.useResult(key == null ? null : { key });

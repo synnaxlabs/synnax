@@ -46,7 +46,7 @@ const REDLINE: color.Scale = {
   smooth: false,
 };
 
-describe("Cells.Value redline", () => {
+describe("Cell.Readout redline", () => {
   const renderBar = async (width: number, selected: boolean) => {
     CapturingBandStrip.states.length = 0;
     const Wrapper = createSynnaxWrapper({
@@ -63,9 +63,9 @@ describe("Cells.Value redline", () => {
         <table className="pluto-table">
           <tbody>
             <tr className="pluto-table__row">
-              <Cell.Value
-                {...table.valueCellConfigZ.parse({
-                  variant: "value",
+              <Cell.Readout
+                {...table.readoutCellConfigZ.parse({
+                  variant: "readout",
                   redline: REDLINE,
                 })}
                 cellKey="c1"
@@ -81,7 +81,7 @@ describe("Cells.Value redline", () => {
       </Wrapper>,
     );
     const cell = container.querySelector("td");
-    const bar = container.querySelector(".pluto-table__redline");
+    const bar = container.querySelector(".pluto-table__bar");
     if (cell == null || bar == null) throw new Error("expected a cell with a bar");
     await expect.poll(() => CapturingBandStrip.states.length).toBeGreaterThan(0);
     return {

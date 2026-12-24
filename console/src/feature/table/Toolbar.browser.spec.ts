@@ -166,10 +166,10 @@ describe("table/Toolbar", () => {
     });
     await screen.findByDisplayValue("Cell A");
     fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Value"));
+    fireEvent.click(await screen.findByText("Readout"));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(configOf(t, "a")?.variant).toBe("value");
+      expect(configOf(t, "a")?.variant).toBe("readout");
     });
   });
 
@@ -179,12 +179,12 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Selection");
     fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Value"));
+    fireEvent.click(await screen.findByText("Readout"));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
       expect([configOf(t, "a")?.variant, configOf(t, "b")?.variant]).toEqual([
-        "value",
-        "value",
+        "readout",
+        "readout",
       ]);
     });
   });
@@ -378,7 +378,7 @@ describe("table/Toolbar", () => {
       expect(
         ["a", "b"].map((k) => {
           const c = configOf(t, k);
-          return c?.variant === "value" ? hexOf(c.stalenessColor) : undefined;
+          return c?.variant === "readout" ? hexOf(c.stalenessColor) : undefined;
         }),
       ).toEqual(["#0000ff", "#0000ff"]);
     });

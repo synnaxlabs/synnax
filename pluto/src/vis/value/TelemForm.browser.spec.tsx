@@ -55,7 +55,7 @@ describe("Channel of a value", () => {
 
   it("should offer no video channel in the form of a table cell", async () => {
     renderForm(
-      <Cell.ValueForm />,
+      <Cell.ReadoutForm />,
       table.readoutCellConfigZ.parse({ variant: "readout" }),
       table.readoutCellConfigZ,
       wrapper,

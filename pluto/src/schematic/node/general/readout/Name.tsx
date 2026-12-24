@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
-import { Options } from "@/schematic/node/common/options";
+import { Options } from "@/vis/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";

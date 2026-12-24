@@ -37,11 +37,11 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
   );
 };
 
-describe("ValueForm style tab", () => {
+describe("ReadoutForm style tab", () => {
   const openTimeSpan = async () => {
     await renderThemed(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     await clickInPage(page.getByText("Style", { exact: true }).first());
@@ -71,11 +71,11 @@ describe("ValueForm style tab", () => {
   });
 });
 
-describe("ValueForm telemetry tab", () => {
+describe("ReadoutForm telemetry tab", () => {
   it("should write the staleness timeout to the cell config in nanoseconds", async () => {
     await renderThemed(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     await clickInPage(page.getByText("Telemetry", { exact: true }));
