@@ -1364,8 +1364,9 @@ var _ = Describe("Convert", func() {
 				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it. You can also write the " +
-					"Arc again as text.",
+					"gets the time at which the Arc writes it. The Console can " +
+					"no longer edit a graph, so make this change in a new Arc that " +
+					"you write as text.",
 			))
 		})
 
@@ -1504,8 +1505,9 @@ var _ = Describe("Convert", func() {
 			Expect(res.Parsed).To(BeTrue())
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove line 2 of `f`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it. You can also write the " +
-					"Arc again as text.",
+					"gets the time at which the Arc writes it. The Console can " +
+					"no longer edit a graph, so make this change in a new Arc that " +
+					"you write as text.",
 			))
 			p = copies([2]channel.Key{trig, guard})
 			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}
