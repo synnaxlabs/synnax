@@ -473,24 +473,8 @@ func sampleTopics(
 	if err != nil {
 		return sampleResult{}, err
 	}
-	order := byOffset
-	if opts.Newest {
-		order = newestFirst
-	}
-	sampled := make([][]sampledRecord, len(res.Topics))
-	for i := range res.Topics {
-		t := &res.Topics[i]
-		if err := errs[t.Topic]; err != nil {
-			t.Error = err.Error()
-		}
-		rs := records[t.Topic]
-		slices.SortFunc(rs, order)
-		if opts.Newest && int64(len(rs)) > count {
-			// Each partition reads at least one record, so a topic can hold more.
-			rs, older = rs[:count], true
-		}
-		sampled[i] = shapeTopic(t, rs)
-	}
+	sampled, left := shapeTopics(res.Topics, records, errs, count, opts.Newest)
+	older = older || left
 	kept, truncated, err := driver.Fit(res, sampled)
 	if err != nil {
 		return sampleResult{}, err
@@ -500,6 +484,38 @@ func sampleTopics(
 	}
 	res.Truncated = truncated || full || older
 	return res, nil
+}
+
+// shapeTopics sets the error and shapes of each of topics from errs and records, and
+// returns the sampled records of each: up to count of the newest when newest is true.
+// It
+// reports whether it left out records.
+func shapeTopics(
+	topics []sampledTopic,
+	records map[string][]*kgo.Record,
+	errs map[string]error,
+	count int64,
+	newest bool,
+) (sampled [][]sampledRecord, left bool) {
+	order := byOffset
+	if newest {
+		order = newestFirst
+	}
+	sampled = make([][]sampledRecord, len(topics))
+	for i := range topics {
+		t := &topics[i]
+		if err := errs[t.Topic]; err != nil {
+			t.Error = err.Error()
+		}
+		rs := records[t.Topic]
+		slices.SortFunc(rs, order)
+		if newest && int64(len(rs)) > count {
+			// Each partition reads at least one record, so a topic can hold more.
+			rs, left = rs[:count], true
+		}
+		sampled[i] = shapeTopic(t, rs)
+	}
+	return sampled, left
 }
 
 // validateSampleTopics checks that topics is not empty and has no repeats.
@@ -556,59 +572,14 @@ func fetchSamples(
 	newest bool,
 	errs map[string]error,
 ) (map[string][]*kgo.Record, bool, error) {
-	var (
-		held  = make(map[string][]*kgo.Record)
-		sizes = make(map[string]int)
-		// cuts holds the newest record that each topic dropped.
-		cuts  = make(map[string]*kgo.Record)
-		total int
-		full  bool
-	)
-	// drop leaves out r and each held record of its topic that is not newer than r.
-	drop := func(r *kgo.Record) {
-		full = true
-		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
-			return
-		}
-		cuts[r.Topic] = r
-		rs := held[r.Topic]
-		kept := rs[:0]
-		for _, h := range rs {
-			if newestFirst(h, r) < 0 {
-				kept = append(kept, h)
-				continue
-			}
-			n := recordSize(h)
-			sizes[r.Topic] -= n
-			total -= n
-		}
-		clear(rs[len(kept):])
-		held[r.Topic] = kept
-	}
-	hold := func(r *kgo.Record) {
-		size := recordSize(r)
-		if !newest && (full || total+size > sampleByteLimit) {
-			full = true
-			return
-		}
-		if newest && size > sampleByteLimit {
-			drop(r)
-			return
-		}
-		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
-			full = true
-			return
-		}
-		held[r.Topic] = append(held[r.Topic], r)
-		sizes[r.Topic] += size
-		total += size
-		for total > sampleByteLimit {
-			rs := held[largestTopic(sizes)]
-			drop(rs[oldestOf(rs)])
-		}
+	held := heldRecords{
+		records: make(map[string][]*kgo.Record),
+		sizes:   make(map[string]int),
+		cuts:    make(map[string]*kgo.Record),
+		newest:  newest,
 	}
 	for _, ranges := range batches {
-		failed, err := fetch(ctx, conn, ranges, hold)
+		failed, err := fetch(ctx, conn, ranges, held.hold)
 		if err != nil {
 			return nil, false, err
 		}
@@ -617,11 +588,78 @@ func fetchSamples(
 				errs[topic] = err
 			}
 		}
-		if full && !newest {
+		if held.full && !newest {
 			break
 		}
 	}
-	return held, full, nil
+	return held.records, held.full, nil
+}
+
+// heldRecords holds records of at most sampleByteLimit bytes for fetchSamples.
+type heldRecords struct {
+	// records and sizes hold the records of each topic and their bytes.
+	records map[string][]*kgo.Record
+	sizes   map[string]int
+	// cuts holds the newest record that each topic dropped.
+	cuts map[string]*kgo.Record
+	// total is the sum of sizes.
+	total int
+	// newest makes a full h drop old records in place of new ones.
+	newest bool
+	// full reports whether h left out a record.
+	full bool
+}
+
+// drop leaves out r and each held record of its topic that is not newer than r.
+func (h *heldRecords) drop(r *kgo.Record) {
+	h.full = true
+	if h.isCut(r) {
+		return
+	}
+	h.cuts[r.Topic] = r
+	rs := h.records[r.Topic]
+	kept := rs[:0]
+	for _, o := range rs {
+		if newestFirst(o, r) < 0 {
+			kept = append(kept, o)
+			continue
+		}
+		n := recordSize(o)
+		h.sizes[r.Topic] -= n
+		h.total -= n
+	}
+	clear(rs[len(kept):])
+	h.records[r.Topic] = kept
+}
+
+// isCut reports whether the topic of r dropped a record newer than r.
+func (h *heldRecords) isCut(r *kgo.Record) bool {
+	cut := h.cuts[r.Topic]
+	return cut != nil && newestFirst(r, cut) > 0
+}
+
+// hold adds r, and drops records to stay in the limit.
+func (h *heldRecords) hold(r *kgo.Record) {
+	size := recordSize(r)
+	if !h.newest && (h.full || h.total+size > sampleByteLimit) {
+		h.full = true
+		return
+	}
+	if h.newest && size > sampleByteLimit {
+		h.drop(r)
+		return
+	}
+	if h.isCut(r) {
+		h.full = true
+		return
+	}
+	h.records[r.Topic] = append(h.records[r.Topic], r)
+	h.sizes[r.Topic] += size
+	h.total += size
+	for h.total > sampleByteLimit {
+		rs := h.records[largestTopic(h.sizes)]
+		h.drop(rs[oldestOf(rs)])
+	}
 }
 
 // largestTopic returns the topic of sizes that holds the most bytes. A tie goes to the
