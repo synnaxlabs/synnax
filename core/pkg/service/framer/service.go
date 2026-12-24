@@ -50,7 +50,6 @@ type (
 	WriterLate              = writer.Late
 	StreamWriter            = writer.StreamWriter
 	PickedClocks            = writer.PickedClocks
-	OpenedWriter            = writer.Opened
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
@@ -232,7 +231,7 @@ func (s *Service) NewStreamWriter(
 // what the open settled.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context, cfg WriterConfig,
-) (StreamWriter, OpenedWriter, error) {
+) (StreamWriter, writer.Opened, error) {
 	return s.writer.NewTimedStream(ctx, cfg)
 }
 

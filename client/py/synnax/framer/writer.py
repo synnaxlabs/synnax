@@ -94,6 +94,8 @@ class WriterResponse(BaseModel):
     authorized: bool
     # The keys that the time of the channels is under, in the reply to an open.
     clocks: list[channel.Key] | None = None
+    # The key of the control subject, in the reply to an open.
+    subject_key: str = ""
 
 
 class CommitResult(BaseModel):
@@ -259,6 +261,7 @@ class Writer:
     _stream: Stream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None = None
 
     start: CrudeTimestamp | None
@@ -297,7 +300,17 @@ class Writer:
             arrival_timed=arrival_timed,
         )
         self._stream.send(WriterRequest(command=WriterCommand.OPEN, config=config))
-        adapter.set_clocks(self._stream.receive().clocks or [])
+        opened = self._stream.receive()
+        adapter.set_clocks(opened.clocks or [])
+        self._subject_key = opened.subject_key
+
+    @property
+    def subject_key(self) -> str:
+        """The key that the Core made for the control subject of the writer. The writer
+        holds a channel when the subject in the control state of the channel has this
+        key.
+        """
+        return self._subject_key
 
     @overload
     def write(
@@ -553,6 +566,7 @@ class AsyncWriter:
     _stream: AsyncStream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None
     # _busy is True while a call runs. A canceled call that has a reply leaves it True,
     # because the next command would read the reply of the canceled one.
@@ -583,10 +597,17 @@ class AsyncWriter:
             await self._stream.send(
                 WriterRequest(command=WriterCommand.OPEN, config=config)
             )
-            self._adapter.set_clocks((await self._stream.receive()).clocks or [])
+            opened = await self._stream.receive()
+            self._adapter.set_clocks(opened.clocks or [])
+            self._subject_key = opened.subject_key
         except BaseException:
             await self._drop()
             raise
+
+    @property
+    def subject_key(self) -> str:
+        """The key of the control subject of the writer. See Writer.subject_key."""
+        return self._subject_key
 
     @overload
     async def write(

@@ -48,6 +48,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (!net_writer->send(req).ok()) net_writer->close_send();
     auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
+    writer.opened_subject_key = res.subject_key();
     if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
     const auto groups = cfg.time_groups.size();
     const auto clocks = static_cast<std::size_t>(res.clocks_size());
