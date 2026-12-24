@@ -102,7 +102,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				},
 				Restart: func() error { return restart(c.Context(), io.Discard) },
 				Set: func(setting, value string) error {
-					return set(c.Context(), io.Discard, setting, value)
+					return changeSetting(c.Context(), io.Discard, setting, value)
 				},
 			}), conn.Close())
 		},

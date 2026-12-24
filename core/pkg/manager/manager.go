@@ -96,7 +96,7 @@ func (t Tool) Remove(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return errors.Combine(
+	return errors.Join(
 		t.call(ctx, staged, verbUnregister),
 		t.moveAside(staged),
 		t.removeStaging(ctx),

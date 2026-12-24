@@ -135,7 +135,8 @@ func NewCmd() *cobra.Command {
 		Args:    cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			c.SilenceUsage = true
-			if err := set(c.Context(), c.OutOrStdout(), args[0], args[1]); err != nil {
+			err := changeSetting(c.Context(), c.OutOrStdout(), args[0], args[1])
+			if err != nil {
 				return err
 			}
 			c.Printf("Changed %s to %s and restarted %s.\n", args[0], args[1], name)

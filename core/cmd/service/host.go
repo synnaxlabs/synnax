@@ -43,10 +43,10 @@ func restart(ctx context.Context, w io.Writer) error {
 	return launch.Restart(ctx, w, Stop, launchConfig())
 }
 
-// set changes the setting key to value in the config file and restarts the Core with
-// it. When the Core cannot start with the value, set puts the old one back. It changes
-// nothing while a hold is on.
-func set(ctx context.Context, w io.Writer, key, value string) error {
+// changeSetting changes the setting key to value in the config file and restarts the
+// Core with it. When the Core cannot start with the value, changeSetting puts the old
+// one back. It changes nothing while a hold is on.
+func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}

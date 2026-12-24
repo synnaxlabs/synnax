@@ -36,8 +36,7 @@ type Config struct {
 	// StopTimeout is how long the Core can take to stop.
 	StopTimeout time.Duration
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
-	// error
-	// is a warning in the log.
+	// error is a warning in the log.
 	Ready func(context.Context) error
 }
 
