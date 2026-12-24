@@ -159,8 +159,12 @@ A file from Synnax 0.62 or older can use an index channel. The
 them. On the Core that you upgraded, an import changes the file in the same way. A
 status tells you when a part of the file needs your work:
 
-- **An Arc automation writes an index channel** -> the automation does not start until
-  you remove that line. The status names the line.
+- **An Arc automation writes an index channel and a data channel that it timed** -> the
+  automation does not start until you remove the line that writes the index channel. The
+  status names the line.
+- **An Arc automation writes only the index channel** -> the automation writes to a
+  `timestamp` channel whose name ends in `_extra`. The import creates that channel if
+  you do not have it.
 - **An Arc automation reads a name that channels in several folders have** -> the import
   keeps the name. Write the path of the channel in its place.
 - **An HTTP or OPC UA read task uses more than one index channel for one read** -> a
