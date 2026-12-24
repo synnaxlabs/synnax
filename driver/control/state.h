@@ -44,13 +44,13 @@ inline std::string task_key(const std::optional<x::control::Reference> &source) 
 }
 
 /// @brief returns the subject that States knows a writer of a task by. Its key is that
-/// of the task, so the writer has one before it opens on the Core.
+/// of the task, so the writer has one before it opens on the Core. It has no source,
+/// because States copies a subject for each channel that changes hands.
 inline x::control::Subject local_subject(const x::control::WriterSubject &subject) {
     return {
         .key = task_key(subject.source),
         .name = subject.name,
         .group = subject.group,
-        .source = subject.source,
     };
 }
 
@@ -153,11 +153,13 @@ class States {
     /// @brief true once recompute changes the mirror. Requires mu.
     bool changed = false;
 
-    /// @brief returns state with the subject of a task keyed by the task, as
-    /// local_subject keys it.
+    /// @brief returns state with the subject of a task keyed by the task and with no
+    /// source, as local_subject gives it.
     [[nodiscard]] static State filed(State state) {
         auto key = task_key(state.subject.source);
         if (!key.empty()) state.subject.key = std::move(key);
+        state.subject.source.reset();
+        state.subject.owner.reset();
         return state;
     }
 
