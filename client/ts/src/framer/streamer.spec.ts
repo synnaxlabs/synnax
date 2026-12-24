@@ -72,6 +72,19 @@ const write = async (ch: channel.Channel, values: number[]): Promise<void> => {
 };
 
 describe("Streamer", () => {
+  it("should stream a list that mixes objects, names, and keys", async () => {
+    const a = await newVirtualChannel(client);
+    const b = await newVirtualChannel(client);
+    const c = await newVirtualChannel(client);
+    await using streamer = await client.openStreamer([a, b.name]);
+    expect(streamer.keys).toEqual([a.key, b.key]);
+    const frame = streamer.read();
+    await streamer.update([c, a.key, b.name], { waitForAck: true });
+    expect(streamer.keys).toEqual([c.key, a.key, b.key]);
+    await write(c, [1, 2]);
+    expect(Array.from((await frame).get(c.key))).toEqual([1, 2]);
+  });
+
   it("should give a sample the stamp that the Core streams after it", async () => {
     const source = await newStoredChannel(client);
     const data = await newStoredChannel(client);
