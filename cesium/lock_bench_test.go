@@ -114,6 +114,8 @@ func benchmarkOpenWriterStamps(b *testing.B, parts, recorded bool) {
 	}
 	if recorded {
 		db.SetRecordedClocks(own[:1])
+	} else {
+		db.SetRecordedClocks(nil)
 	}
 	keys := append([]cesium.ChannelKey{own[0]}, indexed[1:]...)
 	cfg := cesium.WriterConfig{
@@ -131,7 +133,8 @@ func benchmarkOpenWriterStamps(b *testing.B, parts, recorded bool) {
 		}
 		stop := serveSyncDue(b, w)
 		stamps := telem.NewSeriesV(cfg.Start)
-		series := []telem.Series{stamps, stamps}
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, stamps, stamps)
 		for range keys[1:] {
 			series = append(series, telem.NewSeriesV(int64(1)))
 		}
