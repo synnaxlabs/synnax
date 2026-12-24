@@ -21,25 +21,25 @@ import (
 	"go.uber.org/zap"
 )
 
-// Warn stores warning, with the warning variant and the time of now, for an import that
-// changed what its file holds. When the importer may not create a status, Warn logs
-// warning through ins, so that the import does not fail on it.
-func (o ImportOptions) Warn(
+// Report stores st, with the time of now, for an import that changed what its file
+// holds. When the importer may not create a status, Report logs st through ins, so that
+// the import does not fail on it.
+func (o ImportOptions) Report(
 	ctx context.Context,
 	tx gorp.Tx,
 	statuses *status.Service,
 	ins alamos.Instrumentation,
-	warning status.Status[any],
+	st status.Status[any],
 ) error {
 	if o.Allows == nil ||
 		!o.Allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
 		ins.L.Warn(
-			warning.Message,
-			zap.String("name", warning.Name),
-			zap.String("description", warning.Description),
+			st.Message,
+			zap.String("name", st.Name),
+			zap.String("description", st.Description),
 		)
 		return nil
 	}
-	warning.Variant, warning.Time = status.VariantWarning, telem.Now()
-	return statuses.NewWriter(tx).Set(ctx, &warning)
+	st.Time = telem.Now()
+	return statuses.NewWriter(tx).Set(ctx, &st)
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -245,33 +246,6 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Where(channel.MatchPaths(name)).
 			Exists(ctx, n.DB))
 	}
-	// stampsAt returns the samples of the timestamp channel at path.
-	stampsAt := func(
-		ctx SpecContext,
-		l *service.Layer,
-		path string,
-	) (stamps []telem.TimeStamp) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchPaths(path)).
-			Entry(&ch).
-			Exec(ctx, n.DB)).To(Succeed())
-		Expect(ch.DataType).To(Equal(telem.TimestampT))
-		it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:   channel.Keys{ch.Key()},
-			Bounds: telem.TimeRangeMax,
-		}))
-		defer func() { Expect(it.Close()).To(Succeed()) }()
-		for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
-			telem.TimeSpanMax,
-		) {
-			for _, s := range it.Value().Get(ch.Key()).Series {
-				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-			}
-		}
-		return stamps
-	}
 	channelsOf := func(ctx SpecContext, l *service.Layer) []channel.Channel {
 		GinkgoHelper()
 		var channels []channel.Channel
@@ -379,7 +353,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			key := storeArcV062(ctx, n, "stamp_in -> daq_time")
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
-			Expect(stampsAt(ctx, l, "daq_time_extra")).To(Equal(
+			Expect(stampsAt(ctx, n, l, "daq_time_extra")).To(Equal(
 				[]telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS},
 			))
 			Expect(told(ctx, l, "Time channels")).To(HaveExactElements(SatisfyAll(
@@ -391,12 +365,69 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		},
 	)
 
+	It("Should keep the times of two time channels with one name in their folders",
+		func(ctx SpecContext) {
+			stands := []groupv1.Group{folder("Stand A"), folder("Stand B")}
+			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, stands...)
+			clocks := make([]channel.Key, len(stands))
+			for i, stand := range stands {
+				clocks[i] = hostKeyV062(n, distchannel.LocalKey(101+2*i))
+				value := hostKeyV062(n, distchannel.LocalKey(102+2*i))
+				Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(
+					ctx,
+					&channelv1.Channel{
+						Name:        "clock",
+						Leaseholder: clocks[i].Lease(),
+						LocalKey:    clocks[i].LocalKey(),
+						LocalIndex:  clocks[i].LocalKey(),
+						IsIndex:     true,
+						DataType:    telem.TimestampT,
+						Group:       &stand.Key,
+					},
+					&channelv1.Channel{
+						Name: "pressure", Leaseholder: value.Lease(),
+						LocalKey: value.LocalKey(), LocalIndex: clocks[i].LocalKey(),
+						DataType: telem.Float32T, Group: &stand.Key,
+					},
+				)).To(Succeed())
+				key := uint32(clocks[i])
+				w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{key},
+					Clock:    key,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						key: telem.TimestampT,
+					},
+					Start: telem.TimeStamp(i+1) * telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+					key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i+1)),
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(stampsAt(ctx, n, l, "Stand A.clock_extra")).
+				To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
+			Expect(stampsAt(ctx, n, l, "Stand B.clock_extra")).
+				To(Equal([]telem.TimeStamp{2 * telem.SecondTS}))
+			retired := MustSucceed(channel.RetiredClocks(ctx, n.DB))
+			for i, stand := range stands {
+				var extra channel.Channel
+				Expect(l.Channel.NewRetrieve().
+					Where(channel.MatchPaths(stand.Name+".clock_extra")).
+					Entry(&extra).
+					Exec(ctx, n.DB)).To(Succeed())
+				Expect(retired[clocks[i]].Extra).To(HaveValue(Equal(extra.Key())))
+			}
+		},
+	)
+
 	It("Should create the channel for the marks of a text when the store has none yet",
 		func(ctx SpecContext) {
 			key := storeArcV062(ctx, n, "stamp_in -> daq_time")
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
-			Expect(stampsAt(ctx, l, "daq_time_extra")).To(BeEmpty())
+			Expect(stampsAt(ctx, n, l, "daq_time_extra")).To(BeEmpty())
 			Expect(told(ctx, l, "Time channels")).To(BeEmpty())
 			var extra channel.Channel
 			Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths("daq_time_extra")).
@@ -589,7 +620,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	) {
 		key := storeKafkaRead(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(stampsAt(ctx, l, "daq_time")).To(Equal([]telem.TimeStamp{
+		Expect(stampsAt(ctx, n, l, "daq_time")).To(Equal([]telem.TimeStamp{
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS, 4 * telem.SecondTS,
 		}))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
@@ -937,7 +968,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			)))
 			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_extra_3 -> stamp_in"))
 			Expect(sourceOf(ctx, n, marks)).To(Equal(want))
-			Expect(stampsAt(ctx, l, "daq_time_extra_2")).To(Equal(
+			Expect(stampsAt(ctx, n, l, "daq_time_extra_2")).To(Equal(
 				[]telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS},
 			))
 		},

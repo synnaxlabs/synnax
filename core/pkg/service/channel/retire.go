@@ -198,6 +198,19 @@ func (w Writer) createRetired(
 	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
 }
 
+// RecordExtra makes extra the channel for the stamps of the retired clock with key that
+// time no channel, in place of the one that its RetiredClock names. No stamps are
+// copied there. It fails with query.ErrNotFound when key has no RetiredClock.
+func (w Writer) RecordExtra(ctx context.Context, key, extra Key) error {
+	return w.svc.retiredClocks.NewUpdate().
+		Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+		Change(func(_ gorp.Context, c *RetiredClock) *RetiredClock {
+			c.Extra, c.Copied = &extra, true
+			return c
+		}).
+		Exec(ctx, w.tx)
+}
+
 // FreeName returns the first free name after the one of the channel with key in its
 // folder: the name with _2, _3, and so on. It steps over the names of promised.
 func (w Writer) FreeName(

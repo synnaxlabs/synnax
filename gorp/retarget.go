@@ -102,8 +102,9 @@ type MoveFunc func(
 
 // MoveTargets moves the targets of e as move says, through the Retarget and the Detach
 // of each reference. It writes nothing, so call it before a create of e. It skips each
-// reference with no Retarget or no Detach, and does nothing when move is nil. It fails
-// with the error of move or of a Retarget.
+// reference with no Retarget, and does nothing when move is nil. It fails with the
+// error
+// of move or of a Retarget, and when a target must leave a reference with no Detach.
 func (t *Table[K, E]) MoveTargets(
 	ctx context.Context,
 	tx Tx,
@@ -115,7 +116,7 @@ func (t *Table[K, E]) MoveTargets(
 	}
 	for _, ref := range t.references {
 		held := ref.targets(e)
-		if len(held) == 0 || !ref.canRetarget() || !ref.canDetach() {
+		if len(held) == 0 || !ref.canRetarget() {
 			continue
 		}
 		to, err := move(ctx, tx, ref.referenceTag(), held)
@@ -124,11 +125,18 @@ func (t *Table[K, E]) MoveTargets(
 		}
 		moves := make(map[Target]Target, len(to))
 		for from, target := range to {
-			if target == (Target{}) {
-				ref.detachTarget(e, from)
-			} else {
+			if target != (Target{}) {
 				moves[from] = target
+				continue
 			}
+			if !ref.canDetach() {
+				id := ref.referenceID()
+				return errors.Newf(
+					"%s of %s cannot drop %s: it has no Detach",
+					id.Name, id.Table, from.Key,
+				)
+			}
+			ref.detachTarget(e, from)
 		}
 		if len(moves) == 0 {
 			continue

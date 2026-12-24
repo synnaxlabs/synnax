@@ -3046,15 +3046,26 @@ var _ = Describe("DropDangling", func() {
 				uint32(2),
 			),
 			Entry(
-				"its target when the reference has no Detach",
+				"the new target of a reference with no Detach",
 				to(
 					map[gorp.Target]gorp.Target{rack(2): rack(1)},
 				),
 				true,
 				false,
-				uint32(2),
+				uint32(1),
 			),
 		)
+
+		It("Should fail when a target must leave a reference with no Detach", func(
+			ctx SpecContext,
+		) {
+			devices := open(ctx, moving(true, false))
+			d := &refDevice{Key: "d", Rack: 2}
+			Expect(devices.MoveTargets(
+				ctx, db, d, to(map[gorp.Target]gorp.Target{rack(2): {}}),
+			)).To(MatchError(ContainSubstring("it has no Detach")))
+			Expect(d.Rack).To(Equal(uint32(2)))
+		})
 
 		It("Should fail with the error of move", func(ctx SpecContext) {
 			devices := open(ctx, moving(true, true))

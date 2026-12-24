@@ -191,7 +191,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				if err != nil || !ok {
 					return err
 				}
-				return opts.Warn(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
+				return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
 			},
 			ValidateEntry: validateReadConfig,
 		},

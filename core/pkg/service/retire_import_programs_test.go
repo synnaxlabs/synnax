@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"os"
@@ -50,6 +51,19 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
+// fullTx is a transaction in which each write of a channel fails with err.
+type fullTx struct {
+	gorp.Tx
+	err error
+}
+
+func (t fullTx) Set(ctx context.Context, key, value []byte) error {
+	if bytes.Contains(key, []byte("Channel")) {
+		return t.err
+	}
+	return t.Tx.Set(ctx, key, value)
+}
+
 var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	const (
 		// before is the version of an Arc file of v0.62, and after the one of v0.63.
@@ -73,7 +87,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		clock := uint32(daqTime.Key())
 		keys := make([]cesium.ChannelKey, 1, len(channels)+1)
 		keys[0] = clock
-		series := []telem.Series{stamps}
+		series := make([]telem.Series, 1, len(channels)+1)
+		series[0] = stamps
 		dataTypes := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
 		for _, ch := range channels {
 			key := uint32(ch.Key())
@@ -458,6 +473,131 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
+	})
+
+	Describe("the channel for marks", func() {
+		const marks = "stamp_in -> daq_time"
+		// recorded returns the channel for marks in the RetiredClock of daq_time.
+		recorded := func(ctx context.Context) *channel.Key {
+			GinkgoHelper()
+			clock := MustSucceed(channel.RetiredClocks(ctx, n.DB))[daqTime.Key()]
+			Expect(clock.CopyOwed()).To(BeFalse())
+			return clock.Extra
+		}
+
+		It("Should be the one that the upgrade made for the same text", func(
+			ctx SpecContext,
+		) {
+			key := storeArcV062(ctx, n, marks)
+			l := upgrade(ctx)
+			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
+			Expect(importText(ctx, l, before, marks)).
+				To(Equal("stamp_in -> daq_time_extra"))
+			Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
+		})
+
+		It("Should be the same after a second start, with no old times", func(
+			ctx SpecContext,
+		) {
+			write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0, ai1)
+			l := MustSucceed(layer.Open(ctx, n))
+			Expect(importText(ctx, l, before, marks)).
+				To(Equal("stamp_in -> daq_time_extra"))
+			extra := recorded(ctx)
+			// The stamps of the deleted samples then time no channel.
+			Expect(n.Framer.DeleteTimeRange(
+				ctx, channel.Keys{ai0.Key(), ai1.Key()}, telem.TimeRangeMax,
+			)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			l = MustOpenContext(layer.Open(ctx, n))
+			Expect(importText(ctx, l, before, marks)).
+				To(Equal("stamp_in -> daq_time_extra"))
+			Expect(recorded(ctx)).To(Equal(extra))
+			Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
+			Expect(stampsAt(ctx, n, l, "daq_time_extra")).To(BeEmpty())
+		})
+
+		It("Should not be a channel of a person beside the data", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+					Name: "daq_time_extra", DataType: telem.TimestampT, Virtual: true,
+				})
+			})).To(Succeed())
+			for range 2 {
+				Expect(importText(ctx, l, before, marks)).
+					To(Equal("stamp_in -> daq_time_extra_2"))
+			}
+		})
+
+		DescribeTable("Should be a new one when the recorded one", func(
+			ctx SpecContext,
+			change func(context.Context, gorp.Tx, channel.Key) error,
+			want string,
+		) {
+			l := upgrade(ctx)
+			importText(ctx, l, before, marks)
+			old := *recorded(ctx)
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return change(ctx, tx, old)
+			})).To(Succeed())
+			for range 2 {
+				Expect(importText(ctx, l, before, marks)).
+					To(Equal("stamp_in -> " + want))
+			}
+			Expect(recorded(ctx)).To(HaveValue(Not(Equal(old))))
+		},
+			Entry("is deleted", func(
+				ctx context.Context, tx gorp.Tx, key channel.Key,
+			) error {
+				return gorp.NewDelete[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).
+					Exec(ctx, tx)
+			}, "daq_time_extra"),
+			Entry("holds no times any more", func(
+				ctx context.Context, tx gorp.Tx, key channel.Key,
+			) error {
+				return gorp.NewUpdate[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).
+					Change(func(_ gorp.Context, c *channel.Channel) *channel.Channel {
+						c.DataType = telem.Float32T
+						return c
+					}).
+					Exec(ctx, tx)
+			}, "daq_time_extra_2"),
+		)
+
+		It("Should be a new one for a person who may not see the recorded one", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			importText(ctx, l, before, marks)
+			extra := recorded(ctx)
+			allows = func(_ access.Action, id resource.ID) bool {
+				return id != channel.ResourceID(*extra)
+			}
+			Expect(importText(ctx, l, before, marks)).
+				To(Equal("stamp_in -> daq_time_extra_2"))
+			Expect(recorded(ctx)).To(Equal(extra))
+		})
+
+		It("Should fail the import when storage cannot take it", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			full := errors.New("no space left")
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				tx = fullTx{Tx: tx, err: full}
+				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+				write, err := imp.Decode(fileOf(before, textOf(marks)), "pump.json")
+				if err = errors.Combine(err, imp.Err()); err != nil {
+					return err
+				}
+				_, err = write(ctx, tx, imex.ImportOptions{Allows: allows})
+				return err
+			})).To(MatchError(full))
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+		})
 	})
 
 	Describe("Import route", func() {

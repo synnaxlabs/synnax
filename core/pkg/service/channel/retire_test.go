@@ -550,6 +550,27 @@ var _ = Describe("RetireIndexes", func() {
 		Expect(retired(ctx)).To(BeEmpty())
 	})
 
+	Describe("RecordExtra", func() {
+		It("Should name the channel, with no copy to do", func(ctx SpecContext) {
+			Expect(retire(ctx, index.Key())).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, index.Key(), bare.Key())
+			})).To(Succeed())
+			Expect(retired(ctx)[index.Key()]).To(SatisfyAll(
+				HaveField("Extra", HaveValue(Equal(bare.Key()))),
+				HaveField("Copied", BeTrue()),
+			))
+		})
+
+		It("Should fail for a channel that is no retired clock", func(
+			ctx SpecContext,
+		) {
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RecordExtra(ctx, data.Key(), bare.Key())
+			})).To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("CopyExtraTimes", func() {
 		// mark removes the record of the index with key, and leaves the copy of its
 		// stamps to CopyExtraTimes.

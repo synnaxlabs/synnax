@@ -115,7 +115,7 @@ func (r readResolver) importInline(
 		return err
 	}
 	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {
-		return opts.Warn(ctx, tx, r.statuses, r.ins, warning)
+		return opts.Report(ctx, tx, r.statuses, r.ins, warning)
 	}
 	return nil
 }
@@ -167,6 +167,7 @@ func unreadWarning(name string, resolved v5.ResolvedRead) (status.Status[any], b
 	}
 	return status.Status[any]{
 		Name:    name,
+		Variant: status.VariantWarning,
 		Message: "Imported a task without some of its fields",
 		Description: fmt.Sprintf(
 			"A read of an endpoint now stores all its values at one time. The file "+

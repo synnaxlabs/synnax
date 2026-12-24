@@ -162,7 +162,7 @@ func (i indexImport) moves(
 	return importMove{
 		indexImport: i,
 		name:        env.Name,
-		allows:      allowsOf(opts),
+		opts:        opts,
 		moved:       make(map[gorp.Target]gorp.Target),
 	}.move
 }
@@ -171,8 +171,8 @@ func (i indexImport) moves(
 type importMove struct {
 	indexImport
 	// name is the name of the imported record.
-	name   string
-	allows func(access.Action, resource.ID) bool
+	name string
+	opts imex.ImportOptions
 	// moved holds what move returned for each channel, so that two references share one
 	// new channel and one warning.
 	moved map[gorp.Target]gorp.Target
@@ -228,7 +228,7 @@ func (m importMove) replace(
 	tx gorp.Tx,
 	clock channel.RetiredClock,
 ) (gorp.Target, bool, error) {
-	p, err := m.plan(ctx, tx, clock, m.allows)
+	p, err := m.plan(ctx, tx, clock, allowsOf(m.opts))
 	if err != nil || p.stays {
 		return gorp.Target{}, false, err
 	}
@@ -260,9 +260,9 @@ func (m importMove) warn(
 	clock channel.RetiredClock,
 	problem string,
 ) error {
-	opts := imex.ImportOptions{Allows: m.allows}
-	return opts.Warn(ctx, tx, m.statuses, m.ins, status.Status[any]{
+	return m.opts.Report(ctx, tx, m.statuses, m.ins, status.Status[any]{
 		Name:    m.name,
+		Variant: status.VariantWarning,
 		Message: "Imported without a time channel",
 		Description: fmt.Sprintf(
 			"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
@@ -276,7 +276,7 @@ func (m importMove) warn(
 // label names the channel of clock by its name, or by its key when the importer may not
 // retrieve it. It names no folder, since the reader of a warning may not see it.
 func (m importMove) label(clock channel.RetiredClock) string {
-	if !m.allows(access.ActionRetrieve, channel.ResourceID(clock.Key)) {
+	if !allowsOf(m.opts)(access.ActionRetrieve, channel.ResourceID(clock.Key)) {
 		return fmt.Sprintf("with key %d", clock.Key)
 	}
 	return "`" + indexChannel(clock).Name + "`"
