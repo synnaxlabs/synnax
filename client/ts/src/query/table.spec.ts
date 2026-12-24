@@ -2928,6 +2928,27 @@ describe("refetch", () => {
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
   });
 
+  it("should fetch a key again when the first fetch of it predates its change", async () => {
+    const answers: Array<(docs: Doc[]) => void> = [];
+    const fetch = vi.fn(
+      async (_: string[]) =>
+        await new Promise<Doc[]>((resolve) => answers.push(resolve)),
+    );
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    const listener = query
+      .createFetchListener<z.ZodString, string, Doc>("changes", z.string())
+      .bind(table);
+    const retrieved = table.retrieve(["k1"]);
+    await expect.poll(() => answers.length).toBe(1);
+    listener.onChange(["k1", "k2"]);
+    answers[0]([doc("a")]);
+    await retrieved;
+    await expect.poll(() => answers.length).toBe(2);
+    answers[1]([doc("b")]);
+    await expect.poll(() => table.get("k1")).toEqual(doc("b"));
+    expect(fetch.mock.calls).toEqual([[["k1"]], [["k1"]]]);
+  });
+
   it("should fetch the keys again when a reconcile runs during the fetch", async () => {
     let name = "a";
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
