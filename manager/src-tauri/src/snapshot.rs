@@ -9,13 +9,19 @@
 
 //! What the tool knows about the Core on this computer, as the pages get it.
 
+#[cfg(not(windows))]
+use std::fs::read as read_file;
 use std::io::ErrorKind;
 use std::path::Path;
+#[cfg(windows)]
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
 use serde::{Deserializer, de::Error};
 use serde_json::Value;
+#[cfg(windows)]
+use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 /// What the Core on this computer does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -174,8 +180,24 @@ impl Files {
     }
 }
 
+/// Returns the content of the file at `path`. Windows lets no program open a file while
+/// the Core replaces it, so this waits for the end of that write.
+#[cfg(windows)]
+fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    const IN_USE: i32 = ERROR_SHARING_VIOLATION.0 as i32;
+    for _ in 0..9 {
+        match std::fs::read(path) {
+            Err(e) if e.raw_os_error() == Some(IN_USE) => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+    std::fs::read(path)
+}
+
 fn read(path: &Path) -> Result<Option<Value>, String> {
-    match std::fs::read(path) {
+    match read_file(path) {
         Ok(data) => serde_json::from_slice(&data)
             .map(Some)
             .map_err(|e| format!("{}: {e}", path.display())),
@@ -390,6 +412,27 @@ mod tests {
         std::fs::write(dir.join("core.json"), r#"{"phase":"later"}"#).unwrap();
         assert!(Files::read(&dir).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_a_file_after_the_write_that_replaces_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = std::env::temp_dir().join(format!("synnax-hold-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"user":"ana"}"#).unwrap();
+        // A rename opens the file that it replaces in the same way: for itself alone.
+        let alone = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let write = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(alone);
+        });
+        assert_eq!(read(&path), Ok(Some(json!({ "user": "ana" }))));
+        write.join().unwrap();
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
