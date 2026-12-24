@@ -338,7 +338,7 @@ export const renderLinkHook = async <H,>(
 
 /**
  * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
- * @throws if the handler opens no modal.
+ * @throws if the handler does not open exactly one modal.
  */
 export const renderLinkedModal = async (
   useLink: () => (params: { client: Client; key: string }) => Promise<void>,
@@ -347,8 +347,9 @@ export const renderLinkedModal = async (
 ): Promise<void> => {
   const { handler, modals } = await renderLinkHook(useLink);
   await handler({ client, key });
-  const [entry] = modals.getState();
-  assertDefined(entry);
+  const opened = modals.getState();
+  assert.lengthOf(opened, 1);
+  const [entry] = opened;
   const { wrapper } = await createConsoleWrapper({ client });
   await act(async () => {
     render(
