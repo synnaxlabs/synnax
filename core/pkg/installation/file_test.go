@@ -147,6 +147,13 @@ var _ = Describe("Files", func() {
 				To(HaveValue(Equal("disk full")))
 		})
 
+		It("Should keep the form that the management tool reads", func() {
+			sample := MustSucceed(os.ReadFile("../../testdata/manager/update.json"))
+			put("update.json", string(sample))
+			read := MustSucceed(installation.ReadUpdate(dir))
+			Expect(json.Marshal(read)).To(MatchJSON(sample))
+		})
+
 		It("Should reject an update with no phase", func() {
 			Expect(installation.WriteUpdate(dir, installation.Update{
 				Step: installation.UpdateStepStop,

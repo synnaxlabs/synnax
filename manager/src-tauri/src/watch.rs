@@ -426,8 +426,8 @@ mod tests {
             "step": "start",
             "when_idle": false,
             "process": 512,
-            "started": 1,
-            "updated": updated,
+            "started": "1",
+            "updated": updated.to_string(),
         });
         let update = serde_json::from_value(value.clone()).unwrap();
         Some(UpdateFile { value, update })
