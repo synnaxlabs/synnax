@@ -488,21 +488,7 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
-	g := arc.Graph{
-		Functions: ir.Functions{
-			ir.Function{
-				Key: calculationKey,
-				Outputs: types.Params{
-					{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-				},
-				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-			},
-		},
-		Inputs: map[string]xmsgpack.EncodedJSON{},
-	}
-	addNode(&g, calculationKey, calculationKey, nil)
-	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
-	addOperations(&g, cfg.Calculation.Operations)
+	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
 		return Module{}, err
@@ -553,6 +539,27 @@ func compileAnalyzed(
 		}
 	}
 	return mod, nil
+}
+
+// newGraph returns the graph that computes the calculation of cfg, whose expression has
+// the type output, and writes its channel. It does not hold the reads.
+func newGraph(cfg Config, output types.Type) arc.Graph {
+	g := arc.Graph{
+		Functions: ir.Functions{
+			ir.Function{
+				Key: calculationKey,
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: output},
+				},
+				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
+			},
+		},
+		Inputs: map[string]xmsgpack.EncodedJSON{},
+	}
+	addNode(&g, calculationKey, calculationKey, nil)
+	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
+	addOperations(&g, cfg.Calculation.Operations)
+	return g
 }
 
 // timeOutput returns deps with output, the one write of deps, in a group of its own on

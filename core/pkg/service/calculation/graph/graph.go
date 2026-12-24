@@ -224,6 +224,13 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	); err != nil {
 		return nil, errors.Combine(err, g.changed.Close())
 	}
+	g.subscribe(cfg)
+	return g, nil
+}
+
+// subscribe subscribes g to the changes to the channels, folders, and calculations of
+// cfg.
+func (g *Graph) subscribe(cfg Config) {
 	disconnectChannels := cfg.Channel.Observe().OnChange(
 		func(_ context.Context, r Changes) {
 			for ch := range r {
@@ -246,7 +253,6 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 		disconnectFolders()
 	}
 	g.disconnectCalculations = cfg.DB.Observe().OnChange(g.observeCalculations)
-	return g, nil
 }
 
 // Observe returns an observable that fires with a channel change batch after the Graph
@@ -542,51 +548,17 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		}
 	}
 	g.L.Info("hydrating calculated channel graph", zap.Int("count", len(channels)))
-	repairs := make([]channel.Channel, 0)
+	h := hydration{
+		byOutput: byOutput,
+		channels: channels,
+		statuses: make(map[channel.Key]*calculation.Status),
+	}
 	var (
-		pass           int
-		invalidCount   int
-		nextNodes      map[channel.Key]node
-		nextDependents map[channel.Key]set.Set[channel.Key]
-		nextUnresolved map[string]set.Set[channel.Key]
+		pass     int
+		analyzer = g.newAnalyzer(tx)
 	)
-	analyzer := g.newAnalyzer(tx)
-	statuses := make(map[channel.Key]*calculation.Status)
 	for {
-		changed := false
-		nextNodes = make(map[channel.Key]node)
-		nextDependents = make(map[channel.Key]set.Set[channel.Key])
-		nextUnresolved = make(map[string]set.Set[channel.Key])
-		invalidCount = 0
-		for i, ch := range channels {
-			c := byOutput[ch.Key()]
-			nd, err := g.inspectNode(ctx, ch, c, analyzer)
-			if err != nil {
-				statuses[ch.Key()] = calculation.StatusFromError(c.Key, ch.Name, err)
-				invalidCount++
-				g.L.Warn(
-					"channel expression invalid",
-					zap.Stringer("channel", ch.Key()),
-					zap.String("name", ch.Name),
-					zap.Error(err),
-				)
-			} else {
-				statuses[ch.Key()] = nil
-			}
-			upsertNode(nextNodes, nextDependents, nextUnresolved, nd)
-			if !nd.invalid && ch.DataType != nd.DataType {
-				g.L.Info(
-					"repairing channel DataType",
-					zap.Stringer("channel", ch.Key()),
-					zap.String("name", ch.Name),
-					zap.String("old", string(ch.DataType)),
-					zap.String("new", string(nd.DataType)),
-				)
-				channels[i].DataType = nd.DataType
-				repairs = append(repairs, channels[i])
-				changed = true
-			}
-		}
+		changed := g.hydratePass(ctx, &h, analyzer)
 		pass++
 		if !changed {
 			break
@@ -602,14 +574,97 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		g.L.Debug(
 			"hydration fixpoint pass required another iteration",
 			zap.Int("pass", pass),
-			zap.Int("repairs", len(repairs)),
+			zap.Int("repairs", len(h.repairs)),
 		)
 	}
-	for key, st := range statuses {
+	if err := g.saveHydration(ctx, tx, h); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	g.mu.nodes = h.nodes
+	g.mu.dependents = h.dependents
+	g.mu.unresolvedByName = h.unresolvedByName
+	g.mu.Unlock()
+	if err := g.saveRepairs(ctx, tx, h.repairs); err != nil {
+		return err
+	}
+	g.L.Info(
+		"hydration complete",
+		zap.Int("channels", len(channels)),
+		zap.Int("invalid", h.invalid),
+		zap.Int("repairs", len(h.repairs)),
+		zap.Int("passes", pass),
+	)
+	return nil
+}
+
+// hydration holds the calculated channels that hydrate loads, and the result of its
+// last pass over them.
+type hydration struct {
+	byOutput map[channel.Key]calculation.Calculation
+	// channels holds the output channels, with the data types of the repairs.
+	channels []channel.Channel
+	// repairs holds each channel whose data type a pass changed.
+	repairs []channel.Channel
+	// statuses holds the error status of each channel, or nil for a valid one.
+	statuses map[channel.Key]*calculation.Status
+	// invalid is the count of invalid channels.
+	invalid          int
+	nodes            map[channel.Key]node
+	dependents       map[channel.Key]set.Set[channel.Key]
+	unresolvedByName map[string]set.Set[channel.Key]
+}
+
+// hydratePass inspects each channel of h and replaces the nodes of h. It reports
+// whether it changed a data type, which another channel can depend on.
+func (g *Graph) hydratePass(
+	ctx context.Context,
+	h *hydration,
+	analyzer *compiler.Analyzer,
+) (changed bool) {
+	h.nodes = make(map[channel.Key]node)
+	h.dependents = make(map[channel.Key]set.Set[channel.Key])
+	h.unresolvedByName = make(map[string]set.Set[channel.Key])
+	h.invalid = 0
+	for i, ch := range h.channels {
+		c := h.byOutput[ch.Key()]
+		nd, err := g.inspectNode(ctx, ch, c, analyzer)
+		if err != nil {
+			h.statuses[ch.Key()] = calculation.StatusFromError(c.Key, ch.Name, err)
+			h.invalid++
+			g.L.Warn(
+				"channel expression invalid",
+				zap.Stringer("channel", ch.Key()),
+				zap.String("name", ch.Name),
+				zap.Error(err),
+			)
+		} else {
+			h.statuses[ch.Key()] = nil
+		}
+		upsertNode(h.nodes, h.dependents, h.unresolvedByName, nd)
+		if !nd.invalid && ch.DataType != nd.DataType {
+			g.L.Info(
+				"repairing channel DataType",
+				zap.Stringer("channel", ch.Key()),
+				zap.String("name", ch.Name),
+				zap.String("old", string(ch.DataType)),
+				zap.String("new", string(nd.DataType)),
+			)
+			h.channels[i].DataType = nd.DataType
+			h.repairs = append(h.repairs, h.channels[i])
+			changed = true
+		}
+	}
+	return changed
+}
+
+// saveHydration writes the status and the reads of each calculation of h.
+func (g *Graph) saveHydration(ctx context.Context, tx gorp.Tx, h hydration) error {
+	for key, st := range h.statuses {
 		if st != nil {
 			g.setNodeStatus(ctx, tx, st)
 		} else if err := g.status.NewWriter(tx).
-			DeleteOwned(ctx, calculation.ResourceID(byOutput[key].Key)); err != nil {
+			DeleteOwned(ctx, calculation.ResourceID(h.byOutput[key].Key)); err != nil {
 			g.L.Warn(
 				"failed to clear status for channel",
 				zap.Stringer("channel", key),
@@ -620,7 +675,7 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	// The start pass fills the reads of a record that the upgrade or a later rename
 	// left behind.
 	calcWriter := g.calculations.NewWriter(tx)
-	for _, nd := range nextNodes {
+	for _, nd := range h.nodes {
 		if nd.invalid {
 			continue
 		}
@@ -628,30 +683,28 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 			return err
 		}
 	}
-	g.mu.Lock()
-	g.mu.nodes = nextNodes
-	g.mu.dependents = nextDependents
-	g.mu.unresolvedByName = nextUnresolved
-	g.mu.Unlock()
-	if len(repairs) > 0 {
-		g.L.Info(
-			"persisting DataType repairs from hydration",
-			zap.Int("count", len(repairs)),
-		)
-		w := g.svc.NewWriter(tx)
-		for _, ch := range repairs {
-			if err := w.ChangeDataType(ctx, ch.Key(), ch.DataType); err != nil {
-				return err
-			}
-		}
+	return nil
+}
+
+// saveRepairs writes the data type of each of repairs.
+func (g *Graph) saveRepairs(
+	ctx context.Context,
+	tx gorp.Tx,
+	repairs []channel.Channel,
+) error {
+	if len(repairs) == 0 {
+		return nil
 	}
 	g.L.Info(
-		"hydration complete",
-		zap.Int("channels", len(channels)),
-		zap.Int("invalid", invalidCount),
-		zap.Int("repairs", len(repairs)),
-		zap.Int("passes", pass),
+		"persisting DataType repairs from hydration",
+		zap.Int("count", len(repairs)),
 	)
+	w := g.svc.NewWriter(tx)
+	for _, ch := range repairs {
+		if err := w.ChangeDataType(ctx, ch.Key(), ch.DataType); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1087,61 +1140,82 @@ func (g *Graph) reconcileQueued(
 			return updates, valid
 		}
 		for _, key := range tracked {
-			nd := g.mu.nodes[key]
 			c, calculated := calcs[key]
 			if !calculated {
 				continue
 			}
-			refetched, found, err := g.fetchChannel(ctx, tx, key)
-			if err != nil || !found {
-				if err != nil {
-					g.L.Warn(
-						"failed to refetch channel during reconciliation",
-						zap.Stringer("channel", key),
-						zap.Error(err),
-					)
-				}
+			ch, retyped, ok := g.reconcileNode(ctx, tx, key, c, analyzer, next)
+			if !ok {
 				continue
 			}
-			newNode, err := g.inspectNode(ctx, refetched, c, analyzer)
-			oldInvalid := nd.invalid
-			oldType := nd.DataType
-			g.upsertNode(newNode)
-			if err != nil {
-				g.L.Info(
-					"dependent channel became invalid after reconciliation",
-					zap.Stringer("channel", key),
-					zap.String("name", refetched.Name),
-					zap.Error(err),
-				)
-				g.setNodeStatus(
-					ctx,
-					tx,
-					calculation.StatusFromError(c.Key, refetched.Name, err),
-				)
-				continue
-			}
-			valid = append(valid, refetched)
-			if oldInvalid || g.stale(key, &nd.calculation.Expression, c) {
-				g.clearNodeStatus(ctx, tx, c)
-			}
-			if oldInvalid || oldType != newNode.DataType {
-				if oldType != newNode.DataType {
-					g.L.Debug(
-						"dependent channel DataType changed during reconciliation",
-						zap.Stringer("channel", key),
-						zap.String("name", refetched.Name),
-						zap.String("old", string(oldType)),
-						zap.String("new", string(newNode.DataType)),
-					)
-					updates = append(updates, newNode.Channel)
-				}
-				g.enqueueDependents(key, next)
+			valid = append(valid, ch)
+			if retyped {
+				updates = append(updates, g.mu.nodes[key].Channel)
 			}
 		}
 		queued = next
 	}
 	return updates, valid
+}
+
+// reconcileNode inspects the calculated channel at key again, with its calculation c,
+// and adds its dependents to next when they can change. It returns the stored channel
+// and whether its data type changed, or false for ok when the channel is not valid.
+// g.mu must be held.
+func (g *Graph) reconcileNode(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	c calculation.Calculation,
+	analyzer *compiler.Analyzer,
+	next set.Set[channel.Key],
+) (ch channel.Channel, retyped, ok bool) {
+	refetched, found, err := g.fetchChannel(ctx, tx, key)
+	if err != nil || !found {
+		if err != nil {
+			g.L.Warn(
+				"failed to refetch channel during reconciliation",
+				zap.Stringer("channel", key),
+				zap.Error(err),
+			)
+		}
+		return channel.Channel{}, false, false
+	}
+	nd := g.mu.nodes[key]
+	oldInvalid, oldType := nd.invalid, nd.DataType
+	newNode, err := g.inspectNode(ctx, refetched, c, analyzer)
+	g.upsertNode(newNode)
+	if err != nil {
+		g.L.Info(
+			"dependent channel became invalid after reconciliation",
+			zap.Stringer("channel", key),
+			zap.String("name", refetched.Name),
+			zap.Error(err),
+		)
+		g.setNodeStatus(
+			ctx,
+			tx,
+			calculation.StatusFromError(c.Key, refetched.Name, err),
+		)
+		return channel.Channel{}, false, false
+	}
+	if oldInvalid || g.stale(key, &nd.calculation.Expression, c) {
+		g.clearNodeStatus(ctx, tx, c)
+	}
+	retyped = oldType != newNode.DataType
+	if retyped {
+		g.L.Debug(
+			"dependent channel DataType changed during reconciliation",
+			zap.Stringer("channel", key),
+			zap.String("name", refetched.Name),
+			zap.String("old", string(oldType)),
+			zap.String("new", string(newNode.DataType)),
+		)
+	}
+	if oldInvalid || retyped {
+		g.enqueueDependents(key, next)
+	}
+	return refetched, retyped, true
 }
 
 func (g *Graph) removeNode(key channel.Key) {
