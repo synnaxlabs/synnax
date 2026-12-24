@@ -124,12 +124,16 @@ var _ = Describe("Authorization", func() {
 		Entry("change the port", "set port 9091"),
 	)
 
-	It("Should do nothing with an authorization that is too short", func() {
-		answer, err := ask("stop\n" + approved[1:])
-		Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-		Expect(answer).To(BeEmpty())
-		Expect(calls).To(BeEmpty())
-	})
+	DescribeTable("Should do nothing with an authorization that does not end",
+		func(authorization string, cause error) {
+			answer, err := ask("stop\n" + authorization)
+			Expect(err).To(MatchError(cause))
+			Expect(answer).To(BeEmpty())
+			Expect(calls).To(BeEmpty())
+		},
+		Entry("no bytes", "", io.EOF),
+		Entry("too few bytes", approved[1:], io.ErrUnexpectedEOF),
+	)
 
 	It("Should do nothing when it cannot ask macOS", func() {
 		host.Security = filepath.Join(root, "gone")

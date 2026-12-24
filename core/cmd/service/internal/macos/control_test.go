@@ -196,7 +196,6 @@ var _ = Describe("Control job", func() {
 			},
 			Entry("no bytes", ""),
 			Entry("no end of the line", "start"),
-			Entry("an administrator with no authorization", "stop\n"),
 			Entry("too many bytes", strings.Repeat("start", 1000)+"\n"),
 		)
 	})
