@@ -252,15 +252,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Variant              status.Variant
 		Message, Description string
 	}
+	// told reads every status, since a write through fullTx is in no index.
 	told := func(ctx context.Context, l *service.Layer, name string) []report {
 		GinkgoHelper()
 		var all []status.Status[any]
-		Expect(l.Status.NewRetrieve[any]().
-			Where(status.MatchNames[any](name)).
-			Entries(&all).
-			Exec(ctx, n.DB)).To(Succeed())
-		return lo.Map(all, func(s status.Status[any], _ int) report {
-			return report{s.Variant, s.Message, s.Description}
+		Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, n.DB)).
+			To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (report, bool) {
+			return report{s.Variant, s.Message, s.Description}, s.Name == name
 		})
 	}
 	names := func(ctx context.Context, l *service.Layer) []string {
