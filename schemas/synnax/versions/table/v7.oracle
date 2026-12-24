@@ -72,19 +72,7 @@ Sparkline struct {
         """
     }
 
-    @doc value  "is a small plot of recent samples, which a value cell draws."
-    @go marshal
-}
-
-ReadoutConfig struct extends vis.ReadoutConfig {
-    level     text.Level = text.LevelH5 {
-        @doc value "is the typography level of the displayed content."
-    }
-    sparkline Sparkline = {} {
-        @doc value "is the plot of recent samples that the cell draws."
-    }
-
-    @doc value  "is a readout of a channel in a table cell."
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
     @go marshal
 }
 
@@ -104,8 +92,22 @@ CellConfig union on variant extends v6.CellConfig {
             """
         }
     }
-    value ReadoutConfig {
-        @doc value "is the configuration for live telemetry value cells."
+    -value
+    readout extends vis.ReadoutConfig {
+        level           text.Level = text.LevelH5 {
+            @doc value "is the typography level of the displayed content."
+        }
+        staleness_color color.Ref? {
+            @doc value """
+                is the color applied when the value is stale, a named color or a fixed
+                color. When absent the value renders with the theme warning color.
+            """
+        }
+        sparkline       Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
+        }
+
+        @doc value "is the configuration for a cell that shows the value of a channel."
     }
 }
 

@@ -273,10 +273,7 @@ func autoMigrateScaleIndicatorConfig(ctx context.Context, old v13.ScaleIndicator
 	if err != nil {
 		return ScaleIndicatorConfig{}, err
 	}
-	stalenessConfig, err := migrateScaleIndicatorConfigStalenessConfig(ctx, old.StalenessConfig)
-	if err != nil {
-		return ScaleIndicatorConfig{}, err
-	}
+	stalenessConfig := migrateScaleIndicatorConfigStalenessConfig(ctx, old.StalenessConfig)
 	return ScaleIndicatorConfig{
 		NumericTelemConfig: numericTelemConfig,
 		StalenessConfig:    stalenessConfig,

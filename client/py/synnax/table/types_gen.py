@@ -60,7 +60,7 @@ class Column(BaseModel):
 
 
 class Sparkline(BaseModel):
-    """Is a small plot of recent samples, which a value cell draws.
+    """Is a small plot of recent samples, which a readout cell draws.
 
     Attributes:
         visible: Is true when the cell draws the sparkline.
@@ -162,16 +162,33 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class ReadoutConfig(vis.ReadoutConfig):
-    """Is a readout of a channel in a table cell.
+class TextCellConfig(BaseModel):
+    """Is the configuration for static text cells."""
 
-    Attributes:
-        level: Is the typography level of the displayed content.
-        sparkline: Is the plot of recent samples that the cell draws.
-    """
-
+    variant: Literal["text"] = "text"
+    value: str = ""
     level: text.Level = "h5"
+    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
+    align: FlexAlignment = "center"
+    fill_color: color.Ref | None = None
+    text_color: color.Ref | None = None
+
+
+class ReadoutCellConfig(vis.ReadoutConfig):
+    """Is the configuration for a cell that shows the value of a channel."""
+
+    variant: Literal["readout"] = "readout"
+    level: text.Level = "h5"
+    staleness_color: color.Ref | None = None
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
+
+
+# Is the configuration of one cell. The variant selects which Pluto cell component
+# renders the cell.
+CellConfig = Annotated[
+    TextCellConfig | ReadoutCellConfig,
+    Field(discriminator="variant"),
+]
 
 
 class RetrieveRequest(BaseModel):
@@ -192,32 +209,6 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
-
-
-class TextCellConfig(BaseModel):
-    """Is the configuration for static text cells."""
-
-    variant: Literal["text"] = "text"
-    value: str = ""
-    level: text.Level = "h5"
-    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
-    align: FlexAlignment = "center"
-    fill_color: color.Ref | None = None
-    text_color: color.Ref | None = None
-
-
-class ValueCellConfig(ReadoutConfig):
-    """Is the configuration for live telemetry value cells."""
-
-    variant: Literal["value"] = "value"
-
-
-# Is the configuration of one cell. The variant selects which Pluto cell component
-# renders the cell.
-CellConfig = Annotated[
-    TextCellConfig | ValueCellConfig,
-    Field(discriminator="variant"),
-]
 
 
 class Cell(BaseModel):

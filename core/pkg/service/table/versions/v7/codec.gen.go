@@ -14,12 +14,10 @@ package v7
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
-	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
@@ -70,9 +68,21 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-	case ValueCellConfig:
-		w.String("value")
+	case ReadoutCellConfig:
+		w.String("readout")
 		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.String(string(v.Level))
+		if v.StalenessColor != nil {
+			w.Bool(true)
+			if err := v.StalenessColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		if err := v.Sparkline.EncodeOrc(w); err != nil {
 			return err
 		}
 	default:
@@ -137,157 +147,37 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 		cc.Variant = v
-	case "value":
-		var v ValueCellConfig
+	case "readout":
+		var v ReadoutCellConfig
 		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Level = text.Level(rawV)
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.StalenessColor = &hv
+			}
+		}
+		if err = v.Sparkline.DecodeOrc(r); err != nil {
 			return err
 		}
 		cc.Variant = v
 	default:
 		return errors.Newf("CellConfig: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(rc.Channel))
-	w.Uint16(uint16(rc.RollingAverage))
-	if rc.Precision != nil {
-		w.Bool(true)
-		w.Uint8(uint8(*rc.Precision))
-	} else {
-		w.Bool(false)
-	}
-	w.String(string(rc.Notation))
-	w.Int64(int64(rc.StalenessTimeout))
-	if rc.Enumeration != nil {
-		w.Bool(true)
-		w.Write((*rc.Enumeration)[:])
-	} else {
-		w.Bool(false)
-	}
-	w.String(rc.Units)
-	if err := rc.Redline.EncodeOrc(w); err != nil {
-		return err
-	}
-	if rc.TextColor != nil {
-		w.Bool(true)
-		if err := rc.TextColor.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
-		w.Bool(false)
-	}
-	if rc.FillColor != nil {
-		w.Bool(true)
-		if err := rc.FillColor.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
-		w.Bool(false)
-	}
-	w.String(string(rc.Level))
-	if err := rc.Sparkline.EncodeOrc(w); err != nil {
-		return err
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
-	var err error
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rc.Channel = channel.Key(rawV)
-	}
-	if rc.RollingAverage, err = r.Uint16(); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv uint8
-			if hv, err = r.Uint8(); err != nil {
-				return err
-			}
-			rc.Precision = &hv
-		}
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		rc.Notation = notation.Notation(rawV)
-	}
-	{
-		rawV, err := r.Int64()
-		if err != nil {
-			return err
-		}
-		rc.StalenessTimeout = telem.TimeSpan(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv enumeration.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			rc.Enumeration = &hv
-		}
-	}
-	if rc.Units, err = r.String(); err != nil {
-		return err
-	}
-	if err = rc.Redline.DecodeOrc(r); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv color.Ref
-			if err = hv.DecodeOrc(r); err != nil {
-				return err
-			}
-			rc.TextColor = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv color.Ref
-			if err = hv.DecodeOrc(r); err != nil {
-				return err
-			}
-			rc.FillColor = &hv
-		}
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		rc.Level = text.Level(rawV)
-	}
-	if err = rc.Sparkline.DecodeOrc(r); err != nil {
-		return err
 	}
 	return nil
 }

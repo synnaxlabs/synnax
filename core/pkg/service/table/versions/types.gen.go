@@ -43,15 +43,16 @@ type CellConfigType = v7.CellConfigType
 const (
 	// TextCellConfigType is the configuration for static text cells.
 	TextCellConfigType CellConfigType = v7.TextCellConfigType
-	// ValueCellConfigType is the configuration for live telemetry value cells.
-	ValueCellConfigType CellConfigType = v7.ValueCellConfigType
+	// ReadoutCellConfigType is the configuration for a cell that shows the value of a
+	// channel.
+	ReadoutCellConfigType CellConfigType = v7.ReadoutCellConfigType
 )
 
 // TextCellConfig is the configuration for static text cells.
 type TextCellConfig = v7.TextCellConfig
 
-// ValueCellConfig is the configuration for live telemetry value cells.
-type ValueCellConfig = v7.ValueCellConfig
+// ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
+type ReadoutCellConfig = v7.ReadoutCellConfig
 
 // Cell is one cell of a row, with its key and config.
 type Cell = v7.Cell
@@ -77,8 +78,5 @@ const (
 	SparklineStyleArea SparklineStyle = v7.SparklineStyleArea
 )
 
-// Sparkline is a small plot of recent samples, which a value cell draws.
+// Sparkline is a small plot of recent samples, which a readout cell draws.
 type Sparkline = v7.Sparkline
-
-// ReadoutConfig is a readout of a channel in a table cell.
-type ReadoutConfig = v7.ReadoutConfig

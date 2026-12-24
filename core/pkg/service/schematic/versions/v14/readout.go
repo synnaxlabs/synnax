@@ -51,7 +51,13 @@ func readoutNode(
 	switch v := old.Variant.(type) {
 	case v13.ValueNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
-		n.NumericTelemConfig = v.NumericTelemConfig
+		telem, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+			ctx, v.NumericTelemConfig,
+		)
+		if err != nil {
+			return ReadoutNodeConfig{}, false, err
+		}
+		n.NumericTelemConfig = telem
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
 		n.FillColor = fixed(v.FillColor)
@@ -87,9 +93,7 @@ func readoutNode(
 	if n.LabeledConfig, err = MigrateLabeledConfig(ctx, labeled); err != nil {
 		return ReadoutNodeConfig{}, false, err
 	}
-	if n.StalenessConfig, err = MigrateStalenessConfig(ctx, staleness); err != nil {
-		return ReadoutNodeConfig{}, false, err
-	}
+	n.StalenessTimeout = staleness.StalenessTimeout
 	return n, true, nil
 }
 

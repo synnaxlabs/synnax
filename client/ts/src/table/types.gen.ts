@@ -82,7 +82,7 @@ const sparklineZSchema = z.object({
 });
 type SparklineZSchema = typeof sparklineZSchema;
 export interface SparklineZ extends SparklineZSchema {}
-/** Sparkline is a small plot of recent samples, which a value cell draws. */
+/** Sparkline is a small plot of recent samples, which a readout cell draws. */
 export const sparklineZ: SparklineZ = sparklineZSchema;
 export interface Sparkline extends z.infer<typeof sparklineZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -95,14 +95,79 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-const readoutConfigZSchema = vis.readoutConfigZ.extend({
+const textCellConfigZSchema = z.object({
+  variant: z.literal("text"),
+  /** value is the text content of the cell. */
+  value: z.string().default(""),
+  /** level is the typography level of the cell text. */
   level: text.levelZ.default("h5"),
+  /** weight is the font weight of the cell text. */
+  weight: z.number().min(1).max(1000).default(400),
+  /** align is the alignment of the cell text along the row axis. */
+  align: flexAlignmentZ.default("center"),
+  /**
+   * fillColor is the background color of the cell, a named color or a fixed color. When
+   * absent the theme picks the fill; a fully transparent value paints nothing.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
+  /**
+   * textColor is the color of the cell text, a named color or a fixed color. When
+   * absent the theme picks the color.
+   */
+  textColor: zod.nullToUndefined(color.refZ),
+});
+type TextCellConfigZSchema = typeof textCellConfigZSchema;
+export interface TextCellConfigZ extends TextCellConfigZSchema {}
+/** TextCellConfig is the configuration for static text cells. */
+export const textCellConfigZ: TextCellConfigZ = textCellConfigZSchema;
+export interface TextCellConfig extends z.infer<typeof textCellConfigZ> {}
+
+const readoutCellConfigZSchema = vis.readoutConfigZ.extend({
+  variant: z.literal("readout"),
+  /** level is the typography level of the displayed content. */
+  level: text.levelZ.default("h5"),
+  /**
+   * stalenessColor is the color applied when the value is stale, a named color or a
+   * fixed color. When absent the value renders with the theme warning color.
+   */
+  stalenessColor: zod.nullToUndefined(color.refZ),
+  /** sparkline is the plot of recent samples that the cell draws. */
   sparkline: sparklineZ.prefault({}),
 });
-type ReadoutConfigZSchema = typeof readoutConfigZSchema;
-export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
-export const readoutConfigZ: ReadoutConfigZ = readoutConfigZSchema;
-export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
+type ReadoutCellConfigZSchema = typeof readoutCellConfigZSchema;
+export interface ReadoutCellConfigZ extends ReadoutCellConfigZSchema {}
+/**
+ * ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
+ */
+export const readoutCellConfigZ: ReadoutCellConfigZ = readoutCellConfigZSchema;
+export interface ReadoutCellConfig extends z.infer<typeof readoutCellConfigZ> {}
+
+export const CELL_CONFIG_TYPES = ["text", "readout"] as const;
+const cellConfigTypeZSchema = z.enum(CELL_CONFIG_TYPES);
+type CellConfigTypeZSchema = typeof cellConfigTypeZSchema;
+export interface CellConfigTypeZ extends CellConfigTypeZSchema {}
+export const cellConfigTypeZ: CellConfigTypeZ = cellConfigTypeZSchema;
+export type CellConfigType = z.infer<typeof cellConfigTypeZ>;
+
+const cellConfigZSchema = z.discriminatedUnion("variant", [
+  textCellConfigZ,
+  readoutCellConfigZ,
+]);
+type CellConfigZSchema = typeof cellConfigZSchema;
+export interface CellConfigZ extends CellConfigZSchema {}
+/**
+ * CellConfig is the configuration of one cell. The variant selects which Pluto cell
+ * component renders the cell.
+ */
+export const cellConfigZ: CellConfigZ = cellConfigZSchema;
+export type CellConfig = TextCellConfig | ReadoutCellConfig;
+
+export const CELL_CONFIG_SCHEMAS: {
+  [K in CellConfigType]: z.ZodType<Extract<CellConfig, { variant: K }>>;
+} = {
+  text: textCellConfigZ,
+  readout: readoutCellConfigZ,
+};
 
 /** Where is a filter that selects tables. */
 export type Where = {
@@ -140,69 +205,17 @@ export interface CursorZ extends CursorZSchema {}
  */
 export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-const textCellConfigZSchema = z.object({
-  variant: z.literal("text"),
-  /** value is the text content of the cell. */
-  value: z.string().default(""),
-  /** level is the typography level of the cell text. */
-  level: text.levelZ.default("h5"),
-  /** weight is the font weight of the cell text. */
-  weight: z.number().min(1).max(1000).default(400),
-  /** align is the alignment of the cell text along the row axis. */
-  align: flexAlignmentZ.default("center"),
-  /**
-   * fillColor is the background color of the cell, a named color or a fixed color. When
-   * absent the theme picks the fill; a fully transparent value paints nothing.
-   */
-  fillColor: zod.nullToUndefined(color.refZ),
-  /**
-   * textColor is the color of the cell text, a named color or a fixed color. When
-   * absent the theme picks the color.
-   */
-  textColor: zod.nullToUndefined(color.refZ),
+const cellZSchema = z.object({
+  /** key is the unique identifier for this cell within the table. */
+  key: z.string(),
+  /** config is the content the cell draws and its settings. */
+  config: cellConfigZ,
 });
-type TextCellConfigZSchema = typeof textCellConfigZSchema;
-export interface TextCellConfigZ extends TextCellConfigZSchema {}
-/** TextCellConfig is the configuration for static text cells. */
-export const textCellConfigZ: TextCellConfigZ = textCellConfigZSchema;
-export interface TextCellConfig extends z.infer<typeof textCellConfigZ> {}
-
-const valueCellConfigZSchema = readoutConfigZ.extend({
-  variant: z.literal("value"),
-});
-type ValueCellConfigZSchema = typeof valueCellConfigZSchema;
-export interface ValueCellConfigZ extends ValueCellConfigZSchema {}
-/** ValueCellConfig is the configuration for live telemetry value cells. */
-export const valueCellConfigZ: ValueCellConfigZ = valueCellConfigZSchema;
-export interface ValueCellConfig extends z.infer<typeof valueCellConfigZ> {}
-
-export const CELL_CONFIG_TYPES = ["text", "value"] as const;
-const cellConfigTypeZSchema = z.enum(CELL_CONFIG_TYPES);
-type CellConfigTypeZSchema = typeof cellConfigTypeZSchema;
-export interface CellConfigTypeZ extends CellConfigTypeZSchema {}
-export const cellConfigTypeZ: CellConfigTypeZ = cellConfigTypeZSchema;
-export type CellConfigType = z.infer<typeof cellConfigTypeZ>;
-
-const cellConfigZSchema = z.discriminatedUnion("variant", [
-  textCellConfigZ,
-  valueCellConfigZ,
-]);
-type CellConfigZSchema = typeof cellConfigZSchema;
-export interface CellConfigZ extends CellConfigZSchema {}
-/**
- * CellConfig is the configuration of one cell. The variant selects which Pluto cell
- * component renders the cell.
- */
-export const cellConfigZ: CellConfigZ = cellConfigZSchema;
-export type CellConfig = TextCellConfig | ValueCellConfig;
-
-export const CELL_CONFIG_SCHEMAS: {
-  [K in CellConfigType]: z.ZodType<Extract<CellConfig, { variant: K }>>;
-} = {
-  text: textCellConfigZ,
-  value: valueCellConfigZ,
-};
+type CellZSchema = typeof cellZSchema;
+export interface CellZ extends CellZSchema {}
+/** Cell is one cell of a row, with its key and config. */
+export const cellZ: CellZ = cellZSchema;
+export interface Cell extends z.infer<typeof cellZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the tables that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -216,17 +229,6 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve tables. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-const cellZSchema = z.object({
-  /** key is the unique identifier for this cell within the table. */
-  key: z.string(),
-  /** config is the content the cell draws and its settings. */
-  config: cellConfigZ,
-});
-type CellZSchema = typeof cellZSchema;
-export interface CellZ extends CellZSchema {}
-/** Cell is one cell of a row, with its key and config. */
-export const cellZ: CellZ = cellZSchema;
-export interface Cell extends z.infer<typeof cellZ> {}
 const rowZSchema = z.object({
   /** key is the unique identifier for this row within the table. */
   key: z.string().min(1, "Key is required").default(id.create),

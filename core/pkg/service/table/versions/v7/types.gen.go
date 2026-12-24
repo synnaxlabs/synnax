@@ -69,7 +69,7 @@ func (s SparklineStyle) IsValid() bool {
 	}
 }
 
-// Sparkline is a small plot of recent samples, which a value cell draws.
+// Sparkline is a small plot of recent samples, which a readout cell draws.
 type Sparkline struct {
 	// Visible is true when the cell draws the sparkline.
 	Visible bool `json:"visible" msgpack:"visible"`
@@ -129,40 +129,15 @@ func (s Sparkline) Validate() error {
 	return v.Error()
 }
 
-// ReadoutConfig is a readout of a channel in a table cell.
-type ReadoutConfig struct {
-	vis.ReadoutConfig
-	// Level is the typography level of the displayed content.
-	Level text.Level `json:"level" msgpack:"level"`
-	// Sparkline is the plot of recent samples that the cell draws.
-	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadoutConfig) SetDefaults() {
-	r.ReadoutConfig.SetDefaults()
-	r.Sparkline.SetDefaults()
-	r.Level = text.LevelH5
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadoutConfig) Validate() error {
-	v := validate.New()
-	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
-	v.Exec(r.ReadoutConfig.Validate)
-	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
-	return v.Error()
-}
-
 // CellConfigType is the "variant" value that selects a variant of CellConfig.
 type CellConfigType string
 
 const (
 	// TextCellConfigType is the configuration for static text cells.
 	TextCellConfigType CellConfigType = "text"
-	// ValueCellConfigType is the configuration for live telemetry value cells.
-	ValueCellConfigType CellConfigType = "value"
+	// ReadoutCellConfigType is the configuration for a cell that shows the value of a
+	// channel.
+	ReadoutCellConfigType CellConfigType = "readout"
 )
 
 // CellConfigVariant is implemented by every CellConfig variant.
@@ -214,23 +189,37 @@ func (t TextCellConfig) Validate() error {
 	return v.Error()
 }
 
-// ValueCellConfig is the configuration for live telemetry value cells.
-type ValueCellConfig struct {
-	ReadoutConfig
+// ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
+type ReadoutCellConfig struct {
+	vis.ReadoutConfig
+	// Level is the typography level of the displayed content.
+	Level text.Level `json:"level" msgpack:"level"`
+	// StalenessColor is the color applied when the value is stale, a named color or a
+	// fixed color. When absent the value renders with the theme warning color.
+	StalenessColor *color.Ref `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
+	// Sparkline is the plot of recent samples that the cell draws.
+	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
 }
 
-func (ValueCellConfig) isCellConfigVariant() {}
+func (ReadoutCellConfig) isCellConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (va *ValueCellConfig) SetDefaults() {
-	va.ReadoutConfig.SetDefaults()
+func (r *ReadoutCellConfig) SetDefaults() {
+	r.ReadoutConfig.SetDefaults()
+	r.Sparkline.SetDefaults()
+	r.Level = text.LevelH5
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (va ValueCellConfig) Validate() error {
+func (r ReadoutCellConfig) Validate() error {
 	v := validate.New()
-	v.Exec(va.ReadoutConfig.Validate)
+	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
+	v.Exec(r.ReadoutConfig.Validate)
+	if r.StalenessColor != nil {
+		v.Exec(func() error { return validate.PathedError(r.StalenessColor.Validate(), "staleness_color") })
+	}
+	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
 	return v.Error()
 }
 
@@ -250,11 +239,11 @@ func (u CellConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type CellConfigType `json:"variant"`
 			TextCellConfig
 		}{Type: TextCellConfigType, TextCellConfig: v})
-	case ValueCellConfig:
+	case ReadoutCellConfig:
 		return json.MarshalEncode(enc, struct {
 			Type CellConfigType `json:"variant"`
-			ValueCellConfig
-		}{Type: ValueCellConfigType, ValueCellConfig: v})
+			ReadoutCellConfig
+		}{Type: ReadoutCellConfigType, ReadoutCellConfig: v})
 	default:
 		return errors.Newf("CellConfig: unknown variant %T", v)
 	}
@@ -290,16 +279,16 @@ func (u *CellConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.TextCellConfig
-	case ValueCellConfigType:
+	case ReadoutCellConfigType:
 		var v struct {
 			Type CellConfigType `json:"variant"`
-			ValueCellConfig
+			ReadoutCellConfig
 		}
-		v.ValueCellConfig.SetDefaults()
+		v.ReadoutCellConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.ValueCellConfig
+		u.Variant = v.ReadoutCellConfig
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -318,7 +307,7 @@ func (u CellConfig) Validate() error {
 	switch variant := u.Variant.(type) {
 	case TextCellConfig:
 		v.Exec(variant.Validate)
-	case ValueCellConfig:
+	case ReadoutCellConfig:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
