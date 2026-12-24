@@ -12,7 +12,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Callable
-from datetime import timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, Literal, assert_type
 
 import numpy as np
@@ -258,6 +258,13 @@ class TestSeries:
         """Should return the correct number of bytes in the buffer"""
         s = telem.Series([1, 2, 3], data_type=telem.DataType.INT16)
         assert s.size == 3 * 2
+
+    def test_to_datetime(self) -> None:
+        """Should convert each timestamp to a datetime in UTC with no time zone"""
+        s = telem.Series([0, 1_500_000_000], data_type=telem.DataType.TIMESTAMP)
+        epoch = datetime(1970, 1, 1, tzinfo=UTC).replace(tzinfo=None)
+        want = [epoch, epoch + timedelta(seconds=1.5)]
+        assert s.to_datetime() == want
 
     def test_astype(self) -> None:
         """Should convert the series to a different data type"""
