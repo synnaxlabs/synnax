@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -35,6 +37,7 @@ var _ = Describe("Host", func() {
 		root      string
 		jobs      string
 		plist     string
+		control   string
 		core      string
 		link      string
 		launchctl launchctl
@@ -45,6 +48,7 @@ var _ = Describe("Host", func() {
 		jobs = filepath.Join(root, "Library", "LaunchDaemons")
 		Expect(os.MkdirAll(jobs, 0o755)).To(Succeed())
 		plist = filepath.Join(jobs, coreLabel+".plist")
+		control = filepath.Join(jobs, coreLabel+".control.plist")
 		core = filepath.Join(GinkgoT().TempDir(), "synnax-core")
 		Expect(os.WriteFile(core, []byte("core 1"), 0o700)).To(Succeed())
 		link = filepath.Join(root, "usr", "local", "bin", "synnax")
@@ -74,7 +78,7 @@ var _ = Describe("Host", func() {
 	Describe("Install", func() {
 		It("Should copy the Core, link it, and write its job", func() {
 			Expect(host.Installed()).To(BeFalse())
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Installed()).To(BeTrue())
 			Expect(read(host.Binary())).To(Equal("core 1"))
 			Expect(MustSucceed(os.Stat(host.Binary())).Mode().Perm()).
@@ -88,7 +92,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should write a job that launchd can read", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			value := func(key string) string {
 				GinkgoHelper()
 				out := MustSucceed(exec.Command(
@@ -113,7 +117,7 @@ var _ = Describe("Host", func() {
 		It("Should replace the Core that the user downloaded with the link", func() {
 			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
 			Expect(os.Rename(core, link)).To(Succeed())
-			Expect(host.Install(link)).To(Succeed())
+			Expect(host.Install(io.Discard, link)).To(Succeed())
 			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 			Expect(read(link)).To(Equal("core 1"))
 		})
@@ -121,41 +125,56 @@ var _ = Describe("Host", func() {
 		It("Should replace a link to a Core that is gone", func() {
 			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
 			Expect(os.Symlink(filepath.Join(root, "gone"), link)).To(Succeed())
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 		})
 
-		It("Should not replace another program", func() {
+		It("Should keep another program, and say where the Core is", func() {
 			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
 			Expect(os.WriteFile(link, []byte("other"), 0o755)).To(Succeed())
-			Expect(host.Install(core)).
-				To(MatchError(link + " is another program. Move it and try again"))
+			out := gbytes.NewBuffer()
+			Expect(host.Install(out, core)).To(Succeed())
+			Expect(string(out.Contents())).To(Equal(
+				"Warning: " + link + " is another program, so it stays as it is. It " +
+					"is not the Core that the service runs. For a command of that " +
+					"Core, use the full path \"" + host.Binary() + "\".\n",
+			))
 			Expect(read(link)).To(Equal("other"))
-			Expect(host.Installed()).To(BeFalse())
+			Expect(host.Installed()).To(BeTrue())
+			By("Starting nothing through the other program")
+			for _, job := range []string{plist, control} {
+				Expect(read(job)).To(ContainSubstring(host.Binary()))
+				Expect(read(job)).ToNot(ContainSubstring(link))
+			}
+			By("Keeping it when the service goes")
+			Expect(host.Uninstall()).To(Succeed())
+			Expect(read(link)).To(Equal("other"))
 		})
 
 		It("Should update the Core of a service that exists", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.WriteFile(core, []byte("core 2"), 0o700)).To(Succeed())
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(read(host.Binary())).To(Equal("core 2"))
 		})
 
 		It("Should keep the Core when the installed Core installs itself", func() {
-			Expect(host.Install(core)).To(Succeed())
-			Expect(host.Install(host.Binary())).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
+			Expect(host.Install(io.Discard, host.Binary())).To(Succeed())
 			Expect(read(host.Binary())).To(Equal("core 1"))
 			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 		})
 
 		It("Should fail when the Core does not exist", func() {
-			Expect(host.Install(core + "-gone")).To(MatchError(os.ErrNotExist))
+			Expect(
+				host.Install(io.Discard, core+"-gone"),
+			).To(MatchError(os.ErrNotExist))
 		})
 	})
 
 	Describe("Update", func() {
 		It("Should repair a job file that changed, and no other", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			want := read(plist)
 			before := MustSucceed(os.Stat(plist))
 			Expect(host.Update()).To(Succeed())
@@ -175,7 +194,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should load the job, and start a job that launchd has", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			launchctl.calls()
 			Expect(host.Start()).To(Succeed())
 			Expect(launchctl.calls()).To(ConsistOf("bootstrap system " + plist))
@@ -184,7 +203,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should start with another start at the same time", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			launchctl.set("raced")
 			launchctl.calls()
 			Expect(host.Start()).To(Succeed())
@@ -192,7 +211,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should unload the job, and do nothing when it is not loaded", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 			launchctl.calls()
 			Expect(host.Stop()).To(Succeed())
@@ -202,7 +221,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should wait for a Core that saves its data", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 			launchctl.set("slow")
 			Expect(host.Stop()).To(Succeed())
@@ -215,7 +234,7 @@ var _ = Describe("Host", func() {
 				Security:    newSecurity().path(),
 				StopTimeout: time.Millisecond,
 			}
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 			launchctl.set("stuck")
 			Expect(host.Stop()).To(MatchError("the Core did not stop within 1ms"))
@@ -236,7 +255,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should stop a Core whose state this version cannot read", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 			Expect(os.Mkdir(host.StateDir(), 0o755)).To(Succeed())
 			Expect(os.WriteFile(
@@ -250,7 +269,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should return the text of an error from launchctl", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.TurnOff()).To(Succeed())
 			Expect(host.Start()).To(MatchError(
 				ContainSubstring("launchctl bootstrap failed: Service is disabled"),
@@ -301,7 +320,7 @@ var _ = Describe("Host", func() {
 
 	Describe("Hold", func() {
 		It("Should turn the job off until the hold ends", func(ctx SpecContext) {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			launchctl.calls()
 			Expect(host.Off()).To(BeFalse())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
@@ -334,7 +353,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should fail when it cannot read the hold", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
 			path := filepath.Join(host.StateDir(), "hold.json")
 			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
@@ -345,7 +364,7 @@ var _ = Describe("Host", func() {
 
 	Describe("Uninstall", func() {
 		It("Should remove the service, a hold, and nothing of the user", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.WriteFile(host.ConfigPath(), nil, 0o600)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
@@ -355,12 +374,12 @@ var _ = Describe("Host", func() {
 			Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
 			Expect(host.ConfigPath()).To(BeAnExistingFile())
 			Expect(installation.ReadHold(host.StateDir())).To(BeNil())
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(host.Start()).To(Succeed())
 		})
 
 		It("Should keep a synnax command that is not of the service", func() {
-			Expect(host.Install(core)).To(Succeed())
+			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.Remove(link)).To(Succeed())
 			Expect(os.WriteFile(link, []byte("other"), 0o755)).To(Succeed())
 			Expect(host.Uninstall()).To(Succeed())
