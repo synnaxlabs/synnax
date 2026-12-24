@@ -22,6 +22,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"io/fs"
@@ -117,7 +118,7 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
 	// Clock is the clock that the time-series engine and the watch of the free space
-	// read the time from.
+	// read the time from. It also times the messages of a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -331,15 +332,15 @@ type Layer struct {
 // directory specified in LayerConfig.Dirname. If the lock cannot be acquired (commonly
 // due to another storage layer or unrelated process accessing it), then OpenLayer will
 // return a nil Layer and an error. OpenLayer then undoes an update that an earlier open
-// did not commit, and checks the version recorded in the directory against
-// LayerConfig.Version. Before a newer Core first opens the directory, OpenLayer backs
-// up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
-// returns an error when a newer Core last opened the directory, when its time-series
-// data is in a layout that only a newer Core reads, when a Restore on it did not
-// finish, when an update to LayerConfig.Version failed before, or while the disk of its
-// key-value store is not mounted. It repairs damaged time-series files once, and sends
-// a RepairedError to LayerConfig.ErrorHandler, but it refuses files whose heads and
-// logs are lost.
+// did not commit, or finishes that undo, and checks the version recorded in the
+// directory against LayerConfig.Version. Before a newer Core first opens the directory,
+// OpenLayer backs up the metadata and starts a Layer.Update, which it undoes if it
+// fails after that. It returns an error when a newer Core last opened the directory,
+// when its time-series data is in a layout that only a newer Core reads, when a Restore
+// on it did not finish, when an update to LayerConfig.Version failed before, or while
+// the disk of its key-value store is not mounted. It repairs damaged time-series files
+// once, and sends a RepairedError to LayerConfig.ErrorHandler, but it refuses files
+// whose heads and logs are lost.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -359,6 +360,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	defer func() {
 		if err = errors.Combine(err, ctx.Err()); err != nil && ts != nil {
 			err = errors.Combine(err, ts.Close(ctx))
+		}
+		if err != nil && update != nil {
+			update.endWatch()
 		}
 		if err = cleanup(err); err != nil && update != nil {
 			err = update.Undo(ctx, err)
@@ -397,7 +401,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if !*cfg.InMemory {
-		if backups, update, err = checkData(cfg, kvFS, tsFS); !ok(err, nil) {
+		backups, update, err = checkData(cfg, kvFS, tsFS)
+		if update != nil {
+			update.watch(ctx)
+		}
+		if !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -479,7 +487,12 @@ func (s *Layer) DiskFull() (full bool, times uint64) { return s.disk.state() }
 // must ensure that all routines interacting with the Layer have finished before calling
 // Close.
 func (s *Layer) Close(ctx context.Context) error {
-	return errors.Join(s.TS.Close(ctx), s.closer.Close())
+	err := s.TS.Close(ctx)
+	// The closer releases the lock, and another Core can then own the marker file.
+	if s.Update != nil {
+		s.Update.endWatch()
+	}
+	return errors.Join(err, s.closer.Close())
 }
 
 // KVSize returns the disk space used by the key-value store in bytes.
@@ -588,17 +601,23 @@ Is there another Synnax node using the same directory?
 
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
-// disk that is not mounted. It undoes an update that did not commit, and starts an
-// update of data that an older Core opened.
+// disk that is not mounted. It undoes an update that did not commit, or finishes that
+// undo, and starts an update of data that an older Core opened.
 func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
 		FS:              fs,
 		KVFS:            kvFS,
+		Clock:           cfg.Clock,
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if !*cfg.UpdateDisabled {
+		if err = backups.finishUndo(); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err = backups.checkRestore(); err != nil {
 		return nil, nil, err
@@ -730,7 +749,8 @@ func (cfg LayerConfig) report(err error) {
 
 // openTS opens the time-series engine on fs with the database identity that db stores,
 // so that an open of files that the metadata store does not record refuses. When the
-// engine makes or converts a database, db stores its new identity.
+// engine makes or converts a database, db stores its new identity. A conversion ends
+// when ctx does.
 func openTS(
 	ctx context.Context,
 	cfg LayerConfig,
@@ -750,7 +770,20 @@ func openTS(
 	opts := tsOptions(cfg, fs, held, func(id uint64) error {
 		return writeIdentity(ctx, db, id)
 	})
-	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+	p := &progress{
+		ins:       cfg.Instrumentation,
+		clock:     cmp.Or(cfg.Clock, xtime.Real),
+		begins:    "converting the time-series data to the layout of this version",
+		continues: "still converting the time-series data",
+		ends:      "converted the time-series data",
+	}
+	opts = append(opts, cesium.WithConversionProgress(func(done, total int) error {
+		p.set(done, total)
+		return ctx.Err()
+	}))
+	ts, err := cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+	p.stop(err)
+	return ts, err
 }
 
 // tsOptions returns the options of the time-series engine of cfg on fs, for the

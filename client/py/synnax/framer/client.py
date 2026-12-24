@@ -171,12 +171,10 @@ class Client:
         :param auto_index_persist_interval: interval at which commits to the index will
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
-        :param time_groups: The channels that share their times. Each item is one group,
-        and each data channel with no index channel is in exactly one group. A write
-        holds all or none of the channels of a group. A channel with an index channel
-        that is in no group takes the times of its index channel. Without it, the
-        channels of one index channel are a group, and the channels with no index
-        channel share one time, and a write can hold some of them.
+        :param time_groups: The channels that share their times, as a list of groups.
+        Each data channel is in one group, and a write holds all or none of the channels
+        of a group. Without `time_groups`, all the channels of the writer share one
+        time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
@@ -312,7 +310,6 @@ class Client:
         adapter = ReadFrameAdapter(
             self._channels,
             reduction=reduction,
-            read_clock=None if untimed else self._reader.read_clock,
         )
         adapter.update(channels)
         return Iterator(
@@ -351,8 +348,6 @@ class Client:
         adapter = ReadFrameAdapter(
             self._channels,
             reduction=reduction,
-            read_clock=self._reader.read_clock,
-            blocking=False,
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
@@ -648,7 +643,7 @@ class Client:
         a logged warning. The stream continues, and the missed changes never arrive.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
-        adapter = ReadFrameAdapter(self._channels, read_clock=self._reader.read_clock)
+        adapter = ReadFrameAdapter(self._channels)
         adapter.update(channels)
         return Streamer(
             adapter=adapter,
@@ -673,9 +668,7 @@ class Client:
         on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
         _warn_streamer_keep_alive(keep_alive, stacklevel=3)
-        adapter = ReadFrameAdapter(
-            self._channels, read_clock=self._reader.read_clock, blocking=False
-        )
+        adapter = ReadFrameAdapter(self._channels)
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         s = AsyncStreamer(

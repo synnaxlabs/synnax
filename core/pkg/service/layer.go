@@ -1682,6 +1682,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
+			l.Sift.PositionMigration(),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
@@ -1712,14 +1713,29 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				RecordOf: l.TaskHolders.RecordOf,
 				Uses:     timeUses,
 				Views:    channelViews,
-				Stream: gorp.ReferenceID{
-					Table: taskconfig.TableName(sift.StreamTaskType),
-					Name:  "channels",
-				},
-				Unlist: unlistStreamed(l.Sift.Stream),
+				Stream:   streamedChannels,
+				Unlist:   unlistStreamed(l.Sift.Stream),
 			}),
+			indexRetirement{
+				storage:      cfg.Storage.TS,
+				framer:       cfg.Distribution.Framer,
+				channels:     l.Channel,
+				calculations: l.Calculation,
+				arcs:         l.Arc,
+				plots:        l.LinePlot,
+				policies:     l.RBAC.Policy,
+				statuses:     l.Status,
+				name:         holderName(l.Resource, l.TaskHolders),
+				stream:       streamedChannels,
+				unlist:       unlistStreamed(l.Sift.Stream),
+			}.migration(),
 		),
 	}); !ok(err, nil) {
+		return nil, err
+	}
+	// The times that the migration marks must be in their new channels before a writer
+	// opens.
+	if err = l.Channel.CopyExtraTimes(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	// The migrations can change configs and the records they reference, so the tasks
@@ -2018,7 +2034,6 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
-			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
@@ -2056,6 +2071,12 @@ func holderName(
 		}
 		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
+}
+
+// streamedChannels is the reference of a Sift stream to the channels that it sends.
+var streamedChannels = gorp.ReferenceID{
+	Table: taskconfig.TableName(sift.StreamTaskType),
+	Name:  "channels",
 }
 
 // channelViews are the references of the records that only show a channel to a person.

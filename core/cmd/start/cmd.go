@@ -109,20 +109,25 @@ func stopCore(
 	}, xsignal.WithKey("force_exit"))
 }
 
-func run(cmd *cobra.Command, opts Options) error {
+func run(cmd *cobra.Command, opts Options) (err error) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins, err := instrumentation.Configure()
+	ins, closeLog, err := instrumentation.Configure()
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Combine(err, closeLog()) }()
+	return serve(cmd.Context(), ins, opts)
+}
 
+// serve runs a Core that logs to ins until it fails or a person stops it.
+func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error {
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
 	sCtx, cancel := xsignal.WithCancel(
-		cmd.Context(),
+		ctx,
 		xsignal.WithInstrumentation(ins),
 	)
 	defer cancel()

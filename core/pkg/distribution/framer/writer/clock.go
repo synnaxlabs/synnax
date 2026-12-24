@@ -175,7 +175,7 @@ func takeOver(
 	}
 	for _, h := range froms {
 		err := ts.Takeover(ctx, h.from.w, to.w, keys...)
-		if errors.Is(err, cesium.ErrHandoffRefused) {
+		if errors.Is(err, cesium.ErrTakeoverRefused) {
 			h.e.closeRefused(ctx, h.from, err)
 		} else if err != nil {
 			return nil, false, err

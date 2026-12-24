@@ -2297,7 +2297,7 @@ var _ = Describe("Writer", func() {
 				Eventually(opened).Should(Receive(BeNil()))
 			})
 
-			It("Should wait to open the next writer of a handoff at a start that the "+
+			It("Should wait to open the next writer of a takeover at a start that the "+
 				"delete reaches until the delete ends", func(ctx SpecContext) {
 				data = open(dataWriter(true))
 				next := dataWriter(true)

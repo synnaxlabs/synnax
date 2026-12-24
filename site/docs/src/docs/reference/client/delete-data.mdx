@@ -6,7 +6,6 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { mdxOverrides } from "@/components/mdxOverrides";
@@ -74,9 +73,10 @@ await client.delete(["temperature", "pressure"], tr);
 
 </Client.Tabs>
 
-A delete cannot be undone. After the delete, reads do not return the samples. The Core
-frees the disk space only after a file holds a large amount of deleted data, so a small
-delete can leave the disk use the same.
+A delete cannot be undone. After the delete, reads do not return the samples or their
+times. Channels that you wrote together with the deleted channel keep their samples and
+their times. The Core frees the disk space only after a file holds a large amount of
+deleted data, so a small delete can leave the disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
@@ -86,9 +86,6 @@ A delete of a time range with no data does nothing and raises no error.
 
 The Core rejects a delete in these cases:
 
-- **An index channel with data that depends on it** -> you cannot delete samples of an
-  index channel while a data channel that it indexes has samples in the time range.
-  Delete the data channels first, or in the same call as the index channel.
 - **An open writer** -> you cannot delete a time range that an open writer holds. Close
   the writer first. A writer that opened with no `start` holds no time until its first
   write.
@@ -97,44 +94,6 @@ The Core rejects a delete in these cases:
   of that channel.
 - **No permission** -> your user needs permission to delete the data of each channel.
   Users with the Viewer role cannot delete data.
-
-<Client.Tabs>
-
-  <Fragment slot="console">
-
-In the "Delete data" dialog, select `time` with `temperature` and `pressure` under
-**Channels**. When you select `time` alone, the delete fails.
-
-  </Fragment>
-
-  <Fragment slot="python">
-
-```python
-# temperature has samples in the range, so this delete fails.
-client.delete(["time"], tr)
-
-# This delete works, because the data channels are in the same call.
-client.delete(["temperature", "pressure", "time"], tr)
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-// temperature has samples in the range, so this delete fails.
-await client.delete(["time"], tr);
-
-// This delete works, because the data channels are in the same call.
-await client.delete(["temperature", "pressure", "time"], tr);
-```
-
-  </Fragment>
-
-</Client.Tabs>
-
-In this example, `time` indexes `temperature` and `pressure`. In one call, the Core
-deletes the data channels before the index channels, whatever their order in the list.
 
 A delete is not atomic. When one channel fails, the Core can already have deleted the
 data of other channels in the call.

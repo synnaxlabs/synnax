@@ -88,11 +88,11 @@ var errSourceDeleted = errors.Wrap(
 	"the source of the group was deleted",
 )
 
-// errTimeOfHandoff is the error of a Takeover that would move a key into or out of a
+// errTimeOfTakeover is the error of a Takeover that would move a key into or out of a
 // group that has TimeOf. The Takeover moves nothing.
-var errTimeOfHandoff = errors.Wrap(
+var errTimeOfTakeover = errors.Wrap(
 	errors.ErrUnsupported,
-	"a handoff moves no key into or out of a group with a source",
+	"a takeover moves no key into or out of a group with a source",
 )
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
@@ -116,7 +116,8 @@ type WriterConfig struct {
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
 	// Clock is the key of the clock that times every channel of the writer. Only specs
-	// use it, to store samples as an older release did: other callers use Groups.
+	// use it, to store samples as an older release did, and CopyUnusedStamps, whose
+	// channel is its own clock: other callers use Groups.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key

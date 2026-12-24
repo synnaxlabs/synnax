@@ -66,6 +66,9 @@ type options struct {
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
 	identityStore func(id uint64) error
+	// conversionProgress receives the progress of a conversion of the old layout. It is
+	// nil without WithConversionProgress.
+	conversionProgress func(done, total int) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -221,6 +224,15 @@ func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id 
 // nothing, and the caller reads DB.Identity.
 func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
+}
+
+// WithConversionProgress sets the function that receives the progress of an Open that
+// converts the old layout: the count of channels done, and their total. Open calls it
+// first with done at 0, then after each channel, and never twice at once. The count can
+// start at 0 again. An error of progress ends the conversion, and Open returns it. An
+// Open that converts nothing does not call it.
+func WithConversionProgress(progress func(done, total int) error) Option {
+	return func(o *options) { o.conversionProgress = progress }
 }
 
 // WithClockKeys sets take as the source of new clock keys. OpenWriter calls it with the

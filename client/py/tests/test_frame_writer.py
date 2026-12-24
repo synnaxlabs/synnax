@@ -134,12 +134,10 @@ class TestWriteTime:
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
         assert _times(client, data) == [int(t) for t in stamps]
 
-    def test_channel_with_no_index(self, client: sy.Synnax) -> None:
-        """Should store and read back the time of a data channel that has no index
-        channel."""
+    def test_stored_channel(self, client: sy.Synnax) -> None:
+        """Should store and read back the time of a data channel."""
         data = client.channels.create(name=random_name(), data_type=sy.DataType.FLOAT64)
         assert not data.virtual
-        assert data.index == 0
         stamps = seconds_linspace(1, count=3)
         with client.open_writer(stamps[0], data.key) as w:
             w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
@@ -1226,9 +1224,9 @@ async def _serve_writer(
 
 
 _TIMED_CHANNELS = [
-    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64, index=4),
-    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64, index=5),
-    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64, index=4),
+    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64),
+    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64),
+    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64),
 ]
 
 

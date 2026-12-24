@@ -156,7 +156,13 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	}
 	stop()
 	// The close of the clock syncs the stamps that the last commits of data need.
-	for _, w := range []*cesium.Writer{clock, data} {
+	closeWriters(b, clock, data)
+}
+
+// closeWriters closes each of ws in order.
+func closeWriters(b *testing.B, ws ...*cesium.Writer) {
+	b.Helper()
+	for _, w := range ws {
 		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
 		}

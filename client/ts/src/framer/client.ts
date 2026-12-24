@@ -123,7 +123,6 @@ export class Client {
       channels,
       this.cfg.retrieveChannels,
       this.cfg.stream,
-      this.reader.readClock,
       opts,
     );
   }
@@ -144,12 +143,7 @@ export class Client {
    * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
-    return await openStreamer(
-      this.cfg.retrieveChannels,
-      this.cfg.stream,
-      config,
-      this.reader.readClock,
-    );
+    return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
   }
 
   /**
