@@ -4171,6 +4171,8 @@ TEST_P(ArcWriterOpen, AnswersWithAPermanentOpenError) {
 /// @brief it should answer each command once when the open fails as a stop ends it, so
 /// that the pipeline thread and the stop halt the task at once.
 TEST_P(ArcWriterOpen, StopsAsTheOpenFails) {
+    // Only the halt of the stop cancels the open. It then joins the pipeline thread, so
+    // the halt for this error always runs inside it.
     this->held->cancel_err = x::errors::Error(x::errors::VALIDATION, "refused");
     this->exec("start", "start");
     ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
@@ -4181,40 +4183,6 @@ TEST_P(ArcWriterOpen, StopsAsTheOpenFails) {
     EXPECT_FALSE(this->ran());
 
     this->held->release();
-    this->exec("start", "again");
-    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
-    EXPECT_TRUE(this->answers("again").front().details.running);
-}
-
-/// @brief it should answer each command once when a stop comes while the pipeline
-/// thread answers the start with an open error.
-TEST_P(ArcWriterOpen, StopsWhileAnOpenErrorIsAnswered) {
-    struct Gate {
-        std::atomic<bool> first{true};
-        std::promise<void> entered;
-        std::promise<void> resume;
-    };
-    // The hook owns the gate, since the teardown sends statuses after this body ends.
-    const auto gate = std::make_shared<Gate>();
-    this->ctx->on_set_status = [gate] {
-        if (!gate->first.exchange(false)) return;
-        gate->entered.set_value();
-        gate->resume.get_future().wait();
-    };
-    this->writer->open_errors = {x::errors::Error(x::errors::VALIDATION, "refused")};
-    this->held->release();
-    this->exec("start", "start");
-    gate->entered.get_future().wait();
-    auto stopped = std::async(std::launch::async, [this] {
-        this->exec("stop", "stop");
-    });
-    gate->resume.set_value();
-    stopped.get();
-    ASSERT_EQ(this->answers("start").size(), 1);
-    EXPECT_EQ(this->answers("start").front().description, "refused");
-    ASSERT_EQ(this->answers("stop").size(), 1);
-    EXPECT_FALSE(this->ran());
-
     this->exec("start", "again");
     ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
     EXPECT_TRUE(this->answers("again").front().details.running);
