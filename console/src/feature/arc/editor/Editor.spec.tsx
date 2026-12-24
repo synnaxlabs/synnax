@@ -47,7 +47,7 @@ describe("Arc editor", () => {
     expect(await screen.findByText("This graph Arc cannot be edited")).toBeDefined();
     expect(
       screen.getByText(
-        "This Arc keeps working as it is. To change it, write it again as text. If your Core is older than 0.63, update it first: the update converts most graph Arcs. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections.",
+        "To change it, write it again as text. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections. If your Core is older than 0.63, update it first: the update converts most graph Arcs.",
       ),
     ).toBeDefined();
     expect(await findIconButton(container, "play")).toBeDefined();
