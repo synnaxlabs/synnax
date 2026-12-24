@@ -306,7 +306,10 @@ var _ = Describe("HTTP", func() {
 		sent := make(chan error, 1)
 		go func() {
 			req, err := http.NewRequestWithContext(
-				ctx, http.MethodGet, "http://"+xnet.HostPort(s.Addresses()[0], 0)+"/wait", nil,
+				ctx,
+				http.MethodGet,
+				"http://"+xnet.HostPort(s.Addresses()[0], 0)+"/wait",
+				nil,
 			)
 			if err == nil {
 				_, err = httptestutil.Send(http.DefaultClient.Do, req)
