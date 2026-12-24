@@ -19,8 +19,10 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
@@ -35,6 +37,7 @@ const (
 	system           = "Windows"
 	flagAutoStart    = "auto-start"
 	flagDelayedStart = "delayed-start"
+	flagAnswer       = "answer"
 )
 
 func core() scm.Service { return scm.Service{Name: name} }
@@ -137,8 +140,9 @@ func tool() (manager.Tool, error) {
 	return manager.System(filepath.Dir(binary)), nil
 }
 
-// customize adds the flags that only Windows has.
-func customize(_, installCmd *cobra.Command) {
+// customize adds the flags that only Windows has. The management tool can start each
+// command of changes through UAC and get its result.
+func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	installCmd.Flags().Bool(
 		flagAutoStart,
 		true,
@@ -149,6 +153,41 @@ func customize(_, installCmd *cobra.Command) {
 		false,
 		"Delay service start until after Windows startup completes",
 	)
+	for _, change := range changes {
+		answerTool(change)
+	}
+}
+
+// answerTool gives c a hidden flag that also sends its result to the pipe with an ID.
+func answerTool(c *cobra.Command) {
+	id := c.Flags().String(flagAnswer, "", "ID of the pipe that gets the result")
+	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	change := c.RunE
+	c.RunE = func(c *cobra.Command, args []string) error {
+		if *id == "" {
+			return change(c, args)
+		}
+		c.SilenceUsage = true
+		err := trustProgramData()
+		if err == nil {
+			err = change(c, args)
+		}
+		return errors.Combine(err, answer.Send(*id, err))
+	}
+}
+
+// trustProgramData sets the ProgramData variable to the folder that Windows has. A user
+// can set the variable for each process that Windows starts for them, also for one with
+// the rights of an administrator, and that process must not follow it.
+func trustProgramData() error {
+	dir, err := windows.KnownFolderPath(
+		windows.FOLDERID_ProgramData,
+		windows.KF_FLAG_DEFAULT,
+	)
+	if err != nil {
+		return err
+	}
+	return os.Setenv("ProgramData", dir)
 }
 
 func install(ctx context.Context, out io.Writer) error {

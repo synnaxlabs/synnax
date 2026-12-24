@@ -161,7 +161,7 @@ func NewCmd() *cobra.Command {
 		setCmd,
 		statusCmd,
 	)
-	customize(group, installCmd)
+	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
 	return group
 }
 

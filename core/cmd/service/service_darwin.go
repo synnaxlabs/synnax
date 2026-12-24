@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -50,7 +51,7 @@ func prepareConfig(_ io.Writer, path string) error {
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
 // customize adds the commands that launchd runs.
-func customize(group, _ *cobra.Command) {
+func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
@@ -87,7 +88,23 @@ func customize(group, _ *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn), conn.Close())
+			return errors.Combine(core().Answer(conn, macos.Actions{
+				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
+				Stop: func(administrator string) error {
+					if err := launch.HoldAs(
+						installation.StateDir(),
+						administrator,
+						core(),
+					); err != nil {
+						return err
+					}
+					return Stop()
+				},
+				Restart: func() error { return restart(c.Context(), io.Discard) },
+				Set: func(setting, value string) error {
+					return set(c.Context(), io.Discard, setting, value)
+				},
+			}), conn.Close())
 		},
 	})
 }
