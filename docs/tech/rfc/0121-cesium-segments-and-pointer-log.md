@@ -452,16 +452,17 @@ writer that continues a segment takes it from the last trailer and the last bloc
 segment starts at a keyframe where it can: once a commit takes one to a limit of bytes,
 time, or pointers, the next one starts at the next keyframe that a write brings. When
 that keyframe follows samples of the same commit, the commit takes effect in two steps,
-up to the keyframe and then the rest, in one log entry. With no keyframe, the segment
-seals at twice the limit.
+up to the keyframe and then the rest, in one log entry. When the second step fails, the
+first stays. With no keyframe, the segment seals at twice the limit. Once no writer
+holds it, a log switch seals it at the limit itself (§5.3).
 
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
 clock segment when the result is at most half the size. The encoding refuses a repeated
 stamp, so a converted clock that repeats one stays at version 1. The file is a version 1
 block stream that holds a raw area, an entry table, fences, and a footer, in that order.
-Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
-blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
-footer ends its last block.
+Every rewrite, of any version, pads its output with zeros to a whole number of blocks,
+so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2 footer
+ends its last block.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -771,10 +772,10 @@ end limits, so a delete can still be logged on a file system that overwrites in 
    stays open, so a later session takes it over (§5.8). While the pointers of unheld
    open segments in the durable view pass 16 MiB (a config default), it also seals the
    unheld open segments with the most pointers, largest first. So the head holds open
-   segments of at most 4,096 pointers each, unheld ones of at most 7 days and at most 16
-   MiB of pointers in all. It sends the durable view, as references to immutable channel
-   states, to `C`. `L` sends later batches to log `g + 1`. A crash now recovers from
-   head `g` and both logs.
+   segments of at most 4,096 pointers each, or 8,192 at version 4, unheld ones of at
+   most 7 days and at most 16 MiB of pointers in all. It sends the durable view, as
+   references to immutable channel states, to `C`. `L` sends later batches to log
+   `g + 1`. A crash now recovers from head `g` and both logs.
 3. `C`, when the sealed records pass 8 MiB or a part must be written again: create
    `<p>.part`, write its body, sync, write its header sector, sync. A part that fails a
    read during its rewrite stays as it is, with its marks in the head. For each sealed

@@ -87,8 +87,7 @@ func openVideoCrashEngine(
 }
 
 // videoOf returns payload as video of at most 16 frames, and the stamps of the record
-// id
-// for each of them.
+// id for each of them.
 func videoOf(id uint64, payload []byte) (stamps, video telem.Series) {
 	var (
 		data []byte
@@ -237,9 +236,10 @@ func videoFiles(fs xfs.FS, key cesium.ChannelKey) [][]videoFrame {
 					want = uint32(starts[i])
 				}
 			}
-			Expect(
-				got,
-			).To(Equal(want), "last keyframe of block %d of %s", blk, e.Name())
+			Expect(got).To(
+				Equal(want),
+				"last keyframe of block %d of %s", blk, e.Name(),
+			)
 		}
 		if last := len(files) - 1; last >= 0 {
 			next := slices.IndexFunc(files[last], func(f videoFrame) bool {
@@ -474,6 +474,49 @@ var _ = Describe("Video files", func() {
 		Expect(stored(ctx, db, video)).To(Equal(frames))
 	})
 
+	It("Should start a file at the first keyframe after 7 days, and end one with none "+
+		"after 14 days", func(ctx SpecContext) {
+		const day = int(telem.Day / telem.Second)
+		db := mustOpenDBOnFS(ctx, fs)
+		w := openWriter(ctx, db, 0, idx, video)
+		frames := make([]videoFrame, 30)
+		for i := range frames {
+			frames[i] = videoFrame{n: i * day, key: i == 0 || i == 9}
+			write(ctx, w, size, frames[i])
+			commit(ctx, w)
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		files := videoFiles(fs, video)
+		Expect(slices.Concat(files...)).To(Equal(frames))
+		Expect(startsOf(files)).To(Equal([]int{0, 9 * day, 24 * day}))
+	})
+
+	It("Should store the frames on both sides of a split before a takeover", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithFileSizeCap(limit))
+		w := openWriter(ctx, db, 0, idx, video)
+		frames := recording(0, 15, 10)
+		write(ctx, w, size, frames[:9]...)
+		commit(ctx, w)
+		write(ctx, w, size, frames[9:]...)
+		clock := GenerateChannelKey()
+		to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock, video},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				clock: telem.TimestampT, video: telem.VideoT,
+			},
+			Clock:      clock,
+			Start:      stamp(len(frames)),
+			Inheriting: true,
+		}))
+		Expect(db.Takeover(ctx, w, to, video)).To(Succeed())
+		Expect(stored(ctx, db, video)).To(Equal(frames))
+		Expect(startsOf(expectFiles(video, frames))).To(Equal([]int{0, 10}))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(to.Close(ctx)).To(Succeed())
+	})
+
 	It("Should go on in a file past its limit after a reopen, up to the next keyframe",
 		func(ctx SpecContext) {
 			frames := recording(0, 40, 15)
@@ -508,6 +551,37 @@ var _ = Describe("Video files", func() {
 			Expect(expectFiles(video, frames)).To(HaveLen(2))
 			Expect(stored(ctx, db, video)).To(Equal(frames))
 		})
+
+	It("Should keep the frames of a split that a commit skips when a delete takes the "+
+		"file to twice the limit", func(ctx SpecContext) {
+		// A file ends at 8,192 pointers with no keyframe since 4,096 of them. Each end
+		// of a domain starts a pointer, and a delete inside one makes two of it.
+		const pointers = 8191
+		db := mustOpenDBOnFS(ctx, fs)
+		old := openWriter(ctx, db, 0, idx, video)
+		frames := recording(0, pointers+4, pointers+3)
+		write(ctx, old, 0, frames[:3]...)
+		for _, f := range frames[3 : pointers+2] {
+			MustSucceed(old.EndDomain(ctx, nil))
+			write(ctx, old, 0, f)
+		}
+		commit(ctx, old)
+		Expect(old.Close(ctx)).To(Succeed())
+		w := openWriter(ctx, db, pointers+2, idx, video)
+		write(ctx, w, 0, frames[pointers+2:]...)
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{video},
+			nil,
+			stamp(1).Range(stamp(2)),
+		)).To(Succeed())
+		skip := func(k cesium.ChannelKey) bool { return k == video }
+		MustSucceed2(w.Commit(ctx, skip))
+		commit(ctx, w)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(stored(ctx, db, video)).To(Equal(slices.Delete(frames, 1, 2)))
+		Expect(startsOf(videoFiles(fs, video))).To(Equal([]int{0, pointers + 2}))
+	})
 
 	It("Should let no other writer take the time of the frames after a split before "+
 		"their commit", func(ctx SpecContext) {
@@ -708,9 +782,8 @@ var _ = Describe("Video files", func() {
 					}
 					w = openWriter(ctx, db, next, idx, video)
 				}
-				Expect(
-					stored(ctx, db, video),
-				).To(Equal(committed), "run key %d", runKey)
+				Expect(stored(ctx, db, video)).
+					To(Equal(committed), "run key %d", runKey)
 			}
 			commit(ctx, w)
 			Expect(w.Close(ctx)).To(Succeed())
@@ -749,7 +822,8 @@ var _ = Describe("Video files", func() {
 		db, closeDB := open(ctx, on, limit)
 		w := openWriter(ctx, db, 0, idx, video)
 		frames := recording(0, 36, 10)
-		for b := range slices.Chunk(frames, 6) {
+		const perCommit = 6
+		for b := range slices.Chunk(frames, perCommit) {
 			write(ctx, w, size, b...)
 			commit(ctx, w)
 			Expect(w.Sync(ctx)).To(Succeed())
@@ -764,6 +838,7 @@ var _ = Describe("Video files", func() {
 			db, closeDB := open(ctx, im.fs, limit)
 			got := stored(ctx, db, video)
 			Expect(len(got)).To(BeNumerically(">=", im.synced), "image %d", i)
+			Expect(len(got)%perCommit).To(BeZero(), "image %d", i)
 			Expect(got).To(HaveExactElements(frames[:len(got)]), "image %d", i)
 			w := openWriter(ctx, db, len(frames), idx, video)
 			next := videoFrame{n: len(frames), key: true}

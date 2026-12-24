@@ -147,8 +147,8 @@ type logWriter struct {
 	excluded []ChannelKey
 	sealed   []keyedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
-	// that skip keeps out of it, records its records, and commits the copies of the
-	// records that the state commits and the entry logs.
+	// that skip or a split keeps out of it, records its records, and commits the copies
+	// of the records that the state commits and the entry logs.
 	batch    []*logKey
 	withheld []ChannelKey
 	records  []logRecord
@@ -1490,7 +1490,6 @@ func (w *logWriter) commitVisible(
 		return true, false, nil
 	}
 	held = w.fillBatch(clock, skip)
-	committed = len(w.batch) > 0
 	skipped := len(w.withheld)
 	for len(w.batch) > 0 {
 		for _, lk := range w.batch {
@@ -1498,14 +1497,10 @@ func (w *logWriter) commitVisible(
 				w.withheld = append(w.withheld, lk.ch.Key)
 			}
 		}
-		splits := len(w.withheld) > skipped
 		if err = w.commitBatch(ctx); err != nil {
 			return false, false, err
 		}
-		if !splits {
-			break
-		}
-		w.withheld = w.withheld[:skipped]
+		committed, w.withheld = true, w.withheld[:skipped]
 		w.batch = slices.DeleteFunc(w.batch, func(lk *logKey) bool {
 			return len(lk.ranges) == 0
 		})
@@ -1845,7 +1840,7 @@ func (w *logWriter) seal(lk *logKey) error {
 	}
 	w.entry.Add(&seal)
 	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
-	lk.h, lk.w = nil, nil
+	lk.h, lk.w, lk.split = nil, nil, 0
 	return nil
 }
 
