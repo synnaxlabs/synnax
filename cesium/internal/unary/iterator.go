@@ -579,8 +579,11 @@ func (i *Iterator) alignedChunkEnd(
 	start, limit, nRemaining int64,
 ) (telem.TimeStamp, int64, error) {
 	end, err := i.chunkEnd(ctx, start, limit, nRemaining)
-	if err != nil || end >= limit {
-		return 0, end, err
+	if err != nil {
+		return 0, 0, err
+	}
+	if end >= limit {
+		return 0, end, nil
 	}
 	return i.alignEnd(ctx, start, end, limit)
 }
@@ -593,8 +596,11 @@ func (i *Iterator) alignedChunkStart(
 	first, end, nRemaining int64,
 ) (telem.TimeStamp, int64, error) {
 	start, err := i.chunkStart(ctx, first, end, nRemaining)
-	if err != nil || start <= first {
-		return 0, start, err
+	if err != nil {
+		return 0, 0, err
+	}
+	if start <= first {
+		return 0, start, nil
 	}
 	return i.alignStart(ctx, first, start, end)
 }

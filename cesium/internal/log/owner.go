@@ -670,7 +670,7 @@ func (l *Log) hold(entries []pending) bool {
 	held := l.mu.prepareErr == nil
 	if held {
 		l.mu.held = true
-		l.mu.queue = append(entries[:len(entries):len(entries)], l.mu.queue...)
+		l.mu.queue = append(slices.Clip(entries), l.mu.queue...)
 	}
 	// A Prepared after the switch of the caller saw no held entries.
 	ready := l.mu.prepared > l.gen

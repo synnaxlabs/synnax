@@ -1192,7 +1192,10 @@ func (p *placer) check() (ended, hold bool, err error) {
 		p.stop(p.noSample())
 	}
 	p.checkSource()
-	return ended, hold, p.err
+	if p.err != nil {
+		return false, false, p.err
+	}
+	return ended, hold, nil
 }
 
 // stampRanges reads the stamps of the ranges of lk for stampBatch.
