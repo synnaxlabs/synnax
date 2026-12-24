@@ -48,6 +48,8 @@ type indexRetirement struct {
 	plots        *lineplot.Service
 	policies     *policy.Service
 	statuses     *status.Service
+	// name names the record of a holder for a person.
+	name calculation.HolderName
 	// stream is the reference of a Sift stream to its channels, and unlist takes a
 	// channel out of the list of one.
 	stream gorp.ReferenceID

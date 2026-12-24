@@ -1725,6 +1725,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				plots:        l.LinePlot,
 				policies:     l.RBAC.Policy,
 				statuses:     l.Status,
+				name:         holderName(l.Resource, l.TaskHolders),
 				stream:       streamedChannels,
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
