@@ -87,39 +87,66 @@ describe("Window", () => {
     return el.scrollHeight - el.clientHeight;
   };
 
+  const getGroups = (container: Element): Element | null =>
+    container.querySelector(".manager-window__groups");
+
   it.each<[string, Partial<Core.Snapshot>]>([
-    ["that has a new version", { latest: "0.64.0" }],
-    ["that has the newest version", { check: "done" }],
-  ])("should show a Core %s in full, with no scroll", async (_, snapshot) => {
+    ["has a new version", { latest: "0.64.0" }],
+    ["has the newest version", { check: "done" }],
+    ["failed to check for updates", { check: "failed" }],
+    ["waits to update", { update: pretendUpdate({ phase: "waiting" }) }],
+  ])("should show a Core that %s in full, with no scroll", async (_, snapshot) => {
     const { container, getByRole } = await renderWindow(
       pretendSnapshot("running", { snapshot: { fileVault: true, ...snapshot } }),
     );
-    expect(measureOverflow(container.querySelector(".manager-window__groups"))).toBe(0);
+    expect(measureOverflow(getGroups(container))).toBe(0);
     const list = getByRole("list", { name: "Recording now" }).element();
     expect(measureOverflow(list.parentElement)).toBe(0);
   });
 
-  it.each<[string, Partial<Core.Snapshot>]>([
-    [
-      "an update waits",
-      { fileVault: true, update: pretendUpdate({ phase: "waiting" }) },
-    ],
-    ["a check for updates failed", { fileVault: true, check: "failed" }],
-    [
-      "an update failed",
-      { update: pretendUpdate({ phase: "failed", error: UPDATE_ERROR }) },
-    ],
-  ])("should scroll only the recordings when %s", async (_, snapshot) => {
-    const { container, getByRole } = await renderWindow(
-      pretendSnapshot("running", { snapshot }),
-    );
-    expect(measureOverflow(container.querySelector(".manager-window__groups"))).toBe(0);
-    const list = getByRole("list", { name: "Recording now" }).element();
-    const group = list.parentElement;
-    expect(measureOverflow(group)).toBeGreaterThan(0);
-    // The first recording always stands there whole.
-    const first = list.firstElementChild?.getBoundingClientRect();
-    expect(first?.bottom).toBeLessThan(group?.getBoundingClientRect().bottom ?? 0);
+  it.each([
+    ["three recordings", undefined],
+    ["many recordings", ACTIVITIES],
+  ])(
+    "should scroll only the list of %s when an update failed",
+    async (_, activities) => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", {
+          state: activities && { activities },
+          snapshot: {
+            fileVault: true,
+            update: pretendUpdate({ phase: "failed", error: UPDATE_ERROR }),
+          },
+        }),
+      );
+      expect(measureOverflow(getGroups(container))).toBe(0);
+      const list = getByRole("list", { name: "Recording now" }).element();
+      const group = list.parentElement;
+      expect(measureOverflow(group)).toBeGreaterThan(0);
+      // The first recording always stands there whole.
+      const first = list.firstElementChild?.getBoundingClientRect();
+      expect(first?.bottom).toBeLessThan(group?.getBoundingClientRect().bottom ?? 0);
+    },
+  );
+
+  it("should take the room for a failed update from the space around the mark", async () => {
+    const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {
+      const { container, unmount } = await renderWindow(
+        pretendSnapshot("running", { snapshot }),
+      );
+      const rect = container
+        .querySelector(".manager-window__mark")
+        ?.getBoundingClientRect();
+      await unmount();
+      if (rect == null) throw new Error("the window has no mark");
+      return rect;
+    };
+    const calm = await measureMark({});
+    const crowded = await measureMark({
+      update: pretendUpdate({ phase: "failed", error: UPDATE_ERROR }),
+    });
+    expect(crowded.top).toBeLessThan(calm.top);
+    expect(crowded.height).toBe(calm.height);
   });
 
   describe("menu of the version", () => {
@@ -152,7 +179,7 @@ describe("Window", () => {
     const { getByRole } = await renderWindow(
       pretendSnapshot("running", {
         snapshot: {
-          request: { change: { type: "stop" }, error: "the service hangs" },
+          request: { change: { type: "stop" }, error: FOLDER_ERROR },
           iconHidden: true,
           fileVault: true,
         },

@@ -30,9 +30,25 @@
     min-height: 0;
 }
 
+/* The parts stand in the window itself, so the spaces between them can shrink. */
 .manager-window__hero {
-    flex: 1 0 auto;
-    padding: 5rem 3rem 3rem;
+    display: contents;
+
+    & > * {
+        flex-shrink: 0;
+        align-self: center;
+        max-width: calc(100% - 6rem);
+    }
+
+    & > .manager-window__space {
+        flex: 0 9999 5rem;
+        min-height: 3rem;
+    }
+
+    &::after {
+        content: "";
+        flex: 1 0 3rem;
+    }
 }
 
 .manager-window__mark {
@@ -72,7 +88,8 @@
     padding: 0 3rem;
 }
 
-/* The state and the buttons above keep their place, whatever stands here. */
+/* The spaces above give way first, then the list of recordings, then all of it scrolls.
+   The state and the buttons always stay in view. */
 .manager-window__groups {
     display: flex;
     flex-direction: column;

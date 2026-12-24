@@ -22,7 +22,7 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Group, Groups, Line } from "@/window/Group";
-import { Hero } from "@/window/Hero";
+import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
 import { UpdateFailure, Updates } from "@/window/Updates";
 
@@ -278,14 +278,19 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
     <>
       <Hero>
         <Logo.Mark className={CSS.BE("window", "mark")} />
+        <Space />
         <State />
+        <Space />
         <Flex.Box x gap="small" justify="center">
           <Actions onAsk={onAsk} />
         </Flex.Box>
         {request?.error != null && (
-          <div className={CSS.BE("window", "summary")}>
-            <Change.Failure />
-          </div>
+          <>
+            <Space />
+            <div className={CSS.BE("window", "summary")}>
+              <Change.Failure />
+            </div>
+          </>
         )}
       </Hero>
       <Groups>

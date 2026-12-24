@@ -21,7 +21,7 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Groups } from "@/window/Group";
-import { Hero } from "@/window/Hero";
+import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
 
 const ICONS: Record<Core.Question, ReactElement> = {
@@ -56,6 +56,7 @@ const Port = ({ close }: AnswerProps): ReactElement => {
           autoFocus
         />
       </Input.Item>
+      <Space />
       <Flex.Box x gap="small" justify="center">
         <Button.Button onClick={close}>Cancel</Button.Button>
         <Change.Button
@@ -179,6 +180,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
         >
           {ICONS[question]}
         </Logo.Mark>
+        <Space />
         <Flex.Box y align="center" gap="medium">
           <Text.Text level="h5" weight={500} color={11}>
             {message}
@@ -192,6 +194,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
             {detail}
           </Status.Description>
         </Flex.Box>
+        <Space />
         {question === "port" ? (
           <Port close={close} />
         ) : (
