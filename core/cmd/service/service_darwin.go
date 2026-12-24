@@ -185,7 +185,10 @@ func Stop() error {
 
 func installedBinary() (string, bool, error) {
 	installed, err := core().Installed()
-	return core().Binary(), installed, err
+	if err != nil {
+		return "", false, err
+	}
+	return core().Binary(), installed, nil
 }
 
 func status() (StatusInfo, error) {
@@ -208,7 +211,10 @@ func status() (StatusInfo, error) {
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
 	}
-	return info, info.readFiles(core().StateDir())
+	if err = info.readFiles(core().StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	return info, nil
 }
 
 func phaseText(phase installation.Phase) string {
