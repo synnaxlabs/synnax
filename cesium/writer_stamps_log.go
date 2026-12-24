@@ -758,78 +758,113 @@ func (w *logWriter) writeData(
 	if fr, err = w.sendUnsent(fr); err != nil {
 		return fr, false, err
 	}
-	keys, whole := fr.RawKeys(), w.cut(fr, skip)
-	count := len(keys)
-	split := func(j, i, to int, a telem.Alignment, clock ChannelKey) {
-		s := whole[i]
-		s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
-		if w.stamps.source != 0 || (w.streamed && clock != 0) {
-			s.Clock = clock
-		}
-		if j == 0 {
-			fr.SetRawSeriesAt(i, s)
-		} else {
-			fr = fr.Append(keys[i], s)
-		}
-		w.cuts[i] = to
-	}
+	keys := fr.RawKeys()
+	sp := splitter{w: w, fr: fr, keys: keys, whole: w.cut(fr, skip)}
 	left := n
 	for j, p := range pieces {
 		if p.clock != w.clock {
 			if err = w.moveClock(ctx, p.clock, p.from); err != nil {
-				return fr, false, err
+				return sp.fr, false, err
 			}
 		}
 		left -= p.samples
-		wrote := false
-		for i := range count {
-			if w.cuts[i] < 0 {
-				continue
-			}
-			lk, s := w.byKey[keys[i]], whole[i]
-			to := w.cuts[i] + sampleBytes(s, w.cuts[i], p.samples)
-			w.track(lk, p.alignment, p.samples, 0, 0, p.from)
-			if !w.unstored {
-				if err = w.append(ctx, lk, s.Data[w.cuts[i]:to]); err != nil {
-					w.putBack()
-					return fr, false, err
-				}
-			}
-			split(j, i, to, p.alignment, p.clock)
-			wrote = true
-		}
-		w.samples += p.samples
-		if w.streamed && wrote {
-			stamps, err := w.e.stampSeries(p.clock, p.alignment, p.samples, p.from)
-			if err != nil {
-				return fr, false, err
-			}
-			if stamps.Len() > 0 {
-				// The clock stores the stamps of the samples before p too, and can
-				// have stored them after sendUnsent read them.
-				if fr, err = w.sendUnsent(fr); err != nil {
-					return fr, false, err
-				}
-				fr = fr.Append(p.clock, stamps)
-			}
-			w.stamps.owe(p, uint32(stamps.Len()))
+		if err = sp.write(ctx, j, p); err != nil {
+			return sp.fr, false, err
 		}
 	}
 	if left > 0 {
-		if !w.stamps.started && !w.stamps.stopped && !w.unstored {
-			w.keepEarly(keys, whole, left)
-		}
-		a, err := w.stamps.unstoredAt(left)
-		if err != nil {
-			return fr, false, err
-		}
-		for i := range count {
-			if w.cuts[i] >= 0 {
-				split(len(pieces), i, len(whole[i].Data), a, 0)
-			}
+		if err = sp.splitRest(len(pieces), left); err != nil {
+			return sp.fr, false, err
 		}
 	}
-	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+	return sp.fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// splitter splits the series of the frame of one writeData into its pieces.
+type splitter struct {
+	w *logWriter
+	// fr is the frame to stream. The first piece of a series takes its place, and the
+	// later ones follow at the end.
+	fr Frame
+	// keys and whole are the raw keys and series of the frame before the split. The
+	// cuts of w hold the offset of the bytes of each that no piece took yet.
+	keys  []ChannelKey
+	whole []telem.Series
+}
+
+// split makes the bytes of series i up to the offset to piece j of the write, at
+// alignment a of clock.
+func (sp *splitter) split(j, i, to int, a telem.Alignment, clock ChannelKey) {
+	w, s := sp.w, sp.whole[i]
+	s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
+	if w.stamps.source != 0 || (w.streamed && clock != 0) {
+		s.Clock = clock
+	}
+	if j == 0 {
+		sp.fr.SetRawSeriesAt(i, s)
+	} else {
+		sp.fr = sp.fr.Append(sp.keys[i], s)
+	}
+	w.cuts[i] = to
+}
+
+// write stores and splits piece j of each series, p. For a streamed writer, it adds
+// the stamps of the stamped prefix of p to the frame.
+func (sp *splitter) write(ctx context.Context, j int, p piece) error {
+	w, wrote := sp.w, false
+	for i, key := range sp.keys {
+		if w.cuts[i] < 0 {
+			continue
+		}
+		lk, s := w.byKey[key], sp.whole[i]
+		to := w.cuts[i] + sampleBytes(s, w.cuts[i], p.samples)
+		w.track(lk, p.alignment, p.samples, 0, 0, p.from)
+		if !w.unstored {
+			if err := w.append(ctx, lk, s.Data[w.cuts[i]:to]); err != nil {
+				w.putBack()
+				return err
+			}
+		}
+		sp.split(j, i, to, p.alignment, p.clock)
+		wrote = true
+	}
+	w.samples += p.samples
+	if !w.streamed || !wrote {
+		return nil
+	}
+	stamps, err := w.e.stampSeries(p.clock, p.alignment, p.samples, p.from)
+	if err != nil {
+		return err
+	}
+	if stamps.Len() > 0 {
+		// The clock stores the stamps of the samples before p too, and can have stored
+		// them after sendUnsent read them.
+		if sp.fr, err = w.sendUnsent(sp.fr); err != nil {
+			return err
+		}
+		sp.fr = sp.fr.Append(p.clock, stamps)
+	}
+	w.stamps.owe(p, uint32(stamps.Len()))
+	return nil
+}
+
+// splitRest makes the last left samples of each series, which have no place, piece j
+// of the write, with an alignment of data that is not stored.
+func (sp *splitter) splitRest(j int, left uint32) error {
+	w := sp.w
+	if !w.stamps.started && !w.stamps.stopped && !w.unstored {
+		w.keepEarly(sp.keys, sp.whole, left)
+	}
+	a, err := w.stamps.unstoredAt(left)
+	if err != nil {
+		return err
+	}
+	for i := range sp.keys {
+		if w.cuts[i] >= 0 {
+			sp.split(j, i, len(sp.whole[i].Data), a, 0)
+		}
+	}
+	return nil
 }
 
 // earlyWrite is the bytes of the samples of one write that came before the first
@@ -1094,40 +1129,11 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 	}
 	ended, hold := false, false
 	if !w.unstored {
-		// The end comes before every read of a stamp: a stretch gets no stamp after it,
-		// so a sample with no stamp in those reads never gets one.
-		if ended, err = w.stamps.ended(); err != nil {
+		if ended, hold, err = w.stamps.check(); err != nil {
 			return false, err
-		}
-		// orphaned reads before anchored, so a source that stamps start and then closes
-		// between the two reads counts as anchored.
-		orphaned, err := w.stamps.orphaned()
-		if err != nil {
-			return false, err
-		}
-		anchored, err := w.stamps.anchored()
-		if err != nil {
-			return false, err
-		}
-		hold = !anchored
-		ended = ended || (orphaned && hold)
-		if w.stamps.source != 0 {
-			elsewhere := false
-			if hold {
-				if elsewhere, err = w.stamps.elsewhere(); err != nil {
-					return false, err
-				}
-			}
-			if elsewhere || w.stamps.misplaced || (ended && hold) {
-				w.stamps.stop(w.stamps.noSample())
-			}
-			w.stamps.checkSource()
-			if w.stamps.err != nil {
-				return false, w.stamps.err
-			}
 		}
 	}
-	read := w.read[:0]
+	w.read = w.read[:0]
 	for _, lk := range w.batch {
 		if !w.unstored {
 			lk.whole, lk.split = 0, 0
@@ -1135,34 +1141,80 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 		if hold {
 			continue
 		}
-		for i := range lk.ranges {
-			r := &lk.ranges[i]
-			var o keyRange
-			if read, o, err = w.readStamps(read, r); err != nil {
-				w.read = read
-				return false, err
-			}
-			if w.unstored {
-				if o.stamped == r.samples {
-					r.first, r.last = o.first, o.last
-					w.end = max(w.end, o.last)
-				}
-				continue
-			}
-			if o.stamped == 0 {
-				break
-			}
-			r.first, r.last = o.first, o.last
-			w.end = max(w.end, o.last)
-			if o.stamped < r.samples {
-				lk.split = o.stamped
-				break
-			}
-			lk.whole = i + 1
+		if err = w.stampRanges(lk); err != nil {
+			return false, err
 		}
 	}
-	w.read = read
 	return ended || w.stamps.misplaced, nil
+}
+
+// check returns whether no later stamp can come for the samples of the writer, and
+// whether it must hold every sample, as the clock does not stamp start at the anchor.
+// It stops the writer when the clock can never do so for samples from a source.
+func (p *placer) check() (ended, hold bool, err error) {
+	// The end comes before every read of a stamp: a stretch gets no stamp after it, so
+	// a sample with no stamp in those reads never gets one.
+	if ended, err = p.ended(); err != nil {
+		return false, false, err
+	}
+	// orphaned reads before anchored, so a source that stamps start and then closes
+	// between the two reads counts as anchored.
+	orphaned, err := p.orphaned()
+	if err != nil {
+		return false, false, err
+	}
+	anchored, err := p.anchored()
+	if err != nil {
+		return false, false, err
+	}
+	hold = !anchored
+	ended = ended || (orphaned && hold)
+	if p.source == 0 {
+		return ended, hold, nil
+	}
+	elsewhere := false
+	if hold {
+		if elsewhere, err = p.elsewhere(); err != nil {
+			return false, false, err
+		}
+	}
+	if elsewhere || p.misplaced || (ended && hold) {
+		p.stop(p.noSample())
+	}
+	p.checkSource()
+	return ended, hold, p.err
+}
+
+// stampRanges reads the stamps of the ranges of lk for stampBatch.
+func (w *logWriter) stampRanges(lk *logKey) error {
+	for i := range lk.ranges {
+		r := &lk.ranges[i]
+		var (
+			o   keyRange
+			err error
+		)
+		if w.read, o, err = w.readStamps(w.read, r); err != nil {
+			return err
+		}
+		if w.unstored {
+			if o.stamped == r.samples {
+				r.first, r.last = o.first, o.last
+				w.end = max(w.end, o.last)
+			}
+			continue
+		}
+		if o.stamped == 0 {
+			return nil
+		}
+		r.first, r.last = o.first, o.last
+		w.end = max(w.end, o.last)
+		if o.stamped < r.samples {
+			lk.split = o.stamped
+			return nil
+		}
+		lk.whole = i + 1
+	}
+	return nil
 }
 
 // readStamps returns the stamps of r from read, which holds the ranges whose stamps

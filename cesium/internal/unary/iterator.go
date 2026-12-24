@@ -469,20 +469,12 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		endSample, err := i.chunkEnd(ctx, startSample, limit, nRemaining)
+		edge, endSample, err := i.alignedChunkEnd(ctx, startSample, limit, nRemaining)
 		if err != nil {
 			i.err = err
 			return false
 		}
 		end = readTR.End
-		var edge telem.TimeStamp
-		if endSample < limit {
-			edge, endSample, err = i.alignEnd(ctx, startSample, endSample, limit)
-			if err != nil {
-				i.err = err
-				return false
-			}
-		}
 		if closed = endSample < limit; closed {
 			// On a clock in order, the edge lies inside the view, and past its start
 			// unless the chunk is full. On a clock that falls it may not, and the next
@@ -546,20 +538,12 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		startSample, err := i.chunkStart(ctx, first, endSample, nRemaining)
+		edge, startSample, err := i.alignedChunkStart(ctx, first, endSample, nRemaining)
 		if err != nil {
 			i.err = err
 			return false
 		}
 		start = readTR.Start
-		var edge telem.TimeStamp
-		if startSample > first {
-			edge, startSample, err = i.alignStart(ctx, first, startSample, endSample)
-			if err != nil {
-				i.err = err
-				return false
-			}
-		}
 		if closed = startSample > first; closed {
 			// On a clock in order, the edge lies inside the view, and before its end
 			// unless the chunk is full. On a clock that falls it may not, and the next
@@ -586,6 +570,33 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 	}
 	i.view.Start = max(start, i.bounds.Start)
 	return more && !i.atStart()
+}
+
+// alignedChunkEnd returns the end sample of a forward chunk in a domain, aligned by
+// alignEnd, and the time of that edge. The edge is zero when the chunk reaches limit.
+func (i *Iterator) alignedChunkEnd(
+	ctx context.Context,
+	start, limit, nRemaining int64,
+) (telem.TimeStamp, int64, error) {
+	end, err := i.chunkEnd(ctx, start, limit, nRemaining)
+	if err != nil || end >= limit {
+		return 0, end, err
+	}
+	return i.alignEnd(ctx, start, end, limit)
+}
+
+// alignedChunkStart returns the first sample of a backward chunk in a domain, aligned
+// by alignStart, and the time of that edge. The edge is zero when the chunk reaches
+// first.
+func (i *Iterator) alignedChunkStart(
+	ctx context.Context,
+	first, end, nRemaining int64,
+) (telem.TimeStamp, int64, error) {
+	start, err := i.chunkStart(ctx, first, end, nRemaining)
+	if err != nil || start <= first {
+		return 0, start, err
+	}
+	return i.alignStart(ctx, first, start, end)
 }
 
 // chunkEnd returns the sample after the last one a forward chunk reads from a domain,
