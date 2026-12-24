@@ -685,9 +685,14 @@ describe("Panel.Selector", () => {
 
     it("should hide the item from a user who cannot edit the panel", async () => {
       const proj = await client.projects.create({ name: uniqueName("project") });
+      await client.projects.create({ name: uniqueName("destination") });
       const pan = await createProjectPanel(proj.key);
+      const viewer = await createViewer();
+      // The item shows once two projects load. Loading them first leaves only the
+      // permission to hide it.
+      await viewer.projects.watch({ limit: 2 }).retrieve();
       const { wrapper } = await createPanelWrapper({
-        client: await createViewer(),
+        client: viewer,
         project: proj.key,
       });
       await act(async () => {
