@@ -38,6 +38,10 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 	var (
 		n testutil.Node
 		l *service.Layer
+		// pressures are the data channels of Stand A and of Stand B, and stands are the
+		// keys of the two folders.
+		pressures [2]channel.Key
+		stands    [2]groupv1.Key
 	)
 	// Stand A and Stand B each hold a time channel clock and its data channel pressure.
 	BeforeEach(func(ctx SpecContext) {
@@ -62,6 +66,8 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 		})
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
 			Set(ctx, stored...)).To(Succeed())
+		pressures = [2]channel.Key{stored[1].Key(), stored[3].Key()}
+		stands = [2]groupv1.Key{folders[0].Key, folders[1].Key}
 		l = MustOpenContext(layer.Open(ctx, n))
 	})
 	// importText imports a v0.62 file of raw and returns the text of its Arc.
@@ -98,6 +104,25 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 			To(Equal("stamp_in -> 'Stand A.clock_extra'"))
 		Expect(importText(ctx, "b", "stamp_in -> 'Stand B.clock'")).
 			To(Equal("stamp_in -> 'Stand B.clock_extra'"))
+	})
+
+	It("Should not be the one of a time channel beside the data", func(
+		ctx SpecContext,
+	) {
+		Expect(importText(ctx, "b", "stamp_in -> 'Stand B.clock'")).
+			To(Equal("stamp_in -> 'Stand B.clock_extra'"))
+		// The data of the time channel of Stand A moves to Stand B.
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := l.Channel.NewWriter(tx)
+			if err := w.Rename(ctx, pressures[0], "flow", false); err != nil {
+				return err
+			}
+			return w.SetGroup(ctx, &stands[1], pressures[0])
+		})).To(Succeed())
+		Expect(importText(ctx, "a", "stamp_in -> 'Stand A.clock'")).To(SatisfyAll(
+			MatchRegexp(`^stamp_in -> 'Stand [AB]\.clock_extra(_\d+)?'$`),
+			Not(Equal("stamp_in -> 'Stand B.clock_extra'")),
+		))
 	})
 
 	It("Should not be a channel that a person made elsewhere", func(ctx SpecContext) {
