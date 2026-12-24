@@ -64,9 +64,10 @@ func updateState(
 }
 
 // undoData puts back the data from before the last update of the data in dir.
-func undoData(dir string) error {
-	return withBackups(dir, func(b *storage.Backups) error {
-		_, err := b.Undo()
+func undoData(dir string) (res storage.Restored, err error) {
+	err = withBackups(dir, func(b *storage.Backups) (err error) {
+		res, err = b.Undo()
 		return err
 	})
+	return res, err
 }

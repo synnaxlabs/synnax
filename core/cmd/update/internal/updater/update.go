@@ -16,6 +16,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -68,7 +69,10 @@ type File struct {
 //
 // With a service, it stops the Core, replaces its binary, starts it, and waits until
 // the new Core commits the update. When the new Core fails, File puts the old Core
-// back, starts it, and returns an error. With no service, it only replaces the binary.
+// back, starts it, and returns an error. When only another program on its port keeps
+// the
+// new Core from serving, the update stays, and File prints the cause. With no service,
+// it only replaces the binary.
 // It does nothing when the version is already installed. With whenIdle, it only keeps
 // the checked binary for Resume.
 func (u Updater) File(ctx context.Context, f File, whenIdle bool) error {
@@ -305,6 +309,16 @@ func (c *change) start(ctx context.Context, to string) error {
 		)
 	}
 	switch {
+	// The old Core needs the same port, so it would not serve either.
+	case state == storage.UpdateCommitted && errors.Is(startErr, service.ErrPortInUse):
+		c.say(
+			fmt.Sprintf("Updated to Core %s.", to),
+			fmt.Sprintf(
+				"Warning: %s. The Core starts by itself once the port is free.",
+				startErr,
+			),
+		)
+		return nil
 	case startErr != nil, state == storage.UpdateUndone:
 		return c.restore(ctx, to, startErr)
 	case state == storage.UpdateCommitted:
@@ -336,10 +350,13 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 		return after(cause, err)
 	}
 	state, err := updateState(ctx, inst.Data, to, 0)
-	// The old Core undoes an update that did not commit by itself. No client reached
-	// Core to, so the undo of one that did commit loses nothing.
+	// The old Core undoes an update that did not commit by itself. After the commit,
+	// clients can reach Core to only while its Driver starts, so an undo loses at most
+	// the changes of those seconds.
 	if err == nil && state == storage.UpdateCommitted && !c.updated {
-		err = undoData(inst.Data)
+		var res storage.Restored
+		res, err = undoData(inst.Data)
+		c.sayMoved(res)
 	}
 	if err != nil {
 		return c.startAgain(ctx, after(cause, errors.Wrapf(
@@ -350,7 +367,12 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 			from,
 		)))
 	}
-	if err = rename(inst.Old(), inst.Binary); err != nil {
+	// The service can have started Core to again after its error, and Windows does not
+	// replace the binary of a Core that runs.
+	if err = c.Stop(); err == nil {
+		err = rename(inst.Old(), inst.Binary)
+	}
+	if err != nil {
 		return c.startAgain(ctx, after(cause, err))
 	}
 	c.back = from

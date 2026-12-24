@@ -93,8 +93,14 @@ func (c *change) undoService(ctx context.Context, undo Undo) error {
 	default:
 		return c.startAgain(ctx, err)
 	}
-	c.step(installation.UpdateStepStart)
-	if startErr := c.Start(ctx, c.out); startErr != nil {
+	// The service can have started the newer Core again during the undo, when that Core
+	// stopped with an error before.
+	startErr := c.Stop()
+	if startErr == nil {
+		c.step(installation.UpdateStepStart)
+		startErr = c.Start(ctx, c.out)
+	}
+	if startErr != nil {
 		return after(err, errors.Wrapf(
 			startErr,
 			"Core %s is back, but did not start",
@@ -191,12 +197,7 @@ func (c *change) goBack(
 		return back, false, nil
 	}
 	c.say(fmt.Sprintf("Restored backup %s.", res.Backup.Name))
-	if res.OrphanedDir != "" {
-		c.say(fmt.Sprintf(
-			"Moved the telemetry of channels created after the backup to %s.",
-			res.OrphanedDir,
-		))
-	}
+	c.sayMoved(res)
 	if back, err = c.putBack(ctx, res.Backup.Version); err != nil {
 		err = errors.Wrapf(
 			err,
@@ -208,6 +209,16 @@ func (c *change) goBack(
 		c.say(coreToRun(res.Backup))
 	}
 	return back, true, err
+}
+
+// sayMoved prints where res put telemetry that the older data does not hold.
+func (c *change) sayMoved(res storage.Restored) {
+	if res.OrphanedDir != "" {
+		c.say(fmt.Sprintf(
+			"Moved the telemetry of channels created after the backup to %s.",
+			res.OrphanedDir,
+		))
+	}
 }
 
 // restore restores the backup, or undoes the last update.

@@ -138,7 +138,9 @@ func installTool(ctx context.Context, out io.Writer, tool manager.Tool) error {
 }
 
 // Launch starts the Core service after a change of it, writes each step of the start to
-// w, and waits until the Core serves. It starts nothing while a hold is on.
+// w, and waits until the Core serves. It starts nothing while a hold is on. Its error
+// is
+// marked with ErrPortInUse when another program holds a port of the Core.
 func Launch(ctx context.Context, w io.Writer) error {
 	return launch.Start(ctx, w, launchConfig())
 }

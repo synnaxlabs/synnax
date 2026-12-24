@@ -100,8 +100,21 @@ var _ = Describe("Launch", func() {
 			}})
 			return nil
 		}
-		Expect(launch.Launch(ctx, out, cfg)).
-			To(MatchError("the Core did not start: port 9090 is  in use"))
+		err := launch.Launch(ctx, out, cfg)
+		Expect(err).To(MatchError("the Core did not start: port 9090 is  in use"))
+		Expect(errors.Is(err, launch.ErrPortInUse)).To(BeTrue())
+	})
+
+	It("Should not blame the port for another cause", func(ctx SpecContext) {
+		cfg.Start = func() error {
+			open().Close(&installation.Cause{Variant: installation.OtherCause{
+				BaseCause: installation.BaseCause{Message: "a problem"},
+			}})
+			return nil
+		}
+		err := launch.Launch(ctx, out, cfg)
+		Expect(err).To(MatchError("the Core did not start: a problem"))
+		Expect(errors.Is(err, launch.ErrPortInUse)).To(BeFalse())
 	})
 
 	It("Should not blame an old cause for a Core that stops with none", func(

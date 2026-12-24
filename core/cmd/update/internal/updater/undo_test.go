@@ -57,10 +57,11 @@ var _ = Describe("Undo", func() {
 		func(ctx SpecContext) {
 			Expect(undo(ctx)).To(Succeed())
 			Expect(h.calls).To(Equal([]string{
-				"stop 0.61.0", "start 0.60.0", "finish 0.60.0 0.60.0",
+				"stop 0.61.0", "stop 0.60.0", "start 0.60.0", "finish 0.60.0 0.60.0",
 			}))
 			Expect(h.seen).To(Equal([]installation.Update{
 				record(installation.UpdatePhaseRunning, installation.UpdateStepStop),
+				record(installation.UpdatePhaseRunning, installation.UpdateStepInstall),
 				record(installation.UpdatePhaseRunning, installation.UpdateStepStart),
 				record(installation.UpdatePhaseDone, installation.UpdateStepStart),
 			}))
@@ -177,7 +178,7 @@ var _ = Describe("Undo", func() {
 		Expect(h.installed()).To(Equal("0.60.0"))
 		// The computer fits the old Core also when the old Core does not start.
 		Expect(h.calls).To(HaveExactElements(
-			"stop 0.61.0", "start 0.60.0", "finish 0.60.0 0.60.0",
+			"stop 0.61.0", "stop 0.60.0", "start 0.60.0", "finish 0.60.0 0.60.0",
 		))
 	})
 

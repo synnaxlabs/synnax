@@ -16,10 +16,16 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
+
+// ErrPortInUse marks the error of Launch when the new process of the Core stopped
+// because another program holds a port of the Core. The operating system starts such a
+// Core again until the port is free.
+var ErrPortInUse = launch.ErrPortInUse
 
 // Installation is the Core service on this host.
 type Installation struct {
