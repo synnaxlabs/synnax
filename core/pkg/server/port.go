@@ -97,11 +97,11 @@ func (l Listener) answered(ctx context.Context) (bool, error) {
 	}
 	dialer := net.Dialer{Timeout: answerTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", xnet.HostPort(l.Address, 0))
-	if err != nil {
-		// Nothing listens there, so the port is free for the bind.
-		return false, nil
+	if err == nil {
+		return true, conn.Close()
 	}
-	return true, conn.Close()
+	// No program answers, so the bind decides whether the port is free.
+	return false, nil
 }
 
 // CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
