@@ -124,6 +124,17 @@ describe("Panel", () => {
     expect(closePanel).toHaveBeenCalledOnce();
   });
 
+  it("should finish the setup in the window", () => {
+    const { closePanel, openWindow } = renderPanel(
+      pretendSnapshot("running", { state: { setup: { username: "synnax" } } }),
+    );
+    expect(screen.getByText("One step left: finish the setup")).toBeTruthy();
+    expect(itemNames().slice(0, 2)).toEqual(["Finish setup", "Open Console"]);
+    fireEvent.click(item("Finish setup"));
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith();
+    expect(closePanel).toHaveBeenCalledOnce();
+  });
+
   it("should offer no second change while one waits", () => {
     const { change } = renderPanel(
       pretendSnapshot("stopped", {

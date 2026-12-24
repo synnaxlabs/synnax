@@ -32,6 +32,7 @@ const ICONS: Record<Core.Question, ReactElement> = {
   update_file: <Icon.Download />,
   resume_update: <Icon.Download />,
   go_back: <Icon.Undo />,
+  uninstall: <Icon.Delete />,
 };
 
 const PORTS = { lower: 1, upper: 65536 };
@@ -148,6 +149,12 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
       return (
         <Change.Button {...props} change={{ type: "go_back" }} status="error">
           Go back
+        </Change.Button>
+      );
+    case "uninstall":
+      return (
+        <Change.Button {...props} change={{ type: "uninstall" }} status="error">
+          Uninstall
         </Change.Button>
       );
   }

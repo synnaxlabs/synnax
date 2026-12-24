@@ -47,14 +47,14 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Content, Refusal, open_content, read_answer};
+use super::{Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
 /// The name of each pipe for an answer, before its ID.
 const PIPE: &str = r"\\.\pipe\synnax-core-";
 const ANSWER_SIZE: u32 = 4096;
-/// How much of a file waits in a pipe for the command.
+/// How much of the content waits in a pipe for the command.
 const CONTENT_SIZE: u32 = 1 << 20;
 /// The time between two looks for a command that opens the pipe, in milliseconds.
 const OPEN_INTERVAL: u32 = 50;
@@ -233,13 +233,13 @@ fn program_of(command: &str) -> &str {
 }
 
 /// Makes the change. It blocks until the change is done, and asks for an administrator
-/// first when the change needs one. `file` is the file that the person chose last.
-pub fn change(change: Change, held: bool, file: Option<&Path>) -> Result<(), Refusal> {
+/// first when the change needs one.
+pub fn change(change: Change, held: bool, input: Input) -> Result<(), Refusal> {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
         return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) });
     }
-    elevate(&command(change), open_content(change, file)?)
+    elevate(&command(change), open_content(change, input)?)
 }
 
 /// Returns the `synnax` command that makes the change as an administrator.
@@ -252,7 +252,7 @@ fn command(change: Change) -> String {
         Change::Update { version, when_idle } => {
             format!("update {version}{}", when_idle_flag(when_idle))
         }
-        // The pipe of the answer also carries the file.
+        // The pipe of the answer also carries the file, and the password of a setup.
         Change::UpdateFile { when_idle } => {
             format!("update --file -{}", when_idle_flag(when_idle))
         }
@@ -260,6 +260,7 @@ fn command(change: Change) -> String {
         Change::CancelUpdate => "update cancel".to_owned(),
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
+        Change::Setup => "service setup".to_owned(),
     }
 }
 
@@ -309,11 +310,11 @@ fn elevate(command: &str, content: Option<Content>) -> Result<(), Refusal> {
             }
         })?;
     }
-    // The command can refuse before it reads the file, and its answer says why.
+    // The command can refuse before it reads the content, and its answer says why.
     if let Some(content) = content
         && let Err(e) = send(&mut pipe, info.hProcess, content)
     {
-        eprintln!("failed to send the file: {e}");
+        eprintln!("failed to send the content: {e}");
     }
     // SAFETY: Windows gave the handle to this function, which uses it no more.
     unsafe {
@@ -348,7 +349,7 @@ fn random() -> Result<u128, Refusal> {
 }
 
 /// Makes the pipe with the given ID. Only this user, SYSTEM, and administrators can open
-/// it, and only on this computer. This tool can write to it only when it `sends` a file.
+/// it, and only on this computer. This tool can write to it only when it `sends` a content.
 fn open_pipe(id: &str, sends: bool) -> Result<File, Refusal> {
     let (access_mode, size) = if sends {
         (PIPE_ACCESS_DUPLEX, CONTENT_SIZE)
@@ -456,7 +457,7 @@ mod tests {
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["windows"];
         assert_eq!(contract["pipe"], PIPE);
-        let commands = changes().map(command);
+        let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
     }
 
