@@ -147,6 +147,8 @@ channel changes too:
 - **An Arc automation or a calculation that read it** -> the text now reads
   [`time.of`](/reference/control/arc/standard-library/time#of) of a data channel that it
   timed. An automation with no such text stops. A status names each change.
+- **An HTTP or OPC UA read task that wrote to two of them in one read** -> two tasks,
+  such as `Press` and `Press (time 2)`. A status names the new task.
 - **A schematic button or input that wrote to it** -> the symbol shows a deleted
   channel. The status "Removed time channels that are still in use" names each
   schematic. Choose another channel there.

@@ -1,0 +1,15 @@
+---
+section: breaking
+topic: Channels
+---
+
+- The upgrade removes index channels, such as `daq_time`. Each data channel keeps its
+  samples and their times. A line plot with `daq_time` as its X axis shows time. An Arc
+  automation or a calculation that reads `daq_time` now reads `time.of` of a data
+  channel. An automation that writes its own times to `daq_time` stops, and a status
+  names the line to remove. A schematic button or input that writes to `daq_time` shows
+  a deleted channel. An HTTP or OPC UA read task with two index channels in one read
+  becomes two tasks. When a view shows `daq_time`, or a task sends it, a calculated
+  channel with the same name takes its place. A script that reads `daq_time` can fail,
+  so change it to read the times of a data channel. See [Time](/reference/channels#time)
+  for each case.

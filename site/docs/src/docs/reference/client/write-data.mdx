@@ -770,9 +770,11 @@ increase in each group alone. A write must hold all or none of the channels of a
 
 ### What the rules mean for your channels
 
-Write channels together when you sample them at the same times. For channels with
-different sample rates, use one write for each rate.
+Write channels together when you sample them at the same times. When channels have
+different sample rates, open a writer for each rate, or put the channels of each rate in
+a group of their own. Set the groups with <Client.Var py="time_groups" ts="timeGroups"
+/>.
 
-[Command channels](/reference/hardware/tasks#command-channels) usually need a write of
+[Command channels](/reference/hardware/tasks#command-channels) usually need groups of
 their own too. You often write one command at a time, such as to open one valve, wait,
 and open a second valve.
