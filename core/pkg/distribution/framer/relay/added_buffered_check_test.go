@@ -64,18 +64,17 @@ var _ = Describe("Check: the time of an added channel in buffered frames", func(
 		Eventually(res.Outlet()).Should(Receive())
 		return req, res
 	}
-	// timed returns a frame with a sample of data, its stamp, and more.
-	timed := func(sample uint32, more ...telem.Series) relay.Response {
+	// timed returns a frame with a sample of other, a sample of data, and its stamp.
+	timed := func(sample uint32) relay.Response {
 		value := telem.NewSeriesV[float32](1)
 		stamp := telem.NewSeriesSecondsTSV(telem.TimeStamp(sample + 1))
 		value.Clock, stamp.Clock = uint32(clock), uint32(clock)
 		value.Alignment = telem.NewAlignment(1, sample)
 		stamp.Alignment = value.Alignment
-		keys, series := channel.Keys{data, clock}, []telem.Series{value, stamp}
-		for _, s := range more {
-			keys, series = append(keys, other), append(series, s)
-		}
-		return relay.Response{Frame: frame.NewMulti(keys, series)}
+		return relay.Response{Frame: frame.NewMulti(
+			channel.Keys{other, data, clock},
+			[]telem.Series{telem.NewSeriesV[float32](1), value, stamp},
+		)}
 	}
 
 	It("Should send each sample of the channel in one frame with its stamp", func() {
@@ -84,7 +83,7 @@ var _ = Describe("Check: the time of an added channel in buffered frames", func(
 		// the data channel in the relay.
 		_, last := stream(data)
 		for i := range uint32(buffered) {
-			writes.Inlet() <- timed(i, telem.NewSeriesV[float32](1))
+			writes.Inlet() <- timed(i)
 			Eventually(last.Outlet()).Should(Receive())
 		}
 		req.Inlet() <- relay.Request{
@@ -98,10 +97,10 @@ var _ = Describe("Check: the time of an added channel in buffered frames", func(
 			Eventually(res.Outlet()).Should(Receive(&got))
 			var values, stamps []telem.Alignment
 			for key, s := range got.Frame.Entries() {
-				switch key {
-				case data:
+				if key == data {
 					values = append(values, s.Alignment)
-				case clock:
+				}
+				if key == clock {
 					stamps = append(stamps, s.Alignment)
 				}
 			}

@@ -511,7 +511,7 @@ func (m *timeOfModel) writeFollower(ctx context.Context, i int) {
 		return
 	}
 	before := m.held(ctx, i-1)
-	m.drain()
+	drain(m.db)
 	fr := framesAt(w.w, times, len(l.samples), l.key)
 	var err error
 	if m.together && i == 1 {
@@ -546,16 +546,47 @@ func (m *timeOfModel) writeFollower(ctx context.Context, i int) {
 	l.record(w, times, refused, err == nil && w.commits)
 }
 
-// drain takes the streamed frames.
-func (m *timeOfModel) drain() []frame.Frame {
+// drain takes the frames that the writes of db streamed.
+func drain(db *testDB) []frame.Frame {
 	GinkgoHelper()
-	frames := make([]frame.Frame, 0, len(m.db.writes.Outlet()))
-	for len(m.db.writes.Outlet()) > 0 {
+	frames := make([]frame.Frame, 0, len(db.writes.Outlet()))
+	for len(db.writes.Outlet()) > 0 {
 		var res relay.Response
-		Expect(m.db.writes.Outlet()).To(Receive(&res))
+		Expect(db.writes.Outlet()).To(Receive(&res))
 		frames = append(frames, res.Frame)
 	}
 	return frames
+}
+
+// liveTimes returns the time of each value of key in frames, or zero for a value that
+// has none.
+func liveTimes(frames []frame.Frame, key channel.Key) map[int64]telem.TimeStamp {
+	type place struct {
+		clock     uint32
+		alignment telem.Alignment
+	}
+	stamps, values := map[place]telem.TimeStamp{}, map[int64]place{}
+	for _, fr := range frames {
+		for k, series := range fr.Entries() {
+			if k == key {
+				for i, v := range series.Unmarshal[int64]() {
+					values[v] = place{
+						series.Clock, series.Alignment.AddSamples(uint32(i)),
+					}
+				}
+			} else if series.DataType == telem.TimestampT {
+				for i, t := range series.Unmarshal[telem.TimeStamp]() {
+					at := place{uint32(k), series.Alignment.AddSamples(uint32(i))}
+					stamps[at] = t
+				}
+			}
+		}
+	}
+	times := make(map[int64]telem.TimeStamp, len(values))
+	for v, at := range values {
+		times[v] = stamps[at]
+	}
+	return times
 }
 
 // checkLive checks the frames that a write of the next values of l at times streamed.
@@ -565,40 +596,21 @@ func (m *timeOfModel) checkLive(
 	refused bool,
 ) {
 	GinkgoHelper()
-	type place struct {
-		clock     uint32
-		alignment telem.Alignment
-	}
-	stamps, values := map[place]telem.TimeStamp{}, map[int]place{}
-	for _, fr := range m.drain() {
-		for key, series := range fr.Entries() {
-			if key == channel.Key(l.key) {
-				for i, v := range series.Unmarshal[int64]() {
-					values[int(v)] = place{
-						series.Clock, series.Alignment.AddSamples(uint32(i)),
-					}
-				}
-			} else if series.DataType == telem.TimestampT {
-				for i, t := range series.Unmarshal[telem.TimeStamp]() {
-					at := place{uint32(key), series.Alignment.AddSamples(uint32(i))}
-					stamps[at] = t
-				}
-			}
-		}
-	}
+	live := liveTimes(drain(m.db), channel.Key(l.key))
 	if refused {
-		if len(values) > 0 {
+		if len(live) > 0 {
 			m.fault("a refused value streams")
 		}
 		return
 	}
 	for i, t := range times {
-		at, ok := values[len(l.samples)+i]
-		if !ok {
+		got, ok := live[int64(len(l.samples)+i)]
+		switch {
+		case !ok:
 			m.fault("a value that is taken does not stream")
-		} else if got, ok := stamps[at]; !ok {
+		case got == 0:
 			m.fault("a value streams with no time")
-		} else if got != t {
+		case got != t:
 			m.fault("a value streams at a wrong time")
 		}
 	}
