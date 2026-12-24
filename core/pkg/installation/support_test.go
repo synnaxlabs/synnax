@@ -247,6 +247,7 @@ oidc-providers:
 			},
 			Entry("the password", "password: "+secret),
 			Entry("the license key", "license-key: "+secret),
+			Entry("a value in a block of its own", "license-key: |\n  "+secret+"\n"),
 			Entry("the encryption key", "secrets-key: "+secret),
 			Entry("a client secret", "oidc-providers: [{client-secret: "+secret+"}]"),
 			Entry("a key in upper case", "PASSWORD: "+secret),

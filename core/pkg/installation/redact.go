@@ -199,7 +199,8 @@ func remove(value any, values *[]string) any {
 		if v == "" {
 			return v
 		}
-		*values = append(*values, v)
+		// The Core can cut the space around a value, such as the line end of a block.
+		*values = append(*values, strings.TrimSpace(v))
 	case []any:
 		for _, item := range v {
 			remove(item, values)
