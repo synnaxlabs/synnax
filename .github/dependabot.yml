@@ -50,6 +50,12 @@ updates:
       default-days: 7
     # Keeps the dependency ranges that the published Python packages declare.
     versioning-strategy: lockfile-only
+    # The root workspace builds these packages. The client that scripts/runners pins must
+    # match the telemetry Core, so a person moves both together.
+    ignore:
+      - dependency-name: alamos
+      - dependency-name: synnax
+      - dependency-name: synnax-*
     groups:
       python:
         patterns:
