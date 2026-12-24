@@ -95,13 +95,10 @@ fn process_start(process: u32) -> std::io::Result<Option<i64>> {
 /// Makes the change. It blocks until the change is done, and asks for an administrator
 /// first when the change needs one.
 pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
-    let verb = match change {
-        Change::Start if !held => return request("start\n", &[]),
-        Change::Start => "start-held\n".to_owned(),
-        Change::Stop => "stop\n".to_owned(),
-        Change::Restart => "restart\n".to_owned(),
-        Change::SetPort { port } => format!("set port {port}\n"),
-    };
+    let line = line(change, held);
+    if change == Change::Start && !held {
+        return request(&line, &[]);
+    }
     let rights = AuthorizationItemSetBuilder::new().add_right(RIGHT)?.build();
     let authorization = Authorization::new(
         Some(rights),
@@ -116,9 +113,20 @@ pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
         }
     })?;
     let form = authorization.make_external_form()?;
-    let result = request(&verb, &form.bytes.map(i8::cast_unsigned));
+    let result = request(&line, &form.bytes.map(i8::cast_unsigned));
     authorization.destroy_rights();
     result
+}
+
+/// Returns the line that asks the control job for the change.
+fn line(change: Change, held: bool) -> String {
+    match change {
+        Change::Start if held => "start-held".to_owned(),
+        Change::Start => "start".to_owned(),
+        Change::Stop => "stop".to_owned(),
+        Change::Restart => "restart".to_owned(),
+        Change::SetPort { port } => format!("set port {port}"),
+    }
 }
 
 /// Sends a request to the control job, and returns its answer.
@@ -127,7 +135,7 @@ fn request(line: &str, authorization: &[u8]) -> Result<(), Refusal> {
         .map_err(|e| Refusal::Failed(format!("the Core service does not answer: {e}")))?;
     socket.set_write_timeout(Some(SEND_TIMEOUT))?;
     socket.set_read_timeout(Some(ANSWER_TIMEOUT))?;
-    socket.write_all(&[line.as_bytes(), authorization].concat())?;
+    socket.write_all(&[line.as_bytes(), b"\n", authorization].concat())?;
     let mut answer = String::new();
     socket.read_to_string(&mut answer)?;
     read_answer(&answer)
@@ -161,7 +169,24 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::contract;
     use super::*;
+
+    #[test]
+    fn asks_for_what_the_core_knows() {
+        let contract = &contract()["macos"];
+        assert_eq!(contract["socket"], SOCKET);
+        assert_eq!(contract["right"], RIGHT);
+        let port = Change::SetPort { port: 9091 };
+        let lines = [
+            line(Change::Start, false),
+            line(Change::Start, true),
+            line(Change::Stop, false),
+            line(Change::Restart, false),
+            line(port, false),
+        ];
+        assert_eq!(contract["requests"], serde_json::json!(lines));
+    }
 
     #[test]
     fn reads_when_a_process_started() {

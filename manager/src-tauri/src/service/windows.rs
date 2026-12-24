@@ -46,6 +46,8 @@ use super::{Refusal, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
+/// The name of each pipe for an answer, before its ID.
+const PIPE: &str = r"\\.\pipe\synnax-core-";
 const ANSWER_SIZE: u32 = 4096;
 
 /// Returns the text at `text`, which Windows made for the caller, and frees it.
@@ -172,15 +174,20 @@ fn program_of(command: &str) -> &str {
 /// Makes the change. It blocks until the change is done, and asks for an administrator
 /// first when the change needs one.
 pub fn change(change: Change, held: bool) -> Result<(), Refusal> {
+    if change == Change::Start && !held {
+        // SAFETY: The service has the right to start, and gets no arguments.
+        return unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) }.map_err(refuse_start);
+    }
+    elevate(&command(change))
+}
+
+/// Returns the `synnax service` command that makes the change as an administrator.
+fn command(change: Change) -> String {
     match change {
-        Change::Start if !held => {
-            // SAFETY: The service has the right to start, and gets no arguments.
-            unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) }.map_err(refuse_start)
-        }
-        Change::Start => elevate("start"),
-        Change::Stop => elevate("stop --hold"),
-        Change::Restart => elevate("restart"),
-        Change::SetPort { port } => elevate(&format!("set port {port}")),
+        Change::Start => "start".to_owned(),
+        Change::Stop => "stop --hold".to_owned(),
+        Change::Restart => "restart".to_owned(),
+        Change::SetPort { port } => format!("set port {port}"),
     }
 }
 
@@ -242,7 +249,7 @@ fn random() -> Result<u128, Refusal> {
 /// it, and only on this computer.
 fn open_pipe(id: &str) -> Result<File, Refusal> {
     let access = HSTRING::from(format!("D:P(A;;GA;;;{})(A;;GA;;;SY)(A;;GA;;;BA)", user()?));
-    let name = HSTRING::from(format!(r"\\.\pipe\synnax-core-{id}"));
+    let name = HSTRING::from(format!("{PIPE}{id}"));
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     // SAFETY: The texts and the descriptor live until after the calls, and the file owns
     // the handle.
@@ -337,7 +344,17 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
 mod tests {
     use std::io::Write;
 
+    use super::super::tests::contract;
     use super::*;
+
+    #[test]
+    fn asks_for_what_the_core_knows() {
+        let contract = &contract()["windows"];
+        assert_eq!(contract["pipe"], PIPE);
+        let port = Change::SetPort { port: 9091 };
+        let commands = [Change::Start, Change::Stop, Change::Restart, port].map(command);
+        assert_eq!(contract["commands"], serde_json::json!(commands));
+    }
 
     #[test]
     fn says_that_the_service_is_turned_off() {
@@ -384,7 +401,7 @@ mod tests {
     fn reads_an_answer_that_came_before() {
         let id = format!("{:032x}", random().unwrap());
         let mut pipe = open_pipe(&id).unwrap();
-        let name = format!(r"\\.\pipe\synnax-core-{id}");
+        let name = format!("{PIPE}{id}");
         let mut command = std::fs::OpenOptions::new().write(true).open(&name).unwrap();
         command.write_all(b"no license\n").unwrap();
         drop(command);

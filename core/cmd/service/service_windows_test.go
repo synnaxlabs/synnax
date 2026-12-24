@@ -13,6 +13,7 @@ package service_test
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -234,6 +235,19 @@ var _ = Describe("WriteConfig", func() {
 
 var _ = Describe("The answer flag", func() {
 	const id = "00112233445566778899aabbccddeeff"
+	// The specs of the management tool read the same file.
+	var contract struct {
+		Windows struct {
+			Pipe     string   `json:"pipe"`
+			Commands []string `json:"commands"`
+		} `json:"windows"`
+	}
+	BeforeEach(func() {
+		Expect(json.Unmarshal(
+			testutil.MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+	})
 	// execute returns the error of a command that changes nothing: the port is not a
 	// number, and before that, a user without the rights gets another error.
 	execute := func(args ...string) error {
@@ -248,7 +262,7 @@ var _ = Describe("The answer flag", func() {
 	It("Should send the result of the command to the pipe", func() {
 		handle := testutil.MustSucceed(windows.CreateNamedPipe(
 			testutil.MustSucceed(windows.UTF16PtrFromString(
-				`\\.\pipe\synnax-core-`+id,
+				contract.Windows.Pipe+id,
 			)),
 			windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
 			windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS,
@@ -259,6 +273,17 @@ var _ = Describe("The answer flag", func() {
 		Expect(want).To(HaveOccurred())
 		Expect(execute("--answer", id)).To(MatchError(want.Error()))
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
+	})
+
+	It("Should be on each command of the management tool", func() {
+		Expect(contract.Windows.Commands).ToNot(BeEmpty())
+		for _, line := range contract.Windows.Commands {
+			args := append(strings.Fields(line), "--answer", id)
+			cmd, rest := testutil.MustSucceed2(service.NewCmd().Find(args))
+			Expect(cmd.Name()).To(Equal(args[0]))
+			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
+			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
+		}
 	})
 
 	It("Should not follow the folder that the user set", func() {

@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,26 @@ func TestMacOS(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// contract is what the management tool relies on. The specs of the tool read the same
+// file.
+type contract struct {
+	Socket   string   `json:"socket"`
+	Right    string   `json:"right"`
+	Requests []string `json:"requests"`
+}
+
+func readContract() contract {
+	GinkgoHelper()
+	var contracts struct {
+		MacOS contract `json:"macos"`
+	}
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile("../../../../testdata/manager/requests.json")),
+		&contracts,
+	)).To(Succeed())
+	return contracts.MacOS
+}
 
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
 // makes a stop return before the job ends, and the file "stuck" makes it never end. The
