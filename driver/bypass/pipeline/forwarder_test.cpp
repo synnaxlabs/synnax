@@ -7236,17 +7236,53 @@ TEST_F(ForwarderSpoolTest, SendsQueuedFramesWithDroppedChannelsThroughTheirOwnWr
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should count the queued frames that lack channels the authority filter
-/// dropped when the full disk of the Core does not store them.
-TEST_F(ForwarderSpoolTest, CountsQueuedFramesWithDroppedChannelsOnAFullDisk) {
+/// @brief it should keep the queued frames that lack channels the authority filter
+/// dropped while the disk of the Core is full, and store them once the disk has room.
+TEST_F(ForwarderSpoolTest, KeepsQueuedFramesWithDroppedChannelsOnAFullDisk) {
     const auto server = std::make_shared<GatedFactory>();
     server->hold_opens = true;
     server->disk_full = true;
     Forwarder forwarder(
         server,
         {.channels = {1, 2, 3}},
-        {.spool = this->spool,
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
          .segment_header = trio_header(),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] {
+        server->release_opens();
+        server->allow(1000);
+    });
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    server->release_opens();
+    server->allow(100000);
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
+    ASSERT_NIL(forwarder.write(trio_frame(3)));
+    ASSERT_AWAITED_SAME(server->streamed_count.load(), 1);
+    server->disk_full = false;
+    ASSERT_AWAITED_SAME(server->persisted_values().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
+    // The live writer goes on, and opens once.
+    ASSERT_EQ(server->starts().size(), 1);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should count the queued frames that lack channels the authority filter
+/// dropped when neither the full disk of the Core nor the spool takes them.
+TEST_F(ForwarderSpoolTest, CountsQueuedFramesWithDroppedChannelsOnAFullDisk) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold_opens = true;
+    server->disk_full = true;
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.spool = this->spool,
+         .segment_header = refused_after_claim(calls, trio_header()),
          .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
     );
     x::defer::defer release([&server] {

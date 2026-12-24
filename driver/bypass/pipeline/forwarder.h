@@ -214,8 +214,8 @@ struct Drops {
     size_t failed = 0;
     /// @brief frames that the spool can never take, as they are too large or do not
     /// match the channels of their segment, spilled frames that the spool refused
-    /// while the Core was unreachable, and queued frames that lack channels when the
-    /// full disk of the Core does not store them.
+    /// while the Core was unreachable, and queued frames that lack channels when
+    /// neither the full disk of the Core nor the spool takes them.
     size_t unspooled = 0;
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
@@ -3473,7 +3473,9 @@ class Forwarder {
     }
 
     /// @brief sends the first n frames of batch, which lacking_run() counts, after the
-    /// frames that writer sent, as send_after_live does.
+    /// frames that writer sent, as send_after_live does. Gives them to the backlog
+    /// writer when the Core does not store them, because its disk is full, and counts
+    /// the ones that the spool refuses.
     x::errors::Error send_lacking(::driver::pipeline::Writer &writer, const size_t n) {
         std::vector<x::telem::Frame> frames;
         frames.reserve(n);
@@ -3487,9 +3489,24 @@ class Forwarder {
             std::move(frames)
         );
         if (!err.matches(synnax::errors::DISK_FULL)) return err;
-        // The frames waited through an outage, so they can be older than the time that
-        // the Core reports as not saved.
-        this->count_unspooled(n);
+        Spill run;
+        for (size_t i = 0; i < n; i++) {
+            const auto &fr = std::get<x::telem::Frame>(this->batch[i].op);
+            if (fr.empty()) continue;
+            run.unstored.push_back(
+                {.frame = fr.shallow_copy(), .dropped = *dropped_of(this->batch[i])}
+            );
+        }
+        if (this->spool == nullptr) {
+            this->count_unspooled(run.unstored.size());
+            return x::errors::NIL;
+        }
+        // The live writer holds no time yet, so the backlog writer can send the frames
+        // while it is open.
+        this->spool_unstored(run);
+        this->close_segment();
+        this->close_backlog();
+        this->take_outage();
         return x::errors::NIL;
     }
 
