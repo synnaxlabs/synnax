@@ -57,6 +57,7 @@ import (
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -101,6 +102,7 @@ type CoreConfig struct {
 	taskOpTimeout        time.Duration
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
+	diskReserve          *telem.Size
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
@@ -178,6 +180,11 @@ func (c CoreConfig) Validate() error {
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
+	v.Ternary(
+		"disk_reserve",
+		c.diskReserve != nil && *c.diskReserve < 0,
+		"must not be negative",
+	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -270,6 +277,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.updateBackupDisabled,
 		),
 		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
+		diskReserve:  override.Nil(c.diskReserve, other.diskReserve),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -634,6 +642,7 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ReadsChecked:         b.cfg.readsChecked,
+		DiskReserve:          b.cfg.diskReserve,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {

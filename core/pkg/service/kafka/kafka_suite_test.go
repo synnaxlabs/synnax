@@ -20,6 +20,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -54,12 +55,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -74,7 +78,10 @@ var (
 	// hookedKV stores the node, so a spec can intercept the commits of db.
 	hookedKV *hookkv.DB
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
-	faultyFS       *FaultyFS
+	faultyFS *FaultyFS
+	// disk holds layer, so a spec can take its free space.
+	disk           *spaceFS
+	layer          *storage.Layer
 	db             *gorp.DB
 	groupSvc       *group.Service
 	statusSvc      *status.Service
@@ -91,6 +98,20 @@ var (
 	certSvc        *certificate.Service
 	cluster        *kfake.Cluster
 )
+
+// spaceFS is a vfs.FS on a disk of 1 TB, which is empty until a spec sets full.
+type spaceFS struct {
+	vfs.FS
+	full atomic.Bool
+}
+
+func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+	usage := vfs.DiskUsage{TotalBytes: uint64(telem.Terabyte)}
+	if !f.full.Load() {
+		usage.AvailBytes = usage.TotalBytes
+	}
+	return usage, nil
+}
 
 func TestKafka(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -109,19 +130,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		keys, err := clocks.Take(ctx, n)
 		return keys.Uint32(), err
 	}
-	tsDB := DeferCloseContext(MustSucceed(cesium.Open(
-		ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
-	)))
-	StartRun(tsDB.Run)
-	hookedDB := gorp.Wrap(hookedKV)
-	StartRun(hookedDB.Run)
-	node := testutil.NewNode(ctx, distribution.LayerConfig{
-		Storage: &storage.Layer{
-			KV:   hookedKV,
-			TS:   tsDB,
-			Gorp: hookedDB,
-		},
-	})
+	disk = &spaceFS{FS: vfs.NewMem()}
+	layer = MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:   "data",
+		Version:   "0.0.0",
+		KVFS:      disk,
+		TSFS:      faultyFS,
+		ClockKeys: clockKeys,
+	}))
+	layer.KV = hookedKV
+	layer.Gorp = gorp.Wrap(hookedKV)
+	StartRun(layer.Run)
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
 	clocks.Bind(node.Channel)
 	db = node.DB
 	controlSvc = node.Control
@@ -536,6 +556,30 @@ func consume(ctx context.Context, topic string, n int) []*kgo.Record {
 		Should(BeNumerically(">=", n))
 	Expect(recs).To(HaveLen(n))
 	return recs
+}
+
+// openStreamer streams keys until the spec ends. It returns the responses, and a
+// function that closes the requests.
+func openStreamer(
+	ctx context.Context,
+	keys ...channel.Key,
+) (<-chan framer.StreamerResponse, func()) {
+	GinkgoHelper()
+	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        keys,
+		SendOpenAck: true,
+	}))
+	sCtx, cancel := signal.Isolated()
+	requests, responses := confluencetestutil.Attach(streamer, 1000)
+	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	// A streamer left open blocks the relay's close at suite teardown.
+	DeferCleanup(func() {
+		requests.Close()
+		cancel()
+		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
+	})
+	Eventually(responses.Outlet()).Should(Receive())
+	return responses.Outlet(), requests.Close
 }
 
 // stored returns every sample persisted in key.
