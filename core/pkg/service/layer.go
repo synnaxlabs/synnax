@@ -1208,7 +1208,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		calculations: l.Calculation,
 		statuses:     l.Status,
 	}
-	l.ImEx = imex.NewService(imports.config(), imex.ServiceConfig{
+	l.ImEx = imex.NewService(imex.ServiceConfig{
+		Moves: imports.moves,
 		PlanMove: func(
 			ctx context.Context,
 			snap gorp.Snapshot,

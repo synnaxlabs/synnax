@@ -59,8 +59,8 @@ func (i programImport) retired(
 	if err != nil {
 		return arc.RetiredIndexes{}, err
 	}
-	p.pass.tx = tx
-	names, err := p.bind(ctx, p.pass.arcProgram(a))
+	p.tx = tx
+	names, err := p.bind(ctx, arcProgram(i.arcs, a))
 	return arc.RetiredIndexes{Names: names, Convert: p.convert}, err
 }
 
@@ -74,11 +74,8 @@ func (i programImport) open(
 	allows := allowsOf(opts)
 	return importPass{
 		programImport: i,
-		pass: retirePass{
-			indexRetirement: indexRetirement{arcs: i.arcs},
-		},
-		snap:   snap,
-		clocks: clocks,
+		snap:          snap,
+		clocks:        clocks,
 		names: importNames{
 			Resolver: resolver.New(i.channels, snap),
 			gone:     make(map[string]channel.Key),
@@ -144,7 +141,7 @@ func (i programImport) planMove(
 	if err != nil {
 		return "", false, err
 	}
-	if _, err = p.bind(ctx, p.pass.arcProgram(a)); err != nil {
+	if _, err = p.bind(ctx, arcProgram(p.arcs, a)); err != nil {
 		return "", false, err
 	}
 	m, err := p.plan(ctx, a)
@@ -154,7 +151,7 @@ func (i programImport) planMove(
 	if err != nil {
 		return "", false, err
 	}
-	held := p.pass.arcProgram(withProgram(a, m.Program)).held
+	held := arcProgram(p.arcs, withProgram(a, m.Program)).held
 	path, moves, err = m.target(ctx, p, key)
 	// A node that sets a level moves to each data channel, and is no read.
 	return path, moves || !slices.Contains(held, key), err
@@ -163,9 +160,8 @@ func (i programImport) planMove(
 // importPass is the import of one Arc of a v0.62 file.
 type importPass struct {
 	programImport
-	// pass writes what the import reports. An import that is only planned leaves its tx
-	// nil.
-	pass retirePass
+	// tx takes what the import writes. It is nil for an import that is only planned.
+	tx gorp.Tx
 	// snap is what the import reads.
 	snap   gorp.Snapshot
 	clocks map[channel.Key]channel.RetiredClock
@@ -328,7 +324,7 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 			return err
 		}
 	}
-	return p.reportUnknown(ctx, p.pass.arcProgram(*a))
+	return p.reportUnknown(ctx, arcProgram(p.arcs, *a))
 }
 
 // programMove is how the import moves an Arc.
@@ -393,7 +389,7 @@ func (p importPass) move(
 // error that wraps access.ErrDenied when a needs a channel that the importer may not
 // create.
 func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
-	prog := p.pass.arcProgram(a)
+	prog := arcProgram(p.arcs, a)
 	timing := make(map[channel.Key]channel.Keys)
 	indexes := make(map[channel.Key]string, len(p.clocks))
 	for key, clock := range p.clocks {
@@ -486,7 +482,7 @@ func (p importPass) extraChannel(
 		return channel.Channel{}, err
 	}
 	place, _, err := p.channels.VacantPlace(
-		ctx, p.snap, beside(source.Path, name+"_extra"),
+		ctx, p.snap, sibling(source.Path, name+"_extra"),
 	)
 	return channel.Channel{
 		Name:     place.Name,
@@ -559,7 +555,7 @@ func (p importPass) create(
 	if len(created) == 0 {
 		return to, nil
 	}
-	if err := p.channels.NewWriter(p.pass.tx).CreateMany(ctx, &created); err != nil {
+	if err := p.channels.NewWriter(p.tx).CreateMany(ctx, &created); err != nil {
 		return nil, err
 	}
 	for n, c := range created {
@@ -662,7 +658,7 @@ func (p importPass) warn(ctx context.Context, name, message, description string)
 func (p importPass) tell(ctx context.Context, st status.Status[any]) error {
 	if !p.allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
 		return imex.ImportOptions{Allows: p.allows}.
-			Warn(ctx, p.pass.tx, p.statuses, p.ins, st)
+			Warn(ctx, p.tx, p.statuses, p.ins, st)
 	}
-	return p.statuses.NewWriter(p.pass.tx).Set(ctx, &st)
+	return p.statuses.NewWriter(p.tx).Set(ctx, &st)
 }

@@ -42,7 +42,7 @@ type storedProgram struct {
 	held []channel.Key
 	// ambient holds the symbols that its text reads with no import.
 	ambient []*symbol.Symbol
-	// store stores the converted program.
+	// store stores the converted program. It is nil for a program of an import.
 	store func(context.Context, retired.Result) error
 }
 
@@ -138,7 +138,11 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 		return nil, err
 	}
 	programs := lo.Map(arcs, func(a arc.Arc, _ int) storedProgram {
-		return p.arcProgram(a)
+		prog := arcProgram(p.arcs, a)
+		prog.store = func(ctx context.Context, res retired.Result) error {
+			return p.storeArc(ctx, a, res)
+		}
+		return prog
 	})
 	var calcs []calculation.Calculation
 	if err = p.calculations.NewRetrieve().
@@ -167,21 +171,18 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 	return programs, nil
 }
 
-// arcProgram returns the program of a.
-func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
+// arcProgram returns the program of a, with no store.
+func arcProgram(arcs *arc.Service, a arc.Arc) storedProgram {
 	b := a.Base()
 	prog := storedProgram{
 		Sources: arc.Texts(a.Type(), b.Source),
 		name:    b.Name,
 		held:    slices.Concat(b.Reads, b.Writes),
 		ambient: storedArcSymbols(),
-		store: func(ctx context.Context, res retired.Result) error {
-			return p.storeArc(ctx, a, res)
-		},
 	}
 	if src, ok := b.Source.Variant.(arc.GraphSource); ok {
 		prog.Graph = &src.Graph
-		for _, in := range p.arcs.NodeInputs(b.Source) {
+		for _, in := range arcs.NodeInputs(b.Source) {
 			prog.held = append(prog.held, in.Channel)
 		}
 	}
