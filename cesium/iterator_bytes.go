@@ -60,9 +60,6 @@ func (i *Iterator) cutToBytes(
 	return end
 }
 
-// stampSize is the size of the stamp that can come with a sample.
-const stampSize telem.Size = 8
-
 // shareAuto returns the most samples that the next AutoSpan chunk takes from each
 // channel, and the most bytes of them that each channel with samples of a variable type
 // takes, so that the chunk holds at most chunkBytes summed over the channels. A sample
