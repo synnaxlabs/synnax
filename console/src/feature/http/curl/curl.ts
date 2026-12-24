@@ -241,9 +241,9 @@ const joinPath = (base: string, path: string): [string, string] => {
   const end = path.search(/[?#]/);
   const requestPath = end < 0 ? path : path.slice(0, end);
   const query = end >= 0 && path[end] === "?" ? path.slice(end + 1).split("#")[0] : "";
-  if (requestPath === "") return [base, query ?? ""];
+  if (requestPath === "") return [base, query];
   const sep = requestPath.startsWith("/") ? "" : "/";
-  return [`${trimSlashes(base)}${sep}${encodePath(requestPath)}`, query ?? ""];
+  return [`${trimSlashes(base)}${sep}${encodePath(requestPath)}`, query];
 };
 
 const encodeParam = ({ parameter, value }: xhttp.QueryParam): string =>

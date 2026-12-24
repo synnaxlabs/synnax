@@ -524,6 +524,19 @@ describe("HTTP.Task.Request", () => {
         expect(next.notes).toEqual([]);
       });
 
+      it("should make a JSON payload with no fields of an empty object", () => {
+        const next = Request.fromCurl(message, [], { ...post, body: "{}" }, READ);
+        expect(next.payload).toMatchObject({ format: "json", fields: [] });
+      });
+
+      it("should keep open fields with no warning when the command has no body", () => {
+        const open = icd.jsonFieldZ.parse({ name: "a", pointer: "/a", type: "float" });
+        const payload = icd.payloadZ.parse({ format: "json", fields: [open] });
+        const next = Request.fromCurl({ ...message, payload }, [], post, READ);
+        expect(next.payload).toBeUndefined();
+        expect(next.notes).toEqual([]);
+      });
+
       it("should send any other body as its bytes", () => {
         const next = Request.fromCurl(message, [], { ...post, body: "x=1\n" }, READ);
         expect(next.payload).toMatchObject({ format: "text", prefix: "x=1\n" });

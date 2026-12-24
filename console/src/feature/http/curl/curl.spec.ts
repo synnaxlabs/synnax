@@ -125,6 +125,30 @@ describe("Curl.parse", () => {
     ]);
   });
 
+  it.each([
+    ["host", "curl http://192.168.1.21/a"],
+    ["port", "curl http://192.168.1.20:8080/a"],
+  ])("should note a command that sends to another %s", (_, command) => {
+    const { request, notes } = Curl.parse(createServer(), command);
+    expect(request.path).toBe("/a");
+    expect(notes).toEqual([
+      expect.objectContaining({ message: "cURL command sends to another server" }),
+    ]);
+  });
+
+  it("should give no path for the root of another server", () => {
+    const server = createServer({ transport: { type: "tls" } });
+    const { request, notes } = Curl.parse(server, "curl https://other.local");
+    expect(request.path).toBe("");
+    expect(notes[0].description).toContain("Shelly is at https://192.168.1.20");
+  });
+
+  it("should throw on a URL that is not valid", () => {
+    expect(() => Curl.parse(createServer(), "curl 'http://a b/c'")).toThrow(
+      "The command sends to `http://a b/c`, which is not a valid URL",
+    );
+  });
+
   it("should leave out the credentials of -u", () => {
     const { request, notes } = Curl.parse(
       createServer(),
@@ -315,6 +339,21 @@ describe("Curl.format", () => {
     });
     expect(command).toContain("-H 'Content-Type: text/csv'");
     expect(command).not.toContain("Content-Type: application/json");
+  });
+
+  it.each([
+    ["status", "curl http://192.168.1.20/status"],
+    ["?id=0", "curl 'http://192.168.1.20?id=0'"],
+    ["/status?id=0#top", "curl 'http://192.168.1.20/status?id=0'"],
+  ])("should join the path %s to the base URL", (path, command) => {
+    const req: Curl.Request = {
+      method: "GET",
+      path,
+      queryParams: [],
+      headers: [],
+      body: "",
+    };
+    expect(Curl.format(createServer(), req)).toBe(command);
   });
 
   it("should send a GET to the base URL with no path", () => {
