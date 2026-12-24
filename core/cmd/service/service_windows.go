@@ -341,7 +341,10 @@ func status() (StatusInfo, error) {
 		info.ProcessID = st.Process
 		info.Exit = st.Exit
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
-		return info, err
+		return StatusInfo{}, err
 	}
-	return info, info.readFiles(installation.StateDir())
+	if err := info.readFiles(installation.StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	return info, nil
 }
