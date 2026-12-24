@@ -148,8 +148,9 @@ jobs:
           -c CodeSigningCertificateProfile -d "Synnax Core"
           "$env:TARGET/synnax-manager.exe"
 
-      # Without COPYFILE_DISABLE, tar on macOS adds a ._ file for each file with
-      # extended attributes, and those break the signature of the bundle.
+      # The layout_*.go files of core/pkg/manager hold the paths in the archive. Without
+      # COPYFILE_DISABLE, tar on macOS adds a ._ file for each file with extended
+      # attributes, and those break the signature of the bundle.
       - name: Pack the tool
         env:
           COPYFILE_DISABLE: 1
@@ -158,10 +159,10 @@ jobs:
             FOLDER="$RUNNER_TEMP/manager"
             mkdir "$FOLDER"
             cp "$TARGET/synnax-manager.exe" manager/src-tauri/version "$FOLDER"
+            tar -czf "$ARCHIVE" -C "$FOLDER" .
           else
-            FOLDER="$TARGET/bundle/macos/Synnax Core.app"
+            tar -czf "$ARCHIVE" -C "$TARGET/bundle/macos" "Synnax Core.app"
           fi
-          tar -czf "$ARCHIVE" -C "$FOLDER" .
           tar -tzf "$ARCHIVE"
 
       - name: Upload the tool as artifact
