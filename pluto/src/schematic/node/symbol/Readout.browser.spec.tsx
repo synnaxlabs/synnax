@@ -10,7 +10,7 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic } from "@synnaxlabs/client";
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -41,6 +41,20 @@ const renders = (): number => vi.mocked(Value.use).mock.calls.length;
 // The Core holds the names of the states of a built-in valve.
 const client = createTestClient();
 
+const createChannel = async (): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: `readout_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })
+  ).key;
+
+// A symbol shows a deleted badge once the Core answers that it does not hold a channel,
+// which moves the readout in the middle of a spec. So these channels exist.
+const READING = await createChannel();
+const COMMAND = await createChannel();
+
 const LAYOUT: Parameters<value.Value["layout"]>[0] = {
   region: box.ZERO,
   canvases: ["upper2d"],
@@ -49,9 +63,6 @@ const LAYOUT: Parameters<value.Value["layout"]>[0] = {
 };
 
 type Config = Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">;
-
-const READING = 5;
-const COMMAND = 7;
 
 const active = (extra: Partial<z.input<typeof schematic.stateBindingZ>> = {}) => ({
   key: "active",

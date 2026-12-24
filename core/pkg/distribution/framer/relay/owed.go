@@ -37,10 +37,9 @@ type stampEnd struct {
 	end   telem.Alignment
 }
 
-// findPast appends to dst each series of fr that names a clock past the end of the time
-// series of the clock in fr, and returns dst. ends is scratch space, which it returns
-// for reuse.
-func findPast(fr frame.Frame, dst []past, ends []stampEnd) ([]past, []stampEnd) {
+// findPast returns each series of fr that names a clock past the end of the time series
+// of the clock in fr. ends is scratch space, which it returns for reuse.
+func findPast(fr frame.Frame, ends []stampEnd) (ahead []past, _ []stampEnd) {
 	ends = ends[:0]
 	foreign := false
 	for i, k := range fr.RawKeys() {
@@ -63,7 +62,7 @@ func findPast(fr frame.Frame, dst []past, ends []stampEnd) ([]past, []stampEnd) 
 		}
 	}
 	if !foreign {
-		return dst, ends
+		return nil, ends
 	}
 	for i, k := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
@@ -72,17 +71,16 @@ func findPast(fr frame.Frame, dst []past, ends []stampEnd) ([]past, []stampEnd) 
 		}
 		clock := channel.Key(s.Clock)
 		var stamped telem.Alignment
-		for _, e := range ends {
-			if e.clock == clock {
-				stamped = e.end
-				break
-			}
+		if j := slices.IndexFunc(ends, func(e stampEnd) bool {
+			return e.clock == clock
+		}); j >= 0 {
+			stamped = ends[j].end
 		}
 		if end := s.AlignmentBounds().Upper; end > stamped {
-			dst = append(dst, past{key: k, clock: clock, end: end})
+			ahead = append(ahead, past{key: k, clock: clock, end: end})
 		}
 	}
-	return dst, ends
+	return ahead, ends
 }
 
 // owedClock is a clock whose time series a reader is owed up to end, for the series of

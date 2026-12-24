@@ -65,7 +65,7 @@ var _ = Describe("Leaseholder and concurrency", func() {
 		if free {
 			Expect(made.Leaseholder).To(Equal(node.KeyFree))
 		} else {
-			Expect(made.Leaseholder).To(Equal(channelSvc.Leaseholder(0)))
+			Expect(made.Leaseholder).To(Equal(channelSvc.HostKey()))
 		}
 		Expect(made.Concurrency).To(Equal(concurrency))
 	},

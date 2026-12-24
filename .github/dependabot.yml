@@ -50,6 +50,12 @@ updates:
       default-days: 7
     # Keeps the dependency ranges that the published Python packages declare.
     versioning-strategy: lockfile-only
+    # The root workspace builds these packages. The client that scripts/runners pins
+    # must match the telemetry Core, so a person moves both together.
+    ignore:
+      - dependency-name: alamos
+      - dependency-name: synnax
+      - dependency-name: synnax-*
     groups:
       python:
         patterns:
@@ -99,9 +105,11 @@ updates:
     # replace it, so every pin must move together or go mod tidy fails.
     allow:
       - dependency-type: all
-    # Sibling modules come from replace directives.
+    # Sibling modules come from replace directives. kfake, a fake Kafka broker, has no
+    # tags, so Dependabot tries a version of its parent module and the run fails.
     ignore:
       - dependency-name: github.com/synnaxlabs/*
+      - dependency-name: github.com/twmb/franz-go/pkg/kfake
     groups:
       go:
         patterns:

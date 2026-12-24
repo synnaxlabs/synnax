@@ -275,16 +275,19 @@ jobs:
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
       # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
-      # have no wheel for it, so only the x64 row checks them when both run. The stubs
-      # of a floor can type an API in a different way, so a lowest run does not check.
+      # have no wheel for it, so only the x64 row checks them when both run. Both macOS
+      # rows use the same stubs too, and mypy has no compiled wheel for an Intel Mac, so
+      # only the ARM row checks them when both run. The stubs of a floor can type an API
+      # in a different way, so a lowest run does not check.
       - name: Check types
         id: types
         if:
           (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
+          (runner.os != 'macOS' || runner.arch != 'X64' || !inputs.macos) &&
           !inputs.lowest
-        # The step takes up to 25 minutes on macos-26-intel. A hang fails here, so the
-        # log names the step.
-        timeout-minutes: 35
+        # An Intel Mac takes up to 25 minutes, and the other rows take about one. A hang
+        # fails here, so the log names the step.
+        timeout-minutes: ${{ matrix.os == 'macos-26-intel' && 35 || 10 }}
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -305,7 +308,7 @@ jobs:
           read -ra directories <<< "$TYPE_CHECK_DIR"
           uv run mypy --platform win32 "${directories[@]}"
 
-      # An Intel Mac takes up to 22 minutes to check types, and a Core started before
+      # An Intel Mac can take up to 25 minutes to check types, and a Core started before
       # the check did not answer the first login in 5 seconds. The services start after
       # the check, and a newest run still starts them after a type error.
       - name: Start the native services

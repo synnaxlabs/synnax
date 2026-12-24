@@ -5794,6 +5794,40 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
+			DescribeTable(
+				"Should give a func the type of the variable that heads its branch",
+				func(ctx SpecContext, value string, t types.Type) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10110,
+						},
+						{
+							Name: "out",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(t),
+							ID:   10111,
+						},
+					}
+					source := `
+				x := ` + value + `
+				func g() {v ` + t.String() + `} ` + t.String() + ` {
+				    return v
+				}
+
+				flag -> select() -> {
+				    true: x -> g() -> out
+				}`
+					inter := mustAnalyze(ctx, source, resolver...)
+					g := findNodeByType(inter.Nodes, "g")
+					Expect(g.Inputs[0].Type).To(Equal(t))
+				},
+				Entry("an integer", "1", types.U8()),
+				Entry("a float", "1.5", types.F32()),
+			)
+
 			It(
 				"Should start a bare sequence only on a true routed output",
 				func(ctx SpecContext) {

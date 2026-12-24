@@ -15,14 +15,17 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -303,6 +306,8 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				reached   = make([]map[telem.TimeStamp]timedArrival, len(keys))
 				allRead   = make(chan struct{})
 				numInputs int
+				// twice holds each input sample that the stream gave again.
+				twice []telem.TimeStamp
 			)
 			for i := range keys {
 				firsts[i], reached[i] = keys[i][0], make(
@@ -323,6 +328,9 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 							times := res.Frame.Get(channel.Key(d.Clock))
 							for _, t := range times.Series {
 								for _, stamp := range t.Unmarshal[telem.TimeStamp]() {
+									if _, ok := reached[i][stamp]; ok {
+										twice = append(twice, stamp)
+									}
 									reached[i][stamp] = arrival
 								}
 							}
@@ -405,6 +413,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			s.close()
 			sources.close()
 			Eventually(allRead).Should(BeClosed())
+			Expect(twice).To(BeEmpty(), "the input samples that arrived twice")
 			for n := range inputs {
 				in := &inputs[n]
 				for _, ms := range in.stamps {
@@ -440,12 +449,30 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 					fmt.Sprint(want, inHistory),
 				)
 			}
+			Expect(live.repeated(got, numbers)).To(BeEmpty(), live.describe(got))
+			replayed := live.replay()
 			for i, o := range got {
-				if n := live.at(o.stamp); n >= 0 && !u.behind {
-					Expect(numbers[i]).To(
-						Equal(inHistory[n]), "the number at %v s", o.stamp,
-					)
+				if u.behind {
+					break
 				}
+				var (
+					n         = live.at(o.stamp)
+					early, ok = replayed[useStamp(o.stamp)]
+					allowed   []telem.Alignment
+				)
+				if n >= 0 {
+					allowed = append(allowed, inHistory[n])
+				}
+				if ok {
+					// No input leads yet, so the number counts the samples of all.
+					allowed = append(allowed, inHistory[0]+telem.Alignment(
+						early.samples-live.samplesTo(want[0].stamp),
+					))
+				}
+				Expect(allowed).To(
+					ContainElement(numbers[i]),
+					"the number at %.9f s, %s", o.stamp, live.describe(got),
+				)
 			}
 			for i, n := range numbers {
 				if i > 0 && n.DomainIndex() != numbers[i-1].DomainIndex() {
@@ -640,6 +667,13 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				},
 				expression: "a + b", inputs: []int{0, 1}, value: timedSum, count: 253,
 			}),
+		// Each a below arrives after a later stamp of b, while no input leads.
+		Entry("two tasks at 50 Hz, of which the first sample of one is late",
+			SpecTimeout(time.Minute), lateStart(map[int]float64{0: 15})),
+		Entry("two tasks at 50 Hz, of which the second sample of one is late",
+			SpecTimeout(time.Minute), lateStart(map[int]float64{1: 15})),
+		Entry("two tasks at 50 Hz, of which two samples of one are late",
+			SpecTimeout(time.Minute), lateStart(map[int]float64{0: 35})),
 		Entry("two valves, of which each moves alone", SpecTimeout(time.Minute),
 			timingCase{
 				tasks: []timedTask{
@@ -671,6 +705,78 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				expression: "a + b + d", inputs: []int{0, 1, 2}, value: timedSum,
 				count: 64,
 			}),
+	)
+})
+
+// lateStart returns a case of two tasks at 50 Hz, where the frames of the first task
+// come as late as late tells.
+func lateStart(late map[int]float64) timingCase {
+	return timingCase{
+		tasks: []timedTask{
+			{
+				channels: []string{"a"}, step: 20, frame: 20, stop: 1000, scale: 1,
+				late: late,
+			},
+			{
+				channels: []string{"b"}, step: 20, frame: 20, start: 7, stop: 1000,
+				scale: 1000,
+			},
+		},
+		expression: "a + b", inputs: []int{0, 1}, value: timedSum, count: 52,
+	}
+}
+
+var _ = Describe("Check: the live output of a sample that arrives late", func() {
+	// Input a has the samples 1, 2, 3 at 0, 20, 40 ms, and b has 1000, 2000, 3000 at 7,
+	// 27, 47 ms. The arrays hold the numbers of the frames that brought them.
+	DescribeTable("Should allow only what the order of arrival gives",
+		func(a, b [3]int, allowed bool, got ...useOutput) {
+			input := func(start, scale float64, orders [3]int) timedInput {
+				in := timedInput{clock: int(start)}
+				for k, order := range orders {
+					in.stamps = append(in.stamps, start+20*float64(k))
+					in.values = append(in.values, scale*float64(k+1))
+					in.arrivals = append(in.arrivals, timedArrival{order: order})
+				}
+				return in
+			}
+			l := liveRule{
+				value:  timedSum,
+				inputs: []timedInput{input(0, 1, a), input(7, 1000, b)},
+			}
+			_, ok := l.lateAt(l.replay(), got, len(got)-1)
+			Expect(ok).To(Equal(allowed), l.describe(got))
+		},
+		Entry("the first sample after b", [3]int{1, 2, 4}, [3]int{0, 3, 5}, true,
+			useOutput{0.007000001, 1001}),
+		Entry("the first sample after b, with an output at the stamp of b",
+			[3]int{1, 2, 4}, [3]int{0, 3, 5}, false,
+			useOutput{0.007, 1001}, useOutput{0.007000001, 1001}),
+		Entry("the first sample after b, with b twice",
+			[3]int{1, 2, 4}, [3]int{0, 3, 5}, false,
+			useOutput{0.007000001, 1001}, useOutput{0.007000002, 1001}),
+		Entry("the first sample after b, with another value",
+			[3]int{1, 2, 4}, [3]int{0, 3, 5}, false, useOutput{0.007000001, 1002}),
+		Entry("b twice, in order", [3]int{0, 2, 4}, [3]int{1, 3, 5}, false,
+			useOutput{0.007, 1001}, useOutput{0.007000001, 1001}),
+		Entry("the first sample in the frame of b", [3]int{0, 2, 4}, [3]int{0, 3, 5},
+			false, useOutput{0.007000001, 1001}),
+		Entry("the first sample after two of b, 1 ns after the first",
+			[3]int{2, 3, 4}, [3]int{0, 1, 5}, false, useOutput{0.007000001, 1001}),
+		Entry("the first sample after two of b, 1 ns after the second",
+			[3]int{2, 3, 4}, [3]int{0, 1, 5}, true, useOutput{0.027000001, 2001}),
+		Entry("the second sample too", [3]int{2, 3, 4}, [3]int{0, 1, 5}, true,
+			useOutput{0.027000001, 2001}, useOutput{0.027000002, 2002}),
+		Entry("the second sample alone", [3]int{0, 3, 4}, [3]int{1, 2, 5}, true,
+			useOutput{0.007, 1001}, useOutput{0.027, 2001},
+			useOutput{0.027000001, 2002}),
+		Entry("b twice before the second sample", [3]int{0, 3, 4}, [3]int{1, 2, 5},
+			false, useOutput{0.007, 1001}, useOutput{0.027, 2001},
+			useOutput{0.027000001, 2001}),
+		Entry("the second sample after three of b", [3]int{0, 4, 5}, [3]int{1, 2, 3},
+			false, useOutput{0.047, 3001}, useOutput{0.047000001, 3002}),
+		Entry("the third sample", [3]int{0, 2, 5}, [3]int{1, 3, 4}, false,
+			useOutput{0.047, 3002}, useOutput{0.047000001, 3003}),
 	)
 })
 
@@ -738,6 +844,136 @@ func (l liveRule) late(stamp, next float64) bool {
 	return l.passed(stamp, next) || l.behind && l.overtaken(stamp)
 }
 
+// earlyOutput is an output that a live calculation gives before an input has 3 samples.
+type earlyOutput struct {
+	// after is the newest stamp that had arrived.
+	after telem.TimeStamp
+	value float64
+	// samples is the number of samples that had arrived.
+	samples int
+	// late is true when the sample that gave the output was older than after.
+	late bool
+}
+
+// replay returns the outputs that the first samples give, by stamp, when a calculation
+// decides each frame before the next one arrives. No input leads before one has 3
+// samples, so each sample gives an output once all inputs have one. One that arrives
+// after a later stamp counts 1 ns after the last stamp decided. The replay ends at the
+// first third sample, and where two samples have no order.
+func (l liveRule) replay() map[telem.TimeStamp]earlyOutput {
+	type sample struct {
+		input, index, order int
+		stamp               telem.TimeStamp
+	}
+	var samples []sample
+	for i, in := range l.inputs {
+		for k, ms := range in.stamps[:min(3, len(in.stamps))] {
+			samples = append(samples, sample{
+				input: i, index: k, order: in.arrivals[k].order,
+				stamp: useStamp(ms / 1000),
+			})
+		}
+	}
+	slices.SortFunc(
+		samples,
+		func(a, b sample) int { return cmp.Compare(a.order, b.order) },
+	)
+	var (
+		outputs = make(map[telem.TimeStamp]earlyOutput)
+		values  = make([]float64, len(l.inputs))
+		started = make([]bool, len(l.inputs))
+		after   = telem.TimeStamp(math.MinInt64)
+		decided = after
+	)
+	for n, s := range samples {
+		if s.index == 2 || s.stamp == after ||
+			n > 0 && samples[n-1].order == s.order ||
+			n+1 < len(samples) && samples[n+1].order == s.order {
+			break
+		}
+		late := s.stamp < after
+		after, decided = max(after, s.stamp), max(s.stamp, decided+1)
+		values[s.input], started[s.input] = l.inputs[s.input].values[s.index], true
+		if !slices.Contains(started, false) {
+			outputs[decided] = earlyOutput{
+				after: after, value: l.value(values), samples: n + 1, late: late,
+			}
+		}
+	}
+	return outputs
+}
+
+// lateAt returns the output of replayed that got[i] is, and false when a sample that
+// arrived late did not give it.
+func (l liveRule) lateAt(
+	replayed map[telem.TimeStamp]earlyOutput,
+	got []useOutput,
+	i int,
+) (earlyOutput, bool) {
+	at := useStamp(got[i].stamp)
+	o, ok := replayed[at]
+	_, follows := replayed[at-1]
+	if !ok || !o.late || o.value != got[i].value ||
+		follows != (i > 0 && useStamp(got[i-1].stamp) == at-1) {
+		return earlyOutput{}, false
+	}
+	return o, true
+}
+
+// repeated returns the numbers that more than one output has, as when a calculation
+// gets a frame twice. Where two inputs are on one clock, a late sample can repeat the
+// number of the output 1 ns before it.
+func (l liveRule) repeated(
+	got []useOutput,
+	numbers []telem.Alignment,
+) (again []telem.Alignment) {
+	oneClock := l.chain != "" || len(lo.UniqBy(l.inputs, func(in timedInput) int {
+		return in.clock
+	})) < len(l.inputs)
+	seen := make(set.Set[telem.Alignment], len(numbers))
+	for i, n := range numbers {
+		if seen.Contains(n) && (!oneClock || numbers[i-1] != n ||
+			useStamp(got[i].stamp) != useStamp(got[i-1].stamp)+1) {
+			again = append(again, n)
+		}
+		seen.Add(n)
+	}
+	return again
+}
+
+// samplesTo returns the number of samples of all inputs up to stamp.
+func (l liveRule) samplesTo(stamp float64) (n int) {
+	for _, in := range l.inputs {
+		n += lo.CountBy(
+			in.stamps,
+			func(ms float64) bool { return seconds(ms) <= stamp },
+		)
+	}
+	return n
+}
+
+// describe returns the first outputs of got and the first arrivals of each input.
+func (l liveRule) describe(got []useOutput) string {
+	var b strings.Builder
+	b.WriteString("the first outputs:")
+	for _, o := range got[:min(5, len(got))] {
+		fmt.Fprintf(&b, " %v at %.9f s,", o.value, o.stamp)
+	}
+	for i, in := range l.inputs {
+		fmt.Fprintf(&b, " input %d:", i)
+		for k, a := range in.arrivals[:min(5, len(in.arrivals))] {
+			fmt.Fprintf(
+				&b,
+				" %v ms in frame %d at %.3f ms,",
+				in.stamps[k],
+				a.order,
+				a.at,
+			)
+		}
+	}
+	return b.String()
+}
+
 // bounds returns the least and the most value of an output at stamp: each input holds a
 // sample at or before stamp, and not one older than the newest that had arrived. An
 // input also holds its samples up to known.
@@ -786,13 +1022,28 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	// can hold the value of a sample before it that has no output. known is the last
 	// such stamp.
 	next, stamp, known := 0, 0.0, math.Inf(-1)
+	replayed := l.replay()
 	for i, o := range got {
 		if i > 0 {
 			Expect(o.stamp).To(BeNumerically(">", got[i-1].stamp))
 		}
+		if late, ok := l.lateAt(replayed, got, i); ok && !resumed {
+			next = max(next, l.at(useSeconds(late.after))+1)
+			// The next late sample counts after this one.
+			if _, more := replayed[useStamp(o.stamp)+1]; more && !cut {
+				Expect(i+1).To(BeNumerically("<", len(got)), l.describe(got))
+				Expect(useStamp(got[i+1].stamp)).To(
+					Equal(useStamp(o.stamp)+1), l.describe(got),
+				)
+			}
+			continue
+		}
 		n := l.at(o.stamp)
 		if n < 0 {
-			Expect(l.behind).To(BeTrue(), "an output at %v s, which has none", o.stamp)
+			Expect(l.behind).To(
+				BeTrue(), "an output at %.9f s, which has none, %s",
+				o.stamp, l.describe(got[max(0, i-2):]),
+			)
 			Expect(i).To(BeNumerically(">", 0))
 			Expect(useStamp(o.stamp)).To(
 				Equal(useStamp(got[i-1].stamp)+1), "the output of a late value",

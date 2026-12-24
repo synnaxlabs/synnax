@@ -1000,7 +1000,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		// write writes a copy, since some specs write one frame several times.
 		write := func(s session, fr frame.Frame) {
 			GinkgoHelper()
-			Expect(s.w.Write(fr.ShallowCopy())).To(BeTrue())
+			Expect(s.w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 		}
 		// Some specs wait for hundreds of responses, one at a time.
 		const polling = 100 * time.Microsecond

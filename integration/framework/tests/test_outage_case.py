@@ -59,7 +59,7 @@ class _Case(OutageCase):
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake Driver is a POSIX script")
 class TestCheckSpoolDelivered:
     @staticmethod
-    def case(tmp_path: Path, script: str, stop_timeout: float = 30) -> OutageCase:
+    def case(tmp_path: Path, script: str, stop_timeout: float = 15) -> OutageCase:
         """Returns a case whose Driver is a shell script."""
         binary = tmp_path / "synnax-driver"
         binary.write_text(f"#!/bin/sh\n{script}\n")
@@ -78,19 +78,20 @@ class TestCheckSpoolDelivered:
         [
             ("exit 3", "exited with code 3"),
             ("read line; exit 3", "exited with code 3"),
-            ("read line; kill -ABRT $$", "exited with code -6"),
+            # SIGABRT would make the exit wait for the core dump handler of the host.
+            ("read line; kill -KILL $$", "exited with code -9"),
             (f"read line; echo '{LOSS}'", "reported spooled frames as lost"),
         ],
-        ids=["crashed", "failed at stop", "aborted at stop", "lost"],
+        ids=["crashed", "failed at stop", "killed at stop", "lost"],
     )
     def test_fails(self, tmp_path: Path, script: str, failure: str) -> None:
-        """Should fail on a crash or a reported loss."""
+        """Should fail on a crash, a signal, or a reported loss."""
         with pytest.raises(RuntimeError, match=failure):
             self.case(tmp_path, script).check_spool_delivered()
 
-    def test_killed(self, tmp_path: Path) -> None:
-        """Should fail on a Driver that ignores the stop."""
-        case = self.case(tmp_path, "exec sleep 60", stop_timeout=1)
+    def test_hung(self, tmp_path: Path) -> None:
+        """Should fail when the Driver does not exit in time."""
+        case = self.case(tmp_path, "exec sleep 60", stop_timeout=0.2)
         with pytest.raises(RuntimeError, match="did not stop in time"):
             case.check_spool_delivered()
 

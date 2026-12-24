@@ -1201,7 +1201,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Project) {
 		return nil, err
 	}
-	l.ImEx = imex.NewService()
+	imports := indexImport{
+		ins:          cfg.Child("import"),
+		framer:       cfg.Distribution.Framer,
+		channels:     l.Channel,
+		calculations: l.Calculation,
+		statuses:     l.Status,
+	}
+	l.ImEx = imex.NewService(imex.ServiceConfig{
+		Moves: imports.moves,
+		PlanMove: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			env imex.Envelope,
+			opts imex.ImportOptions,
+			target gorp.Target,
+		) (string, bool, error) {
+			return programImport{
+				indexImport: imports, arcs: l.Arc,
+			}.planMove(ctx, snap, env, opts, target)
+		},
+	})
 	if l.Schematic, err = schematic.OpenService(ctx, schematic.ServiceConfig{
 		Instrumentation: cfg.Child("schematic"),
 		DB:              cfg.Distribution.DB,
@@ -1583,6 +1603,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Calculation:     l.Calculation,
 			Signals:         l.Signals,
 			ImEx:            l.ImEx,
+			ImportRetired: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				a arc.Arc,
+				opts imex.ImportOptions,
+			) (arc.RetiredIndexes, error) {
+				return programImport{
+					indexImport: imports, arcs: l.Arc,
+				}.retired(ctx, tx, a, opts)
+			},
 		},
 	); !ok(err, l.Arc) {
 		return nil, err

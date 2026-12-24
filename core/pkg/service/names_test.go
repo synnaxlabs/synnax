@@ -27,6 +27,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -261,6 +263,35 @@ func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string 
 		&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
+}
+
+// stampsAt returns the samples of the timestamp channel at path.
+func stampsAt(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	path string,
+) (stamps []telem.TimeStamp) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(l.Channel.NewRetrieve().
+		Where(channel.MatchPaths(path)).
+		Entry(&ch).
+		Exec(ctx, n.DB)).To(Succeed())
+	Expect(ch.DataType).To(Equal(telem.TimestampT))
+	it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+		telem.TimeSpanMax,
+	) {
+		for _, s := range it.Value().Get(ch.Key()).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+	}
+	return stamps
 }
 
 // folderName returns the name of the stored channel folder with key.
