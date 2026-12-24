@@ -358,7 +358,8 @@ interrupts, and which tasks do not start again by themselves. The Core refuses t
 restart when the operating system would not start it again:
 
 - **Linux** -> the unit has a `Restart=` setting other than `always` or `on-failure`.
-- **Windows** -> the service logs on as an account that is not an administrator.
+- **Windows** -> someone disabled the service, or it logs on as an account that is not
+  an administrator.
 
 A Core that starts from a terminal or in a container has no such page.
 

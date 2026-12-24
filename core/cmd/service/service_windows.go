@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
@@ -182,6 +183,10 @@ func restartFromCore() error {
 	// The service can log on as another account.
 	if err := requireAdministrator(); err != nil {
 		return errors.Wrap(err, "the account of the Core service cannot restart it")
+	}
+	// The new process refuses too, but the client then gets no error.
+	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
