@@ -237,8 +237,7 @@ func Start() error {
 func startAndWait(context.Context, io.Writer) error { return Start() }
 
 // restart stops the Core service, waits until the Core exits, and starts it. It does
-// not
-// wait until the Core serves, because systemd cannot tell.
+// not wait until the Core serves, because systemd cannot tell.
 func restart(context.Context, io.Writer) error {
 	_, err := run("systemctl", "restart", name)
 	return err
