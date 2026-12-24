@@ -40,7 +40,7 @@ describe("Core installer button", () => {
     const tree = await render(os, RELEASES);
     const hrefs = elements(tree).map(({ properties }) => properties.href);
     expect(hrefs).toContain(`${DOWNLOAD}/${asset}`);
-    expect(text(tree)).toContain(caption);
+    expect(elements(tree).map(text).join(" ")).toContain(caption);
   });
 
   it("should give no link when the release has no installer", async () => {
@@ -48,6 +48,8 @@ describe("Core installer button", () => {
     expect(elements(tree).some(({ properties }) => properties.href != null)).toBe(
       false,
     );
-    expect(text(tree)).toContain("Synnax v0.62.1 has no installer for macOS");
+    expect(elements(tree).map(text).join(" ")).toContain(
+      "Synnax v0.62.1 has no installer for macOS",
+    );
   });
 });
