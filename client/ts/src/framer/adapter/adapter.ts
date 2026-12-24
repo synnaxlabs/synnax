@@ -11,6 +11,7 @@ import {
   type CrudeSeries,
   DataType,
   errors,
+  type MultiSeries,
   Series,
   TimeSpan,
   TimeStamp,
@@ -197,7 +198,7 @@ const timeOn = (clock: channel.Key, time: Series): Series => {
  * or one object for a json channel. A bare array holds many samples, so wrap a json
  * sample that is an array in a list: `[[1, 2]]`.
  */
-export type CrudeSamples = CrudeSeries | Record<string, unknown>;
+export type CrudeSamples = CrudeSeries | MultiSeries | Record<string, unknown>;
 
 // True for an object that Series cannot read as samples. Series reads an iterable as
 // many samples, and a time value as one.
