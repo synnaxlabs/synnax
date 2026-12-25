@@ -18,7 +18,9 @@ import (
 
 // Sort is a list order that a field's `@index sorted` mark declares. Each value of a
 // mark names a sub-field of a struct field and declares its own order: `@index sorted
-// start end` on `time_range` orders by `time_range.start` and by `time_range.end`.
+// start end` on `time_range` orders by `time_range.start` and by `time_range.end`. On a
+// string enum, the values list every member in order, and `@index then` names the text
+// field that orders records with the same member.
 type Sort struct {
 	// Name names the order on the wire: the field name, then the sub-field name, joined
 	// by an underscore.
@@ -29,15 +31,20 @@ type Sort struct {
 	Type TypeRef
 	// Textual is true when the value is a string, which orders by its lower case.
 	Textual bool
+	// Rank holds the members of an enum, first to last. It is empty for other orders.
+	Rank []EnumValue
+	// Then is the textual order of records with the same member, set with Rank.
+	Then *Sort
 }
 
 // Leaf returns the field whose value the order compares.
 func (s Sort) Leaf() Field { return s.Path[len(s.Path)-1] }
 
 // Sorts returns the orders that the `@index sorted` marks of fields declare, in field
-// order. It returns an error for a mark that names no sub-field of a struct, that
-// orders a value that is neither a string nor a number, or that shares its field with
-// `@index lookup`.
+// order. fields must hold each field that an `@index then` names. It returns an error
+// for a mark that names no sub-field of a struct, that does not list each member of an
+// enum, that orders a value that is neither a string nor a number, or that shares its
+// field with `@index lookup`.
 func Sorts(fields []Field, table *Table) ([]Sort, error) {
 	var sorts []Sort
 	for _, field := range fields {
@@ -54,6 +61,26 @@ func Sorts(fields []Field, table *Table) ([]Sort, error) {
 				"%s: a sorted index answers exact matches, so drop @index lookup",
 				field.Name,
 			)
+		}
+		if enum, ref, ok := stringEnum(field.Type, table); ok {
+			sort := Sort{Name: field.Name, Path: []Field{field}, Type: ref}
+			for _, value := range expr.Values {
+				if member, ok := lo.Find(enum.Values, func(v EnumValue) bool {
+					return v.Name == value.IdentValue
+				}); ok {
+					sort.Rank = append(sort.Rank, member)
+				}
+			}
+			ranked := lo.UniqBy(sort.Rank, func(v EnumValue) string { return v.Name })
+			if field.Optional || len(ranked) != len(enum.Values) ||
+				len(expr.Values) != len(enum.Values) {
+				return nil, errors.Newf(
+					"%s: a sorted enum must be required and list each member once",
+					field.Name,
+				)
+			}
+			sorts = append(sorts, sort)
+			continue
 		}
 		if len(expr.Values) == 0 {
 			sort, err := newSort(Sort{Name: field.Name, Path: []Field{field}}, table)
@@ -78,7 +105,38 @@ func Sorts(fields []Field, table *Table) ([]Sort, error) {
 			sorts = append(sorts, sort)
 		}
 	}
+	for i, sort := range sorts {
+		if len(sort.Rank) == 0 {
+			continue
+		}
+		then, _ := sort.Path[0].Domains["index"].Expressions.Find("then")
+		// The cursor holds the value of a field only when the field has its own order.
+		next, ok := lo.Find(sorts, func(s Sort) bool {
+			return s.Textual && len(then.Values) == 1 &&
+				s.Name == then.Values[0].IdentValue
+		})
+		if !ok {
+			return nil, errors.Newf(
+				"%s: a sorted enum needs @index then with an @index sorted text field",
+				sort.Name,
+			)
+		}
+		sorts[i].Then = &next
+	}
 	return sorts, nil
+}
+
+// stringEnum returns the string enum that ref stands for and the reference to it. A
+// type parameter stands for its default, or else its constraint.
+func stringEnum(ref TypeRef, table *Table) (EnumForm, TypeRef, bool) {
+	if ref.IsTypeParam() {
+		ref = lo.FromPtr(
+			lo.CoalesceOrEmpty(ref.TypeParam.Default, ref.TypeParam.Constraint),
+		)
+	}
+	typ, _, _ := Dealias(ref, table)
+	enum, ok := typ.Form.(EnumForm)
+	return enum, ref, ok && !enum.IsIntEnum
 }
 
 // newSort returns sort with the type and textual flag of its leaf.

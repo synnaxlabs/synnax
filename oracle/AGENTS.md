@@ -490,6 +490,11 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
 
+`@index sorted` on a string enum field lists every member in order, because the
+declaration order of an enum is not a sort order. `@index then name` is then required:
+it names the `@index sorted` text field that orders records with the same member. A
+status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
+
 ## Rules
 
 - Never hand-edit generated output — edit the schema, then sync (see Sync Workflow). For

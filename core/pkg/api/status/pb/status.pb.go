@@ -33,13 +33,73 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Variant is the severity or type of a status message.
+type Variant int32
+
+const (
+	Variant_VARIANT_SUCCESS  Variant = 0
+	Variant_VARIANT_INFO     Variant = 1
+	Variant_VARIANT_WARNING  Variant = 2
+	Variant_VARIANT_ERROR    Variant = 3
+	Variant_VARIANT_LOADING  Variant = 4
+	Variant_VARIANT_DISABLED Variant = 5
+)
+
+// Enum value maps for Variant.
+var (
+	Variant_name = map[int32]string{
+		0: "VARIANT_SUCCESS",
+		1: "VARIANT_INFO",
+		2: "VARIANT_WARNING",
+		3: "VARIANT_ERROR",
+		4: "VARIANT_LOADING",
+		5: "VARIANT_DISABLED",
+	}
+	Variant_value = map[string]int32{
+		"VARIANT_SUCCESS":  0,
+		"VARIANT_INFO":     1,
+		"VARIANT_WARNING":  2,
+		"VARIANT_ERROR":    3,
+		"VARIANT_LOADING":  4,
+		"VARIANT_DISABLED": 5,
+	}
+)
+
+func (x Variant) Enum() *Variant {
+	p := new(Variant)
+	*p = x
+	return p
+}
+
+func (x Variant) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Variant) Descriptor() protoreflect.EnumDescriptor {
+	return file_core_pkg_api_status_pb_status_proto_enumTypes[0].Descriptor()
+}
+
+func (Variant) Type() protoreflect.EnumType {
+	return &file_core_pkg_api_status_pb_status_proto_enumTypes[0]
+}
+
+func (x Variant) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Variant.Descriptor instead.
+func (Variant) EnumDescriptor() ([]byte, []int) {
+	return file_core_pkg_api_status_pb_status_proto_rawDescGZIP(), []int{0}
+}
+
 // OrderField is a field that statuses can be sorted by.
 type OrderField int32
 
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
 	OrderField_ORDER_FIELD_NAME        OrderField = 1
-	OrderField_ORDER_FIELD_TIME        OrderField = 2
+	OrderField_ORDER_FIELD_VARIANT     OrderField = 2
+	OrderField_ORDER_FIELD_TIME        OrderField = 3
 )
 
 // Enum value maps for OrderField.
@@ -47,12 +107,14 @@ var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
 		1: "ORDER_FIELD_NAME",
-		2: "ORDER_FIELD_TIME",
+		2: "ORDER_FIELD_VARIANT",
+		3: "ORDER_FIELD_TIME",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
 		"ORDER_FIELD_NAME":        1,
-		"ORDER_FIELD_TIME":        2,
+		"ORDER_FIELD_VARIANT":     2,
+		"ORDER_FIELD_TIME":        3,
 	}
 )
 
@@ -67,11 +129,11 @@ func (x OrderField) String() string {
 }
 
 func (OrderField) Descriptor() protoreflect.EnumDescriptor {
-	return file_core_pkg_api_status_pb_status_proto_enumTypes[0].Descriptor()
+	return file_core_pkg_api_status_pb_status_proto_enumTypes[1].Descriptor()
 }
 
 func (OrderField) Type() protoreflect.EnumType {
-	return &file_core_pkg_api_status_pb_status_proto_enumTypes[0]
+	return &file_core_pkg_api_status_pb_status_proto_enumTypes[1]
 }
 
 func (x OrderField) Number() protoreflect.EnumNumber {
@@ -80,7 +142,7 @@ func (x OrderField) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OrderField.Descriptor instead.
 func (OrderField) EnumDescriptor() ([]byte, []int) {
-	return file_core_pkg_api_status_pb_status_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_api_status_pb_status_proto_rawDescGZIP(), []int{1}
 }
 
 // Cursor is a position in an order of statuses: the sort value and the key of a status.
@@ -90,8 +152,10 @@ type Cursor struct {
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the status at the position, when the order sorts by it.
 	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// variant is the variant of the status at the position, when the order sorts by it.
+	Variant *Variant `protobuf:"varint,3,opt,name=variant,proto3,enum=api.status.pb.Variant,oneof" json:"variant,omitempty"`
 	// time is the time of the status at the position, when the order sorts by it.
-	Time          *int64 `protobuf:"varint,3,opt,name=time,proto3,oneof" json:"time,omitempty"`
+	Time          *int64 `protobuf:"varint,4,opt,name=time,proto3,oneof" json:"time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -138,6 +202,13 @@ func (x *Cursor) GetName() string {
 		return *x.Name
 	}
 	return ""
+}
+
+func (x *Cursor) GetVariant() Variant {
+	if x != nil && x.Variant != nil {
+		return *x.Variant
+	}
+	return Variant_VARIANT_SUCCESS
 }
 
 func (x *Cursor) GetTime() int64 {
@@ -344,12 +415,15 @@ var File_core_pkg_api_status_pb_status_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\n" +
-	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"^\n" +
+	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"\xa1\x01\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
-	"\x04time\x18\x03 \x01(\x03H\x01R\x04time\x88\x01\x01B\a\n" +
-	"\x05_nameB\a\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x125\n" +
+	"\avariant\x18\x03 \x01(\x0e2\x16.api.status.pb.VariantH\x01R\avariant\x88\x01\x01\x12\x17\n" +
+	"\x04time\x18\x04 \x01(\x03H\x02R\x04time\x88\x01\x01B\a\n" +
+	"\x05_nameB\n" +
+	"\n" +
+	"\b_variantB\a\n" +
 	"\x05_time\"X\n" +
 	"\x05Order\x12/\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x19.api.status.pb.OrderFieldR\x05field\x12\x1e\n" +
@@ -369,12 +443,20 @@ const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\x06_limit\"[\n" +
 	"\x10RetrieveResponse\x125\n" +
 	"\bstatuses\x18\x01 \x03(\v2\x19.service.status.pb.StatusR\bstatuses\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*U\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*\x83\x01\n" +
+	"\aVariant\x12\x13\n" +
+	"\x0fVARIANT_SUCCESS\x10\x00\x12\x10\n" +
+	"\fVARIANT_INFO\x10\x01\x12\x13\n" +
+	"\x0fVARIANT_WARNING\x10\x02\x12\x11\n" +
+	"\rVARIANT_ERROR\x10\x03\x12\x13\n" +
+	"\x0fVARIANT_LOADING\x10\x04\x12\x14\n" +
+	"\x10VARIANT_DISABLED\x10\x05*n\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x01\x12\x14\n" +
-	"\x10ORDER_FIELD_TIME\x10\x02B\xa6\x01\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01\x12\x17\n" +
+	"\x13ORDER_FIELD_VARIANT\x10\x02\x12\x14\n" +
+	"\x10ORDER_FIELD_TIME\x10\x03B\xa6\x01\n" +
 	"\x11com.api.status.pbB\vStatusProtoP\x01Z.github.com/synnaxlabs/synnax/pkg/api/status/pb\xa2\x02\x03ASP\xaa\x02\rApi.Status.Pb\xca\x02\rApi\\Status\\Pb\xe2\x02\x19Api\\Status\\Pb\\GPBMetadata\xea\x02\x0fApi::Status::Pbb\x06proto3"
 
 var (
@@ -389,28 +471,30 @@ func file_core_pkg_api_status_pb_status_proto_rawDescGZIP() []byte {
 	return file_core_pkg_api_status_pb_status_proto_rawDescData
 }
 
-var file_core_pkg_api_status_pb_status_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_core_pkg_api_status_pb_status_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_core_pkg_api_status_pb_status_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_pkg_api_status_pb_status_proto_goTypes = []any{
-	(OrderField)(0),          // 0: api.status.pb.OrderField
-	(*Cursor)(nil),           // 1: api.status.pb.Cursor
-	(*Order)(nil),            // 2: api.status.pb.Order
-	(*RetrieveRequest)(nil),  // 3: api.status.pb.RetrieveRequest
-	(*RetrieveResponse)(nil), // 4: api.status.pb.RetrieveResponse
-	(*pb.Where)(nil),         // 5: service.status.pb.Where
-	(*pb.Status)(nil),        // 6: service.status.pb.Status
+	(Variant)(0),             // 0: api.status.pb.Variant
+	(OrderField)(0),          // 1: api.status.pb.OrderField
+	(*Cursor)(nil),           // 2: api.status.pb.Cursor
+	(*Order)(nil),            // 3: api.status.pb.Order
+	(*RetrieveRequest)(nil),  // 4: api.status.pb.RetrieveRequest
+	(*RetrieveResponse)(nil), // 5: api.status.pb.RetrieveResponse
+	(*pb.Where)(nil),         // 6: service.status.pb.Where
+	(*pb.Status)(nil),        // 7: service.status.pb.Status
 }
 var file_core_pkg_api_status_pb_status_proto_depIdxs = []int32{
-	0, // 0: api.status.pb.Order.field:type_name -> api.status.pb.OrderField
-	5, // 1: api.status.pb.RetrieveRequest.where:type_name -> service.status.pb.Where
-	2, // 2: api.status.pb.RetrieveRequest.order:type_name -> api.status.pb.Order
-	1, // 3: api.status.pb.RetrieveRequest.after:type_name -> api.status.pb.Cursor
-	6, // 4: api.status.pb.RetrieveResponse.statuses:type_name -> service.status.pb.Status
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	0, // 0: api.status.pb.Cursor.variant:type_name -> api.status.pb.Variant
+	1, // 1: api.status.pb.Order.field:type_name -> api.status.pb.OrderField
+	6, // 2: api.status.pb.RetrieveRequest.where:type_name -> service.status.pb.Where
+	3, // 3: api.status.pb.RetrieveRequest.order:type_name -> api.status.pb.Order
+	2, // 4: api.status.pb.RetrieveRequest.after:type_name -> api.status.pb.Cursor
+	7, // 5: api.status.pb.RetrieveResponse.statuses:type_name -> service.status.pb.Status
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_api_status_pb_status_proto_init() }
@@ -425,7 +509,7 @@ func file_core_pkg_api_status_pb_status_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_api_status_pb_status_proto_rawDesc), len(file_core_pkg_api_status_pb_status_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,

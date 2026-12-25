@@ -26,7 +26,7 @@ import (
 )
 
 var _ = Describe("Migration", func() {
-	It("Should sort a stored status view newest first and keep the other views", func(
+	It("Should sort a stored status view by severity and keep the other views", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -76,7 +76,7 @@ var _ = Describe("Migration", func() {
 			v4.View{Variant: v4.StatusView{
 				Base:  statuses,
 				Where: &status.Where{Labels: labels},
-				Sort:  v4.StatusSortNewest,
+				Sort:  v4.StatusSortSeverity,
 			}},
 			v4.View{Variant: v4.ChannelView{
 				Base:   channels,

@@ -17,11 +17,22 @@ import "core/pkg/service/status/pb/status.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/api/status/pb";
 
+// Variant is the severity or type of a status message.
+enum Variant {
+  VARIANT_SUCCESS = 0;
+  VARIANT_INFO = 1;
+  VARIANT_WARNING = 2;
+  VARIANT_ERROR = 3;
+  VARIANT_LOADING = 4;
+  VARIANT_DISABLED = 5;
+}
+
 // OrderField is a field that statuses can be sorted by.
 enum OrderField {
   ORDER_FIELD_UNSPECIFIED = 0;
   ORDER_FIELD_NAME = 1;
-  ORDER_FIELD_TIME = 2;
+  ORDER_FIELD_VARIANT = 2;
+  ORDER_FIELD_TIME = 3;
 }
 
 // Cursor is a position in an order of statuses: the sort value and the key of a status.
@@ -30,8 +41,10 @@ message Cursor {
   string key = 1;
   // name is the name of the status at the position, when the order sorts by it.
   optional string name = 2;
+  // variant is the variant of the status at the position, when the order sorts by it.
+  optional Variant variant = 3;
   // time is the time of the status at the position, when the order sorts by it.
-  optional int64 time = 3;
+  optional int64 time = 4;
 }
 
 // Order is a sort of statuses.

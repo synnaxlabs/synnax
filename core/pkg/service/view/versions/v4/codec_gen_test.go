@@ -175,7 +175,7 @@ var _ = Describe("Codec", func() {
 					Labels: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
 					Owners: []resource.ID{{Type: resource.Type("arc"), Key: "test_35"}},
 				}),
-				Sort: v4.StatusSort("newest"),
+				Sort: v4.StatusSort("severity"),
 			}}),
 			Entry("channel variant", v4.View{Variant: v4.ChannelView{
 				Base: fullyPopulatedBase,
@@ -490,7 +490,7 @@ func FuzzDecodeView(f *testing.F) {
 				Labels: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
 				Owners: []resource.ID{{Type: resource.Type("arc"), Key: "test_35"}},
 			}),
-			Sort: v4.StatusSort("newest"),
+			Sort: v4.StatusSort("severity"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

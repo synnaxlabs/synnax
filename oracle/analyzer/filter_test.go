@@ -838,6 +838,42 @@ var _ = Describe("Filter definitions", func() {
 			Expect(lo.Must(cursor.Field("span_start")).Type.Name).To(Equal("int64"))
 		})
 
+		It("Should hold an enum and its tie field in the cursor", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct<L extends Level = Level> {
+					key   uuid   { @key }
+					level L      {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(fieldNames(cursor)).To(Equal([]string{"key", "level", "name"}))
+			Expect(lo.Must(cursor.Field("level")).Type.Name).To(Equal("test.Level"))
+			field, ok := table.MustGet("test.OrderField").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(field.Values).To(HaveLen(2))
+			doc, ok := field.Values[0].Domains["doc"].Expressions.Find("value")
+			Expect(ok).To(BeTrue())
+			Expect(doc.Values[0].StringValue).
+				To(Equal("sorts the things by level (high, low), then by name."))
+		})
+
 		It("Should derive no order without sorted fields", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"
