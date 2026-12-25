@@ -274,7 +274,7 @@ private:
 class StreamerFactory final : public ::driver::pipeline::StreamerFactory {
     std::shared_ptr<::driver::pipeline::StreamerFactory> server;
     std::shared_ptr<Bus> bus;
-    x::control::Subject subject;
+    x::control::WriterSubject subject;
     x::breaker::Config breaker_config;
 
 public:
@@ -282,7 +282,7 @@ public:
     StreamerFactory(
         std::shared_ptr<::driver::pipeline::StreamerFactory> server,
         const std::shared_ptr<Bus> &bus,
-        x::control::Subject subject,
+        x::control::WriterSubject subject,
         x::breaker::Config breaker_config
     ):
         server(std::move(server)),

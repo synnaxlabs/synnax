@@ -118,6 +118,8 @@ interface Band {
 type Line = Vertex[][];
 
 export interface Layout extends Placement {
+  /** The bottom of the area under the line. */
+  base: number;
   /** The line of the channel, or null while it has no samples. */
   line: Line | null;
   others: Line[];
@@ -413,6 +415,7 @@ export class Sparkline {
     const top = box.top(plot);
     return {
       ...placement,
+      base: placement.bleeds ? box.bottom(props.box) : bottom + DOT_RADIUS,
       line: line.length === 0 ? null : project(line),
       others: others.map(project),
       bands: this.bands
@@ -427,14 +430,10 @@ export class Sparkline {
     };
   }
 
-  /**
-   * Draws the lines at opacity.
-   * @param host - The box of the host, which an area that bleeds fills to the bottom.
-   */
+  /** Draws the lines at opacity. */
   draw(
     canvas: draw2d.Canvas,
-    { plot, behind, bleeds, line, others, bands }: Layout,
-    host: box.Box,
+    { plot, behind, bleeds, base, line, others, bands }: Layout,
     opacity: number,
     stale: boolean,
   ): void {
@@ -468,7 +467,6 @@ export class Sparkline {
     others.forEach(stroke);
     if (line != null) {
       if (state.filled) {
-        const base = bleeds ? box.bottom(host) : box.bottom(plot) + DOT_RADIUS;
         const area = canvas.createLinearGradient(0, box.top(plot), 0, base);
         area.addColorStop(0, styles.areaTop);
         area.addColorStop(1, styles.areaBottom);

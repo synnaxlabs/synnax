@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -35,11 +36,11 @@ var _ = Describe("Writer", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
-		slaves = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		slaves = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))

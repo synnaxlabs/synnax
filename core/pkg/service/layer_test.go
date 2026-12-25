@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -162,6 +163,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
+}
+
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
 // lets a new role retrieve objects.
 func storeRetrievePolicy(
@@ -246,7 +260,7 @@ func storeReadConfigV4(
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key
@@ -308,10 +322,8 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 		}
@@ -340,10 +352,8 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -421,10 +431,8 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -433,10 +441,8 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -713,10 +719,8 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -1515,6 +1519,55 @@ var _ = Describe("Layer", func() {
 			Expect(svclayer.Open(ctx, node, service.LayerConfig{
 				RootCredentials: auth.Credentials{Username: "root"},
 			})).Error().To(MatchError(ContainSubstring("root_password_file")))
+		})
+	})
+
+	Describe("First setup", func() {
+		var (
+			node testutil.Node
+			cfg  service.LayerConfig
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			cfg = service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "root"},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}
+		})
+		// report opens a layer, and returns the first report of its setup, or nil when
+		// nothing is left.
+		report := func(ctx SpecContext) *installation.Setup {
+			GinkgoHelper()
+			l := MustOpenContext(svclayer.Open(ctx, node, cfg))
+			watched, stop := context.WithCancel(ctx)
+			defer stop()
+			var left *installation.Setup
+			Expect(l.Setup.Watch(watched, func(s *installation.Setup) {
+				left = s
+				stop()
+			})).To(Succeed())
+			return left
+		}
+		It("Should be left while the generated password logs in", func(
+			ctx SpecContext,
+		) {
+			Expect(report(ctx)).To(Equal(&installation.Setup{Username: "root"}))
+		})
+		It("Should not be left with a password in the start settings", func(
+			ctx SpecContext,
+		) {
+			const plaintext = "synnax-password"
+			cfg.RootCredentials.Password = plaintext
+			Expect(os.WriteFile(cfg.RootPasswordFile, []byte(plaintext), 0o600)).
+				To(Succeed())
+			Expect(report(ctx)).To(BeNil())
+		})
+		It("Should not be left when no person can log in with a password", func(
+			ctx SpecContext,
+		) {
+			cfg.AuthMethods = []auth.Method{auth.MethodAPIKey}
+			Expect(report(ctx)).To(BeNil())
+			Expect(cfg.RootPasswordFile).To(BeAnExistingFile())
 		})
 	})
 

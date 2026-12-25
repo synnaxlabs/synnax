@@ -27,28 +27,12 @@ Note: You do NOT need the OPC UA test server running to delete the device.
       This script only removes the device registration from Synnax.
 """
 
-import argparse
 import sys
 
 import synnax as sy
+from examples.opcua import parse_device_name
 
-parser = argparse.ArgumentParser(description="Delete an OPC UA server from Synnax")
-parser.add_argument(
-    "--tls", action="store_true", help="Delete the TLS-encrypted server"
-)
-parser.add_argument(
-    "--tls-auth",
-    action="store_true",
-    help="Delete the TLS-encrypted server with username/password (port 4843)",
-)
-args = parser.parse_args()
-
-if args.tls_auth:
-    DEVICE_NAME = "OPC UA TLS Auth Server"
-elif args.tls:
-    DEVICE_NAME = "OPC UA TLS Server"
-else:
-    DEVICE_NAME = "OPC UA Server"
+DEVICE_NAME = parse_device_name("Delete an OPC UA server from Synnax", verb="Delete")
 
 # Connect to Synnax
 client = sy.Synnax()

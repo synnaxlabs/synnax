@@ -17,6 +17,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
@@ -100,16 +102,17 @@ func paramsOf[P interface{ Validate() error }](ctx context.Context) (P, error) {
 	return params, nil
 }
 
-// importOf returns the file of req to import with the retrieve access of allowed. An
-// empty filename, or a parent with an empty key, fails with a validation error.
-func importOf(req importRequest, allowed bind.Retrievable) (session.File, error) {
+// importOf returns the file of req to import with rights. An empty filename, or a
+// parent with an empty key, fails with a validation error.
+func importOf(req importRequest, rights rbac.Rights) (session.File, error) {
 	if req.params.Filename == "" {
 		return session.File{}, validate.PathedError(validate.ErrRequired, "filename")
 	}
 	opts := imex.ImportOptions{
 		Filename:    req.params.Filename,
 		Group:       req.params.Group,
-		Retrievable: allowed,
+		Retrievable: rights.Allowed(access.ActionRetrieve),
+		Allows:      rights.Allows,
 	}
 	if p := req.params.Parent; p != nil {
 		if p.Key == "" {
@@ -124,18 +127,20 @@ func importOf(req importRequest, allowed bind.Retrievable) (session.File, error)
 }
 
 // planImport returns the plan of req as snap sees it, with no access check on its
-// entries. Picks fail as parsePicks fails them by allowed.
+// entries. Picks fail as parsePicks fails them by what rights can retrieve.
 func (s *Service) planImport(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	allowed bind.Retrievable,
+	rights rbac.Rights,
 	req importRequest,
 ) (impact.Plan, error) {
-	picks, err := parsePicks(ctx, req.params.Picks, allowed)
+	picks, err := parsePicks(
+		ctx, req.params.Picks, rights.Allowed(access.ActionRetrieve),
+	)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	f, err := importOf(req, allowed)
+	f, err := importOf(req, rights)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -157,7 +162,7 @@ func (s *Service) ImportPlanHandler(
 		snap bind.Snapshot,
 		req importRequest,
 	) (Response, error) {
-		p, err := s.planImport(ctx, snap, snap.Allowed, req)
+		p, err := s.planImport(ctx, snap, snap.Rights(), req)
 		if err != nil {
 			return Response{}, err
 		}
@@ -192,15 +197,16 @@ func (s *Service) ImportApplyHandler(
 			return Response{}, err
 		}
 		var visible bind.Retrievable
-		apply := bind.WriteRetrievable(binder, func(
+		apply := bind.WriteRights(binder, func(
 			ctx context.Context,
 			tx gorp.Tx,
-			allowed bind.Retrievable,
+			rights rbac.Rights,
 			req importRequest,
 		) (Response, error) {
+			allowed := rights.Allowed(access.ActionRetrieve)
 			visible = allowed
 			if req.params.Token != "" || len(req.params.Picks) > 0 {
-				p, err := s.planImport(ctx, tx, allowed, req)
+				p, err := s.planImport(ctx, tx, rights, req)
 				if err != nil {
 					return Response{}, err
 				}
@@ -212,7 +218,7 @@ func (s *Service) ImportApplyHandler(
 			if err != nil {
 				return Response{}, err
 			}
-			f, err := importOf(req, allowed)
+			f, err := importOf(req, rights)
 			if err != nil {
 				return Response{}, err
 			}

@@ -41,12 +41,6 @@ class _CreateResponse(BaseModel):
     directories: list[Directory]
 
 
-class _ArcDispatchRequest(BaseModel):
-    key: UUID
-    dispatch_key: str = ""
-    actions: list[arc_actions.Action]
-
-
 class Client:
     """Creates, renames, deletes, and moves the directories that hold Arcs."""
 
@@ -108,7 +102,7 @@ class Client:
             key = UUID(id_.key)
             if id_.type == "arc":
                 payload = arc_actions.SetDirectoryPayload(directory=to)
-                arc_req = _ArcDispatchRequest(
+                arc_req = DispatchRequest[UUID, arc_actions.Action](
                     key=key, actions=[arc_actions.set_directory(payload)]
                 )
                 requests.append(("/arc/dispatch", arc_req))

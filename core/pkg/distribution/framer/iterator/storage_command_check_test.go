@@ -322,6 +322,7 @@ var _ = Describe("Storage stream check", func() {
 				}, opts...)...,
 			))),
 		}
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		dist = testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage:         store,
@@ -334,7 +335,7 @@ var _ = Describe("Storage stream check", func() {
 				DataType: telem.Int64T,
 			}
 		}
-		keys = channel.KeysFromChannels(MustSucceed(dist.CreateChannels(ctx, data)))
+		keys = testutil.ChannelKeys(MustSucceed(dist.CreateChannels(ctx, data)))
 		clock = write(ctx, dist, keys)
 		fail = func(key channel.Key) {
 			dir := key.String()
