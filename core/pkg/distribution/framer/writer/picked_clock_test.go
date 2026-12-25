@@ -25,6 +25,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -34,11 +35,11 @@ import (
 
 var _ = Describe("The clock that storage picks", func() {
 	var (
-		fsys fs.FS
+		fsys *FaultyFS
 		db   *testDB
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fsys = fs.NewMem()
+		fsys = WrapFaultyFS(fs.NewMem())
 		db = openTestDB(ctx, fsys)
 	})
 	data := func(ctx SpecContext) channel.Key {
@@ -106,12 +107,10 @@ var _ = Describe("The clock that storage picks", func() {
 	// reads, as a restart does.
 	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
 		GinkgoHelper()
-		image := fs.NewMem()
-		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 		probe := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(image),
+			cesium.WithFS(crashImage(fsys)),
 			cesium.WithIdentity(db.Identity().DB),
 			cesium.WithLogFileSize(logFileSize),
 		))
@@ -333,34 +332,6 @@ var _ = Describe("The clock that storage picks", func() {
 	})
 
 	Describe("time_of", func() {
-		It("Should refuse a write that holds the time of the clock of its source", func(
-			ctx SpecContext,
-		) {
-			src, k := data(ctx), data(ctx)
-			s := MustSucceed(open(ctx, writer.Config{
-				Keys:  channel.Keys{src},
-				Start: telem.SecondTS,
-			}))
-			clock := s.Clocks[src]
-			Expect(s.Write(timed(clock, src, seconds(1, 2), 10, 20))).To(BeTrue())
-			commit(s)
-			Expect(s.Close()).To(Succeed())
-			w := MustSucceed(open(ctx, writer.Config{
-				Keys:   channel.Keys{k},
-				TimeOf: src,
-				Start:  telem.SecondTS,
-			}))
-			Expect(w.Clocks).To(Equal(writer.PickedClocks{k: clock}))
-			holdsTime := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("takes its time from its time_of channel")),
-			)
-			Expect(w.Write(timed(clock, k, seconds(1), 5))).Error().To(holdsTime)
-			Expect(w.Close()).To(holdsTime)
-			samples, _ := read(ctx, k)
-			Expect(samples).To(BeEmpty())
-		})
-
 		It("Should keep the committed samples of a writer that closes before its live "+
 			"source syncs", func(ctx SpecContext) {
 			src, k := data(ctx), data(ctx)
@@ -387,7 +358,7 @@ var _ = Describe("The clock that storage picks", func() {
 				TimeOf:         src,
 			})
 			Expect(
-				w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+				w.Write(timed(w.Clocks[k], k, seconds(1, 2), 5, 6)),
 			).To(BeTrue())
 			samples, _ := read(ctx, k)
 			Expect(samples).To(Equal([]int64{5, 6}))
@@ -465,7 +436,7 @@ var _ = Describe("The clock that storage picks", func() {
 					Start:  telem.SecondTS,
 				})
 				Expect(
-					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+					w.Write(timed(w.Clocks[k], k, seconds(1, 2), 5, 6)),
 				).To(BeTrue())
 				commit(w)
 				live, crashed := stored(ctx, k)
@@ -483,12 +454,14 @@ var _ = Describe("The clock that storage picks", func() {
 				w := timesOf(ctx, "writer", src, k)
 				Expect(w.Clocks).To(Equal(writer.PickedClocks{k: clock}))
 				Expect(
-					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+					w.Write(timed(w.Clocks[k], k, seconds(1, 2), 5, 6)),
 				).To(BeTrue())
 				// A second writer takes the time of k, which the writer of src stamps.
 				after := timesOf(ctx, "after", k, next)
 				Expect(
-					after.Write(frame.NewUnary(next, telem.NewSeriesV[int64](7, 8))),
+					after.Write(
+						timed(after.Clocks[next], next, seconds(1, 2), 7, 8),
+					),
 				).To(BeTrue())
 				Expect(after.Close()).To(Succeed())
 				Expect(w.Close()).To(Succeed())
@@ -527,11 +500,11 @@ var _ = Describe("The clock that storage picks", func() {
 				)).To(BeTrue())
 				s := timesOf(ctx, "source", root, src)
 				Expect(
-					s.Write(frame.NewUnary(src, telem.NewSeriesV[int64](10, 20))),
+					s.Write(timed(s.Clocks[src], src, seconds(1, 2), 10, 20)),
 				).To(BeTrue())
 				w := timesOf(ctx, "writer", src, k)
 				Expect(
-					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+					w.Write(timed(w.Clocks[k], k, seconds(1, 2), 5, 6)),
 				).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				live, crashed := stored(ctx, k)
@@ -561,6 +534,7 @@ var _ = Describe("The clock that storage picks", func() {
 						two  = uint32(second.Clocks[src])
 						on   = []uint32{one, two}
 						want = []int64{1, 2, 5, 6}
+						at   = seconds(1, 2, 5, 6)
 					)
 					write(first, 1, 2)
 					setAuthority(second, 200)
@@ -568,12 +542,21 @@ var _ = Describe("The clock that storage picks", func() {
 					if back {
 						setAuthority(second, 5)
 						write(first, 8, 9)
-						on, want = append(on, one), append(want, 8, 9)
+						on, want, at = append(
+							on,
+							one,
+						), append(
+							want,
+							8,
+							9,
+						), append(
+							at,
+							8,
+							9,
+						)
 					}
 					w := timesOf(ctx, "writer", src, k)
-					Expect(
-						w.Write(frame.NewUnary(k, telem.NewSeries(want))),
-					).To(BeTrue())
+					Expect(w.Write(timed(w.Clocks[k], k, at, want...))).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
 					live, crashed := stored(ctx, k)
 					Expect(live).To(Equal(want))
@@ -593,7 +576,10 @@ var _ = Describe("The clock that storage picks", func() {
 					Keys: channel.Keys{src, other},
 				})
 				clock, at := s.Clocks[src], telem.SecondTS
-				var want []int64
+				var (
+					want   []int64
+					stamps []telem.TimeStamp
+				)
 				write := func(withSource bool) {
 					GinkgoHelper()
 					fr := frame.NewMulti(
@@ -605,7 +591,7 @@ var _ = Describe("The clock that storage picks", func() {
 					)
 					if withSource {
 						fr = fr.Append(src, telem.NewSeriesV(int64(at)))
-						want = append(want, int64(at))
+						want, stamps = append(want, int64(at)), append(stamps, at)
 					}
 					Expect(s.Write(fr)).To(BeTrue())
 					at += telem.MillisecondTS
@@ -618,7 +604,10 @@ var _ = Describe("The clock that storage picks", func() {
 				_, moved := read(ctx, src)
 				Expect(moved[len(moved)-1]).ToNot(Equal(uint32(clock)))
 				w := timesOf(ctx, "writer", src, k)
-				Expect(w.Write(frame.NewUnary(k, telem.NewSeries(want)))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[k], k},
+					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(want)},
+				))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				live, crashed := stored(ctx, k)
 				Expect(live).To(Equal(want))
@@ -684,12 +673,10 @@ var _ = Describe("The clock that storage picks", func() {
 		// reopened returns the series of key in a DB on a copy of the files.
 		reopened := func(ctx SpecContext, key channel.Key) []telem.Series {
 			GinkgoHelper()
-			image := fs.NewMem()
-			Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 			probe := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(image),
+				cesium.WithFS(crashImage(fsys)),
 				cesium.WithIdentity(db.Identity().DB),
 				cesium.WithLogFileSize(logFileSize),
 			))

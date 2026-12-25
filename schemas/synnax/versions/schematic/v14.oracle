@@ -14,9 +14,9 @@ import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
 import "schemas/synnax/versions/symbol/v5"
+import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/border/v0"
 import "schemas/x/versions/color/v3"
-import "schemas/x/versions/control/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
@@ -78,7 +78,7 @@ Edge struct extends v13.Edge {
 
 Segment = v9.Segment
 
-SegmentedEdgeConfig struct extends StalenessConfig {
+SegmentedEdgeConfig struct extends vis.StalenessConfig {
     stroke_color color.Ref?     {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
     }
@@ -185,8 +185,6 @@ FlexAlignment = v9.FlexAlignment
 
 ComponentSize = v9.ComponentSize
 
-ButtonMode = v9.ButtonMode
-
 LabelConfig struct extends v13.LabelConfig {
     -label
     -orientation
@@ -292,14 +290,13 @@ LabeledConfig struct extends v13.LabeledConfig {
 
 ScaledConfig = v9.ScaledConfig
 
-StalenessConfig struct extends v13.StalenessConfig {
-    -staleness_color
-}
+ControlStateConfig struct {
+    hidden bool = false {
+        @doc value "hides the control state of the symbol."
+    }
 
-NumericTelemConfig = v13.NumericTelemConfig
-
-ControlStateConfig struct extends v9.ControlStateConfig {
-    -orientation
+    @doc value  "is the display configuration of the control state of a symbol."
+    @go marshal
 }
 
 ReadoutConfig struct {
@@ -317,24 +314,51 @@ ReadoutConfig struct {
     @go marshal
 }
 
-ScaleIndicatorConfig struct extends v13.ScaleIndicatorConfig {
-    bounds      spatial.Endpoints = { lower = 0, upper = 100 } {
+ScaleIndicatorConfig struct extends vis.NumericTelemConfig, vis.StalenessConfig {
+    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
     }
-    level_color color.Ref?        {
+    level_color  color.Ref?            {
         @doc value """
             is the color of the filled portion, the caret, and the value readout border,
             a named color or a fixed color.
         """
     }
-    axis_color  color.Ref?        {
+    axis_color   color.Ref?            {
         @doc value """
             is the color of the axis and its ticks, a named color or a fixed color.
         """
     }
-    text_color  color.Ref?        {
+    text_color   color.Ref?            {
         @doc value "is the color of the tick labels, a named color or a fixed color."
     }
+    units        string = "" {
+        @doc value "is the unit suffix displayed after each tick label."
+    }
+    level_hidden bool = false {
+        @doc value "hides the filled portion."
+    }
+    caret_hidden bool = false {
+        @doc value "hides the caret marking the current value."
+    }
+    scale_hidden bool = false {
+        @doc value "hides the axis and its tick labels."
+    }
+    side         spatial.OuterLocation = spatial.OuterLocationRight {
+        @doc value "is the edge the axis is drawn along."
+    }
+    caret_side   spatial.OuterLocation = spatial.OuterLocationRight {
+        @doc value "is the edge the value readout sits on."
+    }
+    level        text.Level = text.LevelSmall {
+        @doc value "is the typography level of the tick labels."
+    }
+
+    @doc value  """
+        is a live level indicator driven by a channel, extended by symbols that show a
+        level against a numeric range.
+    """
+    @go marshal
 }
 
 PageType = v9.PageType
@@ -418,6 +442,114 @@ CommandBinding struct {
     }
 
     @doc value  "is the channel of a command that has no state."
+    @go marshal
+}
+
+ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
+    size    ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the button."
+    }
+    control ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+
+    @doc value  "is a button on a schematic."
+    @go marshal
+}
+
+InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the input."
+    }
+    dimensions  spatial.Dimensions = { width = 0, height = 0 } {
+        @doc value """
+            is the rendered size of the input in pixels. Zero sizes it to its content.
+        """
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 150 {
+        @doc value    """
+            is the width of the field in pixels, not counting the Set button.
+        """
+        @validate min 1
+    }
+
+    @doc value  "is a field on a schematic that sends the text a person types."
+    @go marshal
+}
+
+SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the select."
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 100 {
+        @doc value    """
+            is the width of the field in pixels, not counting the Set button.
+        """
+        @validate min 1
+    }
+
+    @doc value  "is a list on a schematic to pick a value from."
+    @go marshal
+}
+
+SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the setpoint."
+    }
+    dimensions  spatial.Dimensions = { width = 0, height = 0 } {
+        @doc value """
+            is the rendered size of the setpoint in pixels. Zero sizes it to its
+            content.
+        """
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 100 {
+        @doc value    """
+            is the width of the field in pixels, not counting the Set button.
+        """
+        @validate min 1
+    }
+
+    @doc value  "is a number on a schematic that a person sets."
+    @go marshal
+}
+
+GaugeSymbolConfig struct extends LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig {
+    stroke_color color.Ref?        {
+        @doc value "is the color of the gauge arc, a named color or a fixed color."
+    }
+    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value "is the numeric range displayed by the gauge."
+    }
+    bar_width    uint16 = 10 {
+        @doc value    "is the thickness of the gauge arc in pixels."
+        @validate min 1
+    }
+    units        string = "" {
+        @doc value "is the unit suffix displayed after the value."
+    }
+    level        text.Level = text.LevelH5 {
+        @doc value "is the typography level of the displayed value."
+    }
+
+    @doc value  "is a gauge on a schematic."
     @go marshal
 }
 
@@ -511,7 +643,7 @@ NodeConfig union on variant extends v13.NodeConfig {
     -value
     -valve
     -vent
-    symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
+    symbol extends LabeledConfig, ScaledConfig, vis.StalenessConfig {
         shaft_length      float64?            {
             @doc value    """
                 is the reach from the mount to the last impeller at unit scale.
@@ -642,13 +774,8 @@ NodeConfig union on variant extends v13.NodeConfig {
             @doc value "is the fill color of the box, a named color or a fixed color."
         }
     }
-    button {
-        fill_color color.Ref? {
-            @doc value """
-                is the fill color of the button, which its border follows, a named color
-                or a fixed color.
-            """
-        }
+    button   ButtonSymbolConfig {
+        @doc value "is the configuration for button symbols."
     }
     circle {
         stroke_color color.Ref? {
@@ -662,15 +789,8 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
         }
     }
-    gauge {
-        -position
-        -location
-        stroke_color color.Ref?        {
-            @doc value "is the color of the gauge arc, a named color or a fixed color."
-        }
-        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-            @doc value "is the numeric range displayed by the gauge."
-        }
+    gauge    GaugeSymbolConfig {
+        @doc value "is the configuration for gauge symbols."
     }
     line {
         stroke_color color.Ref? {
@@ -699,72 +819,28 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
         }
     }
-    input {
-        fill_color color.Ref? {
-            @doc value """
-                is the fill color of the Set button, which the input border follows, a
-                named color or a fixed color.
-            """
-        }
+    input    InputSymbolConfig {
+        @doc value "is the configuration for free-form input symbols."
     }
-    select {
-        -options
-        fill_color  color.Ref?       {
-            @doc value """
-                is the fill color of the Set button, which the select border follows, a
-                named color or a fixed color.
-            """
-        }
-        enumeration enumeration.Key? {
-            @doc value "is the enumeration whose entries the select offers."
-        }
+    select   SelectSymbolConfig {
+        @doc value "is the configuration for select symbols."
     }
-    setpoint {
-        fill_color color.Ref? {
-            @doc value """
-                is the fill color of the Set button, which the setpoint border follows,
-                a named color or a fixed color.
-            """
-        }
+    setpoint SetpointSymbolConfig {
+        @doc value "is the configuration for numeric setpoint symbols."
     }
     text_box {
         text_color color.Ref? {
             @doc value "is the text color, a named color or a fixed color."
         }
     }
-    readout extends LabeledConfig, NumericTelemConfig, StalenessConfig {
-        enumeration  enumeration.Key? {
-            @doc value """
-                is the enumeration whose entries name the values of the channel. Absent
-                shows the number.
-            """
-        }
-        stroke_color color.Ref?       {
+    readout extends LabeledConfig, vis.ReadoutConfig {
+        stroke_color color.Ref? {
             @doc value """
                 is the color of the readout's border and units divider, a named color or
                 a fixed color.
             """
         }
-        text_color   color.Ref?       {
-            @doc value """
-                is the color of the displayed content, a named color or a fixed color.
-            """
-        }
-        fill_color   color.Ref?       {
-            @doc value """
-                is the fill behind the content, a named color or a fixed color. Absent
-                paints no fill.
-            """
-        }
-        redline      color.Scale = {} {
-            @doc value """
-                holds the threshold bands of a number, which a strip under it shows.
-            """
-        }
-        units        string = "" {
-            @doc value "is the unit suffix displayed after a number."
-        }
-        inline_size  uint16?          {
+        inline_size  uint16?    {
             @doc value    """
                 is the width inside the border in pixels, units included. Absent takes
                 the width from the content and its format.
@@ -776,9 +852,8 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
 
         @doc value """
-            is the configuration for a symbol that shows a channel: a number, text, or
-            the name of an enumeration entry. ReadoutConfig is the readout of a symbol
-            node.
+            is the configuration for a symbol that shows a channel. ReadoutConfig is the
+            readout of a symbol node.
         """
     }
     scale {

@@ -56,6 +56,7 @@ func openAPI(b *testing.B, layer *service.Layer, db *gorp.DB) *apiframer.Service
 		Password:    layer.Password,
 		Rack:        layer.Rack,
 		Task:        layer.Task,
+		Activity:    layer.Activity,
 	}))
 }
 
@@ -188,7 +189,7 @@ func BenchmarkWriterOpen(b *testing.B) {
 			fCtx := rootContext(ctx, layer, db)
 			req := apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
-					ControlSubject: control.Subject{Name: "bench"},
+					ControlSubject: control.WriterSubject{Name: "bench"},
 					Keys:           keys,
 					Start:          telem.SecondTS,
 					ArrivalTimed:   true,

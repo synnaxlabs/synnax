@@ -1441,10 +1441,8 @@ func ResolveInputChannel(
 	}
 	if !replaced {
 		dir := types.ChanDirectionRead
-		if param, ok := fnSym.Type.Inputs.Get(
-			paramName,
-		); ok &&
-			param.Type.ChanDirection.IsSet() {
+		param, ok := fnSym.Type.Inputs.Get(paramName)
+		if ok && param.Type.ChanDirection.IsSet() {
 			dir = param.Type.ChanDirection
 		}
 		if dir.IsRead() {

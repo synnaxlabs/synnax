@@ -11,56 +11,56 @@ package channel
 
 import (
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 )
 
-// Allocate assigns local keys to the provided new channels (those with a zero
-// LocalKey). The returned channels carry their assigned keys, in the same order as the
-// input. Free channels draw their keys from a separate counter. A channel with an
-// unspecified (zero) leaseholder defaults to the host node. Allocate returns a
-// query.ErrNotFound error for a leaseholder that is neither the host node nor
-// node.KeyFree. It creates no storage channels.
+// Allocate gives a key to each of channels whose key is not Assigned, and returns the
+// channels in the same order. A channel with FreeKey gets the key of a free channel.
+// Every other key comes from the counter that also gives the clock keys, so no key is
+// both a channel and a clock. It creates no storage channels.
 func (s *Service) Allocate(ctx context.Context, channels []Channel) ([]Channel, error) {
-	out := make([]Channel, len(channels))
-	copy(out, channels)
-	host := s.cfg.HostKey
-	for i := range out {
-		if out[i].Leaseholder == 0 {
-			out[i].Leaseholder = host
-		}
+	out := slices.Clone(channels)
+	if err := assignKeys(ctx, s.keyCounter, 0, 0, out); err != nil {
+		return nil, err
 	}
-	indicesByTarget := lo.GroupBy(
-		lo.Range(len(out)),
-		func(i int) node.Key { return out[i].Lease() },
-	)
-	for target, indices := range indicesByTarget {
-		chs := lo.Map(indices, func(i, _ int) Channel { return out[i] })
-		var err error
-		switch {
-		case target == host:
-			err = assignKeys(ctx, s.leasedCounter, chs)
-		case target.Free():
-			err = assignKeys(ctx, s.freeCounter, chs)
-		default:
-			err = errors.Wrapf(query.ErrNotFound, "node %d", target)
-		}
-		if err != nil {
-			return nil, err
-		}
-		for j, i := range indices {
-			out[i] = chs[j]
-		}
+	if err := assignKeys(ctx, s.freeCounter, FreeKey, FreeKey, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// Reserve raises the counters of the host node, so that no later Allocate returns a key
-// in keys, and no ClockLease gives a clock key at or under any key in keys that is not
-// free. A free key raises nothing.
+// assignKeys gives each of channels with the key asked the next key of c, counted from
+// base.
+func assignKeys(
+	ctx context.Context,
+	c *counter,
+	asked, base Key,
+	channels []Channel,
+) error {
+	n := lo.CountBy(channels, func(ch Channel) bool { return ch.RawKey == asked })
+	if n == 0 {
+		return nil
+	}
+	last, err := c.add(ctx, int64(n))
+	if err != nil {
+		return err
+	}
+	next := base + Key(last) - Key(n)
+	for i := range channels {
+		if channels[i].RawKey == asked {
+			next++
+			channels[i].RawKey = next
+		}
+	}
+	return nil
+}
+
+// Reserve raises the counters, so that no later Allocate or ClockLease gives a key at
+// or under any key in keys that is not free. A free key raises nothing. Call it before
+// the first Allocate on a storage: the first call sets the keys of another node that
+// IssuedAtFirstOpen counts.
 func (s *Service) Reserve(ctx context.Context, keys Keys) error {
 	var (
 		highestLocal LocalKey
@@ -78,59 +78,37 @@ func (s *Service) Reserve(ctx context.Context, keys Keys) error {
 	if err := s.leasedCounter.raise(ctx, int64(highestLocal)); err != nil {
 		return err
 	}
-	return s.clockCounter.raise(ctx, int64(highest))
+	if err := s.keyCounter.raise(ctx, int64(highest)); err != nil {
+		return err
+	}
+	return s.keyCounter.recordFirstOpen(ctx, s.cfg.KV, keyCounterKey(s.cfg.HostKey))
 }
 
-// Issued reports whether no later Allocate can return key k. A key leased to the host
-// node or free counts once storage holds its counter at or past its local key. A key of
-// another node counts, since Allocate issues only host and free keys. A key with lease
-// 0 never counts, since node keys start at 1. A key of a deleted channel counts.
+// Issued reports whether the Core gave key k to a channel or a clock, so that no later
+// Allocate returns it. A key counts once storage holds its counter at or past it, and a
+// key of a deleted channel counts. A key with lease 0 never counts, since node keys
+// start at 1.
 func (s *Service) Issued(k Key) bool {
 	switch {
 	case k.Free():
-		return s.freeCounter.issued(k.LocalKey())
+		return s.freeCounter.issued(int64(k.LocalKey()))
 	case k.Lease() == s.cfg.HostKey:
-		return s.leasedCounter.issued(k.LocalKey())
+		return s.leasedCounter.issued(int64(k.LocalKey()))
 	}
-	return k.Lease() != 0
+	return k.Lease() != 0 && s.keyCounter.issued(int64(k))
 }
 
-// IssuedAtFirstOpen reports whether Issued(k) held at the first open of the service on
-// its storage, before any Allocate. Later opens keep the answer, so a start that stops
+// IssuedAtFirstOpen reports whether the Core had given key k to a channel at the first
+// open of the service on its storage, before any Allocate. A key that another node of
+// an old cluster leases counts when the first Reserve had a key at or past it: a new
+// channel can take each later one. Later opens keep the answer, so a start that stops
 // before it finishes does not change it.
 func (s *Service) IssuedAtFirstOpen(k Key) bool {
 	switch {
 	case k.Free():
-		return s.freeCounter.issuedAtFirstOpen(k.LocalKey())
+		return s.freeCounter.issuedAtFirstOpen(int64(k.LocalKey()))
 	case k.Lease() == s.cfg.HostKey:
-		return s.leasedCounter.issuedAtFirstOpen(k.LocalKey())
+		return s.leasedCounter.issuedAtFirstOpen(int64(k.LocalKey()))
 	}
-	return k.Lease() != 0
-}
-
-// assignKeys draws len(channels with a zero LocalKey) values from the provided counter
-// and assigns them sequentially. Index channels have their LocalIndex set to their own
-// LocalKey, whether that key was just assigned or already present.
-func assignKeys(ctx context.Context, c *counter, channels []Channel) error {
-	var toAssign LocalKey
-	for _, ch := range channels {
-		if ch.LocalKey == 0 {
-			toAssign++
-		}
-	}
-	last, err := c.add(ctx, int64(toAssign))
-	if err != nil {
-		return err
-	}
-	next := LocalKey(last) - toAssign
-	for i := range channels {
-		if channels[i].LocalKey == 0 {
-			next++
-			channels[i].LocalKey = next
-		}
-		if channels[i].IsIndex {
-			channels[i].LocalIndex = channels[i].LocalKey
-		}
-	}
-	return nil
+	return k.Lease() != 0 && s.keyCounter.issuedAtFirstOpen(int64(k))
 }

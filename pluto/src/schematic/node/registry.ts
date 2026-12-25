@@ -20,8 +20,9 @@ import {
   NAMES,
   PARTS,
 } from "@/schematic/node/builtins";
-import { withCommand } from "@/schematic/node/command";
+import { Control } from "@/schematic/node/common/control";
 import { Handle } from "@/schematic/node/common/handle";
+import { Label } from "@/schematic/node/common/label";
 import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -33,6 +34,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Command } from "@/vis/command";
 
 export const REGISTRY = {
   ...General.REGISTRY,
@@ -105,7 +107,8 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-const commandChannelsOf = (config: Config): channel.Key[] => {
+/** @returns the channels that the symbol the config draws writes commands to. */
+export const commandChannelsOf = (config: Config): channel.Key[] => {
   if (config.variant !== SYMBOL_VARIANT)
     return "commandChannel" in config ? [config.commandChannel] : [];
   return [
@@ -244,7 +247,7 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
   if (command == null) return next as C;
-  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+  return Command.withChannel(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**
@@ -329,6 +332,16 @@ export const moveLabel = (
   side: location.Location,
 ): schematic.Places =>
   Places.move(config.places, Places.frameOf(config), "label", side, labelStart(config));
+
+/**
+ * @returns the side of the screen that a person placed the control icon of the node on,
+ * or undefined while the icon floats.
+ */
+export const iconSideOf = (config: Config): location.Outer | undefined => {
+  if (!("places" in config)) return undefined;
+  const side = Places.sideOf(config, "control", "center");
+  return side === "center" ? undefined : side;
+};
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
@@ -418,16 +431,28 @@ const FACES: ReadonlySet<Variant> = new Set([
   "text_box",
 ]);
 
+// These draw their control state before their label. Stored places rely on the order.
+const CONTROL_FIRST: ReadonlySet<Variant> = new Set(["input", "select", "setpoint"]);
+
+/** What the items of a node depend on besides its config. */
+export interface ItemsContext {
+  specOf: SpecOf;
+  /** name is the name of the node. */
+  name: string;
+  /** deleted holds the keys of the channels that the Core deleted. */
+  deleted: ReadonlySet<channel.Key>;
+}
+
 /**
  * @returns the items that the node draws around its symbol, in their start order. An
- * item that hides, or that has no channel to show, is left out.
+ * item that hides, or that has nothing to show, is left out.
  */
 export const itemsOf = (
   config: LabeledNodeConfig,
-  specOf: SpecOf,
+  { specOf, name, deleted }: ItemsContext,
 ): Places.Placeable[] => {
   const items: Places.Placeable[] = [];
-  if (!FACES.has(config.variant) && !config.label.hidden)
+  if (!FACES.has(config.variant) && Label.drawnText(config.label, name) !== "")
     items.push({ itemKey: "label", location: labelStart(config) });
   if (
     config.variant === SYMBOL_VARIANT &&
@@ -438,11 +463,14 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
-  if ("control" in config && config.control != null) {
-    const { hidden, chipHidden, indicatorHidden } = config.control;
-    const shown = !hidden && !(chipHidden && indicatorHidden);
-    if (shown && commandChannelsOf(config).some((key) => key !== 0))
-      items.push({ itemKey: "control", location: "bottom" });
+  const commands = commandChannelsOf(config);
+  const disabled = "disabled" in config && config.disabled;
+  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
+  const hidden = "control" in config && config.control?.hidden === true;
+  if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
+    const control = { itemKey: "control", location: "bottom", floating: true } as const;
+    if (CONTROL_FIRST.has(config.variant)) items.unshift(control);
+    else items.push(control);
   }
   return items;
 };

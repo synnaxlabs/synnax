@@ -12,6 +12,8 @@ package api_test
 import (
 	"context"
 	"io"
+	"runtime"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -33,6 +36,15 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 )
+
+// noSpace returns the error of a write to a full disk on this operating system.
+func noSpace() error {
+	if runtime.GOOS == "windows" {
+		const errorDiskFull syscall.Errno = 112
+		return errorDiskFull
+	}
+	return syscall.ENOSPC
+}
 
 var _ = Describe("NewErrorCodec", func() {
 	codec := api.NewErrorCodec()
@@ -95,8 +107,14 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("invalid license", license.ErrInvalid, "sy.license.invalid"),
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
+		Entry("disk full", storage.ErrDiskFull, "sy.storage.full"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
 	)
+	It("Should encode a disk with no space left as a full disk", func() {
+		pld := codec.Encode(errors.Wrap(noSpace(), "writing the log"), false)
+		Expect(pld.Type).To(Equal("sy.storage.full"))
+		Expect(codec.Decode(pld)).To(MatchError(storage.ErrDiskFull))
+	})
 	DescribeTable(
 		"Should keep the wire type of a link refusal",
 		func(pld errors.Payload) {
