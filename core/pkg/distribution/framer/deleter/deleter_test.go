@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Deleter", Ordered, func() {
@@ -183,13 +184,16 @@ var _ = Describe("Deleter", Ordered, func() {
 			})
 		})
 		Describe("Held time range", func() {
-			It("Should refuse a delete that reaches the time range of an open writer, "+
-				"naming the writer and the time range it holds", func(ctx SpecContext) {
+			It("Should refuse a delete that reaches the time range of an open persist "+
+				"only writer, naming the writer and the time range it holds", func(
+				ctx SpecContext,
+			) {
 				subject := control.Subject{Key: "holder", Name: "Holder"}
 				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: subject,
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
 				}))
 				Expect(s.dist.Framer.DeleteTimeRange(
 					ctx,
@@ -199,7 +203,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					MatchError(control.ErrUnauthorized),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"cannot access time range %v because writer %v holds it",
-						(10*telem.SecondTS).Range(30*telem.SecondTS),
+						(10*telem.SecondTS).SpanRange(telem.Nanosecond),
 						subject,
 					))),
 				))
@@ -217,6 +221,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					ControlSubject: subject,
 					Keys:           channel.Keys{held},
 					Start:          10 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				Expect(s.dist.Framer.DeleteTimeRange(
@@ -230,6 +235,96 @@ var _ = Describe("Deleter", Ordered, func() {
 						held,
 					))),
 				))
+			})
+		})
+		Describe("Recording channel", func() {
+			var key channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				key = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+					{Name: "recording", DataType: telem.Int64T},
+				}))[0].Key()
+			})
+			// write stores a sample of key at each of seconds, with its second as its
+			// value.
+			write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				values := lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 {
+					return int64(s)
+				})
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[key], key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(seconds...),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+			}
+			open := func(
+				ctx context.Context,
+				start telem.TimeStamp,
+				mode writer.Mode,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{key},
+					Start:          start * telem.SecondTS,
+					Mode:           mode,
+				}))
+			}
+			read := func(g Gomega, ctx context.Context) []int64 {
+				iter, err := s.dist.Framer.OpenIterator(ctx, iterator.Config{
+					Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
+				})
+				g.Expect(err).ToNot(HaveOccurred())
+				defer func() { g.Expect(iter.Close()).To(Succeed()) }()
+				var out []int64
+				if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
+					for _, series := range iter.Value().Get(key).Series {
+						out = append(out, series.Unmarshal[int64]()...)
+					}
+				}
+				return out
+			}
+			remove := func(ctx context.Context) error {
+				return s.dist.Framer.DeleteTimeRange(
+					ctx, channel.Keys{key}, telem.TimeRangeMax,
+				)
+			}
+
+			It(
+				"Should delete all but its newest saved sample, and let the writer go on",
+				func(ctx SpecContext) {
+					w := open(ctx, 10, writer.ModePersistStream)
+					write(w, 10, 11, 12)
+					Eventually(ctx, func(g Gomega) {
+						g.Expect(remove(ctx)).To(Succeed())
+						g.Expect(read(g, ctx)).To(Equal([]int64{12}))
+					}).Should(Succeed())
+					write(w, 13)
+					Expect(w.Close()).To(Succeed())
+					Expect(read(Default, ctx)).To(Equal([]int64{12, 13}))
+				},
+			)
+
+			It("Should refuse to delete newer data in the same call", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, 20, writer.ModePersistOnly)
+				write(w, 20, 21)
+				Expect(w.Close()).To(Succeed())
+				w = open(ctx, 10, writer.ModePersistStream)
+				write(w, 10, 11)
+				Eventually(ctx, func() error { return remove(ctx) }).Should(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(fmt.Sprintf("channel <%d>: ", key))),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"the channel also holds newer data from %v", 20*telem.SecondTS,
+					))),
+				))
+				Expect(w.Close()).To(Succeed())
+				Expect(read(Default, ctx)).To(Equal([]int64{10, 11, 20, 21}))
 			})
 		})
 		Describe("Channel not found", func() {

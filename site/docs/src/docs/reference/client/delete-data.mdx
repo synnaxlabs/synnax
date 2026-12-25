@@ -80,6 +80,10 @@ deleted data, so a small delete can leave the disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
+You can delete the old data of a channel while a writer records it. The writer goes on.
+The Core keeps the newest saved sample of the channel, even when the time range covers
+it. It also keeps the samples that it has not saved to disk yet.
+
 In a `video` channel, each frame needs the frames before it, back to a keyframe. When
 the first frame after the time range is not a keyframe, the delete ends early, at the
 keyframe that this frame needs.
@@ -90,9 +94,12 @@ keyframe that this frame needs.
 
 The Core rejects a delete in these cases:
 
-- **An open writer** -> you cannot delete a time range that an open writer holds. Close
-  the writer first. A writer that opened with no `start` holds no time until its first
-  write.
+- **An open writer that only saves** -> you cannot delete a time range that a writer in
+  the `persist` mode holds. Close the writer first. A writer that opened with no `start`
+  holds no time until its first write.
+- **Newer data on a channel that a writer records** -> you cannot delete, in one call,
+  the samples of the writer and data that is newer than them. The error gives the time
+  where the newer data starts. Delete the time before it, then the time from there on.
 - **A channel key or name that does not exist** -> the Core deletes nothing and raises a
   not found error. When the name matches a channel in a folder, the error names the path
   of that channel.

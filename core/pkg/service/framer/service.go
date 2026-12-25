@@ -284,9 +284,10 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
-// DeleteTimeRange deletes all samples stored for the given channels within tr. It
-// returns an error if a channel is currently under the control of a writer over tr, and
-// it fails as channel.Service.CheckOwedTimes does.
+// DeleteTimeRange deletes all samples stored for the given channels within tr, except
+// the newest saved sample of a channel that a writer records. It returns an error if a
+// persist only writer holds part of tr, and it fails as channel.Service.CheckOwedTimes
+// does.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,

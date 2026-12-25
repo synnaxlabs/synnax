@@ -1272,12 +1272,12 @@ func outside(in span, used []span) []span {
 // BeginDelete claims the time range from start to end of each of keys for a delete, in
 // one step, and returns the durable pointers at the ends of the range of each key, from
 // which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
-// the delete ends, a commit that reaches the range of a claimed key gets an error that
-// wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
-// durable view of the range does not change. It returns a claim.HeldError of the key,
-// and claims nothing, when the claim of a writer or another delete reaches the range of
-// one of keys, or when the range of one of keys holds visible samples of a writer that
-// are not durable. Otherwise, while another delete of one of keys is in flight, it
+// the delete ends, a commit and a writer open that reach the range of a claimed key
+// wait, so the durable view of the range does not change. It returns a claim.HeldError
+// of the key, and claims nothing, when the claim of a bounded writer or another delete
+// reaches the range of one of keys, or when the range of one of keys holds visible
+// samples of a bounded writer that are not durable. Otherwise, while another delete of
+// one of keys is in flight, it
 // claims nothing and waits for that delete to end, then checks again on the durable
 // view that the delete leaves. It waits the same way for the claim of a BeginCuts that
 // reaches the range, and for a Check or a Replace in flight of a segment whose key or
@@ -1285,6 +1285,16 @@ func outside(in span, used []span) []span {
 // value of Drops when the caller read the channels of keys: BeginDelete returns an
 // error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took one
 // of keys before the claim, on the first check or on a check after a wait.
+//
+// The claim of a writer that is not bounded never refuses the delete. The range of a
+// key that such a writer records ends at the newest durable sample of the recording, or
+// at the newest durable one before the first visible sample that is not durable. The
+// range of a clock ends at the first stamp that a live writer can use or that a sample
+// left on it uses. EndOf returns the end of each key, and a key with nothing left to
+// delete gets no claim and no pointers. When the range also holds stored samples of a
+// recorded key that are newer than its recording, BeginDelete claims nothing and
+// returns
+// a channel.Error that wraps validate.ErrValidation.
 //
 // BeginDelete also takes the free parts of clocks in the range: the stamps of each
 // clock that a key of keys uses there and that no key outside keys uses. It returns
@@ -1338,7 +1348,9 @@ func (s *State) BeginIntents(keys, clocks []uint32) (*Delete, error) {
 }
 
 // BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
-// torn tail at a takeover: a claim of w does not refuse it.
+// torn tail at a takeover: a claim of w does not refuse it. It takes its exact range,
+// so
+// the claim of any other writer in it refuses it.
 func (w *Writer) BeginDelete(
 	keys []uint32,
 	drops uint64,
@@ -1354,9 +1366,11 @@ func (w *Writer) BeginDelete(
 }
 
 // BeginCuts claims the time range from start to end of each of keys as BeginDelete
-// does, for the cuts of samples that no read can place. No caller asked for them, so
-// they refuse nobody: a BeginDelete, a writer open, and a commit that reach the claim
-// wait until the delete ends. A writer that writes against the stored stamps of one of
+// does, for the cuts of samples that no read can place. The cuts take their exact
+// range,
+// so the claim of any writer in it refuses them. No caller asked for them, so they
+// refuse nobody: a BeginDelete, a writer open, and a commit that reach the claim wait
+// until the delete ends. A writer that writes against the stored stamps of one of
 // keys can commit against each stamp after its start. So BeginCuts returns a
 // claim.HeldError while such a writer is open from before end, and the open of one
 // waits for the delete.
