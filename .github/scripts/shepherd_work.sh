@@ -11,14 +11,15 @@
 
 # Prints the work a pull request needs before it is done, one item per line, and nothing
 # when it is done. Usage: shepherd_work.sh <pr>. The items are "conflict", "ci <run id>
-# <attempt>" for a failed CI run on the head, "codeql <path>:<line> <rule> <message>"
-# for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
-# failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
-# failed merge group run when found, "queue-gate" for such a removal when only the
-# Review gate of the merge group failed, "threads <count>" for review threads that need
-# action, "review <id> <changed> <url>" for each review body that needs action, with the
-# time of its last change, and "outside-diff" for open Sedosaur findings outside the
-# diff. Reviews count only from people with write access and Sedosaur.
+# <attempt>" for a failed CI run on the head that no unfinished Agent - Rerun run will
+# rerun, "codeql <path>:<line> <rule> <message>" for each open alert that blocks a merge
+# when the CodeQL check or the CodeQL gate failed, "queue [<run id>]" for a merge queue
+# removal after the head commit, with the failed merge group run when found,
+# "queue-gate" for such a removal when only the Review gate of the merge group failed,
+# "threads <count>" for review threads that need action, "review <id> <changed> <url>"
+# for each review body that needs action, with the time of its last change, and
+# "outside-diff" for open Sedosaur findings outside the diff. Reviews count only from
+# people with write access and Sedosaur.
 
 set -euo pipefail
 
@@ -39,6 +40,12 @@ if [ "$STATE" = dirty ]; then
     echo conflict
 fi
 
+# Agent - Rerun waits for the CI run to end, then reruns it, so an unfinished one leaves
+# no CI work. This read comes before the CI run: a rerun that lands between the two then
+# shows as a new attempt.
+RERUNS=$("$GH_API" "repos/${REPO}/actions/workflows/agent.rerun.yaml/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.status != "completed") | .display_title')
+
 RUNS="repos/${REPO}/actions/workflows/ci.yaml/runs"
 QUERY="head_sha=${SHA}&event=pull_request&per_page=1"
 read -r RUN ATTEMPT CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
@@ -48,7 +55,8 @@ if [ "$RUN" != null ] && [ "$CONCLUSION" = null ]; then
     CONCLUSION=$("$GH_API" "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" \
         --paginate --jq '.jobs[] | select(.name == "OK") | .conclusion')
 fi
-if [ "$CONCLUSION" = failure ]; then
+if [ "$CONCLUSION" = failure ] \
+    && ! grep -qxF "Rerun CI run ${RUN} of #${PR}" <<< "$RERUNS"; then
     echo "ci $RUN $ATTEMPT"
 fi
 

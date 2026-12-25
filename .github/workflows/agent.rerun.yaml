@@ -14,6 +14,7 @@
 # holds the rules.
 
 name: Agent - Rerun
+# shepherd_work.sh finds the runs of a CI run by this title.
 run-name: "Rerun CI run ${{ inputs.run }} of #${{ inputs.pr }}"
 
 on:
