@@ -120,7 +120,7 @@ var _ = Describe("FormatStatus", func() {
 	It("Should print no control character of a client or a program", func() {
 		core := state(installation.PhaseRunning)
 		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
-			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2J nginx"},
 		}}
 		core.Activities = []installation.Activity{{
 			Variant: installation.WriterActivity{
@@ -132,7 +132,7 @@ var _ = Describe("FormatStatus", func() {
 			ProcessID: 42,
 			Core:      core,
 		})).To(And(
-			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("Cause:   in use by  [2J nginx\n"),
 			ContainSubstring("  Client  Note ]0;x book  \n"),
 		))
 	})

@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn sends_the_size_and_the_bytes_of_a_password() {
-        for (password, size) in [("", 0), ("a b", 3), ("påss", 5)] {
+        for (password, size) in [("", 0), ("a b", 3), ("café", 5)] {
             let input = Input {
                 password: Some(password.into()),
                 ..Input::default()

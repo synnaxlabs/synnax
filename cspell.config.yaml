@@ -48,6 +48,9 @@ ignoreRegExpList:
   - "prj_[A-Za-z0-9]+"
   # GitHub advisory keys.
   - "GHSA(-[a-z0-9]{4}){3}"
+  # Escapes that touch the word after them, such as "\x1b[31mred".
+  - '\\(x1b|u001b|033)\[[0-9;]*[A-Za-z]'
+  - '\\ufeff'
   # Compiler warning flags, such as -Wmaybe-uninitialized.
   - "-W[a-z][\\w-]*"
 ignorePaths:

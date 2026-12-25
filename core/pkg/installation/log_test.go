@@ -153,7 +153,7 @@ var _ = Describe("Log", func() {
 		},
 		Entry("with no control character", "Prüfstand 1 → ok", "Prüfstand 1 → ok"),
 		Entry("with a color", "\x1b[31mred\x1b[0m", "red"),
-		Entry("with another escape", "\x1b[2Jcleared", " [2Jcleared"),
+		Entry("with another escape", "\x1b[2J cleared", " [2J cleared"),
 		Entry("with a line end", "a\r\nb", "a  b"),
 		Entry("with a delete and a C1 code", "a\x7fb\u009bc", "a b c"),
 	)
