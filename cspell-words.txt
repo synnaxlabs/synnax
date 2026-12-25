@@ -537,6 +537,8 @@ nsis
 ntdll
 objcopy
 oici
+okalias
+okdot
 oldlayout
 olet
 omittable
