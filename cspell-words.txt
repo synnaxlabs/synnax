@@ -787,6 +787,7 @@ versionless
 vmihailenco
 vmsgpack
 vxcan
+wago
 warningf
 wazero
 webglcontextlost
