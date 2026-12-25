@@ -79,6 +79,7 @@ autosequence
 aveva
 azerty
 backticked
+backzone
 badc
 bazelignore
 bazelrc
@@ -342,6 +343,7 @@ ingestionconfigsv
 ingestv
 interleavings
 interner
+inuvik
 iovs
 issubdtype
 itemless
@@ -483,6 +485,8 @@ opfs
 oracleparser
 orientable
 owrite
+packratdata
+packratlist
 paho
 panelversions
 parsererror
