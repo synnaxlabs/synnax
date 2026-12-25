@@ -152,9 +152,8 @@ func (r reach) joined(
 ) telem.TimeRange {
 	if c.Primary == nil || !slices.Contains(c.Reads, *c.Primary) {
 		// The samples of each input also decide which of them times the output. An
-		// input
-		// leads between two samples at most join.Stop apart, by its last join.LookBack
-		// samples.
+		// input leads between two samples at most join.Stop apart, by its last
+		// join.LookBack samples.
 		if tr.Start > telem.TimeStampMin.Add(join.Stop) {
 			tr.Start = tr.Start.Add(-join.Stop)
 		}
@@ -237,7 +236,10 @@ func stampAfter(
 			break
 		}
 	}
-	return stamp, errors.Combine(it.Error(), it.Close())
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return 0, err
+	}
+	return stamp, nil
 }
 
 // wholeWindows widens tr at both ends to whole windows of duration d. The output of a
