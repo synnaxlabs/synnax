@@ -255,15 +255,16 @@ jobs:
           uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
             --port $env:CORE_PORT --password synnax-test-password @skip hitl
 
-      # The correctness tests run long enough for other load to come back.
+      # The correctness tests run long enough for other load to come back. A longer wait
+      # does not fit in the time limit of the job.
       - name: Wait for server-2 to be idle again
         id: idle_perf
         if: >-
           !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
           'success' && steps.station.outputs.hitl_perf != 'false'
-        timeout-minutes: 12
+        timeout-minutes: 22
         shell: powershell
-        run: .github/scripts/hitl_load_guard.ps1 wait
+        run: .github/scripts/hitl_load_guard.ps1 wait -Seconds 1200
 
       - name: Performance tests
         if: >-
