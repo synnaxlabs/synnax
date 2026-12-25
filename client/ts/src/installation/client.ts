@@ -15,6 +15,7 @@ import type { resource } from "@/resource";
 
 const retrieveResZ = z.object({ installation: infoZ.nullable() });
 const retrieveLogResZ = z.object({ entries: logEntryZ.array() });
+const updateReqZ = z.object({ version: z.string(), whenIdle: z.boolean() });
 
 /**
  * The installation as an access control object. A user with update on it is an
@@ -22,14 +23,21 @@ const retrieveLogResZ = z.object({ entries: logEntryZ.array() });
  */
 export const RESOURCE_ID: resource.ID = { type: "builtin", key: "version" };
 
+/** Options of {@link Client.update}. */
+export interface UpdateOptions {
+  /** Whether the Core gets the version now, and installs it once nothing records. */
+  whenIdle?: boolean;
+}
+
 export interface ClientParams {
   unary: UnaryClient;
   file: FileTransport;
 }
 
 /**
- * Reads the state of the service that runs the Core, and restarts it. Each method
- * rejects with an AccessDeniedError when the caller is no administrator of the Core.
+ * Reads the state of the service that runs the Core, restarts it, and updates it. Each
+ * method rejects with an AccessDeniedError when the caller is no administrator of the
+ * Core.
  */
 export class Client {
   private readonly unary: UnaryClient;
@@ -88,5 +96,50 @@ export class Client {
    */
   async restart(): Promise<void> {
     await this.unary.send("/installation/restart", undefined, z.void(), z.unknown());
+  }
+
+  /**
+   * Updates the Core. It resolves when the update has started, before the Core stops.
+   * {@link retrieve} then returns its steps and its result.
+   * @param version - A newer release of the Core, such as `0.64.0`.
+   * @throws {NotFoundError} if the Core does not run as a service.
+   * @throws {ValidationError} if the Core cannot update to the version, or does not let
+   * this connection update it.
+   */
+  async update(
+    version: string,
+    { whenIdle = false }: UpdateOptions = {},
+  ): Promise<void> {
+    const req = { version, whenIdle };
+    await this.unary.send("/installation/update", req, updateReqZ, z.unknown());
+  }
+
+  /**
+   * Installs the update that waits until nothing records now. The Core can stop before
+   * it answers, and the call then rejects with a connection error.
+   * @throws {NotFoundError} if no update waits.
+   * @throws {ValidationError} if the Core does not let this connection update it.
+   */
+  async resumeUpdate(): Promise<void> {
+    await this.unary.send(
+      "/installation/update/resume",
+      undefined,
+      z.void(),
+      z.unknown(),
+    );
+  }
+
+  /**
+   * Cancels the update that waits until nothing records.
+   * @throws {NotFoundError} if no update waits.
+   * @throws {ValidationError} if the Core does not let this connection update it.
+   */
+  async cancelUpdate(): Promise<void> {
+    await this.unary.send(
+      "/installation/update/cancel",
+      undefined,
+      z.void(),
+      z.unknown(),
+    );
   }
 }
