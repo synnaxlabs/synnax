@@ -18,6 +18,7 @@ import type { ReactElement } from "react";
 
 import {
   DriverCertificate,
+  PinnedThumbprint,
   ServerCertificate,
 } from "@/feature/opcua/device/Certificate";
 import type { CertificateInfo } from "@/feature/opcua/device/scan";
@@ -170,13 +171,16 @@ export const Security = ({
         {renderTrust}
       </Form.Field>
       {trust.type === "pinned" && (
-        <Certificate.Field
-          path={PINNED.certificate}
-          label="Server certificate"
-          defaultName={`${name} server certificate`}
-          rack={rack}
-          padHelpText={false}
-        />
+        <>
+          <Certificate.Field
+            path={PINNED.certificate}
+            label="Server certificate"
+            defaultName={`${name} server certificate`}
+            rack={rack}
+            padHelpText={false}
+          />
+          <PinnedThumbprint certificate={trust.certificate} />
+        </>
       )}
       {trust.type !== "validation_disabled" && (
         <ServerCertificate
