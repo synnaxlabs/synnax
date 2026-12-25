@@ -627,6 +627,9 @@ class Forwarder {
     /// @brief ends the Core open in progress, which close() cancels at the drain
     /// deadline. Null between opens.
     std::shared_ptr<freighter::Canceler> opening;
+    /// @brief ends the open of the backlog writer and each call on it, which close()
+    /// cancels at the drain deadline. Null while there is no backlog writer.
+    std::shared_ptr<freighter::Canceler> backlog_canceler;
     /// @brief true once the forwarder thread ends.
     bool done = false;
     std::condition_variable done_cv;
@@ -3110,6 +3113,8 @@ class Forwarder {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its backlog writer: " << err;
         this->backlog_writer = nullptr;
+        std::lock_guard lock(this->mu);
+        this->backlog_canceler = nullptr;
     }
 
     /// @brief removes the segment key, which holds no frame after its read offset,
@@ -3153,14 +3158,14 @@ class Forwarder {
         {
             std::lock_guard lock(this->mu);
             if (this->closing && this->expired()) canceler->cancel();
-            this->opening = canceler;
+            this->backlog_canceler = canceler;
         }
-        x::defer::defer done([this] {
-            std::lock_guard lock(this->mu);
-            this->opening = nullptr;
-        });
         auto [writer, open_err] = this->server->open_writer(config, canceler);
         if (open_err) {
+            {
+                std::lock_guard lock(this->mu);
+                this->backlog_canceler = nullptr;
+            }
             this->held_frames = 1;
             // The Core holds the first frames of the backlog, such as after a lost
             // commit response.
@@ -3844,6 +3849,8 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->opening = nullptr;
+                // Set here, since the claim below can outlast the drain deadline.
+                if (!open_err) this->current = writer.get();
             }
             if (open_err) {
                 {
@@ -3860,7 +3867,6 @@ class Forwarder {
             if (this->spool != nullptr && this->claim()) this->take_outage();
             {
                 std::lock_guard lock(this->mu);
-                this->current = writer.get();
                 this->retrying = false;
                 this->set_reachable(true);
             }
@@ -4320,6 +4326,7 @@ public:
                 })) {
                 if (this->current != nullptr) this->current->cancel();
                 if (this->opening != nullptr) this->opening->cancel();
+                if (this->backlog_canceler != nullptr) this->backlog_canceler->cancel();
             }
         }
         if (this->thread.joinable()) this->thread.join();

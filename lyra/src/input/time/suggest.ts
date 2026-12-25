@@ -134,8 +134,6 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
 
-const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
-
 const durationToSpan = (d: DurationJSON): TimeSpan =>
   TimeSpan.days((d.year ?? 0) * 365 + (d.month ?? 0) * 30 + (d.week ?? 0) * 7)
     .add(TimeSpan.days(d.day ?? 0))
@@ -171,7 +169,7 @@ const describeReading = (reading: Reading): string => {
       const { offset } = reading;
       if (offset.isZero) return name;
       const word = offset.valueOf() > 0n ? "after" : "before";
-      return `${spanWords(offset.abs())} ${word} ${name}`;
+      return `${offset.abs().toString()} ${word} ${name}`;
     }
     case "epoch":
       return `Unix ${reading.unit}`;
@@ -220,10 +218,10 @@ export const suggestTimeStamps = (
       const shift = (base: TimeStamp): TimeStamp =>
         sign === "+" ? base.add(span) : base.sub(span);
       if (current != null)
-        out.push(stamp(shift(current), `${spanWords(span)} ${word} the current value`));
+        out.push(stamp(shift(current), `${span.toString()} ${word} the current value`));
       if (other != null)
-        out.push(stamp(shift(other), `${spanWords(span)} ${word} ${otherName}`));
-      out.push(stamp(shift(now), `${spanWords(span)} ${word} now`));
+        out.push(stamp(shift(other), `${span.toString()} ${word} ${otherName}`));
+      out.push(stamp(shift(now), `${span.toString()} ${word} now`));
     }
   }
 
@@ -231,11 +229,11 @@ export const suggestTimeStamps = (
   const unitRun = typedSpan?.kind === "units" ? typedSpan.value : null;
   if (unitRun != null) {
     if (bound === "end" && other != null)
-      out.push(stamp(other.add(unitRun), `${spanWords(unitRun)} after the start`));
+      out.push(stamp(other.add(unitRun), `${unitRun.toString()} after the start`));
     if (bound === "start" && other != null)
-      out.push(stamp(other.sub(unitRun), `${spanWords(unitRun)} before the end`));
-    out.push(stamp(now.add(unitRun), `${spanWords(unitRun)} from now`));
-    out.push(stamp(now.sub(unitRun), `${spanWords(unitRun)} ago`));
+      out.push(stamp(other.sub(unitRun), `${unitRun.toString()} before the end`));
+    out.push(stamp(now.add(unitRun), `${unitRun.toString()} from now`));
+    out.push(stamp(now.sub(unitRun), `${unitRun.toString()} ago`));
   }
 
   // The grammar's exact read is authoritative; language only covers what it misses.
@@ -258,10 +256,10 @@ export const suggestTimeStamps = (
       const span = durationToSpan(d);
       if (span.isZero) continue;
       if (bound === "end" && other != null)
-        out.push(stamp(other.add(span), `${spanWords(span)} after the start`));
+        out.push(stamp(other.add(span), `${span.toString()} after the start`));
       if (bound === "start" && other != null)
-        out.push(stamp(other.sub(span), `${spanWords(span)} before the end`));
-      out.push(stamp(now.add(span), `${spanWords(span)} from now`));
+        out.push(stamp(other.sub(span), `${span.toString()} before the end`));
+      out.push(stamp(now.add(span), `${span.toString()} from now`));
     }
 
   return distinct(out);

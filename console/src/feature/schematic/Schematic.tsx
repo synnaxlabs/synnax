@@ -124,7 +124,7 @@ const Internal = (): ReactElement => {
           <Controls lensPreview={lensPreview} onLensPreview={setLensPreview} />
         </Diagram.Overlay>
       </Base.Schematic>
-      <Legend />
+      {!isCurrentlyEditable && <Legend />}
     </Controller>
   );
 };

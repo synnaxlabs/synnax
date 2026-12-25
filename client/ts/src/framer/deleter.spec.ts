@@ -51,6 +51,25 @@ describe("Deleter", () => {
     expect(deletedRes.data.length).toEqual(8);
     expect(Array.from(deletedRes)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
   });
+  test("Client - delete a list that mixes objects, names, and keys", async () => {
+    const a = await newStoredChannel(client);
+    const b = await newStoredChannel(client);
+    const c = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(5), {
+      time: secondsLinspace(5, 3),
+      [a.key]: [1, 2, 3],
+      [b.key]: [4, 5, 6],
+      [c.key]: [7, 8, 9],
+    });
+    await client.delete(
+      [a, b.name, c.key],
+      TimeStamp.seconds(5).range(TimeStamp.seconds(7)),
+    );
+    const frame = await client.read(TimeRange.MAX, [a, b, c]);
+    expect(Array.from(frame.get(a.key))).toEqual([3]);
+    expect(Array.from(frame.get(b.key))).toEqual([6]);
+    expect(Array.from(frame.get(c.key))).toEqual([9]);
+  });
   test("Client - delete key not found", async () => {
     const dataCh = await newStoredChannel(client);
     const data = randomSeries(10, dataCh.dataType);
