@@ -110,7 +110,7 @@ const itemRenderProp = Component.renderProp(NodeItem);
 const SEARCH_ICON = <Icon.Search color={9} />;
 
 interface Browse extends BrowseResponse {
-  /** Why the children leave out the members of the node's structure. */
+  /** Why the nodes leave out children or structure members of the parent. */
   warning?: string;
 }
 
@@ -212,6 +212,14 @@ export const Browser = ({ target }: BrowserProps) => {
           message: `Showing the first ${nodes.length.toLocaleString()} nodes`,
           description:
             "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
+        });
+      // The root has no row in the tree to mark.
+      if (parent == null && warning != null)
+        addStatus({
+          variant: "warning",
+          name: target.name,
+          message: "Some nodes are missing",
+          description: warning,
         });
       setStat(status.create({ variant: "success", message: "Browsed OPC UA nodes" }));
       opcNodesStore.setItem(nodes);
