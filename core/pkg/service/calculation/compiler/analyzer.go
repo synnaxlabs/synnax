@@ -313,7 +313,7 @@ func (a *Analyzer) place(
 	output channel.Channel,
 	t types.Type,
 ) error {
-	if output.LocalKey == 0 {
+	if !output.Key().Assigned() {
 		return a.placeUnstored(ctx, output, t)
 	}
 	a.resolver.temp.stored[output.Key()] = t

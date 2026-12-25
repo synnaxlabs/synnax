@@ -85,10 +85,13 @@ describe("Channel", () => {
       expect(ch.payload.calculation).toBeDefined();
     });
 
-    test("create a stored channel with no index channel", async () => {
+    test("create a stored channel", async () => {
       const ch = await newStoredChannel(client, DataType.FLOAT32);
       expect(ch.key).not.toEqual(0);
-      expect(ch).toMatchObject({ virtual: false, isIndex: false, index: 0 });
+      expect(ch).toMatchObject({
+        virtual: false,
+        concurrency: control.Concurrency.exclusive,
+      });
     });
 
     test("create bool channel", async () => {

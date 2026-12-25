@@ -83,8 +83,13 @@ var _ = Describe("Check: the end of the clock of a source", func() {
 				Keys:   channel.Keys{data},
 				TimeOf: src,
 			})
-			Expect(w.Write(frame.NewUnary(data, telem.NewSeriesV[int64](1, 2)))).
-				To(BeTrue())
+			write := func(at []telem.TimeStamp, values ...int64) {
+				GinkgoHelper()
+				Expect(w.Write(timedFrame(
+					w, at, channel.Keys{data}, telem.NewSeriesV(values...),
+				))).To(BeTrue())
+			}
+			write([]telem.TimeStamp{10, 11}, 1, 2)
 			var holder *writer.Writer
 			if lacks {
 				holder = open("holder", 200, writer.Config{
@@ -97,8 +102,7 @@ var _ = Describe("Check: the end of the clock of a source", func() {
 				Expect(holder.Close()).To(Succeed())
 			}
 			stamp(12)
-			Expect(w.Write(frame.NewUnary(data, telem.NewSeriesV[int64](3)))).
-				To(BeTrue())
+			write([]telem.TimeStamp{12}, 3)
 			Expect(w.Close()).To(Succeed())
 			Expect(source.Close()).To(Succeed())
 			fr := MustSucceed(db.Read(

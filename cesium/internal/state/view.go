@@ -569,8 +569,6 @@ func (c *keyEntry) overlaps(
 				return p, true
 			}
 		}
-	} else if pre == nil {
-		return Pointer{}, false
 	}
 	if pre != nil {
 		parts := pre.ordered()

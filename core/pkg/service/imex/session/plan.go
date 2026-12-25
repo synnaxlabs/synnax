@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -38,9 +39,10 @@ type File struct {
 // channel keeps the link by default, and has the path of the channel unless the subject
 // cannot retrieve a group above it. It offers drop too, unless a record of the type of
 // f needs each of its channel links (imex.Importer.RequiresLinks). The entry of a key
-// of no live channel takes drop, or detach for such a type. It offers nothing, and a
-// pick for it has no effect. A path of f that matches no channel fails, as the import
-// route fails. PlanImport writes nothing.
+// of no live channel takes drop, or detach for such a type, or retarget with the path
+// of another channel when a link that reads it moves there (imex.Service.PlanMove). It
+// offers nothing, and a pick for it has no effect. A path of f that matches no channel
+// fails, as the import route fails. PlanImport writes nothing.
 func PlanImport(
 	ctx context.Context,
 	registry *imex.Service,
@@ -158,6 +160,19 @@ func planFile(
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
 		e := entryOf(k, paths, required, *chosen)
+		if len(e.Choices) == 0 {
+			target := gorp.NewTarget(string(resource.TypeChannel), k)
+			path, moves, err := registry.PlanMove(ctx, snap, env, f.Options, target)
+			if err != nil {
+				return filePlan{}, err
+			}
+			if moves {
+				e.Effect = impact.EffectRetarget
+			}
+			if path != "" {
+				e.Path = &path
+			}
+		}
 		if e.Effect == impact.EffectDrop && len(e.Choices) > 0 {
 			p.dropped = append(p.dropped, k)
 		}

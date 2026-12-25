@@ -378,6 +378,22 @@ TEST(TestScanTask, testRunningTransitions) {
     EXPECT_EQ(ctx->snapshot()[1].message, "Stopped scan task");
 }
 
+/// @brief it should send no status on a stop before a reconfigure, as the task can be
+/// deleted, and a later status would bring back the status of a deleted task.
+TEST(TestScanTask, testStopBeforeReconfigureSendsNoStatus) {
+    const auto ctx = create_context();
+    const auto task = new_test_task_record();
+    const auto scan_task = new_test_task(ctx, task);
+
+    scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(true); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
+
+    scan_task->stop(true);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+}
+
 /// @brief it should refuse a start while disabled, and answer it with a status that
 /// names the state.
 TEST(TestScanTask, testDisabledRefusesStart) {

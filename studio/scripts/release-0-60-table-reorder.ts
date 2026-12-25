@@ -101,7 +101,7 @@ const readings = (keys: Map<string, channel.Key>): table.New => {
         add({ variant: "text", value: label, level: "h4", align: "start" }),
         add({ variant: "text", value: units, level: "h4", textColor: UNITS_COLOR }),
         add({
-          variant: "value",
+          variant: "readout",
           channel: key,
           precision: 1,
           level: "h3",

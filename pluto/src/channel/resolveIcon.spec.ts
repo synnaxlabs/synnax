@@ -58,7 +58,6 @@ describe("resolveIcon", () => {
       key: 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     });
     expect(Channel.resolveIcon(ch)).toBe(Icon.Time);
   });

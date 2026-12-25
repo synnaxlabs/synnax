@@ -129,7 +129,7 @@ func (c *useCore) openWriter(
 		Start:          useStamp(start),
 		Keys:           slices.Concat(groups...),
 		TimeGroups:     groups,
-		ControlSubject: control.Subject{Name: subject, Key: subject},
+		ControlSubject: control.Subject{Name: subject},
 	}))
 }
 

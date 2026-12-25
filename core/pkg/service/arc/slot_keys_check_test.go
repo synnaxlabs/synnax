@@ -115,10 +115,10 @@ sequence main() {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			free = channel.Channel{
-				Name:        "sk_free",
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				DataType:    telem.Float64T,
+				Name:     "sk_free",
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				DataType: telem.Float64T,
 			}
 			low = channel.Channel{
 				Name:     "sk_low",
