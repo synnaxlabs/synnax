@@ -76,31 +76,6 @@
       "permanent": false
     },
     {
-      "source": "/careers/:path*",
-      "destination": "/company",
-      "permanent": false
-    },
-    {
-      "source": "/company/careers/:path*",
-      "destination": "/company",
-      "permanent": false
-    },
-    {
-      "source": "/company/jobs",
-      "destination": "/company",
-      "permanent": false
-    },
-    {
-      "source": "/jobs",
-      "destination": "/company",
-      "permanent": false
-    },
-    {
-      "source": "/vacancies",
-      "destination": "/company",
-      "permanent": false
-    },
-    {
       "source": "/product",
       "destination": "/",
       "permanent": false
