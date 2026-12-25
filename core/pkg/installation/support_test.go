@@ -256,7 +256,7 @@ oidc-providers:
 			Entry("a client secret", "oidc-providers: [{client-secret: "+secret+"}]"),
 			Entry("a key in upper case", "PASSWORD: "+secret),
 			Entry("an unknown key", "api-token: "+secret),
-			Entry("a key with a spelling mistake", "pasword: "+secret),
+			Entry("a key with a spelling mistake", "pass-word: "+secret),
 			Entry("a list below an unknown key", "tokens: ["+secret+"]"),
 			Entry("an object below an unknown key", "vault: {name: "+secret+"}"),
 			Entry(
@@ -304,8 +304,10 @@ oidc-providers:
 					os.WriteFile(cfg.ConfigPath, []byte(config), 0o600),
 				).To(Succeed())
 				cfg.ReadLog = func(int) ([]byte, error) {
-					return []byte("10:00 generated root password for a: b: MFRGGZDF\n" +
-						"10:01 started\n"), nil
+					return []byte(
+						"10:00 generated root password for a: b: " + secret + "\n" +
+							"10:01 started\n",
+					), nil
 				}
 				Expect(build()).To(HaveKeyWithValue(
 					"logs/synnax.log",
