@@ -522,6 +522,7 @@ ntdll
 objcopy
 oici
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -665,6 +666,7 @@ servicecolor
 setpoints
 shiki
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
