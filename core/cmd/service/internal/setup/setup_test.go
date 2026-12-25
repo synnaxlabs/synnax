@@ -506,7 +506,7 @@ var _ = Describe("Finish", func() {
 				func(http.ResponseWriter, *http.Request) { reached.Store(true) },
 			)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
-			serve(server, "example.com")
+			serve(server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
 				ContainSubstring("so it got no password"),
 				ContainSubstring(start.RootPasswordFilename),
