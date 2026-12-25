@@ -948,12 +948,12 @@ var _ = Describe("Completion", func() {
 				Name: "vent_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   1,
+				ID:   100,
 			}, {
 				Name: "press_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   2,
+				ID:   200,
 			}, {
 				Name: "myGlobal",
 				Kind: symbol.KindVariable,

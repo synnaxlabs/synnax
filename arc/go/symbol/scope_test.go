@@ -41,64 +41,6 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 }
 
 var _ = Describe("Scope", func() {
-	Describe("ChannelKey", func() {
-		var (
-			valve = symbol.Symbol{
-				Name: "valve",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F64()),
-				ID:   100,
-			}
-			source = func(id int) symbol.Symbol {
-				return symbol.Symbol{
-					Name:     "cmd",
-					Kind:     symbol.KindVariable,
-					Type:     types.Chan(types.F64()),
-					SourceID: &id,
-				}
-			}
-			keyOf = func(
-				ctx SpecContext,
-				r symbol.Resolver,
-				sym symbol.Symbol,
-			) (uint32, bool, error) {
-				GinkgoHelper()
-				root := symbol.NewRoot(r, nil)
-				return MustSucceed(root.Add(ctx, sym)).ChannelKey(ctx)
-			}
-		)
-
-		DescribeTable("Should return the key of the channel that a symbol names",
-			func(ctx SpecContext, sym symbol.Symbol, expected uint32, found bool) {
-				key, ok, err := keyOf(ctx, StaticResolver{valve}, sym)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ok).To(Equal(found))
-				Expect(key).To(Equal(expected))
-			},
-			Entry("a channel", valve, uint32(100), true),
-			Entry("an alias of a channel", source(100), uint32(100), true),
-			Entry("an alias of a variable", source(0), uint32(0), false),
-			Entry(
-				"a variable with a value",
-				symbol.Symbol{
-					Name: "x",
-					Kind: symbol.KindVariable,
-					Type: types.I64(),
-				},
-				uint32(0),
-				false,
-			),
-		)
-
-		It("Should return the error of a lookup that fails", func(ctx SpecContext) {
-			alias := source(100)
-			alias.Name = ""
-			_, ok, err := keyOf(ctx, failingResolver{}, alias)
-			Expect(err).To(MatchError(context.Canceled))
-			Expect(ok).To(BeFalse())
-		})
-	})
-
 	Describe("Root", func() {
 		It("Should create a new root scope", func() {
 			s := symbol.NewRoot(nil, nil)

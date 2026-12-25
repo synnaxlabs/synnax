@@ -12,7 +12,7 @@ package v1_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	gtypes "github.com/onsi/gomega/types"
+	gomegaTypes "github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -185,7 +185,7 @@ var _ = Describe("Path rename", func() {
 
 		DescribeTable(
 			"Should keep each read of a name when it cannot write one of them",
-			func(ctx SpecContext, path, text string, kept gtypes.GomegaMatcher) {
+			func(ctx SpecContext, path, text string, kept gomegaTypes.GomegaMatcher) {
 				w := pathRewriter(
 					map[v1.Key]v1.TextChannel{1: f64("pt")},
 					map[v1.Key]string{1: path},
