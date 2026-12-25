@@ -9,11 +9,11 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import InstallerButton from "@/components/core/InstallerButton.astro";
-import { elements, text } from "@/testutil/hast";
 import { createRelease, renderWithReleases } from "@/testutil/releases";
 import type { Release } from "@/util/releases";
 
