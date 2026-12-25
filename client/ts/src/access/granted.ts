@@ -89,15 +89,6 @@ export class Granted {
     return map.getOrInsert(this.queries, role, () => ({ roles: [role] }));
   }
 
-  private evaluate(
-    grantee: Grantee,
-    q: GrantedQuery,
-    policies: policy.Policy[],
-  ): boolean {
-    const subject: resource.ID = user.resourceID(grantee.key);
-    return allowRequest({ subject, objects: q.objects, action: q.action }, policies);
-  }
-
   /**
    * Fetches the policies of the grantee's role and answers the question.
    *
@@ -186,7 +177,10 @@ export class Granted {
       held.role === grantee.role
     )
       return held.verdict;
-    const verdict = this.evaluate(grantee, q, policies);
+    const verdict = allowRequest(
+      { subject: user.resourceID(grantee.key), objects: q.objects, action: q.action },
+      policies,
+    );
     const { key, role } = grantee;
     this.verdicts.set(q, { key, role, policies, verdict });
     return verdict;

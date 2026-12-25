@@ -61,7 +61,7 @@ describe("Flowmeters", () => {
       expect(computed(wall, "stroke")).toBe(resolve(color.hex(MEDIUM), "stroke")),
     );
     expect(computed(medium, "fill")).toBe(resolve(color.hex(MEDIUM), "fill"));
-    expect(computed(medium, "fill-opacity")).toBe("0.28");
+    expect(computed(medium, "fill-opacity")).toBe("0.1");
   });
 
   describe("flowmeter_float_sensor", () => {

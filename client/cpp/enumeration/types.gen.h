@@ -26,8 +26,18 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/enumeration/pb/enumeration.pb.h"
-#include "core/pkg/service/enumeration/pb/enumeration.pb.h"
+namespace api::enumeration::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::enumeration::pb {
+class Entry;
+class Enumeration;
+class Where;
+}
 
 namespace synnax::enumeration {
 

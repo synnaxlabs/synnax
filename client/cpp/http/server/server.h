@@ -24,8 +24,15 @@
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/net/json.gen.h"
 
-#include "core/pkg/api/http/server/pb/http_server.pb.h"
-#include "core/pkg/transport/grpc/http/server/server.pb.h"
+namespace api::http_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::http_server {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::http::server {
 /// @brief the transport that creates HTTP servers.

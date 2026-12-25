@@ -66,7 +66,9 @@ Twelve more variants pass the symbol test and keep their variants: `tank`, `cyli
 `select`, `button`, and `off_page_reference`. Each needs only a new variant or an
 optional field in §4.1, such as a stretch rule, a text look, a `hold` action, or a
 generated drawing, so none forces a migration of stored symbols. A readout moves into
-`symbol` only after a text render benchmark passes in WebKit.
+`symbol` only after a text render benchmark passes in WebKit. Since 2026-12-20, one
+variant, `readout`, replaces `value`, `string_display`, and `state_indicator`, and the
+upgrade converts them (RFC 0131 decision 14).
 
 ### 4.1 Stored shape
 

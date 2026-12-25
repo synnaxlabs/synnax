@@ -25,6 +25,7 @@ import (
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"google.golang.org/grpc"
 )
 
 var (
@@ -33,7 +34,7 @@ var (
 	apiChannelSvc *channel.Service
 	transport     api.Transport
 	bindable      fgrpc.BindableTransport
-	conn          *fgrpc.ClientConn
+	conn          *grpc.ClientConn
 )
 
 func TestFramer(t *testing.T) {

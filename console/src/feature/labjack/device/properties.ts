@@ -19,16 +19,20 @@ import { deep, patch, primitive } from "@synnaxlabs/x";
 import { useRetrieve } from "@/feature/labjack/device/queries";
 import {
   isMux80Port,
+  type Model,
+  MODELS,
   MUX80_ADDRESS_LINES,
   type Properties,
 } from "@/feature/labjack/device/types";
 import type { Device as PlatformDevice } from "@/platform/device";
+import type { Task } from "@/platform/task";
 
 /** A LabJack device that a task configures, with its channels as generic properties. */
 export interface Target {
   key: labjack.device.Key;
   name: string;
   rack: rack.Key;
+  model: Model;
   configured: boolean;
   properties: Properties;
 }
@@ -59,19 +63,8 @@ const mapValues = <A, B>(
 
 const identity = <V>(value: V): V => value;
 
-const orAbsent = (key: channel.Key): channel.Key | undefined =>
-  primitive.isZero(key) ? undefined : key;
-
-const toProperties = ({
+const toProperties = ({ identifier, ports }: labjack.device.Device): Properties => ({
   identifier,
-  readIndex,
-  writeStateIndex,
-  ports,
-}: labjack.device.Device): Properties => ({
-  identifier,
-  readIndex: readIndex ?? 0,
-  thermocoupleIndex: 0,
-  writeStateIndex: writeStateIndex ?? 0,
   AI: { channels: mapValues(ports.analogInput, identity) },
   AO: { channels: mapValues(ports.analogOutput, toPair) },
   DI: { channels: mapValues(ports.digitalInput, identity) },
@@ -100,11 +93,9 @@ const toTyped = (
   stored: labjack.device.Device,
   properties: Properties,
 ): labjack.device.Device => {
-  const { readIndex, writeStateIndex, AI, AO, DI, DO } = properties;
+  const { AI, AO, DI, DO } = properties;
   return {
     ...stored,
-    readIndex: orAbsent(readIndex),
-    writeStateIndex: orAbsent(writeStateIndex),
     ports: labjack.device.portsZ.parse({
       ...stored.ports,
       ...(stored.ports.model === "t7" && {
@@ -183,11 +174,12 @@ export const retrieveTarget = async (
 ): Promise<Target> => {
   if (key == null) throw new NotFoundError("The task has no LabJack device");
   const dev = await client.labjack.devices.retrieve({ key });
-  const { name, rack, identifier } = dev;
+  const { name, rack, model, identifier } = dev;
   return {
     key,
     name,
     rack,
+    model: MODELS[model],
     configured: identifier !== "",
     properties: toProperties(dev),
   };
@@ -209,13 +201,8 @@ const mergeMap = <V>(
   return merged;
 };
 
-const pick = (stored: channel.Key, before: channel.Key, after: channel.Key) =>
-  after === before ? stored : after;
-
 const merge = (s: Properties, b: Properties, a: Properties): Properties => ({
   ...a,
-  readIndex: pick(s.readIndex, b.readIndex, a.readIndex),
-  writeStateIndex: pick(s.writeStateIndex, b.writeStateIndex, a.writeStateIndex),
   AI: { channels: mergeMap(s.AI.channels, b.AI.channels, a.AI.channels) },
   AO: { channels: mergeMap(s.AO.channels, b.AO.channels, a.AO.channels) },
   DI: { channels: mergeMap(s.DI.channels, b.DI.channels, a.DI.channels) },
@@ -291,36 +278,77 @@ const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
     ),
   ]);
 
+/** A channel that a task needs for a port. */
+export interface NewPortChannel {
+  /** The name that the user gave the channel. Empty for defaultName. */
+  name: string;
+  /** The name that holds the identifier of the device and the port. */
+  defaultName: string;
+  dataType: string;
+}
+
 /**
- * Creates the port channels of a task in order. A channel whose name exists with the
- * same data type and index is taken back, unless a port of properties holds it. A port
- * that loses its pin or its command keeps its channels, so a later configure of the
- * port takes them back by name.
- * @throws {Error} if a name exists with another data type or index, or belongs to
- * another port.
+ * Creates the port channels of a task in order. A port that loses its pin or its
+ * command keeps its channels, so a later configure of the port takes back the one with
+ * its default name, unless a port of properties or of another device holds it: two
+ * devices can have one identifier. The Core refuses a name that the user gave when a
+ * channel has it.
+ * @param create - Creates the channels that do not exist, once every check passes.
+ * @throws {Error} if a default name exists with another data type, or belongs to
+ * another port or device.
  */
 export const createChannels = async (
   client: Synnax,
-  channels: channel.New[],
+  create: Task.CreateChannels,
+  channels: NewPortChannel[],
   properties: Properties,
 ): Promise<channel.Channel[]> => {
-  const created = await client.channels.create(channels, {
-    retrieveIfNameExists: true,
-  });
+  const isNamed = ({ name }: NewPortChannel): boolean => primitive.isNonZero(name);
+  const defaults = channels.filter((c) => !isNamed(c));
+  const names = defaults.map(({ defaultName }) => defaultName.normalize());
+  const found =
+    names.length === 0
+      ? []
+      : await client.channels.retrieve({ where: { path: { in: names } } });
+  const existing = new Map(found.map((c) => [c.name, c]));
   const taken = portKeys(properties);
-  created.forEach((c, i) => {
-    const { name, index = 0, dataType, isIndex = false } = channels[i];
-    // An index channel is its own index.
-    const fits =
-      c.isIndex === isIndex &&
-      (isIndex || c.index === index) &&
-      c.dataType.equals(dataType);
-    if (!fits)
+  const devices = found.length === 0 ? [] : await client.labjack.devices.retrieve({});
+  const holders = devices.map((dev) => ({
+    name: dev.name,
+    keys: portKeys(toProperties(dev)),
+  }));
+  defaults.forEach(({ defaultName: name, dataType }) => {
+    const c = existing.get(name.normalize());
+    if (c == null) return;
+    if (c.virtual || !c.dataType.equals(dataType))
       throw new Error(
-        `Channel ${name} already exists with another data type or index. Rename it.`,
+        `Channel ${name} already exists with another data type. Rename it.`,
       );
     if (taken.has(c.key))
-      throw new Error(`Channel ${name} already belongs to another port. Rename it.`);
+      throw new Error(
+        `Channel ${name} already belongs to another port. Give this port another ` +
+          "channel name.",
+      );
+    const holder = holders.find(({ keys }) => keys.has(c.key));
+    if (holder != null)
+      throw new Error(
+        `Channel ${name} already belongs to the device ${holder.name}. Give this ` +
+          "port another channel name, or change the identifier of one device.",
+      );
   });
-  return created;
+  const keptOf = (c: NewPortChannel): channel.Channel | undefined =>
+    isNamed(c) ? undefined : existing.get(c.defaultName.normalize());
+  const created = await create(
+    channels
+      .filter((c) => keptOf(c) == null)
+      .map((c) => ({
+        name: isNamed(c) ? c.name : c.defaultName,
+        dataType: c.dataType,
+      })),
+  );
+  return channels.map((c) => {
+    const ch = keptOf(c) ?? created.shift();
+    if (ch == null) throw new Error("the Core returned fewer channels than it created");
+    return ch;
+  });
 };

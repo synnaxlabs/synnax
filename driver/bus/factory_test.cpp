@@ -55,7 +55,9 @@ protected:
             .write_type = "udp_write",
             .kind = "UDP",
             .connect =
-                [](const Device<Props> &, const transport::Report &) {
+                [](const std::shared_ptr<task::Context> &,
+                   const Device<Props> &,
+                   const transport::Report &) {
                     return std::pair<
                         std::shared_ptr<transport::Connection>,
                         x::errors::Error>{nullptr, MISSING};

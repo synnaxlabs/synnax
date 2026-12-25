@@ -31,10 +31,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(picker);
     await session.click(picker.locator(".lyra-color-swatch").nth(4), { zoom: false });
     await session.settle(400);
-    await session.moveTo(capture.NAV_PARK);
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await stand.stop();
   }

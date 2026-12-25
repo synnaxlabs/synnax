@@ -97,18 +97,11 @@ Read union on type {
         pointer payload.Pointer = "" {
             @doc value "is the JSON Pointer to the value in the message."
         }
-        index   channel.Key     {
-            @doc value         "is the index channel of the channel."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     restrict
-            @validate required
-        }
         channel channel.Key     {
             @doc value         "is the channel that holds the samples of the value."
             @ref direction     write
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -134,18 +127,11 @@ Read union on type {
             @go validate       pattern "^[^\u0000]+$" "Tag must not be empty or hold NUL"
             @validate required
         }
-        index     channel.Key {
-            @doc value         "is the index channel of the channel."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     restrict
-            @validate required
-        }
         channel   channel.Key {
             @doc value         "is the channel that holds the samples of the tag."
             @ref direction     write
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -175,11 +161,29 @@ Write union on type {
             @doc value         "is the channel whose commands publish the message."
             @ref direction     read
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
         @doc value "binds a field of a message published to a topic to a channel."
+    }
+    message {
+        topic   string      {
+            @doc value         """
+                is the topic to publish to. It holds no wildcards and no leading $.
+            """
+            @go validate       pattern "^[^$+#\u0000][^+#\u0000]*$" "Topic must not be empty, start with $, or hold +, #, or NUL"
+            @validate required
+        }
+        channel channel.Key {
+            @doc value         "is the channel whose commands set the whole message."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     detach
+            @validate required
+        }
+
+        @doc value "binds the whole message published to a topic to a channel."
     }
     sparkplug {
         group     string      {
@@ -205,7 +209,7 @@ Write union on type {
             @doc value         "is the channel whose commands write the tag."
             @ref direction     read
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -236,7 +240,7 @@ EdgeCommand struct {
         @doc value         "is the command channel of the tag."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 

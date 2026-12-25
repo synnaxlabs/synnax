@@ -11,6 +11,8 @@ package api_test
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,32 +43,26 @@ type writerClient = freightertestutil.ClientStream[
 
 var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	var (
-		holder  = control.Subject{Key: "holder", Name: "Holder"}
-		refused = control.Subject{Key: "refused", Name: "Refused"}
-		index   channel.Channel
-		data    channel.Channel
-		keys    channel.Keys
-		root    user.User
-		namer   *apichannel.Namer
+		holder  = control.Subject{Name: "Holder"}
+		refused = control.WriterSubject{Name: "Refused"}
+		// data and other are the channels of keys, other the first one.
+		data  channel.Channel
+		other channel.Channel
+		keys  channel.Keys
+		root  user.User
+		namer *apichannel.Namer
 	)
 	BeforeEach(func(ctx SpecContext) {
-		index = channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+		create := func(ch *channel.Channel) {
+			GinkgoHelper()
+			*ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, ch)
+			})).To(Succeed())
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
-		data = channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		keys = channel.Keys{index.Key(), data.Key()}
+		create(&other)
+		create(&data)
+		keys = channel.Keys{other.Key(), data.Key()}
 		Expect(svc.User.NewRetrieve().
 			Where(user.MatchRootUser(true)).
 			Entry(&root).
@@ -78,6 +74,12 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			RBAC:    svc.RBAC,
 		}))
 	})
+
+	// printed is the pattern of a subject in an error: its name, then the key that the
+	// Core made.
+	printed := func(name string) string {
+		return regexp.QuoteMeta("["+name+"]") + "<[0-9a-f-]{36}>"
+	}
 
 	// hold opens a writer of the holder on held from 10s, open until the spec ends.
 	hold := func(ctx SpecContext, held channel.Keys) {
@@ -131,22 +133,23 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			AddReportEntry("open refusal", got.Error())
 			Expect(got).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: %s has no control authority - it is currently held "+
+				MatchError(control.ErrHeld),
+				MatchError(MatchRegexp(
+					"^channel %q: %s has no control authority - it is currently held "+
 						"by %s",
 					named().Name,
-					refused,
-					holder,
-				))),
+					printed(refused.Name),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
-			"held on the index",
+			"held on both channels",
 			func() channel.Keys { return keys },
-			func() channel.Channel { return index },
+			func() channel.Channel { return other },
 		),
 		Entry(
-			"held on the data channel only",
+			"held on the second channel only",
 			func() channel.Keys { return channel.Keys{data.Key()} },
 			func() channel.Channel { return data },
 		),
@@ -155,17 +158,20 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	It("Should name the channel of a persist only write into a held range", func(
 		ctx SpecContext,
 	) {
-		hold(ctx, keys)
+		held := channel.Keys{data.Key()}
+		hold(ctx, held)
 		client, done := write(ctx, apiframer.WriterConfig{
 			ControlSubject: refused,
-			Keys:           keys,
+			Keys:           held,
 			Start:          telem.SecondTS,
 			Mode:           framer.WriterModePersistOnly,
 		})
-		Expect(client.Receive()).To(HaveField("Command", framer.WriterCommandOpen))
+		opened := MustSucceed(client.Receive())
+		Expect(opened.Command).To(Equal(framer.WriterCommandOpen))
+		Expect(opened.Clocks).To(HaveLen(1))
 		Expect(client.Send(apiframer.WriterRequest{
 			Command: framer.WriterCommandWrite,
-			Frame: frame.NewMulti(keys, []telem.Series{
+			Frame: frame.NewMulti(slices.Concat(opened.Clocks, held), []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 11),
 				telem.NewSeriesV[float32](1, 2),
 			}),
@@ -180,12 +186,12 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			MatchError(control.ErrHeld),
 			MatchError(HavePrefix(fmt.Sprintf(
 				"channel %q: cannot write to time range ",
-				index.Name,
+				data.Name,
 			))),
-			MatchError(ContainSubstring(fmt.Sprintf(
+			MatchError(MatchRegexp(
 				"because writer %s holds it",
-				holder,
-			))),
+				printed(holder.Name),
+			)),
 		))
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
@@ -202,21 +208,21 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			AddReportEntry("delete refusal", err.Error())
 			Expect(err).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: cannot access time range %s because writer %s holds it",
+				MatchError(MatchRegexp(
+					"^channel %q: cannot access time range %s because writer %s holds it",
 					named().Name,
-					bounds,
-					holder,
-				))),
+					regexp.QuoteMeta(bounds.String()),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
-			"held on the index",
+			"held on both channels",
 			func() channel.Keys { return keys },
-			func() channel.Channel { return index },
+			func() channel.Channel { return other },
 		),
 		Entry(
-			"held on the data channel only",
+			"held on the second channel only",
 			func() channel.Keys { return channel.Keys{data.Key()} },
 			func() channel.Channel { return data },
 		),
@@ -226,7 +232,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		err := post(rootToken, "/api/v1/channel/dispatch", map[string]any{
 			"key": data.Key(),
 			"actions": []map[string]any{
-				{"type": "rename", "rename": map[string]any{"name": index.Name}},
+				{"type": "rename", "rename": map[string]any{"name": other.Name}},
 			},
 		}, nil)
 		AddReportEntry("rename refusal", err.Error())

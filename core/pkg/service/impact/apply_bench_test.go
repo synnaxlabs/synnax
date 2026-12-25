@@ -19,19 +19,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// createApplyHolders creates a channel that a task and a line plot use, and returns the
+// createApplyHolders creates a channel that a task and a socket use, and returns the
 // channel and the task.
 func createApplyHolders(
 	b *testing.B,
@@ -45,13 +42,9 @@ func createApplyHolders(
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
-	proj := project.Project{Name: "bench"}
 	dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 	var tsk task.Task
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-			return err
-		}
 		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 			return err
 		}
@@ -73,9 +66,8 @@ func createApplyHolders(
 		if err := layer.Task.NewWriter(tx).Create(ctx, &tsk); err != nil {
 			return err
 		}
-		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
-		plot.Channels.Y1 = []channel.Key{ch.Key()}
-		return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		sock := newSocket(layer, ch.Key())
+		return layer.UDP.Sockets.NewWriter(tx).Create(ctx, &sock)
 	}); err != nil {
 		b.Fatalf("failed to create the holders: %v", err)
 	}
@@ -110,7 +102,7 @@ func runApply(b *testing.B, db *gorp.DB, op func(tx gorp.Tx) error) {
 	}
 }
 
-// BenchmarkApply measures the delete of a channel that a task and a line plot use, with
+// BenchmarkApply measures the delete of a channel that a task and a socket use, with
 // a pick that deletes the task, against today's two steps: delete the task, then the
 // channel. The pick target is at most 1.10 x today.
 func BenchmarkApply(b *testing.B) {

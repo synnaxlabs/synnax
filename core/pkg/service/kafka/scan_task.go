@@ -80,11 +80,11 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		cluster.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),
-		Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
+		Scanner:            clusterScanner{cfg: f.cfg, rack: *t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          clusterResources(f.cfg.Clusters, t.Rack),
+		Resources:          clusterResources(f.cfg.Clusters, *t.Rack),
 		ReachableMessage:   "Cluster connected",
 		UnreachableMessage: "Failed to connect",
 		Task:               t,

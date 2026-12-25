@@ -7,14 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, icd } from "@synnaxlabs/client";
+import { bus, type channel, icd, udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { array } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { array, uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { ICD } from "@/platform/icd";
-import { createEntry } from "@/platform/icd/testutil";
+import {
+  createEntry,
+  createModeEntry,
+  createModeField,
+  MODE,
+  setField,
+} from "@/platform/icd/testutil";
 import type { Task } from "@/platform/task";
 
 const client = createTestClient();
@@ -141,5 +147,193 @@ describe("ICD.configureEntries", () => {
     await expect(
       ICD.configureEntries(client, entries, { name: uniqueName("port") }, {}),
     ).rejects.toThrow("The task reads no fields of entry 2");
+  });
+
+  describe("multiplexed fields", () => {
+    /**
+     * Configures entry, and then creates a task that reads it, so it fails when the
+     * Core refuses the channels.
+     *
+     * @returns the channel of each field, by name.
+     */
+    const deploy = async (
+      entry: bus.ReadEntry,
+      dev: { name: string },
+      stored: Task.StoredChannels["read"] = {},
+    ): Promise<Record<string, { key: channel.Key; name: string }>> => {
+      await ICD.configureEntries(client, [entry], dev, stored);
+      const { key: rack } = await client.racks.create({
+        name: uniqueName("udp_rack"),
+        integrations: ["udp"],
+      });
+      const { key: device } = await client.udp.sockets.create({
+        rack,
+        name: uniqueName("udp_socket"),
+        local: { port: 5032 },
+      });
+      await client.tasks.create({
+        name: "read",
+        type: "udp_read",
+        rack,
+        config: udp.readConfigZ.parse({ device, entries: [entry] }),
+      });
+      const { messages } = await client.icds.retrieve(entry.icd);
+      const { bindings } = entry.messages[0];
+      const deployed = await Promise.all(
+        bindings.map(async (binding) => {
+          const ch = await client.channels.retrieve(binding.channel);
+          const fields: ICD.Field[] = messages[0].payload.fields;
+          const field = fields.find(({ key }) => key === binding.field);
+          assertDefined(field);
+          return [field.name, { key: ch.key, name: ch.name }] as const;
+        }),
+      );
+      return Object.fromEntries(deployed);
+    };
+
+    it("should give each field a channel, whatever multiplexor value selects it", async () => {
+      const dev = { name: uniqueName("port") };
+      const deployed = await deploy(
+        await createModeEntry(
+          client,
+          MODE,
+          createModeField("speed", 1, [1]),
+          createModeField("torque", 1, [10, 2]),
+          createModeField("level", 2, [1], { default: "0" }),
+        ),
+        dev,
+      );
+      // The bindings keep the order of the message.
+      expect(Object.values(deployed).map(({ name }) => name)).toEqual([
+        `${dev.name}_1_mode`,
+        `${dev.name}_1_speed`,
+        `${dev.name}_1_torque`,
+        `${dev.name}_1_level`,
+      ]);
+    });
+
+    it("should keep every channel when it configures again, from the bindings or the stored channels", async () => {
+      const dev = { name: uniqueName("port") };
+      const entry = await createModeEntry(
+        client,
+        MODE,
+        createModeField("speed", 1, [1]),
+        createModeField("torque", 1, [2]),
+      );
+      const stored: Task.StoredChannels["read"] = {};
+      const first = await deploy(entry, dev, stored);
+      const kept = structuredClone(stored);
+      expect(Object.values(Object.values(stored)[0].channels).toSorted()).toEqual(
+        Object.values(first)
+          .map(({ key }) => key)
+          .toSorted(),
+      );
+      expect(await deploy(entry, dev, stored)).toEqual(first);
+      entry.messages[0].bindings.forEach((b) => (b.channel = 0));
+      expect(await deploy(entry, dev, stored)).toEqual(first);
+      expect(stored).toEqual(kept);
+    });
+
+    // MODE selects the field at these values, or each payload holds a field with none.
+    it.each([
+      { move: "from no value to a value", from: [], to: [2] },
+      { move: "from a value to no value", from: [1], to: [] },
+      { move: "from a value to another", from: [1], to: [2] },
+    ])("should keep the channel of a field that moves $move", async ({ from, to }) => {
+      const dev = { name: uniqueName("port") };
+      const moved = createModeField("gear", 3, from);
+      const entry = await createModeEntry(
+        client,
+        moved,
+        createModeField("speed", 1, [1]),
+      );
+      const stored = {};
+      const before = await deploy(entry, dev, stored);
+      const { message } = entry.messages[0];
+      await setField(
+        client,
+        { icd: entry.icd, message },
+        createModeField("gear", 3, to, { key: moved.key }),
+      );
+      expect(await deploy(entry, dev, stored)).toEqual(before);
+    });
+
+    it("should keep the channels of a field that the entry reads again after another", async () => {
+      const dev = { name: uniqueName("port") };
+      const entry = await createModeEntry(
+        client,
+        createModeField("speed", 1, [1]),
+        createModeField("torque", 1, [2]),
+        createModeField("gear", 2, [2]),
+      );
+      const [speed, torque, gear] = entry.messages[0].bindings;
+      const stored = {};
+      const readBindings = async (...bindings: icd.ReadBinding[]) => {
+        entry.messages[0].bindings = bindings;
+        return await deploy(entry, dev, stored);
+      };
+      const first = await readBindings({ ...speed }, { ...torque });
+      const second = await readBindings(
+        { ...torque, channel: first.torque.key },
+        { ...gear },
+      );
+      const third = await readBindings(
+        { ...speed },
+        { ...torque, channel: second.torque.key },
+        { ...gear, channel: second.gear.key },
+      );
+      expect(third).toEqual({ ...first, ...second });
+    });
+
+    it("should tell apart the channels of two messages with one field name by message", async () => {
+      const dev = { name: uniqueName("port") };
+      const read = [
+        createModeField("speed", 1, [1]),
+        createModeField("torque", 1, [2]),
+      ];
+      const payload = icd.binaryPayloadZ.parse({
+        format: "binary",
+        fields: [MODE, ...read],
+      });
+      const { key, messages } = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: ["engine", "pump"].map((name) => ({
+          key: uuid.create(),
+          name,
+          payload,
+        })),
+      });
+      const bindings = read.map((f) => icd.readBindingZ.parse({ field: f.key }));
+      const entry = bus.readEntryZ.parse({
+        icd: key,
+        messages: messages.map((message) => ({ message: message.key, bindings })),
+      });
+      await ICD.configureEntries(client, [entry], dev, {});
+      const channels = await client.channels.retrieve(
+        entry.messages.flatMap((m) => m.bindings.map((b) => b.channel)),
+      );
+      expect(channels.map(({ name }) => name)).toEqual([
+        `${dev.name}_1_engine_speed`,
+        `${dev.name}_1_engine_torque`,
+        `${dev.name}_1_pump_speed`,
+        `${dev.name}_1_pump_torque`,
+      ]);
+    });
+
+    it("should refuse a time field before it creates a channel", async () => {
+      const dev = { name: uniqueName("port") };
+      const speed = createModeField("speed", 1, [1]);
+      const entry = await createModeEntry(
+        client,
+        speed,
+        createModeField("torque", 1, [2]),
+      );
+      entry.messages[0].time = speed.key;
+      const stored = {};
+      await expect(ICD.configureEntries(client, [entry], dev, stored)).rejects.toThrow(
+        "In entry 1, the time field speed must be a timestamp field with no constant default",
+      );
+      expect(stored).toEqual({});
+    });
   });
 });

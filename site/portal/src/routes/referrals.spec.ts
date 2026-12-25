@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,8 +21,6 @@ import { MAIL_WAIT_MS } from "@/server/referral";
 import { claimed } from "@/server/slack";
 import {
   body,
-  type ContextArgs,
-  createAPIContext,
   createHarness,
   createReferral,
   type Harness,
@@ -46,22 +43,14 @@ describe("referral routes", () => {
 
   beforeEach(async () => {
     h = createHarness(store);
-    addPerson(ADA, "Ada Lovelace");
-    addPerson(BOB, "Bob");
-    addPerson(STAFF, "Emiliano", [STAFF_TEAM]);
+    h.addPerson(ADA, [], "Ada Lovelace");
+    h.addPerson(BOB, [], "Bob");
+    h.addPerson(STAFF, [STAFF_TEAM], "Emiliano");
   });
-
-  const addPerson = (userID: string, name: string, teams: Team[] = []): void => {
-    h.directory.people[userID] = { email: `${userID}@example.com`, name };
-    h.directory.members[userID] = teams;
-  };
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
 
   const stored = async (key: string) => {
     const [row] = await store.query
@@ -73,27 +62,27 @@ describe("referral routes", () => {
 
   describe("POST /api/referrals", () => {
     it("should refuse a visitor who is not logged in", async () => {
-      const res = await call(createRoute, { body: { recipient: "Ada" } });
+      const res = await h.call(createRoute, { body: { recipient: "Ada" } });
       expect(res.status).toBe(401);
     });
 
     it("should refuse a user who is not staff", async () => {
       h.signIn(ADA);
-      const res = await call(createRoute, { body: { recipient: "Bob" } });
+      const res = await h.call(createRoute, { body: { recipient: "Bob" } });
       expect(res.status).toBe(403);
       expect(await body(res)).toEqual({ error: "Staff only" });
     });
 
     it("should refuse a link for nobody", async () => {
       h.signIn(STAFF);
-      const res = await call(createRoute, { body: { recipient: "  " } });
+      const res = await h.call(createRoute, { body: { recipient: "  " } });
       expect(res.status).toBe(400);
       expect(await body(res)).toEqual({ error: "Say who the link is for" });
     });
 
     it("should make a link with a short random key", async () => {
       h.signIn(STAFF);
-      const res = await call(createRoute, { body: { recipient: " Ada " } });
+      const res = await h.call(createRoute, { body: { recipient: " Ada " } });
       expect(res.status).toBe(200);
       const { key } = await body<{ key: string }>(res);
       expect(key).toMatch(/^[A-Za-z0-9_-]{12}$/);
@@ -108,7 +97,7 @@ describe("referral routes", () => {
   });
 
   describe("POST /api/referrals/:key/visit", () => {
-    const visit = async (key: string) => await call(visitRoute, { params: { key } });
+    const visit = async (key: string) => await h.call(visitRoute, { params: { key } });
 
     it("should refuse an unknown link", async () => {
       const res = await visit("nope");
@@ -178,7 +167,7 @@ describe("referral routes", () => {
   });
 
   describe("POST /api/referrals/:key/mail", () => {
-    const mail = async (key: string) => await call(mailRoute, { params: { key } });
+    const mail = async (key: string) => await h.call(mailRoute, { params: { key } });
 
     it("should refuse a visitor who is not logged in", async () => {
       const ref = await createReferral(store);

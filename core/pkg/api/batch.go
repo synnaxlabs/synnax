@@ -31,6 +31,7 @@ const (
 	PathLinePlotDispatch        = "/lineplot/dispatch"
 	PathPanelDispatch           = "/panel/dispatch"
 	PathLogDispatch             = "/log/dispatch"
+	PathVideoDispatch           = "/video/dispatch"
 	PathTableDispatch           = "/table/dispatch"
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
@@ -62,6 +63,7 @@ const (
 	PathSerialPortDispatch      = "/serial/port/dispatch"
 	PathUDPSocketDispatch       = "/udp/socket/dispatch"
 	PathWebSocketServerDispatch = "/websocket/server/dispatch"
+	PathRTSPCameraDispatch      = "/rtsp/camera/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -87,6 +89,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLinePlotDispatch:        batch.Route(l.LinePlot.Dispatch),
 		PathPanelDispatch:           batch.Route(l.Panel.Dispatch),
 		PathLogDispatch:             batch.Route(l.Log.Dispatch),
+		PathVideoDispatch:           batch.Route(l.Video.Dispatch),
 		PathTableDispatch:           batch.Route(l.Table.Dispatch),
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
@@ -118,5 +121,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),
 		PathUDPSocketDispatch:       batch.Route(l.UDPSocket.Dispatch),
 		PathWebSocketServerDispatch: batch.Route(l.WebSocketServer.Dispatch),
+		PathRTSPCameraDispatch:      batch.Route(l.RTSPCamera.Dispatch),
 	}
 }

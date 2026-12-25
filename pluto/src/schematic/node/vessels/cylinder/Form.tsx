@@ -13,20 +13,17 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
+import type { FormProps } from "@/schematic/node/spec";
 
 const path = deep.path<schematic.CylinderNodeConfig>();
-export const CylinderForm = (): ReactElement => (
+export const CylinderForm = ({ places }: FormProps): ReactElement => (
   <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
-    </Base.Section>
+    <Form.LabelSection places={places} />
     <Base.Section title="Appearance">
       <Form.ColorField path={path.strokeColor} label="Stroke" />
       <Form.FillField />
-      <Orientation.Field path={path} hideOuter label="Orientation" />
+      <Orientation.Field path={path.orientation} />
     </Base.Section>
     <Base.Section title="Dimensions">
       <Base.NumericField

@@ -26,10 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const pressure = capture.treeItem(page, "channel:", "tank_pressure");
   const temperature = capture.treeItem(page, "channel:", "tank_temperature");
   await session.waitFor(temperature);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   await session.click(pressure, { text: true });
   await page.keyboard.down("ControlOrMeta");

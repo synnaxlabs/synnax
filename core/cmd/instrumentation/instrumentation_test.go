@@ -1,0 +1,64 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package instrumentation_test
+
+import (
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Configure", func() {
+	AfterEach(viper.Reset)
+
+	It("Should not write a log file by default", func() {
+		cmd := &cobra.Command{}
+		instrumentation.AddFlags(cmd)
+		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+		dir := GinkgoT().TempDir()
+		GinkgoT().Chdir(dir)
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
+		Expect(MustSucceed(os.ReadDir(dir))).To(BeEmpty())
+	})
+
+	It("Should close the log file when the caller calls closeLog", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("first")
+		Expect(closeLog()).To(Succeed())
+		Expect(os.Remove(path)).To(Succeed())
+		ins.L.Info("second")
+		Expect(closeLog()).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(SatisfyAll(
+			ContainSubstring(`"msg":"second"`),
+			Not(ContainSubstring(`"msg":"first"`)),
+		))
+	})
+
+	It("Should fail when it cannot create the folder of the log file", func() {
+		file := filepath.Join(GinkgoT().TempDir(), "logs")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		viper.Set(
+			instrumentation.FlagLogFilePath,
+			filepath.Join(file, "synnax.log"),
+		)
+		Expect(instrumentation.Configure()).Error().To(MatchError(os.ErrExist))
+	})
+})

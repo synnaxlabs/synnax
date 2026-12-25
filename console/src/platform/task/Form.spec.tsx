@@ -56,7 +56,9 @@ const schemas = {
 const ChildForm: FC = () => <div>child-form-body</div>;
 ChildForm.displayName = "TestChildForm";
 
-const RackProbe: FC = () => <div>{`rack:${PForm.useFieldValue(path.rack)}`}</div>;
+const RackProbe: FC = () => (
+  <div>{`rack:${PForm.useFieldValue(path.rack, { optional: true })}`}</div>
+);
 RackProbe.displayName = "RackProbe";
 
 const DeviceProbe: FC = () => (
@@ -239,12 +241,12 @@ describe("wrapForm", () => {
       await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     });
 
-    it("should default to zero for a draft task", async () => {
+    it("should leave the rack out for a draft task", async () => {
       const client = createTestClient();
       const tsk = await createTask(client);
       const Renderer = createRenderer({ Form: RackProbe });
       await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      await waitFor(() => expect(screen.getByText("rack:0")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("rack:null")).toBeTruthy());
     });
   });
 
@@ -267,7 +269,7 @@ describe("wrapForm", () => {
 
     it("should block deploy and surface field errors for an invalid config", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       let configured = false;
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
@@ -290,7 +292,7 @@ describe("wrapForm", () => {
 
     it("should show an error that no field shows in a toast", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const statuses: Status.NotificationSpec[] = [];
       const { container } = await renderTaskFormTab(
         createRenderer({ deployConfigZ: requiredDeviceZ }),
@@ -316,7 +318,7 @@ describe("wrapForm", () => {
 
     it("should leave an error to the field that shows it", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const statuses: Status.NotificationSpec[] = [];
       const { container } = await renderTaskFormTab(
         createRenderer({ Form: DeviceField, deployConfigZ: requiredDeviceZ }),
@@ -353,7 +355,6 @@ describe("wrapForm", () => {
       const draft = await client.tasks.create({
         ...INITIAL_VALUES,
         config: { device: DEVICES.dev, channels: [{ key: "ch1", disabled: false }] },
-        rack: 0,
       });
       const Renderer = createRenderer({
         Form: ChannelStatusProbe,
@@ -373,7 +374,7 @@ describe("wrapForm", () => {
 
     it("should block deploy on an error from a check the form runs", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       let configured = false;
       const Renderer = createRenderer({
         Form: PortCheckProbe,
@@ -396,7 +397,7 @@ describe("wrapForm", () => {
 
     it("should not show a deploy error before the first deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -407,7 +408,7 @@ describe("wrapForm", () => {
 
     it("should clear a deploy error once an edit fixes it", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -424,7 +425,7 @@ describe("wrapForm", () => {
 
     it("should deploy when the only issues are warnings", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       let configured = false;
       const Renderer = createRenderer({
         deployConfigZ: schemas.config.check(({ value, issues }) => {
@@ -451,7 +452,7 @@ describe("wrapForm", () => {
 
     it("should flush a nested form before it configures", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const order: string[] = [];
       const NestedForm: FC = () => {
         Task.useFlushFirst(async () => {
@@ -479,7 +480,7 @@ describe("wrapForm", () => {
 
     it("should not deploy while a nested form holds an unsent edit", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const flush = vi.fn(async () => false);
       const NestedForm: FC = () => {
         Task.useFlushFirst(flush);
@@ -505,7 +506,7 @@ describe("wrapForm", () => {
 
     it("should not deploy while a field holds a value that fails its schema", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const DeviceForm: FC = () => {
         const { set } = PForm.useContext();
         return (
@@ -542,7 +543,7 @@ describe("wrapForm", () => {
 
     it("should keep a deploy error after an edit to another field", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: requiredDeviceZ,
@@ -566,7 +567,7 @@ describe("wrapForm", () => {
 
     it("should keep a deploy warning after the task deploys", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         deployConfigZ: schemas.config.check(({ value, issues }) => {
@@ -596,7 +597,7 @@ describe("wrapForm", () => {
 
     it("should clear a fixed deploy error on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       let offline = true;
       let configured = false;
       const Renderer = createRenderer({
@@ -634,10 +635,7 @@ describe("wrapForm", () => {
     it("should persist the configured rack and issue a pinned start", async () => {
       const client = createTestClient();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const draft = await client.tasks.create({
-        ...INITIAL_VALUES,
-        rack: 0,
-      });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => [config, rack.key],
       });
@@ -662,7 +660,7 @@ describe("wrapForm", () => {
 
     it("should write the config fields that onConfigure fills", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => [
           { ...config, device: DEVICES.filled },
@@ -687,7 +685,7 @@ describe("wrapForm", () => {
 
     it("should keep a field another client edits while onConfigure runs", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const other = createTestClient();
       await other.tasks.retrieve({ key: draft.key });
       // A wait in onConfigure can overlap the act of the deploy click and leave the act
@@ -726,7 +724,7 @@ describe("wrapForm", () => {
 
     it("should report the type of the task it started", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const analytics = createTestSink();
       const { container } = await renderTaskFormTab(createRenderer(), {
         client,
@@ -830,7 +828,7 @@ describe("wrapForm", () => {
 
     it("should start a task whose status fails its status data schema", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       try {
         const { container } = await renderTaskFormTab(createRenderer(), {
@@ -855,7 +853,7 @@ describe("wrapForm", () => {
 
     it("should not start a redeploy that a stop cancels while it configures", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => {
@@ -887,7 +885,7 @@ describe("wrapForm", () => {
 
     it("should show that a start configures until its command goes out", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         onConfigure: async (_client, config) => {
@@ -925,7 +923,7 @@ describe("wrapForm", () => {
 
     it("should show a failed start in the footer until the task status changes", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const { container } = await renderTaskFormTab(failing, {
         client,
         taskKey: draft.key,
@@ -940,7 +938,7 @@ describe("wrapForm", () => {
 
     it("should clear a failed start from the footer once the config it tried changes", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const Renderer = createRenderer({
         Form: DeviceStatusProbe,
         onConfigure: failConfigure,
@@ -963,7 +961,7 @@ describe("wrapForm", () => {
 
     it("should keep a failed start in the footer through a rename", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const { container } = await renderTaskFormTab(failing, {
         client,
         taskKey: draft.key,
@@ -990,7 +988,7 @@ describe("wrapForm", () => {
         },
       });
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const statuses: Status.NotificationSpec[] = [];
       const { container, store, panelKey, tabKey } = await renderTaskFormTab(counted, {
         client,
@@ -1023,7 +1021,7 @@ describe("wrapForm", () => {
 
     it("should toast a failed start when the shown check fails", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const statuses: Status.NotificationSpec[] = [];
       const { container, store } = await renderTaskFormTab(failing, {
         client,
@@ -1056,7 +1054,7 @@ describe("wrapForm", () => {
 
     it("should say that a failed redeploy leaves the last deployed config running", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       const statuses: Status.NotificationSpec[] = [];
       await renderTaskFormTab(failing, {
         client,
@@ -1085,7 +1083,7 @@ describe("wrapForm", () => {
 
     it("should clear a failed deploy from the footer on the next deploy", async () => {
       const client = createTestClient();
-      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const draft = await client.tasks.create(INITIAL_VALUES);
       let offline = false;
       const Renderer = createRenderer({
         Form: DeviceField,

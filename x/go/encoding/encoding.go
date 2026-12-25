@@ -13,6 +13,7 @@
 package encoding
 
 import (
+	"bytes"
 	"io"
 	"reflect"
 
@@ -52,6 +53,10 @@ type Codec interface {
 	Encoder
 }
 
+// TrimBOM returns text without the UTF-8 byte order marks at its start. Windows
+// programs add one to text that they save or pipe, and Windows PowerShell can add two.
+func TrimBOM(text []byte) []byte { return bytes.TrimLeft(text, "\ufeff") }
+
 // SugarDecodingError names the type that value points to in a decoding error. The
 // result wraps base, so errors.Is matches base and the errors it wraps.
 func SugarDecodingError(value any, base error) error {
@@ -70,13 +75,11 @@ func SugarEncodingError(value any, base error) error {
 	if base == nil {
 		return nil
 	}
-	val := reflect.ValueOf(value)
-	main := errors.Wrapf(
-		errors.New("failed to encode"),
+	return errors.Wrapf(
+		base,
 		"failed to encode value: kind=%s, type=%v, value=%+v",
-		val.Kind(),
+		reflect.ValueOf(value).Kind(),
 		reflect.TypeOf(value),
 		value,
 	)
-	return errors.WithStack(errors.Combine(main, base))
 }

@@ -890,6 +890,36 @@ var _ = Describe("Series", func() {
 	describeF32()
 	describeF64()
 
+	Describe("set_element of a view", func() {
+		It("Should leave the memory that the view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV[int64](1, 2)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_i64",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.I64(9),
+			)
+			Expect(MustBeOK(ss.Get(h)).Unmarshal[int64]()).To(Equal([]int64{9, 2}))
+			Expect(shared.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
+		})
+
+		It("Should leave the memory that a bool view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV(false, false)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_bool",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.U32(1),
+			)
+			Expect(MustBeOK(ss.Get(h)).ValueAt[bool](0)).To(BeTrue())
+			Expect(shared.ValueAt[bool](0)).To(BeFalse())
+		})
+	})
+
 	Describe("negate", func() {
 		It("Should negate signed i32 types", func(ctx SpecContext) {
 			for _, suffix := range []string{"i8", "i16", "i32"} {
@@ -1088,6 +1118,38 @@ var _ = Describe("Series", func() {
 			Entry("or", "or"),
 			Entry("and_scalar", "and_scalar"),
 			Entry("or_scalar", "or_scalar"),
+			Entry("compare_eq_bool", "compare_eq_bool"),
+			Entry("compare_ne_bool", "compare_ne_bool"),
+			Entry("compare_eq_scalar_bool", "compare_eq_scalar_bool"),
+			Entry("compare_ne_scalar_bool", "compare_ne_scalar_bool"),
+		)
+
+		DescribeTable("equality",
+			func(ctx SpecContext, fn string, lhs, rhs, expected []uint32) {
+				rhsArg := testutil.U32(rhs[0])
+				if len(rhs) > 1 {
+					rhsArg = testutil.U32(mkBool(ctx, rhs...))
+				}
+				out := callU32(ctx, fn, testutil.U32(mkBool(ctx, lhs...)), rhsArg)
+				ser := MustBeOK(ss.Get(out))
+				Expect(ser.DataType).To(Equal(telem.BooleanT))
+				Expect(ser.Len()).To(Equal(int64(len(expected))))
+				for i, e := range expected {
+					Expect(ser.ValueAt[bool](i)).To(Equal(e != 0), "index %d", i)
+				}
+			},
+			Entry("series eq series", "compare_eq_bool",
+				[]uint32{0, 0, 1, 1}, []uint32{0, 1, 0, 1}, []uint32{1, 0, 0, 1}),
+			Entry("series ne series", "compare_ne_bool",
+				[]uint32{0, 0, 1, 1}, []uint32{0, 1, 0, 1}, []uint32{0, 1, 1, 0}),
+			Entry("series eq true", "compare_eq_scalar_bool",
+				[]uint32{0, 1}, []uint32{1}, []uint32{0, 1}),
+			Entry("series eq false", "compare_eq_scalar_bool",
+				[]uint32{0, 1}, []uint32{0}, []uint32{1, 0}),
+			Entry("series ne true", "compare_ne_scalar_bool",
+				[]uint32{0, 1}, []uint32{1}, []uint32{1, 0}),
+			Entry("series ne false", "compare_ne_scalar_bool",
+				[]uint32{0, 1}, []uint32{0}, []uint32{0, 1}),
 		)
 	})
 

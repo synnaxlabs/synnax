@@ -38,56 +38,11 @@ var _ = Describe("Manager", func() {
 		})
 	})
 
-	Describe("ExternalImports", func() {
-		It("should return sorted external imports", func() {
-			mgr.AddExternal("fmt")
-			mgr.AddExternal("context")
-			mgr.AddExternal("strings")
-			Expect(mgr.ExternalImports()).To(Equal([]string{
-				"context", "fmt", "strings",
-			}))
-		})
-
-		It("should return empty slice when no external imports exist", func() {
-			Expect(mgr.ExternalImports()).To(BeEmpty())
-		})
-
-		It("should deduplicate external imports", func() {
-			mgr.AddExternal("fmt")
-			mgr.AddExternal("fmt")
-			Expect(mgr.ExternalImports()).To(HaveLen(1))
-		})
-	})
-
-	Describe("InternalImports", func() {
-		It("should return sorted internal imports", func() {
-			mgr.AddInternal("user", "core/pkg/user")
-			mgr.AddInternal("channel", "core/pkg/channel")
-			result := mgr.InternalImports()
-			Expect(result).To(HaveLen(2))
-			Expect(result[0].Path).To(Equal("core/pkg/channel"))
-			Expect(result[1].Path).To(Equal("core/pkg/user"))
-		})
-
-		It("should exclude imports already in the external list", func() {
-			mgr.AddExternal("core/pkg/user")
-			mgr.AddInternal("user", "core/pkg/user")
-			Expect(mgr.InternalImports()).To(BeEmpty())
-		})
-
-		It("should preserve aliases", func() {
-			mgr.AddInternal("pkgchannel", "core/pkg/channel")
-			result := mgr.InternalImports()
-			Expect(result).To(HaveLen(1))
-			Expect(result[0].Alias).To(Equal("pkgchannel"))
-		})
-	})
-
 	Describe("AddInternal", func() {
 		It("should keep the first binding when two paths request one alias", func() {
 			mgr.AddInternal("user", "core/pkg/user")
 			mgr.AddInternal("user", "core/pkg/other/user")
-			result := mgr.InternalImports()
+			result := mgr.NonStdImports()
 			Expect(result).To(HaveLen(1))
 			Expect(result[0].Path).To(Equal("core/pkg/user"))
 		})
@@ -96,7 +51,7 @@ var _ = Describe("Manager", func() {
 			mgr.AddInternal("user", "core/pkg/user")
 			mgr.AddInternal("user", "core/pkg/user")
 			Expect(mgr.Conflicts()).To(BeNil())
-			Expect(mgr.InternalImports()).To(HaveLen(1))
+			Expect(mgr.NonStdImports()).To(HaveLen(1))
 		})
 	})
 
@@ -135,9 +90,24 @@ var _ = Describe("Manager", func() {
 			mgr.AddExternal("github.com/samber/lo")
 			Expect(mgr.StdImports()).To(BeEmpty())
 		})
+
+		It("should deduplicate imports", func() {
+			mgr.AddExternal("fmt")
+			mgr.AddExternal("fmt")
+			Expect(mgr.StdImports()).To(HaveLen(1))
+		})
 	})
 
 	Describe("NonStdImports", func() {
+		It("should return internal imports sorted by path with their aliases", func() {
+			mgr.AddInternal("user", "core/pkg/user")
+			mgr.AddInternal("pkgchannel", "core/pkg/channel")
+			Expect(mgr.NonStdImports()).To(Equal([]imports.InternalImportData{
+				{Path: "core/pkg/channel", Alias: "pkgchannel"},
+				{Path: "core/pkg/user", Alias: "user"},
+			}))
+		})
+
 		It("should merge non-std external and internal imports sorted by path",
 			func() {
 				mgr.AddExternal("fmt")
@@ -169,17 +139,17 @@ var _ = Describe("Manager", func() {
 	Describe("AddImport", func() {
 		It("should route external category to external imports", func() {
 			mgr.AddImport("external", "fmt", "")
-			Expect(mgr.ExternalImports()).To(ContainElement("fmt"))
+			Expect(mgr.StdImports()).To(ContainElement("fmt"))
 		})
 
 		It("should route imports without alias to external imports", func() {
 			mgr.AddImport("internal", "fmt", "")
-			Expect(mgr.ExternalImports()).To(ContainElement("fmt"))
+			Expect(mgr.StdImports()).To(ContainElement("fmt"))
 		})
 
 		It("should route aliased internal imports to internal imports", func() {
 			mgr.AddImport("internal", "core/pkg/user", "user")
-			result := mgr.InternalImports()
+			result := mgr.NonStdImports()
 			Expect(result).To(HaveLen(1))
 			Expect(result[0].Alias).To(Equal("user"))
 		})

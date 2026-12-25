@@ -6,7 +6,7 @@ topic: Colors
 - Python: these fields hold a `NamedRef` or a `FixedRef`:
   - `Label.color` and `Range.color`
   - `sy.log.ChannelEntry.color` and `sy.Panel.color`
-  - the colors of `sy.table.TextCellConfig` and `sy.table.ValueCellConfig`
+  - the colors of `sy.table.TextCellConfig` and `sy.table.ReadoutCellConfig`
   - every stroke, fill, text, level, and axis color of the schematic `*NodeConfig` and
     `*EdgeConfig` types, such as `TankNodeConfig.fill_color`
 

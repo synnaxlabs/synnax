@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,10 +26,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // clockSyncFS fails each Sync of a segment file under dir with EIO while failing holds.
@@ -73,14 +72,16 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		mu      sync.Mutex
 		handled []error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, failing, db, stop = nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -97,6 +98,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: clockKeys,
 			Clock:    idx,
 			Start:    seconds[0] * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		fr, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			clockKeys,
@@ -112,6 +117,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: onData,
 			Clock:    idx,
 			Start:    at * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 	}
 	frame := func(values ...int64) cesium.Frame {
@@ -129,12 +138,6 @@ var _ = Describe("Check: data written against stored stamps", func() {
 	span := func(from, to telem.TimeStamp) telem.TimeRange {
 		return telem.TimeRange{Start: from * telem.SecondTS, End: to * telem.SecondTS}
 	}
-	// reported returns the errors that the error handler got so far.
-	reported := func() []error {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(handled)
-	}
 	BeforeEach(func(ctx SpecContext) {
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		clockKeys, onData = []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
@@ -146,7 +149,6 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			failing: failing,
 		}
 		open(ctx)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		first = clock(ctx, 10, 11, 12, 13)
 		second = clock(ctx, 20, 21, 22, 23)
 		Expect(second.DomainIndex()).ToNot(Equal(first.DomainIndex()))
@@ -211,36 +213,30 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: onData,
 			Clock:    idx,
 			Start:    11*telem.SecondTS + 500*telem.MillisecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
-		fr, _ := MustSucceed2(w.Write(ctx, frame(1), nil))
-		Expect(fr.Get(data).Series[0].Alignment.DomainIndex()).
-			To(BeNumerically(">=", telem.LeadingDomain))
-		Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("does not exist in the index")),
-		))
-		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		Expect(w.Write(ctx, frame(1), nil)).Error().
+			To(MatchError(index.ErrDiscontinuous))
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(read(ctx, data, telem.TimeRangeMax).Series).To(BeEmpty())
 	})
 
-	It("Should store a commit of more samples than the stored stamps after its start "+
-		"as far as the stamps go, and report the rest as dropped at the close",
+	It("Should refuse a write of more samples than the stored stamps after its start, "+
+		"and store the next one that fits from the same stamp",
 		func(ctx SpecContext) {
 			w := writer(ctx, 22)
-			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2, 3), nil))
+			Expect(w.Write(ctx, frame(1, 2, 3), nil)).Error().
+				To(MatchError(index.ErrDiscontinuous))
+			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2), nil))
 			series := fr.Get(data).Series
-			Expect(series).ToNot(BeEmpty())
+			Expect(series).To(HaveLen(1))
 			Expect(series[0].Alignment).
 				To(Equal(telem.NewAlignment(second.DomainIndex(), 2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(23*telem.SecondTS + 1))
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reported()).To(ContainElement(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"dropped 1 of the samples that a commit asked to store, as clock %d",
-					idx,
-				))),
-			)))
 			values := make([]int64, 0, 2)
 			for _, s := range read(ctx, data, telem.TimeRangeMax).Series {
 				values = append(values, s.Unmarshal[int64]()...)
@@ -253,7 +249,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		w := writer(ctx, 11)
 		MustSucceed2(w.Write(ctx, frame(1), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.DeleteTimeRange(ctx, clockKeys, span(12, 14))).To(SatisfyAll(
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(SatisfyAll(
 			MatchError(claim.ErrHeld),
 			MatchError(ContainSubstring(fmt.Sprintf(
 				"delete of key %d from %d to %d reaches the claim of",
@@ -265,8 +261,8 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		MustSucceed2(w.Write(ctx, frame(2, 3), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, onData, span(12, 14))).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, clockKeys, span(12, 14))).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, onData, nil, span(12, 14))).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(Succeed())
 		series := read(ctx, data, telem.TimeRangeMax).Series
 		Expect(series).To(HaveLen(1))
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1}))
@@ -283,6 +279,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: clockKeys,
 			Clock:    idx,
 			Start:    seconds[0] * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		MustSucceed2(c.Write(ctx, telem.MultiFrame(
 			clockKeys,

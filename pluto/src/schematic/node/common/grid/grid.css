@@ -9,15 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-control-state.lyra--direction-x {
-    padding: 0;
-    max-width: 12rem;
-}
-
-.pluto-control-state.lyra--direction-y {
-    padding: 0 1rem 1rem;
-}
-
 .pluto-grid__bounds {
     position: absolute;
     inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
@@ -25,24 +16,11 @@
     pointer-events: none;
 }
 
-.pluto-grid__item {
-    border: var(--pluto-border);
-    border-color: transparent;
-    border-width: 1px;
-    width: max-content;
-    height: max-content;
-    position: absolute;
-
-    --offset: calc(2rem / 3);
-
-    justify-content: center;
-    align-items: center;
-    outline: none;
-    padding: 0.5rem;
-
-    /* An item sits around the body as drawn, which a symbol drawn smaller than the box
-       it keeps insets from the node's edges. An item beside the body centers on the
-       body above its foot. */
+/* An item sits around the body as drawn, which a symbol drawn smaller than the box it
+   keeps insets from the node's edges. An item beside the body centers on the body above
+   its foot. */
+.pluto-grid__item,
+.pluto-grid__rotate {
     --pluto-grid-center-x: calc(
         50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
             2
@@ -55,8 +33,30 @@
             ) /
             2
     );
+}
 
-    &.lyra--direction-y {
+.pluto-grid__item {
+    border: var(--pluto-border);
+    border-color: transparent;
+    border-width: 1px;
+    width: max-content;
+    height: max-content;
+    position: absolute;
+
+    --offset: calc(2rem / 3);
+
+    /* How far the slot shifts along its side, which centers it on the body. */
+    --along: -50%;
+
+    /* The padding and the border of a slot, which an item at the start or the end of a
+       side reaches past to line up with the edge of the body. */
+    --frame: calc(0.5rem + 1px);
+
+    outline: none;
+    padding: 0.5rem;
+
+    &.lyra--location-top,
+    &.lyra--location-bottom {
         min-width: calc(
             100% - var(--pluto-grid-inset-left, 0px) -
                 var(--pluto-grid-inset-right, 0px)
@@ -64,7 +64,8 @@
         min-height: 3rem;
     }
 
-    &.lyra--direction-x {
+    &.lyra--location-left,
+    &.lyra--location-right {
         min-width: 3rem;
         min-height: calc(
             100% - var(--pluto-grid-inset-top, 0px) -
@@ -75,25 +76,57 @@
     &.lyra--location-top {
         top: var(--pluto-grid-inset-top, 0);
         left: var(--pluto-grid-center-x);
-        transform: translate(-50%, calc(-100% - var(--offset)));
+        transform: translate(var(--along), calc(-100% - var(--offset)));
     }
 
     &.lyra--location-bottom {
         bottom: var(--pluto-grid-inset-bottom, 0);
         left: var(--pluto-grid-center-x);
-        transform: translate(-50%, calc(100% + var(--offset)));
+        transform: translate(var(--along), calc(100% + var(--offset)));
     }
 
     &.lyra--location-left {
         left: var(--pluto-grid-inset-left, 0);
         top: var(--pluto-grid-center-y);
-        transform: translate(calc(-100% - var(--offset)), -50%);
+        transform: translate(calc(-100% - var(--offset)), var(--along));
     }
 
     &.lyra--location-right {
         right: var(--pluto-grid-inset-right, 0);
         top: var(--pluto-grid-center-y);
-        transform: translate(calc(100% + var(--offset)), -50%);
+        transform: translate(calc(100% + var(--offset)), var(--along));
+    }
+
+    &.pluto-grid__item--start,
+    &.pluto-grid__item--end {
+        --along: 0;
+    }
+
+    &.pluto-grid__item--start:is(.lyra--location-top, .lyra--location-bottom) {
+        left: calc(var(--pluto-grid-inset-left, 0px) - var(--frame));
+    }
+
+    &.pluto-grid__item--end:is(.lyra--location-top, .lyra--location-bottom) {
+        left: auto;
+        right: calc(var(--pluto-grid-inset-right, 0px) - var(--frame));
+    }
+
+    &.pluto-grid__item--start:is(.lyra--location-left, .lyra--location-right) {
+        top: calc(var(--pluto-grid-inset-top, 0px) - var(--frame));
+    }
+
+    &.pluto-grid__item--end:is(.lyra--location-left, .lyra--location-right) {
+        top: auto;
+        bottom: calc(
+            var(--pluto-grid-inset-bottom, 0px) + var(--pluto-grid-foot, 0px) -
+                var(--frame)
+        );
+    }
+
+    /* The alignment of a label places it on a side that nobody laid out. On another,
+       the side places it. */
+    &.pluto-grid__item--laid-out > .pluto-symbol__label {
+        align-self: auto;
     }
 
     /* A label inside a drawing paints over its face, also when the drawing makes its
@@ -105,6 +138,55 @@
         min-height: 5rem;
         min-width: 5rem;
         z-index: 1;
+    }
+}
+
+.pluto-grid__movable {
+    cursor: grab;
+
+    &:hover {
+        outline: 1px solid var(--pluto-gray-l7);
+        outline-offset: 2px;
+        border-radius: 1px;
+    }
+
+    &.pluto--held {
+        cursor: grabbing;
+        outline: none;
+    }
+
+    /* A name that a person edits takes the caret and a selection, as any text. */
+    &[contenteditable="true"] {
+        cursor: text;
+        outline: none;
+        -webkit-user-select: text;
+        user-select: text;
+    }
+}
+
+/* Marks where a held item can land, over the symbol and its lines. */
+.pluto-grid__hints {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 3;
+
+    & circle {
+        fill: var(--pluto-primary-z);
+        opacity: 0.8;
+    }
+
+    & rect {
+        fill: var(--pluto-primary-z-20);
+        stroke: var(--pluto-primary-z);
+    }
+
+    & line {
+        stroke: var(--pluto-primary-z);
     }
 }
 
@@ -139,9 +221,11 @@
         height: 3.5rem;
     }
 
-    /* A label often runs wider than its node, so the rotate button takes a corner away
-       from it. */
-    .lyra--location-top:has(.pluto-symbol__label) ~ .pluto-grid__rotate {
+    /* A label or a readout often runs wider than its node, so the rotate button takes a
+       corner away from it. A readout keeps its text level, so on a side it reaches no
+       corner. */
+    .lyra--location-top:has(.pluto-symbol__label, .pluto-symbol__readout)
+        ~ .pluto-grid__rotate {
         top: auto;
         bottom: calc(var(--pluto-grid-inset-bottom, 0px) - 5rem);
     }
@@ -149,6 +233,16 @@
     .lyra--location-left:has(.pluto-symbol__label) ~ .pluto-grid__rotate {
         left: auto;
         right: calc(var(--pluto-grid-inset-right, 0px) - 5rem);
+    }
+
+    /* With one above the node and one below it, no corner is free, so the button sits
+       beside the body. */
+    .lyra--location-top:has(.pluto-symbol__label, .pluto-symbol__readout)
+        ~ .lyra--location-bottom:has(.pluto-symbol__label, .pluto-symbol__readout)
+        ~ .pluto-grid__rotate {
+        top: var(--pluto-grid-center-y);
+        bottom: auto;
+        translate: 0 -50%;
     }
 }
 
