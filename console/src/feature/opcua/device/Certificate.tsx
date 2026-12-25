@@ -419,7 +419,8 @@ export interface PinnedThumbprintProps {
 /**
  * Shows the thumbprint of the server certificate that the device trusts, to compare
  * with the one on the server. Warns about a certificate that the Driver trusted
- * automatically, with a button to confirm it. Shows nothing until the certificate loads.
+ * automatically, with a button to confirm it. Shows nothing until the certificate
+ * loads.
  */
 export const PinnedThumbprint = ({
   certificate: key,

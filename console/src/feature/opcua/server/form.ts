@@ -71,8 +71,8 @@ const trustActions = (
     case "pinned": {
       const { certificate } = to;
       const pin = opcua.server.pin({ endpoint, policy, certificate });
-      // A pin of the certificate that the server already pins confirms it. Any other pin
-      // changes only a connection that trusts the first certificate.
+      // A pin of the certificate that the server already pins confirms it. Any other
+      // pin changes only a connection that trusts the first certificate.
       const direct =
         from.type === "first_use" ||
         (from.type === "pinned" && from.certificate === certificate);
