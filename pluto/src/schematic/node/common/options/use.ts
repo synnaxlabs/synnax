@@ -14,7 +14,10 @@ import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 
 /** A state that a node draws: an entry of its enumeration, with its color resolved. */
-export interface State extends Pick<enumeration.Entry, "key" | "name" | "value"> {
+export interface State
+  extends
+    Pick<enumeration.Entry, "key" | "name" | "value">,
+    Partial<Pick<enumeration.Entry, "abnormal">> {
   color?: color.Color;
 }
 
@@ -33,10 +36,11 @@ export interface UseReturn {
 export const use = (key: enumeration.Key | undefined): UseReturn => {
   const resolve = Color.useResolve();
   const { data, variant } = Enumeration.useResult(key == null ? null : { key });
-  const states = (data?.entries ?? []).map(({ key, name, value, color }) => ({
+  const states = (data?.entries ?? []).map(({ key, name, value, abnormal, color }) => ({
     key,
     name,
     value,
+    abnormal,
     color: color == null ? undefined : resolve(color),
   }));
   return { states, loading: variant === "loading" };

@@ -70,6 +70,7 @@ export const Symbol = ({
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel) && !disabled,
     reading: primitive.isNonZero(stateChannel),
+    offNominal: readback?.abnormal,
     lost:
       taken ||
       Lens.isLost({

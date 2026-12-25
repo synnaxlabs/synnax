@@ -399,6 +399,7 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
+  const abnormal = Custom.useAbnormal(bound.spec, value);
   const staleIndicated = bind.stale(states, readings);
   const unknown = missing.size > 0 || unmatched;
   Lens.useReport(nodeKey, {
@@ -408,6 +409,7 @@ export const Node = ({
       isActive(bound.spec, resolved.spec, { value, missing }),
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
+    offNominal: abnormal,
     lost: taken || deleted || staleIndicated || unknown,
   });
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);

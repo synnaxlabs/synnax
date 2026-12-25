@@ -98,7 +98,11 @@ export const Name = ({
   const unnamed = ready && (unmatched || options.states.length === 0);
   const color = resolve(textColor);
   const unknown = ready && entry == null && primitive.isNonZero(channel);
-  Lens.useReport(nodeKey, { reading: true, lost: stale || unknown || rest.deleted });
+  Lens.useReport(nodeKey, {
+    reading: true,
+    offNominal: entry?.abnormal,
+    lost: stale || unknown || rest.deleted,
+  });
   return (
     <Frame
       {...rest}
