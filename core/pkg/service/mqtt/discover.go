@@ -263,8 +263,8 @@ func (b *browse) full() (bool, error) {
 	b.mu.Unlock()
 	_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
 	if cut {
-		// A message can shrink the answer before the browse fits it again, and
-		// the browse must still say that it ended early.
+		// A message can shrink the answer before the browse fits it again, and the
+		// browse must still say that it ended early.
 		b.mu.Lock()
 		b.truncated = true
 		b.mu.Unlock()
@@ -290,8 +290,8 @@ func (b *browse) add(m paho.Message) bool {
 	if m.Retained() {
 		t.retained++
 		// The retained message was written before each live message of the
-		// subscription, but a broker can send it after one. It is then older
-		// than the last message, so the inferrer must not read it out of order.
+		// subscription, but a broker can send it after one. It is then older than the
+		// last message, so the inferrer must not read it out of order.
 		if t.Count > t.retained {
 			return false
 		}

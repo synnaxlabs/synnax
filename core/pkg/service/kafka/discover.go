@@ -488,8 +488,7 @@ func sampleTopics(
 
 // shapeTopics sets the error and shapes of each of topics from errs and records, and
 // returns the sampled records of each: up to count of the newest when newest is true.
-// It
-// reports whether it left out records.
+// It reports whether it left out records.
 func shapeTopics(
 	topics []sampledTopic,
 	records map[string][]*kgo.Record,
