@@ -59,6 +59,7 @@ apiuser
 apivideo
 apiview
 appindicator
+approvable
 aqid
 arcdirectory
 arcjoin
@@ -243,6 +244,7 @@ eeprom
 einride
 elistt
 embbadcrc
+emilbon
 emiliano
 emptiable
 emptyable
@@ -826,6 +828,7 @@ unrecovered
 unrequested
 unrestorable
 unretrievable
+unreviewed
 unrouted
 unsearched
 unsharded
