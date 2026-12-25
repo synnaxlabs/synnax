@@ -135,37 +135,37 @@ type listenerNode struct {
 
 // findListener returns the one listener in the config file doc.
 func findListener(doc *yaml.Node) (listenerNode, error) {
-	var l listenerNode
 	if len(doc.Content) == 0 {
-		return l, errors.New("the file is empty")
+		return listenerNode{}, errors.New("the file is empty")
 	}
-	l.address = find(doc.Content[0], listener.FlagListen)
-	if l.address != nil && l.address.Kind == yaml.SequenceNode {
-		if len(l.address.Content) != 1 {
-			return l, errors.Newf(
+	var loopback bool
+	address := find(doc.Content[0], listener.FlagListen)
+	if address != nil && address.Kind == yaml.SequenceNode {
+		if len(address.Content) != 1 {
+			return listenerNode{}, errors.Newf(
 				"the file has %d listeners. Change their ports in the file",
-				len(l.address.Content),
+				len(address.Content),
 			)
 		}
-		item := l.address.Content[0]
-		if loopback := find(item, "loopback"); loopback != nil {
-			if err := loopback.Decode(&l.Loopback); err != nil {
-				return l, err
+		item := address.Content[0]
+		if node := find(item, "loopback"); node != nil {
+			if err := node.Decode(&loopback); err != nil {
+				return listenerNode{}, err
 			}
 		}
-		l.address = find(item, "address")
+		address = find(item, "address")
 	}
-	if l.address == nil || l.address.Kind != yaml.ScalarNode {
-		return l, errors.New("the file has no listen address")
+	if address == nil || address.Kind != yaml.ScalarNode {
+		return listenerNode{}, errors.New("the file has no listen address")
 	}
-	var err error
-	if l.Address, err = net.Parse(l.address.Value); err != nil {
-		return l, err
+	parsed, err := net.Parse(address.Value)
+	if err != nil {
+		return listenerNode{}, err
 	}
-	if l.Address.Port == nil {
-		return l, errors.New("the listen address in the file has no port")
+	if parsed.Port == nil {
+		return listenerNode{}, errors.New("the listen address in the file has no port")
 	}
-	return l, nil
+	return listenerNode{Address: parsed, Loopback: loopback, address: address}, nil
 }
 
 // find returns the value of key in the mapping node, or nil when there is none. The

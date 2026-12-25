@@ -14,11 +14,12 @@ package service_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
@@ -235,9 +236,8 @@ var _ = Describe("WriteConfig", func() {
 })
 
 var _ = Describe("The answer flag", func() {
-	// The processes of the suite share the names of pipes, so each spec has its own ID.
+	// Each spec has its own pipe, because the specs execute in parallel.
 	var id string
-	BeforeEach(func() { id = strings.ReplaceAll(uuid.NewString(), "-", "") })
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
@@ -246,6 +246,7 @@ var _ = Describe("The answer flag", func() {
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
+		id = fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
 		Expect(json.Unmarshal(
 			testutil.MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
 			&contract,
