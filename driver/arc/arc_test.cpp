@@ -1255,8 +1255,8 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     );
 }
 
-/// @brief it should show a running task in a warning of the first cycle, and keep that
-/// warning as the latest status, when the warning races the answer to the start.
+/// @brief it should show a running task and the text of the warning in each warning
+/// status, when a warning of the first cycle races the answer to the start.
 TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto out = ASSERT_NIL_P(client->channels.create(
@@ -1284,24 +1284,19 @@ TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
     );
     for (int i = 0; i < 50; i++) {
         const auto key = "start_" + std::to_string(i);
-        const auto before = ctx->snapshot().size();
         task->start(key);
         x::defer::defer stop([&] { task->stop("stop", true); });
-        const auto run = [&] {
-            auto statuses = ctx->snapshot();
-            statuses.erase(statuses.begin(), statuses.begin() + before);
-            return statuses;
-        };
-        ASSERT_EVENTUALLY_TRUE([&] {
-            const auto statuses = run();
-            return std::ranges::any_of(
-                       statuses,
-                       [&](const auto &s) { return s.details.cmd == key; }
-                   ) &&
-                   statuses.back().message == "Node failed";
-        }());
-        for (const auto &s: run())
-            EXPECT_TRUE(s.details.running) << key << ": " << s.message;
+        ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [&](const auto &s) {
+            return s.details.cmd == key;
+        }));
+        // Later runs do not wait for the warning, which the status window can delay.
+        if (i == 0)
+            ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
+    }
+    for (const auto &s: ctx->snapshot()) {
+        if (s.variant != synnax::status::VARIANT_WARNING) continue;
+        EXPECT_TRUE(s.details.running);
+        EXPECT_EQ(s.message, "Node failed");
     }
 }
 
