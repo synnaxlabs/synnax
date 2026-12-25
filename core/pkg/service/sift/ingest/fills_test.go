@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -510,9 +509,13 @@ var _ = Describe("Fills", func() {
 					Sync:             new(true),
 				}))
 				Expect(w.Clocks()[ch.Key()]).To(Equal(source.Clocks()[src.Key()]))
-				Expect(MustSucceed(w.Write(
-					frame.NewUnary(ch.Key(), telem.NewSeriesV(float64(s))),
-				))).To(BeTrue())
+				Expect(MustSucceed(w.Write(timed(
+					w,
+					[]telem.TimeStamp{at(s)},
+					map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(float64(s)),
+					},
+				)))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				Expect(source.Close()).To(Succeed())
 			}

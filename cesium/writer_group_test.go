@@ -396,9 +396,11 @@ var _ = Describe("Writer groups", func() {
 			}
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
 			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{data, data2},
+				[]cesium.ChannelKey{w.Clocks()[0], data, w.Clocks()[1], data2},
 				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10),
 					telem.NewSeriesV[int64](1),
+					telem.NewSeriesSecondsTSV(10, 11),
 					telem.NewSeriesV[int64](-1, -2),
 				},
 			))

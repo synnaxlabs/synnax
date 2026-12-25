@@ -67,18 +67,12 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
 							values = append(values, s)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					write(1, 5)
 					write(10, 19)

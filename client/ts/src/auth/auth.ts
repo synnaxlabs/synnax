@@ -498,13 +498,15 @@ export class Client {
       throw new ValidationError(
         "cannot rotate an API key that the client loads; rotate it where it is stored",
       );
+    const generation = this.generation;
     const rotated = await this.client.send(
       API_KEY_ROTATE_ENDPOINT,
       { token: this.apiKey ?? "" },
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
-    this.apiKey = rotated.token;
+    // a logout or new credentials during the request forgot the old key
+    if (generation === this.generation) this.apiKey = rotated.token;
     return rotated;
   }
 

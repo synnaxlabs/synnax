@@ -272,6 +272,7 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
@@ -649,6 +650,7 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
@@ -701,6 +703,7 @@ var _ = Describe("Writer", func() {
 				TSFS:      tsFS,
 				Random:    rand.NewPCG(1, 2),
 			}))
+			st.TS.SetRecordedClocks(nil)
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 			)
@@ -927,22 +930,10 @@ var _ = Describe("Writer", func() {
 			// and returns the number of samples of each key.
 			stored := func(ctx SpecContext, tsFS *FaultyFS) []int64 {
 				GinkgoHelper()
-				image := xfs.NewMem()
-				// Cesium writes its log in the background. A crash leaves no frame of
-				// the log without the one before it, but a copy between two writes can.
-				release := make(chan struct{})
-				tsFS.SetOptions(WithBeforeWrite(func() { <-release }))
-				Expect(func() error {
-					defer func() {
-						tsFS.SetOptions()
-						close(release)
-					}()
-					return xfs.CopyDir(tsFS, image, "")
-				}()).To(Succeed())
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"cesium",
-					cesium.WithFS(image),
+					cesium.WithFS(crashImage(tsFS)),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
@@ -1762,13 +1753,17 @@ var _ = Describe("Writer", func() {
 					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := open(ctx, "first", 100)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{10, 11, 12, 13},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](1, 2, 3, 4),
 					))).To(BeTrue())
 					w2 := open(ctx, "second", 200)
-					Expect(w1.Write(frame.NewUnary(
-						data,
+					Expect(w1.Write(timedFrame(
+						w1,
+						[]telem.TimeStamp{14},
+						channel.Keys{data},
 						telem.NewSeriesV[int64](5),
 					))).To(BeFalse())
 					Expect(w2.Close()).To(Succeed())
@@ -1797,10 +1792,10 @@ var _ = Describe("Writer", func() {
 					DataType: telem.Int64T,
 				}}))[0]
 				free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "persist_only_free",
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Int64T,
+					Name:     "persist_only_free",
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
+					DataType: telem.Int64T,
 				}}))[0]
 				keys := channel.Keys{stored.Key(), free.Key()}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
@@ -1830,10 +1825,10 @@ var _ = Describe("Writer", func() {
 				host := testutil.NewNode(ctx)
 				stored := createData(ctx, host, "persist_only_error")[0]
 				free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-					Name:        "persist_only_error_free",
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Int64T,
+					Name:     "persist_only_error_free",
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
+					DataType: telem.Int64T,
 				}}))[0]
 				keys := channel.Keys{stored, free.Key()}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
@@ -1996,19 +1991,19 @@ var _ = Describe("Writer", func() {
 			"Should keep the alignments that an aligned writer sets on free channels",
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
-				keys := channel.KeysFromChannels(
+				keys := testutil.ChannelKeys(
 					MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 						{
-							Name:        "aligned_a",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
+							Name:     "aligned_a",
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
 						},
 						{
-							Name:        "aligned_b",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
+							Name:     "aligned_b",
+							DataType: telem.Float32T,
+							RawKey:   channel.FreeKey,
+							Virtual:  true,
 						},
 					})),
 				)
@@ -2052,19 +2047,19 @@ var _ = Describe("Writer", func() {
 		It("Should align each series of a free channel in one frame after the series "+
 			"before it", func(ctx SpecContext) {
 			s := DeferClose(storageScenario(ctx))
-			keys := channel.KeysFromChannels(
+			keys := testutil.ChannelKeys(
 				MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 					{
-						Name:        "split_a",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "split_a",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					},
 					{
-						Name:        "split_b",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "split_b",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					},
 				})),
 			)
@@ -2111,16 +2106,16 @@ var _ = Describe("Writer", func() {
 			s := DeferClose(storageScenario(ctx))
 			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 				{
-					Name:        "calculated",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "calculated",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 				{
-					Name:        "other",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "other",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 			}))
 			calculated, other := chs[0].Key(), chs[1].Key()
@@ -2167,16 +2162,16 @@ var _ = Describe("Writer", func() {
 			s := DeferClose(storageScenario(ctx))
 			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
 				{
-					Name:        "first",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "first",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 				{
-					Name:        "second",
-					DataType:    telem.Float32T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "second",
+					DataType: telem.Float32T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				},
 			}))
 			first, second := chs[0].Key(), chs[1].Key()
@@ -2224,10 +2219,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unindexed",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unindexed",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				keys := channel.Keys{ch.Key()}
@@ -2269,10 +2264,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unindexed_aligned",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unindexed_aligned",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				keys := channel.Keys{ch.Key()}
@@ -2318,10 +2313,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))
 				ch := channel.Channel{
-					Name:        "free_unresolved",
-					DataType:    telem.Int64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
+					Name:     "free_unresolved",
+					DataType: telem.Int64T,
+					RawKey:   channel.FreeKey,
+					Virtual:  true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
 				s.dist.Framer.SetChannelResolver(nil)
@@ -2538,7 +2533,7 @@ func storageScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	node := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(node.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		name:   "Storage",
 		keys:   keys,
@@ -2552,11 +2547,11 @@ func freeWriterScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	for i, ch := range channels {
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		ch.Virtual = true
 		channels[i] = ch
 	}
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{name: "Free Writes", keys: keys, dist: dist, closer: dist}
 }

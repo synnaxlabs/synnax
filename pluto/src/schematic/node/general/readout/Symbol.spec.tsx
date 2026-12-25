@@ -28,9 +28,13 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { CSS } from "@/css";
+import {
+  createEntry,
+  createEnumeration as createEnumerationOf,
+} from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
 import { Readout } from "@/schematic/node/general/readout";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -106,7 +110,7 @@ describe("Readout under the active lens", () => {
     ["keep a readout with no sample yet", undefined, false],
   ])("should %s", async (_, sample, faded) => {
     const { key } = await createChannel();
-    const { factory, sources } = createChannelTelem();
+    const { factory, sources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
@@ -133,6 +137,44 @@ describe("Readout under the active lens", () => {
   });
 });
 
+describe("Readout of a name under the active lens", () => {
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each([
+    ["keep an entry that is marked abnormal", 2, false],
+    ["fade an entry that is not", 1, true],
+  ])("should %s", async (_, sample, faded) => {
+    const { key } = await createChannel(DataType.UINT8);
+    const { key: enumeration } = await createEnumerationOf(client, [
+      createEntry("Primed", 1),
+      createEntry("Fault", 2, { abnormal: true }),
+    ]);
+    const { factory, sources } = TelemTest.createChannels();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: stateIndicator.REGISTRY,
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="active">
+          <Node config={{ channel: key, enumeration }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key)).toBe(true));
+    // A readout fades one second after its first sample ends the wait for data.
+    await act(async () => {
+      sources.get(key)?.setValue(sample);
+      await sleep.sleep(TimeSpan.milliseconds(1500));
+    });
+    getByText(sample === 1 ? "Primed" : "Fault");
+    getByText(String(faded));
+  });
+});
+
 describe("Readout under the controls lens", () => {
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
@@ -147,7 +189,7 @@ describe("Readout under the controls lens", () => {
   ])("should keep %s bright", async (_, dataType, createConfig) => {
     const { key } = await createChannel(dataType);
     const config = await createConfig();
-    const { factory, sources, textSources } = createChannelTelem();
+    const { factory, sources, textSources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {

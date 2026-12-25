@@ -60,6 +60,24 @@ const createRetryClient = () => {
   return { client, mw: client.middleware(), onFailure };
 };
 
+// Creates a client of the test user and the credentials of a second user, so a spec
+// can race their logins. username() reads the user the client last saw.
+const createLoginRace = async () => {
+  const admin = createTestClient();
+  const { key: role } = await createEmptyRole(admin);
+  const user = await createTestUser(admin, { role });
+  const second = { username: user.username, password: user.password };
+  let name: string | undefined;
+  const transport = createTransport();
+  const client = new auth.Client(
+    transport.unary,
+    { credentials: TEST_CREDENTIALS },
+    { onUser: (u) => (name = u?.name) },
+  );
+  transport.use(client.middleware());
+  return { admin, second, client, username: () => name };
+};
+
 describe("auth", () => {
   test("valid credentials", async () => {
     const transport = createTransport();
@@ -550,35 +568,17 @@ describe("auth", () => {
     });
 
     it("should let the newest login win when two interleave", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       const first = client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       client.setCredentials(second);
       await logIn(client);
       await first;
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
     it("should keep a newer login when an older renew answers late", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       await logIn(client);
       const first = client.session?.key;
       const renewing = client.renew();
@@ -588,21 +588,12 @@ describe("auth", () => {
       await renewing;
       expect(newer).not.toEqual(first);
       expect(client.session?.key).toEqual(newer);
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
     it("should keep a newer login when an older request is rejected late", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      let username: string | undefined;
-      const client = makeClient(TEST_CREDENTIALS, {
-        onUser: (u) => (username = u?.name),
-      });
+      const { admin, second, client, username } = await createLoginRace();
       await logIn(client);
       let reject: (() => void) | undefined;
       let calls = 0;
@@ -619,7 +610,7 @@ describe("auth", () => {
       reject?.();
       await late;
       expect(client.session?.key).toEqual(newer);
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       await admin.close();
     });
 
@@ -1002,25 +993,12 @@ describe("auth", () => {
 
   describe("setCredentials", () => {
     it("should log in again for a request waiting on a login it made stale", async () => {
-      const admin = createTestClient();
-      const { key: role } = await createEmptyRole(admin);
-      const { username: secondUsername, password } = await createTestUser(admin, {
-        role,
-      });
-      const second = { username: secondUsername, password };
-      const transport = createTransport();
-      let username: string | undefined;
-      const client = new auth.Client(
-        transport.unary,
-        { credentials: TEST_CREDENTIALS },
-        { onUser: (u) => (username = u?.name) },
-      );
-      transport.use(client.middleware());
+      const { admin, second, client, username } = await createLoginRace();
       const next = vi.fn(async (ctx: Context) => ctx);
       const sent = client.middleware()({ ...DUMMY_CTX, params: {} }, next);
       client.setCredentials(second);
       await sent;
-      expect(username).toEqual(second.username);
+      expect(username()).toEqual(second.username);
       expect(next.mock.calls[0][0].params.Authorization).toEqual(
         `Bearer ${client.token}`,
       );
@@ -1095,6 +1073,44 @@ describe("auth", () => {
     it("should refuse a session that logged in with a password", async () => {
       const owner = createTestClient().auth;
       await expect(owner.rotateAPIKey()).rejects.toThrow(ValidationError);
+    });
+
+    it("should stay logged out when a rotation answers after the logout", async () => {
+      let answer = (): void => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const sent: string[] = [];
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (target, _, __, resSchema) => {
+          sent.push(target);
+          const subject = { type: "user", key: uuid.create() };
+          if (target !== "/auth/api-key/rotate")
+            return resSchema.parse({
+              token: "sys_token",
+              session: {
+                key: uuid.create(),
+                subject,
+                credential: uuid.create(),
+                lastActive: 0,
+              },
+            });
+          await answered;
+          return resSchema.parse({
+            token: "syk_new",
+            key: { key: uuid.create(), subject, name: "r", created: 0, expires: 1 },
+          });
+        },
+      };
+      const keyed = new auth.Client(unary, { apiKey: "syk_old" });
+      const rotated = keyed.rotateAPIKey();
+      await keyed.logOut();
+      answer();
+      await rotated;
+      const ctx = { ...DUMMY_CTX, params: {} };
+      await expect(keyed.middleware()(ctx, async () => ctx)).rejects.toThrow(
+        MissingCredentialsError,
+      );
+      expect(sent).toEqual(["/auth/api-key/rotate"]);
     });
 
     it("should refuse a key that the client loads", async () => {

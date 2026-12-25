@@ -470,8 +470,10 @@ A Core starts with one root user, `synnax` by default. The root user always has 
 - Without `--password`, gives a new root user a random password. The Core writes it to
   the `root-password` file in its data directory, which only the user that runs the Core
   can read, and logs the path of the file. Log in with it, change the root password,
-  then delete the file. The file is not updated when the password changes. A Core with
-  `--mem` prints the password to standard error and writes no file.
+  then delete the file. For a Core service on Windows or macOS,
+  [`synnax service setup`](/reference/enterprise/cli-reference#service-setup) does both.
+  The file is not updated when the password changes. A Core with `--mem` prints the
+  password to standard error and writes no file.
 - With `--password`, sets the root password back to that value. A changed root password
   then lasts only until the next start. The Core does not start when it must set a
   password that breaks the [password rules](#password-rules). A value that breaks them

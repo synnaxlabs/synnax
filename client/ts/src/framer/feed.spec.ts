@@ -171,7 +171,7 @@ describe("Feed", () => {
     }
   });
 
-  it("should hold each value once at its own time when another writer stamps the values later", async () => {
+  it("should hold each value of a timeOf writer once at its own time", async () => {
     const source = await newStoredChannel(client);
     const data = await newStoredChannel(client);
     const probe = await newStoredChannel(client);
@@ -192,23 +192,18 @@ describe("Feed", () => {
           return valuesOf(ready, probe.key).length > 0;
         }, POLL)
         .toBe(true);
-      const sourceWriter = await client.openWriter({
-        start: base,
-        channels: [source.key],
-      });
-      await sourceWriter.write({ time: [base], [source.key]: [0] });
-      await sourceWriter.commit();
+      await client.write(base, { time: stamps, [source.key]: [0, 0, 0, 0, 0] });
       const dataWriter = await client.openWriter({
         start: base,
         channels: [data.key],
         timeOf: source.key,
       });
-      await dataWriter.write(data.key, new Float32Array([0, 1, 2, 3, 4]));
-      await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0, 0, 0] });
-      await sourceWriter.commit();
+      await dataWriter.write({
+        time: stamps,
+        [data.key]: new Float32Array([0, 1, 2, 3, 4]),
+      });
       await dataWriter.commit();
       await dataWriter.close();
-      await sourceWriter.close();
       await expect
         .poll(() => {
           const snap = sub.value(data.key);
@@ -576,7 +571,7 @@ describe("Feed", () => {
         channels: data.key,
         timeOf: source.key,
       });
-      await writer.write(data.key, [1, 2]);
+      await writer.write({ time: stamps.slice(2), [data.key]: [1, 2] });
       await writer.commit();
       expect((await feed.firstTime([data.key]))?.valueOf()).toBe(stamps[2].valueOf());
     });

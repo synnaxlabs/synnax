@@ -329,7 +329,7 @@ func (s *Service) Apply(
 				return Plan{}, err
 			}
 		}
-		if err = b.deleter.Delete(ctx, tx, b.removed, effects); err != nil {
+		if err := b.deleter.Delete(ctx, tx, b.removed, effects); err != nil {
 			return Plan{}, err
 		}
 	}
