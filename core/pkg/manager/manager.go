@@ -137,28 +137,24 @@ func (t Tool) Remove(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
-	if err = t.moveAside(staged); err != nil {
+	if err = t.moveAside(); err != nil {
 		return err
 	}
 	return t.removeStaging(ctx)
 }
 
-// moveAside moves the installed file or folder of each entry in the folder staged to
-// Staging, and removes Dir when it is empty then. The version comes after the program,
-// so an open tool stays open when a move fails.
-func (t Tool) moveAside(staged string) error {
-	entries, err := os.ReadDir(staged)
-	if err != nil {
-		return err
-	}
+// moveAside moves the installed parts to Staging, and removes Dir when it is empty
+// then. The version comes after the program, so an open tool stays open when a move
+// fails.
+func (t Tool) moveAside() error {
 	aside, err := os.MkdirTemp(t.Staging, "old")
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
+	for _, part := range parts {
 		if err = errors.Skip(os.Rename(
-			filepath.Join(t.Dir, entry.Name()),
-			filepath.Join(aside, entry.Name()),
+			filepath.Join(t.Dir, part),
+			filepath.Join(aside, part),
 		), fs.ErrNotExist); err != nil {
 			return err
 		}
@@ -230,7 +226,8 @@ func (t Tool) call(ctx context.Context, staged, verb string) error {
 	)
 }
 
-// replace moves the files in the folder staged to Dir. It moves each old file aside
+// replace moves the parts in the folder staged to Dir. When an antivirus program took
+// one of them, replace puts its old one back and fails. It moves each old file aside
 // first, because Windows can rename a program that is open but not replace it. The
 // version comes after the program, so an open tool that sees a new version starts the
 // new program.
@@ -242,17 +239,13 @@ func (t Tool) replace(staged string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(staged)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		installed := filepath.Join(t.Dir, entry.Name())
-		old := filepath.Join(aside, entry.Name())
+	for _, part := range parts {
+		installed := filepath.Join(t.Dir, part)
+		old := filepath.Join(aside, part)
 		if err = errors.Skip(os.Rename(installed, old), fs.ErrNotExist); err != nil {
 			return err
 		}
-		if err = os.Rename(filepath.Join(staged, entry.Name()), installed); err != nil {
+		if err = os.Rename(filepath.Join(staged, part), installed); err != nil {
 			return errors.Combine(
 				err,
 				errors.Skip(os.Rename(old, installed), fs.ErrNotExist),

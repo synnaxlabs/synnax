@@ -154,6 +154,16 @@ var _ = Describe("Tool", func() {
 			},
 		)
 
+		It("Should keep the old tool when the new one is gone", func(ctx SpecContext) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			tool.FS = packTool("0.64.0")
+			GinkgoT().Setenv(envVanish, "yes")
+			Expect(tool.Update(ctx)).To(MatchError(os.ErrNotExist))
+			Expect(read(version)).To(Equal("0.63.0"))
+			open()()
+			Expect(tool.Staging).ToNot(BeADirectory())
+		})
+
 		It("Should do nothing in a Core with no tool", func(ctx SpecContext) {
 			tool.FS = fstest.MapFS{}
 			Expect(tool.Update(ctx)).To(Succeed())
@@ -312,6 +322,21 @@ var _ = Describe("Tool", func() {
 					"unregister itself: no rights: "),
 				HaveSuffix("\n"),
 			))
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(tool.Dir).ToNot(BeADirectory())
+			Expect(tool.Staging).ToNot(BeADirectory())
+		})
+
+		It("Should remove the installed tool when the unpacked one is gone", func(
+			ctx SpecContext,
+		) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			GinkgoT().Setenv(envVanish, "yes")
+			GinkgoT().Setenv(envFail, "deleted")
+			out := gbytes.NewBuffer()
+			Expect(tool.Remove(ctx, out)).To(Succeed())
+			Expect(out).To(gbytes.Say("did not unregister itself: deleted: "))
+			Expect(program).ToNot(BeAnExistingFile())
 			Expect(tool.Installed()).To(BeFalse())
 			Expect(tool.Dir).ToNot(BeADirectory())
 			Expect(tool.Staging).ToNot(BeADirectory())
