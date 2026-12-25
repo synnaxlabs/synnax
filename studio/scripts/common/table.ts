@@ -36,7 +36,7 @@ export const resize = async (
 export interface Cells {
   /** setText makes the cell a text cell that reads `text`. */
   setText: (row: number, column: number, text: string) => Promise<void>;
-  /** setReadout makes the cell a readout cell that shows the live value of `channel`. */
+  /** setReadout makes the cell a readout cell that shows the value of `channel`. */
   setReadout: (row: number, column: number, channel: string) => Promise<void>;
 }
 
