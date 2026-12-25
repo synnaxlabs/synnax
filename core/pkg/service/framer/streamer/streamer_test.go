@@ -1314,6 +1314,30 @@ var _ = Describe("Streamer", Ordered, func() {
 				closeStream(s)
 			})
 
+			// A reader finds the time of a sample by its alignment.
+			It("Should keep the alignment of video that it cuts to its times", func(
+				ctx SpecContext,
+			) {
+				s := openWith(ctx, streamer.Config{}, true)
+				write(s, frame.NewMulti(
+					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						video(delta(1), delta(2), key(3), delta(4)),
+					},
+				))
+				fr := next(s).Frame
+				kept, times := fr.Get(s.video).Series, fr.TimeOf(s.video).Series
+				Expect(kept).To(HaveLen(1))
+				Expect(kept[0].Len()).To(Equal(int64(2)))
+				Expect(times).To(HaveLen(1))
+				Expect(times[0]).To(MatchSeriesData(
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+				))
+				Expect(kept[0].Alignment).To(Equal(times[0].Alignment.AddSamples(2)))
+				closeStream(s)
+			})
+
 			It("Should send no times before the first keyframe", func(ctx SpecContext) {
 				s := openWith(ctx, streamer.Config{}, true)
 				write(s, timed(s, 10, delta(1)))
