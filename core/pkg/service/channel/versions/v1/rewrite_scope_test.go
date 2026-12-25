@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
-	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
+	symbolTestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -54,14 +54,14 @@ var _ = Describe("Rewriter", func() {
 	var (
 		w v1.Rewriter
 		// upgraded resolves each channel name as the Core does after the upgrade.
-		upgraded symtestutil.StaticResolver
+		upgraded symbolTestutil.StaticResolver
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		channels := map[v1.Key]v1.TextChannel{
 			100: {Name: "log", DataType: telem.StringT},
 		}
-		upgraded = make(symtestutil.StaticResolver, 0, len(renamed)+1)
+		upgraded = make(symbolTestutil.StaticResolver, 0, len(renamed)+1)
 		upgraded = append(upgraded, symbol.Symbol{
 			Name: "log",
 			Kind: symbol.KindChannel,

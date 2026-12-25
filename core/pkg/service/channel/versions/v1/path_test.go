@@ -507,6 +507,12 @@ var _ = Describe("Path rename", func() {
 				[]v1.Key{2},
 			),
 			Entry(
+				"of a program that sets the authority of an alias",
+				program("authority (o 200)\no := out\npt -> o"),
+				[]v1.Key{1},
+				[]v1.Key{2},
+			),
+			Entry(
 				"of the expression of a calculation",
 				calculation("return pt * top"),
 				[]v1.Key{1, 3},

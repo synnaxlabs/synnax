@@ -145,14 +145,17 @@ func analyzeChannelEntry(
 	}
 	// A bare name, a path, and an alias can name one channel, so entries compare by
 	// key.
-	key, ok, err := channelKey(ctx, sym)
+	key, ok, err := sym.ChannelKey(ctx)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
 		return
 	}
 	if !ok {
 		d := codes.ChannelExpected.Atf(entry, "%s is not a channel", name)
-		if n.Bare() {
+		quoted := parser.Name{Head: name, Quoted: true}
+		if _, err = ctx.Scope.ResolveName(
+			ctx, quoted, symbol.WithoutUsageTracking,
+		); err == nil {
 			d = d.WithNote(parser.QuoteHint(name))
 		}
 		ctx.Diagnostics.Add(d)
@@ -180,27 +183,6 @@ func analyzeChannelEntry(
 	}
 	config.Channels[key] = v
 	names[key] = name
-}
-
-// channelKey returns the key of the channel that sym is or is an alias of. It reports
-// false when there is no such channel.
-func channelKey(
-	ctx acontext.Context[parser.IProgramContext],
-	sym *symbol.Symbol,
-) (uint32, bool, error) {
-	if sym.Kind == symbol.KindChannel {
-		return uint32(sym.ID), true, nil
-	}
-	if sym.SourceID == nil {
-		return 0, false, nil
-	}
-	// The source can also be a variable that holds a calculation.
-	key := uint32(*sym.SourceID)
-	_, err := ctx.Scope.ResolveChannelKey(ctx, key)
-	if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined {
-		return 0, false, nil
-	}
-	return key, err == nil, err
 }
 
 func parseAuthorityValue(

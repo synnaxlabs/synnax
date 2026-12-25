@@ -234,6 +234,11 @@ var _ = Describe("Authority Analyzer", func() {
 		DescribeTable(
 			"Should reject an entry that names a symbol that is not a channel",
 			func(specCtx SpecContext, name, declaration string) {
+				// Only a channel that a variable hides gets a note.
+				notes := 0
+				if name == "valve" {
+					notes = 1
+				}
 				source := "import math\nauthority (" + name + " 100)\n" + declaration
 				ctx := acontext.NewRoot(
 					specCtx,
@@ -249,6 +254,7 @@ var _ = Describe("Authority Analyzer", func() {
 						"Message",
 						"channel expected: "+name+" is not a channel",
 					),
+					HaveField("Notes", HaveLen(notes)),
 				)))
 				Expect(config.Channels).To(BeNil())
 			},
