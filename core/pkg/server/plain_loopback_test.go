@@ -132,7 +132,7 @@ var _ = Describe("PlainLoopback", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost"))
+		src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		loader := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(loader.TrustAnchorsPEM()))
 		for i := range listeners {
@@ -257,7 +257,7 @@ var _ = Describe("PlainLoopback", func() {
 		req.Header.Set("Forwarded", "for=127.0.0.1;host=localhost;proto=https")
 		req.Header.Set("X-Forwarded-For", "127.0.0.1")
 		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Header.Set("X-Real-Ip", "127.0.0.1")
+		req.Header.Set("X-Real-IP", "127.0.0.1")
 		req.Host = "127.0.0.1"
 		res := MustSucceed(httptestutil.Send(client(1).Do, req))
 		Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))

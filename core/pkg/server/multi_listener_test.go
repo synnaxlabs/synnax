@@ -57,8 +57,8 @@ var _ = Describe("MultiListener", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		srcA := MustSucceed(auto.NewSource(ca, "hostA"))
-		srcB := MustSucceed(auto.NewSource(ca, "hostB"))
+		srcA := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostA"}))
+		srcB := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostB"}))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
 				{
@@ -98,7 +98,7 @@ var _ = Describe("MultiListener", func() {
 			KeySize: testutil.SmallKeySize,
 		}))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		autoSrc := MustSucceed(auto.NewSource(ca, "localhost"))
+		autoSrc := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		fileSrc := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
@@ -259,7 +259,7 @@ var _ = Describe("MultiListener", func() {
 				FS:      fs,
 				KeySize: testutil.SmallKeySize,
 			}))
-			src := MustSucceed(auto.NewSource(ca, "localhost"))
+			src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 			rec := &listenRecorder{}
 			r := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errors.NewCodec()},

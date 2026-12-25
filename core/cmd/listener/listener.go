@@ -81,18 +81,26 @@ func (c Config) Validate() error {
 // source builds the certificate source this listener selects, handing each strategy
 // only its own inputs: file gets the PEM paths (falling back to the node certificate
 // when the listener sets none), auto and tailscale get the listener host. The node-wide
-// filesystem and CA authority are injected, not read from the listener config.
+// filesystem and CA authority are injected, not read from the listener config. It
+// returns validate.ErrValidation when the node certificate is not usable.
 func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 	switch c.Cert.Source {
 	case file.SourceType:
 		certPath, keyPath := c.Cert.Cert, c.Cert.Key
 		if certPath == "" && keyPath == "" {
+			if _, err := ca.Loader.LoadNodeTLS(); err != nil {
+				return nil, errors.Mark(err, validate.ErrValidation)
+			}
 			certPath, keyPath = ca.Config().AbsoluteNodeCertPath(),
 				ca.Config().AbsoluteNodeKeyPath()
 		}
 		return file.NewSource(fs, certPath, keyPath)
 	case auto.SourceType:
-		return auto.NewSource(ca, c.Address.Host)
+		return auto.NewSource(auto.Config{
+			Instrumentation: ca.Config().Instrumentation,
+			CA:              ca,
+			Host:            c.Address.Host,
+		})
 	case tailscale.SourceType:
 		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host)
 	default:

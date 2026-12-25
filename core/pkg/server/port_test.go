@@ -327,7 +327,7 @@ var _ = Describe("PortInUseError", func() {
 // freePort returns a port that no program holds.
 func freePort() uint16 {
 	GinkgoHelper()
-	held := MustSucceed(net.Listen("tcp", ":0"))
+	held := MustSucceed(net.ListenTCP("tcp", nil))
 	addr, ok := held.Addr().(*net.TCPAddr)
 	Expect(ok).To(BeTrue())
 	Expect(held.Close()).To(Succeed())

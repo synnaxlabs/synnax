@@ -24,9 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func addr(host string, port uint16) net.Address {
@@ -445,6 +447,46 @@ var _ = Describe("Listener", func() {
 			listeners := MustSucceed(configs.Resolve(prov, coreFC, false, false))
 			Expect(listeners[0].PlainLoopback).To(BeTrue())
 			Expect(listeners[1].PlainLoopback).To(BeFalse())
+		})
+
+		Describe("With no node certificate on the disk", func() {
+			var (
+				emptyFC   cert.FactoryConfig
+				emptyProv security.Provider
+			)
+			BeforeEach(func() {
+				emptyFC = cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: testutil.SmallKeySize,
+				}
+				emptyProv = MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: emptyFC.LoaderConfig,
+					Insecure:     new(false),
+				}))
+			})
+			It(
+				"Should serve a listener that signs its own, also to the Driver",
+				func() {
+					listeners := MustSucceed(listener.Configs{{
+						Address:   addr("localhost", 9090),
+						Cert:      listener.CertConfig{Source: auto.SourceType},
+						Advertise: true,
+					}}.Resolve(emptyProv, emptyFC, false, true))
+					Expect(listeners[0].TLS).ToNot(BeNil())
+				},
+			)
+			It("Should refuse a listener that serves it", func() {
+				Expect(listener.Configs{{
+					Address: addr("localhost", 9090),
+					Cert:    listener.CertConfig{Source: file.SourceType},
+				}}.Resolve(emptyProv, emptyFC, false, false)).Error().To(And(
+					MatchError(ContainSubstring("node certificate not found")),
+					MatchError(func(err error) bool {
+						return errors.Is(err, cert.ErrInvalid) &&
+							errors.Is(err, validate.ErrValidation)
+					}, "an invalid certificate that a person must fix"),
+				))
+			})
 		})
 
 		DescribeTable("Should carry the loopback field to the server listener",
