@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ValidationError } from "@/errors";
+import { ValidationError } from "@/index";
 import { installation } from "@/installation";
 
 describe("installation.certificateCode", () => {
