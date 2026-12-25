@@ -593,9 +593,9 @@ func (d *Driver) reportConfigureFailure(
 		zap.Stringer("task", tsk),
 		zap.Error(err),
 	)
-	// Factories answer their own failures. Neither of these reaches one:
-	// an unhandled type never gets to a factory, and a factory that ran
-	// out of time has no live context to write with.
+	// Factories answer their own failures. Neither of these reaches one: an unhandled
+	// type never gets to a factory, and a factory that ran out of time has no live
+	// context to write with.
 	switch {
 	case errors.Is(err, ErrTaskNotHandled):
 		d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
