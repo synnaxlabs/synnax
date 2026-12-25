@@ -238,7 +238,11 @@ func ParseLog(log []byte) []LogEntry {
 }
 
 func parseLogEntry(line []byte) (LogEntry, bool) {
-	dec := jsontext.NewDecoder(bytes.NewReader(line))
+	// A line of the Driver that names no place in its code has two callers.
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(line),
+		jsontext.AllowDuplicateNames(true),
+	)
 	if start, err := dec.ReadToken(); err != nil || start.Kind() != '{' {
 		return LogEntry{}, false
 	}

@@ -19,9 +19,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Log", func() {
@@ -171,6 +175,31 @@ var _ = Describe("Log", func() {
 				Fields:  new("path=/data count=3 ok=true"),
 			}}))
 		})
+
+		DescribeTable("Should return an entry of the Driver as the Core logs it",
+			func(caller string, callers int) {
+				var log bytes.Buffer
+				logger := zap.New(
+					alamos.CustomZapCore(
+						zapcore.NewCore(
+							zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()),
+							zapcore.AddSync(&log),
+							zap.InfoLevel,
+						),
+						errors.NewCodec(),
+					),
+					zap.AddCaller(),
+				)
+				logger.Info("cannot load a library", zap.String("caller", caller))
+				Expect(strings.Count(log.String(), `"caller":`)).To(Equal(callers))
+				Expect(installation.ParseLog(log.Bytes())).To(HaveExactElements(And(
+					HaveField("Message", "cannot load a library"),
+					HaveField("Fields", BeNil()),
+				)))
+			},
+			Entry("with the place in its code", "rack.cpp:33", 1),
+			Entry("with no place", "", 2),
+		)
 
 		It("Should return entries in the order of the log", func() {
 			entries := installation.ParseLog([]byte(
