@@ -68,6 +68,10 @@ describe("lineplot queries", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  // A client that did not create the line plots holds none of them in its cache.
+  const createColdWrapper = async () =>
+    await createAsyncSynnaxWrapper({ client: createTestClient() });
+
   describe("use", () => {
     it("should retrieve a line plot by key", async () => {
       const project = await client.projects.create({
@@ -89,6 +93,19 @@ describe("lineplot queries", () => {
       });
       expect(result.current?.key).toEqual(plot.key);
       expect(result.current?.name).toEqual("retrieve_test");
+    });
+
+    it("should fetch a line plot that the cache does not hold", async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      const plot = await client.linePlots.create({
+        project: project.key,
+        name: "fetch_test",
+      });
+      const { result } = await renderHookSuspended(
+        () => LinePlot.use({ key: plot.key }),
+        { wrapper: await createColdWrapper() },
+      );
+      await waitFor(() => expect(result.current?.name).toEqual("fetch_test"));
     });
 
     it("should cache retrieved line plots", async () => {
@@ -127,6 +144,12 @@ describe("lineplot queries", () => {
     it("should retrieve the line plots with the keys", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
       await expectMultiple(LinePlot.useMultiple, [a.key, b.key], wrapper);
+    });
+
+    it("should fetch line plots that the cache does not hold", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const cold = await createColdWrapper();
+      await expectMultiple(LinePlot.useMultiple, [a.key, b.key], cold);
     });
 
     it("should update when one of the line plots is renamed", async () => {

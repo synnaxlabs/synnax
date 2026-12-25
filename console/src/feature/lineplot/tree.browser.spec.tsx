@@ -231,6 +231,23 @@ describe("lineplot/tree", () => {
   });
 });
 
+describe("GROUP_MEMBER", () => {
+  it("should list the line plots of a group", async () => {
+    const projectKey = await project();
+    const [grouped, loose] = [await createLinePlot(), await createLinePlot()];
+    const group = await client.groups.create({
+      name: uniqueName("group"),
+      parent: clientProject.resourceID(projectKey),
+    });
+    await client.batch.send(client.linePlots.setGroupRequest(grouped.key, group.key));
+    const names = (
+      await LinePlot.GROUP_MEMBER.children(client, group.key).retrieveAll()
+    ).map(({ name }) => name);
+    expect(names).toContain(grouped.name);
+    expect(names).not.toContain(loose.name);
+  });
+});
+
 describe("permission to write the line plot", () => {
   it("should offer Reload Console", async () => {
     const plot = await createLinePlot();
