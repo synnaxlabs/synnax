@@ -166,8 +166,9 @@ new.
 | Log and support file                         | No               | Yes           |
 
 - **Windows**: The service gives interactive users the start right (`RP`) and no other
-  new right. For every other action, the tool opens the signed `synnax-server.exe`
-  through UAC, once for each. The tool never holds administrator rights.
+  new right. For every other action, the tool opens the program of the service through
+  UAC, once for each. Windows names that program, and only an administrator can change
+  it. The tool never holds administrator rights.
 - **macOS**: launchd gives no user the right to start a system job, so a root program
   must. That is the control job: the `synnax` binary with a hidden command, which
   launchd starts when a program connects to its Unix socket, and which exits after one
@@ -264,6 +265,7 @@ image or effect. A question, such as a stop, takes over the window.
 | Starting, stopping  | Three dots | None                                      |
 | Updating            | Three dots | None; the steps show                      |
 | Stopped on hold     | Square     | Start Core, with the administrator shield |
+| Stopped, no hold    | Square     | Start Core                                |
 | Stopped by itself   | "!"        | Start Core                                |
 | Cannot start        | "!"        | Try again, and the fix for the cause      |
 | Cannot tell         | "?"        | Open Console, and Check again             |
@@ -285,8 +287,8 @@ image or effect. A question, such as a stop, takes over the window.
 The Core binary embeds the signed tool, as it embeds the Driver
 (`core/pkg/driver/embed.go`), on Windows and macOS builds only. The Core unpacks it
 (§4.1) when the version on disk differs, older or newer: to a `Manager` folder beside
-`synnax-server.exe`, or to `/Applications/Synnax Core.app`. On Windows it renames a
-running tool aside first, as `synnax update` does with the Core. It then calls
+the program of the service, or to `/Applications/Synnax Core.app`. On Windows it renames
+a running tool aside first, as `synnax update` does with the Core. It then calls
 `register` on the tool, which writes its Start menu entry and login entry (the `Run` key
 of the computer, or a file in `/Library/LaunchAgents`) and exits with no window. A tool
 that sees another version on disk starts itself again. `synnax service uninstall`
@@ -346,7 +348,8 @@ which sees that root calls and asks for no Authorization right.
 0063): versions, the state folder, the service state, the last 10 MB of logs,
 `crash.log`, the update history, the free disk space, and `config.yaml` with every
 secret value replaced. The person chooses where to save it, and nothing is sent
-anywhere. "Log" opens a copy of the recent log in the same way.
+anywhere. "Log" opens a copy of the recent log in the same way. Phase 6 builds both, and
+the window has no button for them before that.
 
 ## 6 The Console
 

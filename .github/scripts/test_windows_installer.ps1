@@ -14,7 +14,7 @@
 # a Core. Build the two installers with build_windows_installer.ps1.
 #
 #   test_windows_installer.ps1 -Old synnax-setup-v0.900.0.exe `
-#       -New synnax-setup-v0.901.0.exe
+#       -New synnax-setup-v0.901.0.exe -Stable synnax-setup-v0.62.1.exe
 
 param(
     # The installer of the older version. The file name holds the version.
@@ -22,7 +22,10 @@ param(
     [string]$Old,
     # The installer of the newer version. The file name holds the version.
     [Parameter(Mandatory)]
-    [string]$New
+    [string]$New,
+    # The installer of the last stable release. The file name holds the version.
+    [Parameter(Mandatory)]
+    [string]$Stable
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,9 +43,15 @@ $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 # The installer is a 32-bit program, so its entry in the list of programs is here.
 $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\" +
     "Synnax"
+$tool = "$program\Manager\synnax-manager.exe"
+$logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+$link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
+$webview2 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" +
+    "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 $Old = (Resolve-Path $Old).Path
 $New = (Resolve-Path $New).Path
+$Stable = (Resolve-Path $Stable).Path
 $failed = @()
 
 function Get-InstallerVersion([string]$path) {
@@ -51,6 +60,7 @@ function Get-InstallerVersion([string]$path) {
 
 $oldVersion = Get-InstallerVersion $Old
 $newVersion = Get-InstallerVersion $New
+$stableVersion = Get-InstallerVersion $Stable
 
 function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
@@ -109,6 +119,41 @@ function Wait-Core([string]$version, [int]$seconds = 90) {
     Assert ($answer.node_version -eq $version) `
         "Core '$($answer.node_version)' answers on port $port, not Core $version"
     return $answer
+}
+
+# Returns the program that Windows starts at each login for the management tool.
+function Get-ToolLogin {
+    return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
+}
+
+# Waits until the management tool of a Core is in place. After an update, the new Core
+# installs it once it serves.
+function Wait-Tool([string]$version, [int]$seconds = 60) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    $folder = Split-Path $tool
+    while ($true) {
+        $now = Get-Content "$folder\version" -Raw -ErrorAction SilentlyContinue
+        if ($now -eq $version -and -not (Test-Path "$folder.new")) { break }
+        Assert ((Get-Date) -lt $deadline) ("after $seconds seconds, the tool is " +
+            "'$now', not $version, or its old files are left")
+        Start-Sleep -Milliseconds 500
+    }
+    Assert (Test-Path $tool) "the folder of the tool has no $tool"
+    $login = Get-ToolLogin
+    Assert ($login -eq "`"$tool`" --background") "Windows starts '$login' at a login"
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+    Assert ($target -eq $tool) "the Start menu opens '$target'"
+}
+
+function Assert-NoTool {
+    foreach ($path in (Split-Path $tool), "$(Split-Path $tool).new", $link) {
+        Assert (-not (Test-Path $path)) "$path is left"
+    }
+    Assert ($null -eq (Get-ToolLogin)) "Windows still starts the tool at a login"
+}
+
+function Get-WebView2 {
+    return (Get-ItemProperty $webview2 -ErrorAction SilentlyContinue).pv
 }
 
 # Runs a silent install, and returns its exit code.
@@ -188,6 +233,7 @@ Test-Check "A fresh silent install starts the service" {
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
     $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
     Assert ($path -contains $program) "the installer did not add $program to the PATH"
+    Wait-Tool $oldVersion
     $printed = & "$program\synnax.bat" version
     Assert ("$printed" -match [regex]::Escape($oldVersion)) `
         "the synnax command printed '$printed', not the version $oldVersion"
@@ -218,6 +264,21 @@ Test-Check "A silent install of a newer version updates the Core" {
     Assert ((Get-Hash $password) -eq $passwordHash) "the root password file changed"
     $now = (Get-ItemProperty $listed).DisplayVersion
     Assert ($now -eq $newVersion) "Windows lists Core '$now', not Core $newVersion"
+    Wait-Tool $newVersion
+}
+
+Test-Check "An install brings WebView2 to a computer that has none" {
+    $version = Get-WebView2
+    if ($version) {
+        $setup = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\" +
+            "$version\Installer\setup.exe"
+        Start-Process $setup -Wait -ArgumentList "--uninstall", "--msedgewebview",
+            "--system-level", "--force-uninstall"
+    }
+    Assert (-not (Get-WebView2)) "this check could not remove WebView2 $version"
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    Assert ($null -ne (Get-WebView2)) "the installer did not install WebView2"
 }
 
 Test-Check "A silent install of the same version keeps the Core running" {
@@ -357,6 +418,7 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     $passwordHash = Get-Hash $password
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
     Assert (Test-Path $config) "the uninstaller removed $config"
     Assert ((Test-Path $password) -and (Get-Hash $password) -eq $passwordHash) `
         "the uninstaller removed or changed the data in $data"
@@ -382,6 +444,7 @@ Test-Check "A silent install with /NOSERVICE leaves no service" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     Assert ($null -eq (Get-Core)) "the installer left the $name service"
     Assert (Test-Path $synnax) "the installer left no Core"
+    Assert-NoTool
 }
 
 Test-Check "An install that cannot replace the Core exits with an error" {
@@ -400,6 +463,61 @@ Test-Check "A fresh install that fails exits with an error" {
     $code = Install-Core $New
     Assert ($code -ne 0) "the install of the service failed, but the exit code is 0"
     Assert ($null -eq (Get-Core)) "the installer made the $name service"
+}
+
+Test-Check "An update from the last stable release that fails puts that Core back" {
+    Remove-Item -Force $state
+    # Before 0.63.0, a silent install made no service.
+    $null = Install-Core $Stable
+    & $synnax service install --data $data --auto-start --insecure
+    Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
+    $cluster = (Wait-Core $stableVersion).cluster_key
+
+    # The new Core reads this file after it starts the update of the data and before it
+    # commits it. The lock ends when the update fails, so the old Core can read it.
+    $holder = Start-Job -ArgumentList "$data\secrets.key", "$data\UPDATE_FAILED" {
+        param($key, $failed)
+        $file = [IO.File]::Open($key, "Open", "Read", "None")
+        "locked"
+        while (-not (Test-Path $failed)) { Start-Sleep -Milliseconds 50 }
+        $file.Close()
+    }
+    try {
+        while (-not (Receive-Job $holder)) {
+            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
+            Start-Sleep -Milliseconds 50
+        }
+        $code = Install-Core $New
+    } finally { $holder | Remove-Job -Force }
+    Assert (Test-Path "$data\UPDATE_FAILED") "the update of the data did not fail"
+    Assert ($code -ne 0) "an update that failed exited with 0"
+    Assert ((Wait-Core $stableVersion).cluster_key -eq $cluster) `
+        "Core $stableVersion does not open its data again"
+    Assert-NoTool
+}
+
+Test-Check "An update from the last stable release adds the tool" {
+    & $synnax update retry --data $data
+    $cluster = (Wait-Core $stableVersion).cluster_key
+    $configHash = Get-Hash $config
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
+        "the cluster key changed, so the Core started with new data"
+    Assert ((Get-Hash $config) -eq $configHash) "the installer changed $config"
+    Wait-Tool $newVersion
+}
+
+Test-Check "An undo to the last stable release removes the tool" {
+    & $synnax service stop
+    $output = (& $synnax update undo --yes --data $data) -join "`n"
+    Write-Host $output
+    Assert ($LASTEXITCODE -eq 0) "the undo exited with $LASTEXITCODE"
+    Assert ($output -match "has no management tool") "the undo did not name the tool"
+    Assert-NoTool
+    Assert (-not (Test-Path "$state\state")) "the undo left the state of the Core"
+    Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
+    $null = Wait-Core $stableVersion
 }
 
 if ($failed) {

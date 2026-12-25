@@ -18,6 +18,7 @@ import (
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 // PortInUseError is the error of a Serve that cannot bind a port because another
@@ -50,12 +51,25 @@ func (e *PortInUseError) Unwrap() error { return e.cause }
 // holderTimeout bounds the search for the program that holds a port.
 const holderTimeout = 5 * time.Second
 
-// listen binds the port of l. It returns a *PortInUseError when another program holds
-// the port.
-func (s *Server) listen(ctx context.Context, l Listener) (net.Listener, error) {
-	lis, err := s.Listen(ctx, "tcp", l.bindAddress())
-	if err == nil || !isPortInUse(err) {
-		return lis, err
+// answerTimeout bounds the wait for a program that already listens on a port.
+const answerTimeout = time.Second
+
+// listen binds the port of l with bind, a Config.Listen. It returns a *PortInUseError
+// when another program holds the port.
+func listen(
+	ctx context.Context,
+	bind func(ctx context.Context, network, address string) (net.Listener, error),
+	l Listener,
+) (net.Listener, error) {
+	answered, dialErr := l.answered(ctx)
+	lis, err := bind(ctx, "tcp", l.bindAddress())
+	if err == nil {
+		if !answered {
+			return lis, nil
+		}
+		err = lis.Close()
+	} else if !isPortInUse(err) {
+		return nil, errors.Combine(err, dialErr)
 	}
 	program, found, holderErr := portHolder(*l.Address.Port)
 	if !found && canBeReserved(err) {
@@ -64,8 +78,40 @@ func (s *Server) listen(ctx context.Context, l Listener) (net.Listener, error) {
 	return nil, &PortInUseError{
 		Port:    *l.Address.Port,
 		Program: program,
-		cause:   errors.Combine(err, holderErr),
+		cause:   errors.Combine(errors.Combine(err, dialErr), holderErr),
 	}
+}
+
+func isLoopbackHost(host string) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
+}
+
+// answered reports whether a program already accepts the connections of this computer
+// to the address of l. macOS and Windows bind a port on every interface while another
+// program holds it on one of them, and that program keeps its connections.
+//
+// It checks only a loopback host, because another computer can answer at any other.
+func (l Listener) answered(ctx context.Context) (bool, error) {
+	if l.Loopback || *l.Address.Port == 0 || !isLoopbackHost(l.Address.Host) {
+		return false, nil
+	}
+	dialer := net.Dialer{Timeout: answerTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", xnet.HostPort(l.Address, 0))
+	if err == nil {
+		return true, conn.Close()
+	}
+	// No program answers, so the bind decides whether the port is free.
+	return false, nil
+}
+
+// CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
+// bind it now. It returns a *PortInUseError when another program holds the port.
+func (l Listener) CheckPort(ctx context.Context) error {
+	bound, err := listen(ctx, (&net.ListenConfig{}).Listen, l)
+	if err != nil {
+		return err
+	}
+	return bound.Close()
 }
 
 // portHolder returns the name of the program that listens on port, and whether there is

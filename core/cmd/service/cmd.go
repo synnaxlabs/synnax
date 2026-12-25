@@ -29,6 +29,15 @@ func runStop(c *cobra.Command, _ []string) error {
 	return nil
 }
 
+func runRestart(c *cobra.Command, _ []string) error {
+	c.SilenceUsage = true
+	if err := restart(c.Context(), c.OutOrStdout()); err != nil {
+		return err
+	}
+	c.Printf("%s restarted.\n", name)
+	return nil
+}
+
 func runStatus(c *cobra.Command, _ []string) error {
 	c.SilenceUsage = true
 	info, err := status()

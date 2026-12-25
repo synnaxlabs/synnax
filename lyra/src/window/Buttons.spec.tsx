@@ -10,7 +10,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Window } from "@/platform/window";
+import { Window } from "@/window";
 
 describe("Window.Buttons", () => {
   it("should call the handler matching each button", () => {

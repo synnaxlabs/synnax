@@ -960,7 +960,8 @@ copy. It refuses when another program is at that path.
 
 Removes the service. It does not delete the config file. On Windows, it does not stop a
 running service, so run `synnax service stop` first. On Linux and macOS, it stops the
-service.
+service. On Windows and macOS, it also removes the
+[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool.
 
 ```bash
 synnax service uninstall
@@ -987,6 +988,33 @@ synnax service stop
 - `--hold` -> on Windows and macOS, keep the Core stopped, also after a restart of the
   computer, until an administrator runs `synnax service start`. `synnax update` refuses
   until then.
+
+### service restart
+
+Stops the service and starts it again.
+
+On Windows and macOS, the command waits until the Core is ready, and it changes nothing
+while a stop with `--hold` is on. When the Core does not start again, the command prints
+the cause, and the service stays stopped until the next `synnax service start`. On
+Linux, `synnax service status` shows whether the Core started.
+
+```bash
+synnax service restart
+```
+
+### service set
+
+On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it.
+The one setting is `port`, the port of the Core:
+
+```bash
+synnax service set port 9091
+```
+
+The command refuses a port that the Core cannot use, such as the port of another
+program. When the Core does not start with the new port, the command puts the old one
+back and starts the Core with it. For a Core with more than one listener, edit
+`config.yaml` instead.
 
 ### service status
 

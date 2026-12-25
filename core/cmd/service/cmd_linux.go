@@ -28,8 +28,8 @@ func NewCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "service",
 		Short: "Manage the Core as a systemd service",
-		Long: "Install, uninstall, start, stop, and show the Core as a systemd " +
-			"service named synnax. The service runs as the synnax system user, " +
+		Long: "Install, uninstall, start, stop, restart, and show the Core as a " +
+			"systemd service named synnax. The service runs as the synnax system user, " +
 			"starts when the computer boots, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
@@ -73,6 +73,14 @@ func NewCmd() *cobra.Command {
 			Long:  "Stops the systemd service and waits until the Core exits.",
 			Args:  cobra.NoArgs,
 			RunE:  runStop,
+		},
+		&cobra.Command{
+			Use:   "restart",
+			Short: "Restart the systemd service",
+			Long: "Stops the systemd service, waits until the Core exits, and starts " +
+				"it again.",
+			Args: cobra.NoArgs,
+			RunE: runRestart,
 		},
 		&cobra.Command{
 			Use:   "status",

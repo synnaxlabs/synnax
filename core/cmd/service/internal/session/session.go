@@ -35,8 +35,9 @@ type Config struct {
 	StateDir string
 	// StopTimeout is how long the Core can take to stop.
 	StopTimeout time.Duration
-	// Ready is called once the Core serves. Its error is a warning in the log.
-	Ready func() error
+	// Ready is called once the Core serves, with a context that a stop cancels. Its
+	// error is a warning in the log.
+	Ready func(context.Context) error
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -143,7 +144,7 @@ func run(
 		return err
 	case <-ctx.Done():
 	case <-core.Ready():
-		if err = cfg.Ready(); err != nil {
+		if err = cfg.Ready(ctx); err != nil {
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
 	}

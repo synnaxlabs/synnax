@@ -9,12 +9,15 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A button clicks over its full height, and draws its hover as a pill inside it. */
-.console-window__buttons {
+/* A button clicks over its full height, and draws its hover as a pill inside it. Where
+   the buttons sit inside the window's edges, the host sets how far their click areas
+   reach up to the top edge and right to the corner:
+   --pluto-window-buttons-reach-top and --pluto-window-buttons-reach-right. */
+.lyra-window__buttons {
     align-self: stretch;
 }
 
-.console-window__button {
+.lyra-window__button.lyra-btn.lyra-btn--text {
     --pluto-hover-bg: transparent;
     --pluto-active-bg: transparent;
 
@@ -36,6 +39,12 @@
         transition: var(--pluto-btn-transition);
     }
 
+    &::after {
+        content: "";
+        position: absolute;
+        inset: calc(-1 * var(--pluto-window-buttons-reach-top, 0px)) 0 0;
+    }
+
     &:hover::before {
         background: var(--pluto-fill-hover);
     }
@@ -45,20 +54,24 @@
     }
 }
 
-.console-window__glyph {
+.lyra-window__glyph {
     position: relative;
     flex-shrink: 0;
     width: round(1.6667rem, 1px);
     height: round(1.6667rem, 1px);
 }
 
-.console-window__buttons.console--inactive .console-window__button:not(:hover) {
+.lyra-window__buttons.lyra--inactive .lyra-window__button:not(:hover) {
     color: var(--pluto-text-disabled);
 }
 
 /* The Windows close red, with a lighter press. Lyra's text button hover rule draws the
    glyph in --pluto-text-color. */
-.console-window__button--close {
+.lyra-window__button--close.lyra-btn.lyra-btn--text {
+    &::after {
+        right: calc(-1 * var(--pluto-window-buttons-reach-right, 0px));
+    }
+
     &:hover {
         --pluto-text-color: var(--pluto-white);
 
@@ -74,31 +87,4 @@
             background: color-mix(in srgb, var(--pluto-error-m1) 90%, transparent);
         }
     }
-}
-
-/* The top bar ends at the window's edge, so the close button's click area reaches the
-   corner while its pill keeps the bar's inset. */
-.console-nav__bar .console-window__button--close {
-    width: 7rem;
-    padding-right: 1rem;
-
-    &::before {
-        right: calc(1rem + round(0.3333rem, 1px));
-    }
-}
-
-.console-shell__island:has(> .console-window__buttons) {
-    padding: 0 round(0.3333rem, 1px);
-}
-
-/* In an island, each click area reaches up across the islands' 2rem inset to the
-   window's top edge, and the close button's reaches the corner. */
-.console-shell__island .console-window__button::after {
-    content: "";
-    position: absolute;
-    inset: calc(-2rem - var(--pluto-border-width)) 0 0;
-}
-
-.console-shell__island .console-window__button--close::after {
-    right: calc(-2rem - var(--pluto-border-width) - round(0.3333rem, 1px));
 }

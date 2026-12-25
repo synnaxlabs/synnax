@@ -12,25 +12,107 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // startAndWait ends a hold, starts the service, and waits until the Core serves. It
 // writes each step of the start to w. It does nothing when the Core serves already.
 func startAndWait(ctx context.Context, w io.Writer) error {
-	return launch.Launch(ctx, w, launch.Config{
+	return launch.Launch(ctx, w, launchConfig())
+}
+
+// restart stops the service, starts it, and waits until the Core serves. It changes
+// nothing while a hold is on, and leaves none.
+func restart(ctx context.Context, w io.Writer) error {
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	return launch.Restart(ctx, w, Stop, launchConfig())
+}
+
+// changeSetting changes the setting key to value in the config file and restarts the
+// Core with it. When the Core cannot start with the value, changeSetting puts the old
+// one back. It changes nothing while a hold is on.
+func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	change, err := setting.Parse(key, value)
+	if err != nil {
+		return err
+	}
+	if _, installed, err := installedBinary(); err != nil {
+		return err
+	} else if !installed {
+		return errors.New(
+			"the Core service is not installed. Run `synnax service install`",
+		)
+	}
+	if err = launch.CheckStart(installation.StateDir(), core()); err != nil {
+		return err
+	}
+	// The save makes the file a file of the administrators, so another account must not
+	// own it before.
+	if err = prepareConfig(w, ConfigPath()); err != nil {
+		return err
+	}
+	return change.Apply(ctx, setting.Config{
+		Path:    ConfigPath(),
+		Save:    saveConfig,
+		Restart: func() error { return restart(ctx, w) },
+	})
+}
+
+func saveConfig(data []byte) error {
+	info, err := os.Stat(ConfigPath())
+	if err != nil {
+		return err
+	}
+	if err = xfs.ReplaceFile(
+		ConfigPath(),
+		bytes.NewReader(data),
+		info.Mode().Perm(),
+	); err != nil {
+		return err
+	}
+	return xfs.OwnByAdmins(ConfigPath())
+}
+
+// installTool installs the management tool. The Core works without the tool and tries
+// again at each start, so installTool only writes a warning to out when that fails.
+func installTool(ctx context.Context, out io.Writer, tool manager.Tool) error {
+	if err := tool.Update(ctx); err != nil {
+		_, err = fmt.Fprintf(
+			out,
+			"Warning: failed to install the management tool. The Core tries again at "+
+				"its next start: %s\n",
+			err,
+		)
+		return err
+	}
+	return nil
+}
+
+func launchConfig() launch.Config {
+	return launch.Config{
 		Dir:   installation.StateDir(),
 		Gate:  core(),
 		Start: Start,
 		Look:  core().Look(),
-	})
+	}
 }
 
 // hold stops the Core service and blocks each start until startAndWait ends the hold.

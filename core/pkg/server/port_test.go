@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,6 +22,93 @@ import (
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Listener", func() {
+	Describe("CheckPort", func() {
+		// hold binds a free port and returns it as a listener of the Core.
+		hold := func() (net.Listener, server.Listener) {
+			GinkgoHelper()
+			held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			return held, server.Listener{
+				Address: xnet.Address{
+					Host: "localhost",
+					Port: new(uint16(addr.Port)),
+				},
+				Loopback: true,
+			}
+		}
+
+		It("Should let go of a port that the Core can bind", func(ctx SpecContext) {
+			held, listener := hold()
+			Expect(held.Close()).To(Succeed())
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+		})
+
+		It("Should name the program that holds the port", func(ctx SpecContext) {
+			held, listener := hold()
+			DeferClose(held)
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
+		})
+	})
+
+	DescribeTable(
+		"Should refuse to bind every interface while a program holds the port",
+		func(ctx SpecContext, network, address string) {
+			if network == "tcp6" {
+				skipWithoutIPv6()
+			}
+			held := DeferClose(MustSucceed(net.Listen(network, address)))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			listener := server.Listener{Address: xnet.Address{
+				Host: "localhost",
+				Port: new(uint16(addr.Port)),
+			}}
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
+			Expect(server.Serve(server.Config{
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{listener},
+			})).Error().To(MatchError(
+				HavePrefix("port %d is in use by %s", inUse.Port, inUse.Program),
+			))
+		},
+		Entry("on the IPv4 loopback interface", "tcp4", "127.0.0.1:0"),
+		Entry("on the IPv6 loopback interface", "tcp6", "[::1]:0"),
+		Entry("on every IPv4 interface", "tcp4", "0.0.0.0:0"),
+	)
+
+	It("Should serve at the name of this computer on a network while a program holds "+
+		"the port on the loopback interface", func() {
+		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+		addr, ok := held.Addr().(*net.TCPAddr)
+		Expect(ok).To(BeTrue())
+		MustOpen(server.Serve(server.Config{
+			Security: server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{Address: xnet.Address{
+				Host: "core.example.com",
+				Port: new(uint16(addr.Port)),
+			}}},
+			// Linux refuses the port that the spec holds.
+			Listen: func(
+				ctx context.Context,
+				network, _ string,
+			) (net.Listener, error) {
+				return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+			},
+		}))
+	})
+})
 
 var _ = Describe("PortInUseError", func() {
 	It("Should name the port and the program that holds it", func() {

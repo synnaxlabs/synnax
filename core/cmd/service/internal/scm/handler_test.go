@@ -12,6 +12,7 @@
 package scm_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"time"
@@ -52,7 +53,7 @@ var _ = Describe("Handler", func() {
 		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
 		handler = scm.Handler{
-			Ready: func() error {
+			Ready: func(context.Context) error {
 				calls++
 				return errors.New("no rights")
 			},

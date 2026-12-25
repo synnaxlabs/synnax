@@ -200,7 +200,7 @@ func (s *Server) start() (err error) {
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
-		bound, err := s.listen(sCtx, l)
+		bound, err := listen(sCtx, s.Listen, l)
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.

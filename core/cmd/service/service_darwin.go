@@ -12,6 +12,7 @@
 package service
 
 import (
+	"context"
 	"io"
 	"net"
 	"os"
@@ -21,9 +22,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -44,8 +47,11 @@ func prepareConfig(_ io.Writer, path string) error {
 	return os.MkdirAll(filepath.Dir(path), 0o755)
 }
 
+// tool returns the management tool of this computer.
+func tool() manager.Tool { return manager.System(core().Dir()) }
+
 // customize adds the commands that launchd runs.
-func customize(group, _ *cobra.Command) {
+func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
@@ -65,7 +71,9 @@ func customize(group, _ *cobra.Command) {
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
-				Ready:       core().Update,
+				Ready: func(ctx context.Context) error {
+					return errors.Combine(core().Update(), tool().Update(ctx))
+				},
 			})
 		},
 	}, &cobra.Command{
@@ -80,7 +88,23 @@ func customize(group, _ *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn), conn.Close())
+			return errors.Combine(core().Answer(conn, macos.Actions{
+				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
+				Stop: func(administrator string) error {
+					if err := launch.HoldAs(
+						installation.StateDir(),
+						administrator,
+						core(),
+					); err != nil {
+						return err
+					}
+					return Stop()
+				},
+				Restart: func() error { return restart(c.Context(), io.Discard) },
+				Set: func(setting, value string) error {
+					return changeSetting(c.Context(), io.Discard, setting, value)
+				},
+			}), conn.Close())
 		},
 	})
 }
@@ -94,7 +118,7 @@ func requireAdministrator() error {
 	return nil
 }
 
-func install(out io.Writer) error {
+func install(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -115,14 +139,20 @@ func install(out io.Writer) error {
 	if err = os.Chmod(ConfigPath(), 0o600); err != nil {
 		return err
 	}
-	return core().Install(exe)
+	if err = core().Install(exe); err != nil {
+		return err
+	}
+	return installTool(ctx, out, tool())
 }
 
-func uninstall(io.Writer) error {
+func uninstall(ctx context.Context, _ io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	return core().Uninstall()
+	if err := core().Uninstall(); err != nil {
+		return err
+	}
+	return tool().Remove(ctx)
 }
 
 // Start starts the Core service. It returns at the launch, before the Core serves. For

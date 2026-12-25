@@ -65,6 +65,8 @@ var _ = Describe("macOS service", func() {
 		Entry("uninstall", "uninstall"),
 		Entry("stop", "stop"),
 		Entry("hold", "stop", "--hold"),
+		Entry("restart", "restart"),
+		Entry("set", "set", "port", "9091"),
 	)
 
 	It("Should refuse to stop for a user", func() {
@@ -78,7 +80,7 @@ var _ = Describe("macOS service", func() {
 	It("Should list the commands that a person uses", func() {
 		out := MustSucceed(execute("--help"))
 		for _, name := range []string{
-			"install", "uninstall", "start", "stop", "status",
+			"install", "uninstall", "start", "stop", "restart", "set", "status",
 		} {
 			Expect(out).To(MatchRegexp(`(?m)^  ` + name + ` `))
 		}

@@ -102,8 +102,6 @@ func withHint(text string, stateErr error) error {
 // each step of the start to w. When the Core stops first, Launch returns the cause.
 // When a hold is on and the user may not end it, it returns the error of CheckHold.
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
-	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
-	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
 	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {
 		held, heldErr := Held(cfg.Dir, cfg.Gate)
 		switch {
@@ -115,6 +113,37 @@ func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 			return errors.Wrap(err, holdError(*held).Error())
 		}
 	}
+	return start(ctx, w, cfg)
+}
+
+// Restart stops the Core with stop, then starts it and waits until it serves, as Launch
+// does. While the start is off, it changes nothing and returns the error of CheckStart.
+//
+// A Restart that fails leaves no hold. When stop fails, Restart does not start the
+// Core. When the start fails, the Core is stopped and any user can start it.
+func Restart(
+	ctx context.Context,
+	w io.Writer,
+	stop func() error,
+	cfg Config,
+) error {
+	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
+		return err
+	}
+	if err := stop(); err != nil {
+		return errors.Wrap(err, "the Core did not stop, so it did not start again")
+	}
+	// Another administrator can put a hold on the Core during the stop.
+	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
+		return err
+	}
+	return start(ctx, w, cfg)
+}
+
+// start starts the service and waits until the Core serves.
+func start(ctx context.Context, w io.Writer, cfg Config) error {
+	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
+	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
 	began := telem.NewTimeStamp(time.Now())
 	if err := cfg.Start(); err != nil {
 		return err

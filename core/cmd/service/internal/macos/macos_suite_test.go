@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,9 +31,30 @@ func TestMacOS(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// contract is what the management tool relies on. The specs of the tool read the same
+// file.
+type contract struct {
+	Socket   string   `json:"socket"`
+	Right    string   `json:"right"`
+	Requests []string `json:"requests"`
+}
+
+func readContract() contract {
+	GinkgoHelper()
+	var contracts struct {
+		MacOS contract `json:"macos"`
+	}
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile("../../../../testdata/manager/requests.json")),
+		&contracts,
+	)).To(Succeed())
+	return contracts.MacOS
+}
+
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
 // makes a stop return before the job ends, and the file "stuck" makes it never end. The
-// file "raced" makes another start load a job just before the one of the spec.
+// file "raced" makes another start load a job just before the one of the spec. The file
+// "user" refuses to enable a job, as for a user who is no administrator.
 const launchctlScript = `#!/bin/sh
 state='%s'
 label=${2#system/}
@@ -56,7 +78,12 @@ bootout)
     if [ -f "$state/slow" ]; then mv "$state/slow" "$state/slowing"; exit 36; fi
     rm "$state/$label.loaded" ;;
 disable) touch "$state/$label.disabled" ;;
-enable) rm -f "$state/$label.disabled" ;;
+enable)
+    if [ -f "$state/user" ]; then
+        echo "Could not enable service: 1: Operation not permitted"
+        exit 1
+    fi
+    rm -f "$state/$label.disabled" ;;
 esac
 `
 
@@ -90,3 +117,48 @@ func (l launchctl) calls() []string {
 	Expect(os.Remove(path)).To(Succeed())
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
+
+// securityScript acts like the security program for the right that the management tool
+// asks for. It gives the right to an authorization of 32 times the letter "a", and
+// waits
+// for the rest of a shorter one.
+const securityScript = `#!/bin/sh
+state='%s' right='%s'
+case "$*" in
+"-q authorize -i $right")
+    while [ "$(wc -c < "$state/authorization" 2>/dev/null || echo 0)" -lt 32 ]; do
+        head -c 32 >> "$state/authorization"
+    done
+    grep -q '^a\{32\}$' "$state/authorization"
+    result=$?
+    rm "$state/authorization"
+    exit $result ;;
+"authorizationdb write $right")
+    if [ -f "$state/refuse" ]; then echo "NO (-60005)"; exit 255; fi
+    cat > "$state/rule" ;;
+"authorizationdb read $right")
+    [ -f "$state/rule" ] || exit 255 ;;
+"authorizationdb remove $right")
+    rm "$state/rule" ;;
+*) exit 2 ;;
+esac
+`
+
+// security is a fake security program in dir.
+type security struct{ dir string }
+
+func newSecurity() security {
+	GinkgoHelper()
+	s := security{dir: GinkgoT().TempDir()}
+	Expect(os.WriteFile(
+		s.path(),
+		fmt.Appendf(nil, securityScript, s.dir, readContract().Right),
+		0o755,
+	)).To(Succeed())
+	return s
+}
+
+func (s security) path() string { return filepath.Join(s.dir, "security") }
+
+// rule returns the path of the rule that the fake received.
+func (s security) rule() string { return filepath.Join(s.dir, "rule") }

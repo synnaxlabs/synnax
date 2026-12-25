@@ -50,9 +50,18 @@ func Held(dir string, g Gate) (*installation.Hold, error) {
 }
 
 // Hold blocks each start of the service until Launch ends the hold, and records in the
-// state folder dir who did it. It keeps the record of a hold that exists. The caller
-// stops the service after it.
+// state folder dir that the person who runs the command did it. It keeps the record of
+// a hold that exists. The caller stops the service after it.
 func Hold(dir string, g Gate) error {
+	name, err := administrator()
+	if err != nil {
+		return err
+	}
+	return HoldAs(dir, name, g)
+}
+
+// HoldAs is Hold for the administrator with the given name.
+func HoldAs(dir, name string, g Gate) error {
 	held, err := Held(dir, g)
 	if err != nil {
 		return err
@@ -61,10 +70,6 @@ func Hold(dir string, g Gate) error {
 		return g.TurnOff()
 	}
 	startType, err := g.StartType()
-	if err != nil {
-		return err
-	}
-	name, err := administrator()
 	if err != nil {
 		return err
 	}
@@ -81,6 +86,12 @@ func Hold(dir string, g Gate) error {
 	return nil
 }
 
+var errDisabled = errors.New(
+	"the Core service is disabled, but not by `synnax service stop --hold`. An " +
+		"administrator can set its startup type to Automatic in the Services " +
+		"program of Windows. Then start the Core again",
+)
+
 // endHold ends the hold in the state folder dir and lets the service start again. It
 // does nothing when the start is on. When the record of the hold stays but the start is
 // on, endHold only writes a warning to w.
@@ -94,11 +105,7 @@ func endHold(w io.Writer, dir string, g Gate) error {
 		return err
 	}
 	if held == nil {
-		return errors.New(
-			"the Core service is disabled, but not by `synnax service stop --hold`. An " +
-				"administrator can set its startup type to Automatic in the Services " +
-				"program of Windows. Then start the Core again",
-		)
+		return errDisabled
 	}
 	if err = g.TurnOn(held.StartType); err != nil {
 		return err
@@ -123,6 +130,23 @@ func CheckHold(dir string, g Gate) error {
 	held, err := Held(dir, g)
 	if err != nil || held == nil {
 		return err
+	}
+	return holdError(*held)
+}
+
+// CheckStart returns why the operating system does not start the service now: the error
+// of CheckHold, or that someone disabled the service with another program.
+func CheckStart(dir string, g Gate) error {
+	off, err := g.Off()
+	if err != nil || !off {
+		return err
+	}
+	held, err := installation.ReadHold(dir)
+	if err != nil {
+		return err
+	}
+	if held == nil {
+		return errDisabled
 	}
 	return holdError(*held)
 }

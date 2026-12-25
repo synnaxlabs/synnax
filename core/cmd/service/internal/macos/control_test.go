@@ -64,6 +64,7 @@ var _ = Describe("Control job", func() {
 		host = macos.Host{
 			Root:        root,
 			Launchctl:   launchctl.path(),
+			Security:    newSecurity().path(),
 			StopTimeout: 5 * time.Second,
 		}
 		Expect(host.Install(binary)).To(Succeed())
@@ -79,7 +80,7 @@ var _ = Describe("Control job", func() {
 		recorded := &conn{Conn: control}
 		go func() {
 			defer GinkgoRecover()
-			err := host.Answer(recorded)
+			err := host.Answer(recorded, macos.Actions{})
 			Expect(control.Close()).To(Succeed())
 			errs <- err
 		}()
@@ -129,7 +130,8 @@ var _ = Describe("Control job", func() {
 			Expect(value("ProgramArguments.1")).To(Equal("service"))
 			Expect(value("ProgramArguments.2")).To(Equal("control"))
 			Expect(value("EnvironmentVariables.HOME")).To(Equal(host.Dir()))
-			Expect(value("Sockets.Control.SockPathName")).To(Equal(socket))
+			Expect(value("Sockets.Control.SockPathName")).
+				To(Equal(filepath.Join(root, readContract().Socket)))
 			Expect(value("Sockets.Control.SockPathMode")).To(Equal("438"))
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
@@ -174,8 +176,11 @@ var _ = Describe("Control job", func() {
 				Expect(filepath.Join(launchctl.dir, "calls")).
 					ToNot(BeAnExistingFile())
 			},
-			Entry("another verb", "stop\n"),
+			Entry("another verb", "uninstall\n"),
 			Entry("an argument", "start /tmp/evil\n"),
+			Entry("an argument of an administrator", "stop /tmp/evil\n"),
+			Entry("a setting with no value", "set port\n"),
+			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("a space", " start\n"),
 			Entry("other letters", "START\n"),
 			Entry("a zero byte", "start\x00\n"),
@@ -217,7 +222,9 @@ var _ = Describe("Control job", func() {
 
 		It("Should start the Core", func() {
 			launchctl.calls()
-			serve(func(conn net.Conn) { Expect(host.Answer(conn)).To(Succeed()) })
+			serve(
+				func(conn net.Conn) { Expect(host.Answer(conn, macos.Actions{})).To(Succeed()) },
+			)
 			Expect(host.RequestStart()).To(Succeed())
 			Expect(launchctl.calls()).To(HaveExactElements(
 				HavePrefix("bootstrap system "),
@@ -226,7 +233,9 @@ var _ = Describe("Control job", func() {
 
 		It("Should return the answer of the job as an error", func() {
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
-			serve(func(conn net.Conn) { Expect(host.Answer(conn)).To(Succeed()) })
+			serve(
+				func(conn net.Conn) { Expect(host.Answer(conn, macos.Actions{})).To(Succeed()) },
+			)
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring(" stopped the Core on ")))
 		})

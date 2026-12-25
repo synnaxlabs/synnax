@@ -10,6 +10,8 @@
 package launch_test
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -88,6 +90,12 @@ var _ = Describe("Hold", func() {
 		Expect(held.Created).To(BeNumerically(">=", before))
 	})
 
+	It("Should record the administrator that asks for the hold", func() {
+		Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+		Expect(g.off).To(BeTrue())
+		Expect(MustSucceed(installation.ReadHold(dir)).User).To(Equal("ana"))
+	})
+
 	It("Should keep the record of a hold that exists", func() {
 		held := installation.Hold{
 			User:      "Operator",
@@ -159,6 +167,37 @@ var _ = Describe("Hold", func() {
 			g.offErr = errors.New("no answer")
 			Expect(launch.Held(dir, g)).Error().To(MatchError("no answer"))
 			Expect(launch.CheckHold(dir, g)).To(MatchError("no answer"))
+		})
+	})
+
+	Describe("CheckStart", func() {
+		It("Should find nothing while the start is on", func() {
+			Expect(launch.CheckStart(dir, g)).To(Succeed())
+		})
+
+		It("Should return the error of a hold", func() {
+			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(HavePrefix("ana stopped the Core on ")))
+		})
+
+		It("Should say that another program disabled the service", func() {
+			g.off = true
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(HavePrefix("the Core service is disabled")))
+		})
+
+		It("Should fail when it cannot ask whether the start is off", func() {
+			g.offErr = errors.New("no answer")
+			Expect(launch.CheckStart(dir, g)).To(MatchError("no answer"))
+		})
+
+		It("Should fail when it cannot read the record of a hold", func() {
+			Expect(launch.HoldAs(dir, "ana", g)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(dir, "hold.json"), []byte("{"), 0o600)).
+				To(Succeed())
+			Expect(launch.CheckStart(dir, g)).
+				To(MatchError(ContainSubstring("hold.json")))
 		})
 	})
 })

@@ -12,6 +12,7 @@
 package scm_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,7 +51,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	if err = svc.Run(os.Args[1], scm.Handler{
-		Ready:      scm.Service{Name: os.Args[1]}.Configure,
+		Ready: func(context.Context) error {
+			return scm.Service{Name: os.Args[1]}.Configure()
+		},
 		ConfigPath: os.Args[2],
 		StateDir:   os.Args[3],
 	}); err != nil {

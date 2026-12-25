@@ -13,6 +13,7 @@ package service_test
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -228,5 +230,90 @@ var _ = Describe("WriteConfig", func() {
 
 		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(configPath)))
 		Expect(string(data)).To(Equal(string(originalContent)))
+	})
+})
+
+var _ = Describe("The answer flag", func() {
+	const id = "00112233445566778899aabbccddeeff"
+	// The specs of the management tool read the same file.
+	var contract struct {
+		Windows struct {
+			Pipe     string   `json:"pipe"`
+			Commands []string `json:"commands"`
+		} `json:"windows"`
+	}
+	BeforeEach(func() {
+		Expect(json.Unmarshal(
+			testutil.MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+	})
+	// execute returns the error of a command that changes nothing: the port is not a
+	// number, and before that, a user without the rights gets another error.
+	execute := func(args ...string) error {
+		cmd := service.NewCmd()
+		cmd.SilenceErrors = true
+		cmd.SetArgs(append([]string{"set", "port", "none"}, args...))
+		cmd.SetOut(GinkgoWriter)
+		cmd.SetErr(GinkgoWriter)
+		return cmd.Execute()
+	}
+
+	It("Should send the result of the command to the pipe", func() {
+		handle := testutil.MustSucceed(windows.CreateNamedPipe(
+			testutil.MustSucceed(windows.UTF16PtrFromString(
+				contract.Windows.Pipe+id,
+			)),
+			windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
+			windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS,
+			1, 0, 4096, 0, nil,
+		))
+		pipe := testutil.DeferClose(os.NewFile(uintptr(handle), id))
+		want := execute()
+		Expect(want).To(MatchError(Or(
+			ContainSubstring("a port is a number"),
+			ContainSubstring("run this command as an administrator"),
+		)))
+		Expect(execute("--answer", id)).To(MatchError(want.Error()))
+		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
+	})
+
+	It("Should be on each command of the management tool", func() {
+		Expect(contract.Windows.Commands).ToNot(BeEmpty())
+		for _, line := range contract.Windows.Commands {
+			args := append(strings.Fields(line), "--answer", id)
+			cmd, rest := testutil.MustSucceed2(service.NewCmd().Find(args))
+			Expect(cmd.Name()).To(Equal(args[0]))
+			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
+			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
+		}
+	})
+
+	It("Should not follow the folder that the user set", func() {
+		folder := testutil.MustSucceed(windows.KnownFolderPath(
+			windows.FOLDERID_ProgramData,
+			windows.KF_FLAG_DEFAULT,
+		))
+		GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+		Expect(execute("--answer", id)).To(MatchError(execute().Error()))
+		Expect(service.ConfigDir()).To(Equal(filepath.Join(folder, "Synnax")))
+	})
+
+	It("Should not show in the help", func() {
+		set, _ := testutil.MustSucceed2(service.NewCmd().Find([]string{"set"}))
+		Expect(set.Flags().Lookup("answer").Hidden).To(BeTrue())
+	})
+})
+
+var _ = Describe("FinishUndo", func() {
+	It("Should keep the state folder for a Core that has the tool", func(
+		ctx SpecContext,
+	) {
+		GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+		Expect(os.MkdirAll(installation.StateDir(), 0o755)).To(Succeed())
+		var out strings.Builder
+		Expect(service.FinishUndo(ctx, &out, "0.63.0")).To(Succeed())
+		Expect(out.String()).To(BeEmpty())
+		Expect(installation.StateDir()).To(BeADirectory())
 	})
 })
