@@ -183,6 +183,20 @@ function Uninstall-Core([int]$seconds = 90) {
     }
 }
 
+# Windows can hold the file of a process for a moment after the process ends.
+function Remove-Core([int]$seconds = 30) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        try {
+            Remove-Item $synnax -ErrorAction Stop
+            return
+        } catch {
+            if ((Get-Date) -gt $deadline) { throw }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 # Runs a synnax command, and returns its exit code and its output.
 function Invoke-Core([string[]]$arguments) {
     # With Stop, Windows PowerShell throws at the first line of the error output.
@@ -375,7 +389,7 @@ Test-Check "A silent install puts back a Core that an update lost" {
     $process = (Get-Core).ProcessId
     & $synnax service stop
     Wait-Process -Id $process -ErrorAction SilentlyContinue
-    Remove-Item $synnax
+    Remove-Core
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $answer = Wait-Core $newVersion
