@@ -11,6 +11,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
+import "@/components/releases/labels.css";
 import "@/styles/release-diagrams.css";
 import {
     type Release,
@@ -117,14 +118,6 @@ const links = releaseLinks({ ...Astro.props, date });
             &:hover {
                 color: var(--pluto-gray-l11);
             }
-        }
-
-        .breaking-changes {
-            color: var(--pluto-error-text);
-        }
-
-        .no-breaking-changes {
-            color: light-dark(var(--pluto-success-m2), var(--pluto-success-z));
         }
 
         .link {

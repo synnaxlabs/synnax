@@ -13,25 +13,9 @@ import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
 import { Text } from "@/components/text";
+import { contrast } from "@/testutil/contrast";
 
 const Heading = Text.factory({ level: "h2", includeAnchor: true });
-
-/** The WCAG relative luminance of a computed color, painted to read its sRGB bytes. */
-const luminance = (color: string): number => {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((byte) => {
-    const c = byte / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-
-const contrast = (a: string, b: string): number => {
-  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
-  return (light + 0.05) / (dark + 0.05);
-};
 
 describe("base styles", () => {
   it.each(["l0", "l1", "l2"])(
@@ -71,6 +55,17 @@ describe("base styles", () => {
         expect(contrast(span.color, surface)).toBeGreaterThanOrEqual(4.5);
       },
     );
+  });
+
+  it("should keep a comment in code readable", async () => {
+    const { container } = await render(
+      <pre style={{ background: "var(--pluto-gray-l1)" }}>
+        <span style={{ color: "var(--astro-code-token-comment)" }}># Note</span>
+      </pre>,
+    );
+    const { color } = getComputedStyle(container.querySelector("span")!);
+    const { backgroundColor } = getComputedStyle(container.querySelector("pre")!);
+    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("should show the link of a heading while it has the focus", async () => {
