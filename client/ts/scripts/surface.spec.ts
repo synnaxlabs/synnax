@@ -92,7 +92,7 @@ describe.skipIf(process.platform === "win32")("surface.sh", () => {
     writeFileSync(join(dir, "src", "testutil", "vectors", "index.ts"), source);
     writeFileSync(join(dir, "src", "valve", "testutil.ts"), source);
     expect(report()).toEqual(before);
-    writeFileSync(join(dir, "src", "valve", "testutils.ts"), source);
-    expect(report()).toContain("# src/valve/testutils.d.ts\n");
+    writeFileSync(join(dir, "src", "valve", "testutil-extra.ts"), source);
+    expect(report()).toContain("# src/valve/testutil-extra.d.ts\n");
   });
 });
