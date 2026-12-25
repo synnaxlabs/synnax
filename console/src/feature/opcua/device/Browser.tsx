@@ -191,15 +191,6 @@ export const Browser = ({ target }: BrowserProps) => {
         if (parent == null) setStat(failure);
         return;
       }
-      if (truncated)
-        addStatus({
-          variant: "warning",
-          name: parent?.name ?? target.name,
-          message: `Showing the first ${channels.length.toLocaleString()} nodes`,
-          description:
-            "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
-        });
-      setStat(status.create({ variant: "success", message: "Browsed OPC UA nodes" }));
       // A member's name carries its structure's name, so channels made from members of
       // different structures do not collide.
       // A server lists a node once for each reference to it, so a node can repeat.
@@ -214,6 +205,15 @@ export const Browser = ({ target }: BrowserProps) => {
         })),
         ({ key }) => key,
       );
+      if (truncated)
+        addStatus({
+          variant: "warning",
+          name: parent?.name ?? target.name,
+          message: `Showing the first ${nodes.length.toLocaleString()} nodes`,
+          description:
+            "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
+        });
+      setStat(status.create({ variant: "success", message: "Browsed OPC UA nodes" }));
       opcNodesStore.setItem(nodes);
       const newNodes = nodes.map(({ key }): Tree.Node => ({ key, children: [] }));
       setInitialLoading(false);

@@ -556,6 +556,32 @@ describe("Browser limits", () => {
     await screen.findByText("TankLevel");
     expect(statuses).toHaveLength(1);
   });
+
+  it("should count each node once in the warning", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [TANK, TANK, PUMP], truncated: true },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    render(
+      <>
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({ message: "Showing the first 2 nodes" }),
+      ]),
+    );
+  });
 });
 
 describe("Browser shared nodes", () => {
