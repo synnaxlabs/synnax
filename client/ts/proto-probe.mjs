@@ -29,7 +29,7 @@ const proxy = net.createServer((a) => {
   pump(b, a);
 });
 await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
-const args = { username: "synnax", password: "synnax-test-password" };
+const args = { username: "synnax", password: "synnax-test-password", insecure: true };
 const far = new Synnax({ host: "127.0.0.1", port: proxy.address().port, ...args });
 const near = new Synnax({ host: "localhost", port: CORE, ...args });
 const ch = await near.channels.create({

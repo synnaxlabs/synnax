@@ -703,6 +703,18 @@ const HIGH_PERF_SPECIAL_CHAR = 255;
 const HIGH_PERF_SPECIAL_CHAR_BUF = new Uint8Array([HIGH_PERF_SPECIAL_CHAR]);
 const CONTENT_TYPE = "application/vnd.synnax.frame";
 
+// The Core decodes the samples of a JSON frame from base64.
+const jsonWrite = (msg: WebsocketMessage<WriteRequest>): unknown => {
+  const frame = msg.payload?.frame;
+  if (msg.payload == null || frame == null) return msg;
+  const { keys, series } = frame as Payload;
+  const encoded = series.map((s) => ({
+    dataType: s.dataType.toString(),
+    data: btoa(String.fromCharCode(...new Uint8Array(s.data))),
+  }));
+  return { ...msg, payload: { ...msg.payload, frame: { keys, series: encoded } } };
+};
+
 export class WSWriterCodec implements binary.Codec {
   contentType = CONTENT_TYPE;
   private base: Codec;
@@ -721,7 +733,7 @@ export class WSWriterCodec implements binary.Codec {
       pld.payload?.command != WriterCommand.Write ||
       pld.payload.expires != null
     ) {
-      const data = this.lowPerfCodec.encode(pld);
+      const data = this.lowPerfCodec.encode(jsonWrite(pld));
       const b = new Uint8Array({ length: data.byteLength + 1 });
       b.set(LOW_PERF_SPECIAL_CHAR_BUF, 0);
       b.set(new Uint8Array(data), 1);
