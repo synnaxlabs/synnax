@@ -18,6 +18,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -803,9 +804,15 @@ type WriterRequest struct {
 	Config  WriterConfig  `json:"config"`
 	Frame   Frame         `json:"frame"`
 	Command WriterCommand `json:"command"`
+	// Expires is when the Core drops a write, in nanoseconds on the keep-alive clock of
+	// the stream. Zero sets no limit.
+	Expires int64 `json:"expires,omitempty"`
 }
 
 type WriterResponse struct {
+	// Expired is true in the reply to a write that the Core dropped, since it arrived
+	// after it expired.
+	Expired    bool            `json:"expired,omitempty"`
 	Err        errors.Payload  `json:"err"`
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
@@ -880,6 +887,21 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 			ctx context.Context,
 			req WriterRequest,
 		) (framer.WriterRequest, bool, error) {
+			if req.Expires != 0 {
+				clock, ok := stream.(interface{ Elapsed() (time.Duration, bool) })
+				var elapsed time.Duration
+				if ok {
+					elapsed, ok = clock.Elapsed()
+				}
+				expired := ok && int64(elapsed) > req.Expires
+				if err := stream.Send(WriterResponse{
+					Command: req.Command,
+					Err:     errors.Payload{Type: errors.TypeNil},
+					Expired: expired,
+				}); err != nil || expired {
+					return framer.WriterRequest{}, false, err
+				}
+			}
 			if err := s.checkCommands(ctx, subject, req.Frame); err != nil {
 				return framer.WriterRequest{}, false, err
 			}

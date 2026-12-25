@@ -265,6 +265,12 @@ class WebSocketStream<
   }
 
   /** Implements the Stream protocol */
+  serverElapsed(): TimeSpan | null {
+    if (!this.keepsAlive) return null;
+    return TimeSpan.milliseconds(performance.now() - this.clockOffset);
+  }
+
+  /** Implements the Stream protocol */
   received(): boolean {
     return this.receiveDataQueue.length !== 0;
   }

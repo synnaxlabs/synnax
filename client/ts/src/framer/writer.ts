@@ -156,6 +156,8 @@ const reqZ = z.object({
   config: netWriterConfigZ.optional(),
   frame: frameZ.optional(),
   buffer: z.instanceof(Uint8Array).optional(),
+  // When the Core drops the write, in nanoseconds since the stream opened.
+  expires: z.number().optional(),
 });
 
 export interface WriteRequest extends z.input<typeof reqZ> {}
@@ -166,6 +168,8 @@ const resZ = z.object({
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
   unsaved: z.boolean().default(false),
+  // Whether the Core dropped a write that arrived after it expired.
+  expired: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
   // The key of the control subject of the writer, in the reply to an open.
@@ -374,6 +378,34 @@ export class Writer {
     } catch (err) {
       throw await this.sendError(err);
     }
+  }
+
+  /**
+   * Writes data that the Core drops when it arrives more than limit after pressed.
+   * @param pressed - The time of the press, from `performance.now`.
+   * @returns whether the Core took the write.
+   */
+  async writeFresh(
+    channel: channel.Key,
+    data: CrudeSamples,
+    pressed: number,
+    limit: TimeSpan,
+  ): Promise<boolean> {
+    if (this.endErr != null) throw this.endErr;
+    const frame = await this.adapter.adapt(channel, data);
+    const elapsed = this.stream.serverElapsed?.();
+    const left = limit.milliseconds - (performance.now() - pressed);
+    if (left <= 0) return false;
+    const expires =
+      elapsed == null
+        ? undefined
+        : Math.round(elapsed.add(TimeSpan.milliseconds(left)).nanoseconds);
+    const { expired } = await this.execute({
+      command: WriterCommand.Write,
+      frame: frame.toPayload(),
+      expires,
+    });
+    return !expired;
   }
 
   async setAuthority(

@@ -1,0 +1,6 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    { "sequence_name": "probe", "tests": [{ "case": "console/cluster/late_press" }] }
+  ]
+}

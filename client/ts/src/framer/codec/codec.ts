@@ -715,7 +715,12 @@ export class WSWriterCodec implements binary.Codec {
 
   encode(payload: unknown): Uint8Array<ArrayBuffer> {
     const pld = payload as WebsocketMessage<WriteRequest>;
-    if (pld.type == "close" || pld.payload?.command != WriterCommand.Write) {
+    // The binary frame has no room for the expiry.
+    if (
+      pld.type == "close" ||
+      pld.payload?.command != WriterCommand.Write ||
+      pld.payload.expires != null
+    ) {
       const data = this.lowPerfCodec.encode(pld);
       const b = new Uint8Array({ length: data.byteLength + 1 });
       b.set(LOW_PERF_SPECIAL_CHAR_BUF, 0);

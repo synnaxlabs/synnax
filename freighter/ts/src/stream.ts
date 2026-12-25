@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { TimeSpan } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import type { Transport } from "@/transport";
@@ -60,7 +61,14 @@ export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<R
 
 /** Interface for a bidirectional stream between a client and a server. */
 export interface Stream<RQ extends z.ZodType, RS extends z.ZodType = RQ>
-  extends StreamSenderCloser<RQ>, StreamReceiver<RS> {}
+  extends StreamSenderCloser<RQ>, StreamReceiver<RS> {
+  /**
+   * @returns how long the stream has been open on the clock of the server, or null when
+   * the server sends no keep-alives. It is behind by the time that the fastest
+   * keep-alive took to arrive.
+   */
+  serverElapsed?: () => TimeSpan | null;
+}
 
 /** Interface for a client that dials bidirectional streams to a server. */
 export interface StreamClient extends Transport {

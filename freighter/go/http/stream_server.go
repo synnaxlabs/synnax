@@ -345,6 +345,17 @@ func (w *partWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Elapsed returns the time since the first keep-alive of the stream, which is the clock
+// that keep-alives carry. It returns false for a stream with no keep-alives.
+func (s *serverStream[RQ, RS]) Elapsed() (time.Duration, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.start.IsZero() {
+		return 0, false
+	}
+	return time.Since(s.start), true
+}
+
 type serverStream[RQ, RS freighter.Payload] struct {
 	// start is when the first keep-alive went out.
 	start time.Time
