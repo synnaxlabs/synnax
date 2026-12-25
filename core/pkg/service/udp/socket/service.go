@@ -12,61 +12,17 @@ package socket
 import (
 	"context"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// ServiceConfig is the configuration for opening a Service.
-type ServiceConfig struct {
-	// DB is the database sockets are stored in.
-	//
-	// [REQUIRED]
-	DB *gorp.DB
-	// Status stores each socket's status.
-	//
-	// [REQUIRED]
-	Status *status.Service
-	// Signals publishes sy_udp_socket_set, sy_udp_socket_delete, and
-	// sy_udp_socket_action_set.
-	//
-	// [OPTIONAL]
-	Signals *signals.Provider
-	// Instrumentation is used for logging, tracing, and metrics.
-	//
-	// [OPTIONAL]
-	alamos.Instrumentation
-}
-
-var _ config.Config[ServiceConfig] = ServiceConfig{}
-
-// Override implements config.Config.
-func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.DB = override.Nil(c.DB, other.DB)
-	c.Status = override.Nil(c.Status, other.Status)
-	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	return c
-}
-
-// Validate implements config.Config.
-func (c ServiceConfig) Validate() error {
-	v := validate.New()
-	v.NotNil("db", c.DB)
-	v.NotNil("status", c.Status)
-	return v.Error()
-}
 
 // Service stores UDP sockets.
 type Service struct {
-	cfg     ServiceConfig
+	cfg     hardware.Config
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, *Socket]
 	indexes indexes
@@ -74,8 +30,8 @@ type Service struct {
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err error) {
+	cfg, err := config.New(hardware.Config{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

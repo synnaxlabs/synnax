@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -43,7 +44,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
 		rackKey = env.Rack.EmbeddedKey
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		svc = MustOpen(server.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -399,7 +400,7 @@ var _ = Describe("Channels", func() {
 		rackSvc := env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(
-			server.OpenService(ctx, server.ServiceConfig{DB: db, Status: stat}),
+			server.OpenService(ctx, hardware.Config{DB: db, Status: stat}),
 		)
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
