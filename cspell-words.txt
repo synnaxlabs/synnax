@@ -576,6 +576,7 @@ projectv
 projectversions
 protowire
 prrt
+psapi
 pymodbus
 pypa
 pytestmark
