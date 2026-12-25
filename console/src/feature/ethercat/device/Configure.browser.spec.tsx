@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import { ethercat, rack, status, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
@@ -41,7 +41,12 @@ import {
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
-import { CaptureStatuses, fakePickedFile, interceptFilePicker } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  fakePickedFile,
+  interceptFilePicker,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -89,6 +94,8 @@ interface SetupArgs {
   networkName?: string;
   position?: number;
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /** The client that opens the dialog. */
+  as?: Synnax;
 }
 
 const VENDOR_ID = 0xdebe50f7;
@@ -137,6 +144,7 @@ const setup = async ({
   networkName,
   position,
   onStatuses,
+  as = client,
 }: SetupArgs = {}) => {
   const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
   const master = await createMaster(client, rack.key);
@@ -175,7 +183,7 @@ const setup = async ({
     useOpen,
     [{ deviceKey: slave.key, hardware: EtherCAT.Device.HARDWARE }],
     {
-      client,
+      client: as,
       analytics,
       extra:
         onStatuses == null ? undefined : <CaptureStatuses onStatuses={onStatuses} />,
@@ -1114,7 +1122,30 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(
         screen.getByText("Switch it to Synnax before you use it in a task."),
       ).toBeTruthy();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
+    });
+
+    it("should not offer the switch to a user who cannot update tasks", async () => {
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [
+          ethercat.slave.TYPE_RESOURCE_ID,
+          ethercat.master.TYPE_RESOURCE_ID,
+          rack.TYPE_RESOURCE_ID,
+          status.TYPE_RESOURCE_ID,
+        ],
+        update: [ethercat.slave.TYPE_RESOURCE_ID],
+      });
+      await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
+        as: reader,
+      });
+      expect(
+        await screen.findByText("Only DewesoftX can use this device"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Switch to Synnax")).toBeNull();
     });
 
     it("should show the held settings of a card that DewesoftX sets up and hide its startup parameters", async () => {
@@ -1129,7 +1160,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         screen.getByText("DewesoftX sets these values. Synnax does not change them."),
       ).toBeTruthy();
       expect(screen.queryByText("Startup parameters")).toBeNull();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should open the setup docs from the note of a card that DewesoftX sets up", async () => {
@@ -1188,7 +1221,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         ...answer,
         type: "set_standalone",
       });
-      fireEvent.click(findButton("Switch to Synnax"));
+      fireEvent.click(await screen.findByRole("button", { name: "Switch to Synnax" }));
       expect(await driver.answered).toMatchObject({ args: { device: slave.key } });
       return { slave, statuses: () => statuses };
     };
@@ -1291,7 +1324,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       await createWarningStatus(client, slave, "Left Synnax mode", description);
       expect(await screen.findByText("Left Synnax mode")).toBeTruthy();
       expect(screen.getByText(description)).toBeTruthy();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should show code in the description of a device status as code", async () => {
@@ -1337,7 +1372,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         settings: createDewesoftXSettings(true),
         inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
       });
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
       await createWarningStatus(client, slave, "Device disconnected", "", false);
       await waitFor(() => expect(screen.queryByText("Switch to Synnax")).toBeNull());
       expect(screen.getByText("Only DewesoftX can use this device")).toBeTruthy();

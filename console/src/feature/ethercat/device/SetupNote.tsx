@@ -59,8 +59,8 @@ interface SwitchNoteProps extends Omit<NoteBodyProps, "action"> {
 }
 
 /**
- * A note that offers the switch of the slave to Synnax only when switchable and the user
- * can update tasks. Adds the answer of the Driver to the statuses, and shows why a
+ * A note that offers the switch of the slave to Synnax only when switchable and the
+ * user can update tasks. Adds the answer of the Driver to the statuses, and shows why a
  * switch failed.
  */
 const SwitchNote = ({
