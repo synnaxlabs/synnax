@@ -181,7 +181,10 @@ func findTaken(ctx context.Context, listeners ...Listener) ([]bool, error) {
 		}
 	}
 	wg.Wait()
-	return taken, closeErr
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	return taken, nil
 }
 
 // CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
