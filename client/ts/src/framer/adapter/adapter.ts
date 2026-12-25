@@ -444,13 +444,17 @@ export class WriteAdapter {
       channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
-    if (typeof columnsOrData === "string" || typeof columnsOrData === "number") {
+    // Only a channel comes with series, as a record or a frame holds its own data.
+    const single =
+      typeof columnsOrData !== "object" ||
+      (series != null && !Array.isArray(columnsOrData));
+    if (single) {
       if (series == null)
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
-      const col =
-        columnsOrData === TIME ? columnsOrData : await this.fetchChannel(columnsOrData);
+      const ch = columnsOrData as channel.Lookup | channel.Payload;
+      const col = ch === TIME ? ch : await this.fetchChannel(ch);
       // A json sample can be an array.
       const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))

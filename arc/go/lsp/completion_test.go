@@ -10,6 +10,7 @@
 package lsp_test
 
 import (
+	"context"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,11 +21,20 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
+
+// failedKeys is a StaticResolver that fails each lookup by key.
+type failedKeys struct{ StaticResolver }
+
+// ResolveKey implements symbol.Resolver.
+func (failedKeys) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, errors.New("lookup failed")
+}
 
 var _ = Describe("Completion", func() {
 	var (
@@ -938,12 +948,12 @@ var _ = Describe("Completion", func() {
 				Name: "vent_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   1,
+				ID:   100,
 			}, {
 				Name: "press_vlv_cmd",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.U8()),
-				ID:   2,
+				ID:   200,
 			}, {
 				Name: "myGlobal",
 				Kind: symbol.KindVariable,
@@ -1005,6 +1015,46 @@ var _ = Describe("Completion", func() {
 				Expect(HasCompletion(completions.Items, "myGlobal")).To(BeFalse())
 			},
 		)
+
+		It("should suggest an alias of a channel but not a calculation", func(
+			ctx SpecContext,
+		) {
+			content := "authority (\n    200\n    \n)\n" +
+				"vent := vent_vlv_cmd\n" +
+				"double := press_vlv_cmd * 2\nsame := double"
+			OpenArcDocument(server, ctx, docURI, content)
+
+			completions := Completion(server, ctx, docURI, 2, 4)
+			Expect(HasCompletion(completions.Items, "vent")).To(BeTrue())
+			Expect(HasCompletion(completions.Items, "double")).To(BeFalse())
+			Expect(HasCompletion(completions.Items, "same")).To(BeFalse())
+		})
+
+		It("should leave out an alias whose channel lookup fails", func(
+			ctx SpecContext,
+		) {
+			failing := MustSucceed(lsp.New(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(failedKeys{StaticResolver{{
+						Name: "valve_cmd",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.U8()),
+						ID:   100,
+					}}})
+				},
+			}))
+			failing.SetClient(&MockClient{})
+			OpenArcDocument(
+				failing,
+				ctx,
+				docURI,
+				"authority (\n    200\n    \n)\nvent := valve_cmd",
+			)
+
+			completions := Completion(failing, ctx, docURI, 2, 4)
+			Expect(HasCompletion(completions.Items, "valve_cmd")).To(BeTrue())
+			Expect(HasCompletion(completions.Items, "vent")).To(BeFalse())
+		})
 
 		It("should filter out already-listed channels", func(ctx SpecContext) {
 			content := "authority (\n    200\n    vent_vlv_cmd 100\n    \n)"

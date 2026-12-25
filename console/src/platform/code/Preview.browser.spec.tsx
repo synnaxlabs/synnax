@@ -14,19 +14,25 @@ import { type PropsWithChildren, type ReactElement, useSyncExternalStore } from 
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Code } from "@/platform/code";
-import { MONACO_TIMEOUT, renderWithConsole, traceResizeLoops } from "@/testutil";
+import {
+  getBySelector,
+  MONACO_TIMEOUT,
+  renderWithConsole,
+  traceResizeLoops,
+} from "@/testutil";
 
 const CODE = Array.from({ length: 30 }, (_, i) => `x${i} := ${i}`).join("\n");
 
 interface BoxProps extends PropsWithChildren {
   height: string;
+  code?: string;
   lines?: number;
 }
 
 /** A pane of a fixed height, which the preview shrinks to fit. */
-const Box = ({ height, lines, children }: BoxProps): ReactElement => (
+const Box = ({ height, code = CODE, lines, children }: BoxProps): ReactElement => (
   <div style={{ display: "flex", flexDirection: "column", height }}>
-    <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
+    <Code.Preview code={code} language={Arc.NAME} lines={lines} />
     {children}
   </div>
 );
@@ -91,6 +97,26 @@ describe("Code.Preview", { timeout: MONACO_TIMEOUT }, () => {
       await nextFrame();
     });
     expect(queryByText("30 lines")).toBeNull();
+  });
+
+  it("should wrap a long line inside its box, and count no lines", async () => {
+    const line = `x := ${Array.from({ length: 80 }, (_, i) => i).join(" + ")}`;
+    const { container, queryByText } = await renderWithMonaco(
+      <Box height="10rem" code={line} />,
+    );
+    const code = getBySelector(container, "pre");
+    expect(code.scrollWidth).toBeLessThanOrEqual(code.clientWidth);
+    await waitFor(() =>
+      expect(container.querySelector(".console-code-preview--cut")).not.toBeNull(),
+    );
+    expect(queryByText(/lines$/)).toBeNull();
+  });
+
+  it("should take no room from the code for the count", async () => {
+    const { container, findByText } = await renderWithMonaco(<Box height="10rem" />);
+    const count = (await findByText("30 lines")).getBoundingClientRect();
+    const code = getBySelector(container, "pre").getBoundingClientRect();
+    expect(count.top).toBeLessThan(code.bottom);
   });
 
   it("should not resize the code while the browser reports sizes", async () => {
