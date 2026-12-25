@@ -38,6 +38,7 @@ Supporting packages outside the stack:
 - `console/` — serves the Console web build and the desktop update manifest.
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
+- `installation/` — the files in which the Core service reports its state and a hold.
 
 ## Placement rule
 

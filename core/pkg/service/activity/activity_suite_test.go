@@ -7,13 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build linux || windows
-
-package cmd
+package activity_test
 
 import (
-	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/service"
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
-func serviceCmds() []*cobra.Command { return []*cobra.Command{service.NewCmd()} }
+func TestActivity(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Service Activity Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

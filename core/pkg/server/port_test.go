@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server_test
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("PortInUseError", func() {
+	It("Should name the port and the program that holds it", func() {
+		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+		addr, ok := held.Addr().(*net.TCPAddr)
+		Expect(ok).To(BeTrue())
+		port := uint16(addr.Port)
+		s, err := server.Serve(server.Config{
+			Security: server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{
+				Address:  xnet.Address{Host: "localhost", Port: &port},
+				Loopback: true,
+			}},
+		})
+		Expect(s).To(BeNil())
+		inUse := MustBeOK(errors.AsType[*server.PortInUseError](err))
+		Expect(inUse.Port).To(Equal(port))
+		Expect(inUse.Program).ToNot(BeEmpty())
+		self := filepath.Base(MustSucceed(os.Executable()))
+		Expect(self).To(HavePrefix(inUse.Program))
+		Expect(err).To(MatchError(And(
+			ContainSubstring("port %d is in use by %s: ", port, inUse.Program),
+			ContainSubstring("bind"),
+		)))
+		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
+			To(Equal("listen"))
+	})
+
+	It("Should say that the program is not known when it has no name", func() {
+		Expect(&server.PortInUseError{Port: 9090}).
+			To(MatchError("port 9090 is in use by another program"))
+	})
+})

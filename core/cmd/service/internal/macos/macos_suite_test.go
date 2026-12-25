@@ -1,0 +1,92 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//go:build darwin
+
+package macos_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestMacOS(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Service macOS Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
+// makes a stop return before the job ends, and the file "stuck" makes it never end. The
+// file "raced" makes another start load a job just before the one of the spec.
+const launchctlScript = `#!/bin/sh
+state='%s'
+label=${2#system/}
+[ "$1" = print ] || echo "$*" >> "$state/calls"
+case "$1" in
+print)
+    if [ -f "$state/slowing" ]; then
+        rm "$state/slowing" "$state/$label.loaded"
+        exit 0
+    fi
+    [ -f "$state/$label.loaded" ] || exit 113 ;;
+bootstrap)
+    label=$(basename "$3" .plist)
+    if [ -f "$state/$label.disabled" ]; then echo "Service is disabled"; exit 5; fi
+    [ -f "$3" ] || { echo "No such file"; exit 5; }
+    if [ -f "$state/raced" ]; then touch "$state/$label.loaded"; fi
+    if [ -f "$state/$label.loaded" ]; then echo "Input/output error"; exit 5; fi
+    touch "$state/$label.loaded" ;;
+bootout)
+    if [ -f "$state/stuck" ]; then exit 36; fi
+    if [ -f "$state/slow" ]; then mv "$state/slow" "$state/slowing"; exit 36; fi
+    rm "$state/$label.loaded" ;;
+disable) touch "$state/$label.disabled" ;;
+enable) rm -f "$state/$label.disabled" ;;
+esac
+`
+
+// launchctl is a fake launchctl in dir.
+type launchctl struct{ dir string }
+
+func newLaunchctl() launchctl {
+	GinkgoHelper()
+	l := launchctl{dir: GinkgoT().TempDir()}
+	Expect(os.WriteFile(
+		l.path(),
+		fmt.Appendf(nil, launchctlScript, l.dir),
+		0o755,
+	)).To(Succeed())
+	return l
+}
+
+func (l launchctl) path() string { return filepath.Join(l.dir, "launchctl") }
+
+// set makes the file name, which changes what the fake does.
+func (l launchctl) set(name string) {
+	GinkgoHelper()
+	Expect(os.WriteFile(filepath.Join(l.dir, name), nil, 0o600)).To(Succeed())
+}
+
+// calls returns the changes that the fake received, and forgets them.
+func (l launchctl) calls() []string {
+	GinkgoHelper()
+	path := filepath.Join(l.dir, "calls")
+	data := MustSucceed(os.ReadFile(filepath.Clean(path)))
+	Expect(os.Remove(path)).To(Succeed())
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}

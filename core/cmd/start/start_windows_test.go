@@ -57,10 +57,14 @@ var _ = Describe("Access to the folders of a service", func() {
 		viper.Set(start.FlagData, filepath.Join(dir, "data"))
 	})
 
-	// prepare runs a Core of the service with the given config file, or of no service
-	// for an empty path. The Core stops before it opens its data.
+	// prepare closes the folders as the service with the given config file does. For an
+	// empty path, it does what a Core of no service does. The Core stops before it
+	// opens its data.
 	prepare := func(ctx context.Context, serviceConfigPath string) {
 		GinkgoHelper()
+		if serviceConfigPath != "" {
+			start.RestrictConfigDir(ins, serviceConfigPath)
+		}
 		core := MustSucceed(start.New(
 			MustSucceed(start.GetCoreConfigFromViper(ins, serviceConfigPath)),
 		))
@@ -130,6 +134,22 @@ var _ = Describe("Access to the folders of a service", func() {
 		Expect(warnings.Len()).To(Equal(1))
 		Expect(warnings.All()[0].ContextMap()["first"]).
 			To(HaveSuffix(`\data\cesium\0.domain`))
+	})
+
+	It("Should warn at each start when another account owns the config file", func(
+		ctx SpecContext,
+	) {
+		warnings := func() int {
+			return logs.FilterMessageSnippet("another account owns the config file").
+				FilterField(zap.String("path", config)).Len()
+		}
+		prepare(ctx, config)
+		Expect(warnings()).To(Equal(0))
+		SetOwner(ctx, config, LocalSID(windows.WinAccountGuestSid))
+		for range 2 {
+			prepare(ctx, config)
+		}
+		Expect(warnings()).To(Equal(2))
 	})
 
 	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {

@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,21 +89,24 @@ func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
 			return err
 		}
 		ctx, w := cmd.Context(), cmd.OutOrStdout()
-		switch {
-		case len(args) == 1 && file != "":
+		if len(args) == 1 && file != "" {
 			return errors.Mark(
 				errors.New("Give a version or --file, not both."),
 				validate.ErrValidation,
 			)
-		case len(args) == 1:
-			cmd.SilenceUsage = true
-			return fromRelease(ctx, w, cfg, args[0], timeout)
-		case file != "":
-			cmd.SilenceUsage = true
-			return fromFile(ctx, w, file, timeout)
-		default:
+		}
+		if len(args) == 0 && file == "" {
 			return cmd.Help()
 		}
+		cmd.SilenceUsage = true
+		// The update ends with a start of the service, which a hold blocks.
+		if err = service.CheckHold(); err != nil {
+			return err
+		}
+		if file != "" {
+			return fromFile(ctx, w, file, timeout)
+		}
+		return fromRelease(ctx, w, cfg, args[0], timeout)
 	}
 }
 
@@ -229,11 +233,26 @@ func undo(
 	args []string,
 ) error {
 	inst, installed, err := installation()
-	if err != nil {
+	// A user who cannot read the config of the service cannot open its data either, so
+	// dir holds other data.
+	closed := errors.Is(err, fs.ErrPermission)
+	if err != nil && !closed {
 		return err
 	}
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
-	owned := !installed || filepath.Clean(inst.Data) == dir
+	owned := !closed && (!installed || filepath.Clean(inst.Data) == dir)
+	if owned && installed {
+		// An undo can put back a Core from before there were holds, and no command of
+		// that Core can end one.
+		if err = service.CheckHold(); err != nil {
+			return errors.Wrap(
+				err,
+				"an undo needs a Core that is stopped without a hold. Run `synnax "+
+					"service start` as an administrator, then `synnax service stop`, "+
+					"and undo again. Cause",
+			)
+		}
+	}
 	var (
 		res storage.Restored
 		// restored tells that the data is back at res.Backup, and undone holds
