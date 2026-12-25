@@ -97,6 +97,7 @@ benchtime
 bento
 binfmt
 bitrates
+blackbox
 bluenviron
 bonilla
 bootout
@@ -300,6 +301,7 @@ fuzztime
 gaal
 gbytes
 gctx
+genproto
 genrule
 getconf
 getfixturevalue
@@ -317,7 +319,9 @@ glog
 gocognit
 gofips
 gofmt
+gofumpt
 goldens
+golines
 gomega
 gomod
 goprimitives
@@ -723,6 +727,7 @@ svclayer
 svcs
 svcserver
 svctestutil
+swaggo
 swiftshader
 symboltest
 symboltestutil
@@ -759,6 +764,7 @@ temurin
 ternaryf
 tescom
 testonly
+testpackage
 testpass
 testpaths
 testutil
