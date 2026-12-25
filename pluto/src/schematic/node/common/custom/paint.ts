@@ -351,24 +351,35 @@ const useEnumerations = (
   return new Map((res.variant === "success" ? res.data : []).map((e) => [e.key, e]));
 };
 
+/** What the values of the states of a symbol find in their enumerations. */
+export interface Match {
+  /** Set when a value finds no entry. */
+  unmatched: boolean;
+  /** Set when a value finds an entry that is marked abnormal. */
+  abnormal: boolean;
+}
+
 /**
- * @returns whether a state that has a value in value and a loaded enumeration finds no
- * entry of that enumeration after its match. It is false while the enumerations load.
+ * @returns what the value of each state finds in its enumeration after its match. A
+ * state with no value, or whose enumeration has not loaded, finds nothing to report.
  */
-export const useUnmatched = (
+export const useMatch = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   value: StateValues,
-): boolean => {
+): Match => {
+  const match: Match = { unmatched: false, abnormal: false };
   const enumerations = useEnumerations(spec);
-  if (spec == null || enumerations == null || typeof value === "number") return false;
-  return spec.states.some((state) => {
-    if (state.type !== "enumeration" || state.enumeration == null) return false;
-    if (!value.has(state.key)) return false;
+  if (spec == null || enumerations == null || typeof value === "number") return match;
+  spec.states.forEach((state) => {
+    if (state.type !== "enumeration" || state.enumeration == null) return;
     const loaded = enumerations.get(state.enumeration);
-    if (loaded == null) return false;
+    if (loaded == null || !value.has(state.key)) return;
     const v = matched(state, value);
-    return !loaded.entries.some((e) => e.value === v);
+    const entry = loaded.entries.find((e) => e.value === v);
+    if (entry == null) match.unmatched = true;
+    else if (entry.abnormal) match.abnormal = true;
   });
+  return match;
 };
 
 /** What a readout of a state shows. */

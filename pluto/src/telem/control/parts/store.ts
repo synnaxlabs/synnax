@@ -100,6 +100,18 @@ const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
   );
 };
 
+const sameGroups = (a: Group[], b: Group[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    ({ holder, items }, i) =>
+      sameHolder(holder, b[i].holder) &&
+      items.length === b[i].items.length &&
+      items.every(({ key, name }, j) => {
+        const other = b[i].items[j];
+        return key === other.key && name === other.name;
+      }),
+  );
+
 /**
  * Store joins the control of channels with the parts of one view that command them. The
  * icons, the legend, and the menu read it, so they always agree.
@@ -168,9 +180,9 @@ export class Store {
     this.shared = new Set(channels);
   }
 
-  /** Marks parts that a person returns, or every part, so none counts as a loss. */
-  expectReturn(parts: Iterable<string> = this.parts.keys()): void {
-    for (const key of parts)
+  /** Marks every part as given up, so one that still shows as mine is not a loss. */
+  expectReturn(): void {
+    for (const key of this.parts.keys())
       if (this.get(key).holder?.mine === true) this.returned.add(key);
   }
 
@@ -269,6 +281,22 @@ export class Store {
     };
   }
 
+  /**
+   * @returns whether another has a channel that this view still wants. It wants a
+   * channel that it returned at zero authority.
+   */
+  private isTaken(channels: channel.Key[]): boolean {
+    return channels.some((key) => {
+      const state = this.states.get(key);
+      return (
+        state != null &&
+        !state.mine &&
+        state.authority > control.ZERO_AUTHORITY &&
+        state.ownAuthority > control.ZERO_AUTHORITY
+      );
+    });
+  }
+
   private compute(): void {
     let changed = false;
     for (const key of this.snapshots.keys())
@@ -285,14 +313,20 @@ export class Store {
       const moved = prev != null && prev.holder?.key !== holder?.key;
       const other = holder != null && !holder.mine;
       const returned = moved && this.returned.delete(key);
-      const taken = moved && other && prev.holder?.mine === true && !returned;
+      const taken =
+        moved && prev.holder?.mine === true && !returned && this.isTaken(channels);
       this.snapshots.set(key, {
         holder,
         lost: taken || (other && prev?.lost === true),
         changes: (prev?.changes ?? 0) + (moved && holder?.mine !== true ? 1 : 0),
       });
     });
-    this.groups = this.group();
+    const groups = this.group();
+    // A part can get another name with no change of its holder.
+    if (!sameGroups(this.groups, groups)) {
+      this.groups = groups;
+      changed = true;
+    }
     // The answer ends once a command would go out.
     if (this.notice != null && !this.isBlocked(this.notice)) this.clearNotice();
     else if (changed) this.observer.notify();

@@ -14,12 +14,13 @@ import {
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
 import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
@@ -309,6 +310,46 @@ describe("Symbol node", () => {
         await findByText(String(faded));
       },
     );
+
+    // A state away from its rest counts as active, so only an entry at rest can fade.
+    it.each([
+      ["keep a symbol at rest on an entry that is marked abnormal", true],
+      ["fade a symbol at rest on an entry that is not", false],
+    ])("should %s under the active lens", async (_, abnormal) => {
+      const { factory, sources } = TelemTest.createChannels();
+      const { key, client, Wrapper } = await createCustomSymbol(
+        MARKUP,
+        { states: [{ type: "enumeration", key: "mode", name: "Mode" }] },
+        [factory],
+      );
+      const [channel] = await createChannels(client, 1);
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Interlock", 0, { abnormal }),
+        createEntry("Ready", 1),
+      ]);
+      const source = { type: "channel" as const, key: channel };
+      const { getByText } = renderNode(
+        {
+          spec: { type: "custom", key },
+          states: [{ key: "mode", enumeration, source }],
+        },
+        ({ children }) => (
+          <Wrapper>
+            <Lens.Provider lens="active">
+              {children}
+              <Probe />
+            </Lens.Provider>
+          </Wrapper>
+        ),
+      );
+      await waitFor(() => expect(sources.has(channel)).toBe(true));
+      // Data that has yet to arrive also keeps a part bright, for one second.
+      await act(async () => {
+        sources.get(channel)?.setValue(0);
+        await sleep.sleep(TimeSpan.milliseconds(2500));
+      });
+      getByText(String(!abnormal));
+    });
 
     it("should keep a symbol with no data bright", async () => {
       const { findByText } = renderLens("active", active("valve", live));

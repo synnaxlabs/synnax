@@ -143,7 +143,9 @@ export const Icon = ({
   const [settled, setSettled] = useState(0);
   if (concealed && !noticed) return null;
   if (!concealed && !persistent && holder == null)
-    return room ? <div className={CSS.BE("control-icon", "room")} /> : null;
+    return room ? (
+      <div className={CSS.BE("control-icon", "room")} style={rest.style} />
+    ) : null;
   return (
     <Shown
       {...rest}
