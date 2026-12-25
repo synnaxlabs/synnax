@@ -13,6 +13,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/netip"
 
 	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
@@ -21,6 +22,25 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
+
+// PlainLoopbackHost returns the loopback address at which a program on this computer
+// connects to l without TLS. ok is false when l has PlainLoopback unset, and when its
+// host is one network address or name. The Core also accepts connections at 127.0.0.1
+// for such a host, but on macOS and Windows another program can hold the port there, and
+// only TLS tells the two apart.
+func (l Listener) PlainLoopbackHost() (host string, ok bool) {
+	if !l.PlainLoopback {
+		return "", false
+	}
+	if l.includesLoopback() {
+		return loopbackHost, true
+	}
+	ip, err := netip.ParseAddr(l.Address.Host)
+	if err != nil || !ip.Unmap().IsLoopback() {
+		return "", false
+	}
+	return l.Address.Host, true
+}
 
 // servePlainLoopback takes from root each HTTP connection without TLS whose peer has a
 // loopback address, and serves the Branches on them.

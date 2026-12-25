@@ -166,22 +166,30 @@ func (l Listener) localAddresses() ([]string, error) {
 	if l.Loopback || *l.Address.Port == 0 {
 		return nil, nil
 	}
-	host := l.Address.Host
-	ip, err := netip.ParseAddr(host)
-	isIP := err == nil
-	if isIP && !ip.Unmap().IsUnspecified() {
-		if local, err := xnet.IsLocal(ip); err != nil || !local {
-			return nil, err
-		}
-		return []string{xnet.HostPort(l.Address, 0)}, nil
+	if l.includesLoopback() {
+		return []string{
+			xnet.HostPort(xnet.Address{Host: loopbackHost, Port: l.Address.Port}, 0),
+			ipv6LoopbackAddress(int(*l.Address.Port)),
+		}, nil
 	}
-	if !isIP && host != "" && host != "localhost" {
+	ip, err := netip.ParseAddr(l.Address.Host)
+	if err != nil {
 		return nil, nil
 	}
-	return []string{
-		xnet.HostPort(xnet.Address{Host: loopbackHost, Port: l.Address.Port}, 0),
-		ipv6LoopbackAddress(int(*l.Address.Port)),
-	}, nil
+	if local, err := xnet.IsLocal(ip); err != nil || !local {
+		return nil, err
+	}
+	return []string{xnet.HostPort(l.Address, 0)}, nil
+}
+
+// includesLoopback reports whether the host of l stands for 127.0.0.1, because it is
+// localhost or every interface.
+func (l Listener) includesLoopback() bool {
+	if l.Address.Host == "" || l.Address.Host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(l.Address.Host)
+	return err == nil && ip.Unmap().IsUnspecified()
 }
 
 // sharesPorts is true on a system that binds a port on every interface while another

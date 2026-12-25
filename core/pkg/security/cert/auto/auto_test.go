@@ -204,6 +204,20 @@ var _ = Describe("Auto", func() {
 			Expect(get(src)).To(BeIdenticalTo(next))
 		})
 
+		It("Should come when a clock that was years behind is corrected", func() {
+			src := open()
+			Expect(ca.CreateCAPair()).To(Succeed())
+			right := now
+			now = right.Add(-16 * 365 * day)
+			first := get(src)
+			now = right
+			next := get(src)
+			expectSameCA(next, first)
+			Expect(next.Leaf.NotBefore).To(BeTemporally("<", now))
+			Expect(next.Leaf.NotAfter).To(BeTemporally(">", now))
+			Expect(get(src)).To(BeIdenticalTo(next))
+		})
+
 		It(
 			"Should cover an address that this computer got after the first one",
 			func() {

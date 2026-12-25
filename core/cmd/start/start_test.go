@@ -150,6 +150,14 @@ var _ = Describe("Core", func() {
 
 		Describe("The certificate authority", func() {
 			var certs string
+			observeWarnings := func() (*observer.ObservedLogs, alamos.Instrumentation) {
+				GinkgoHelper()
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				)
+				return logs, alamos.New("start", alamos.WithLogger(logger))
+			}
 			// serve starts and stops a Core with one listener, and returns the last
 			// state that it wrote while it served, with the bytes of the file.
 			serve := func(
@@ -207,9 +215,48 @@ var _ = Describe("Core", func() {
 				sum := sha256.Sum256(block.Bytes)
 				Expect(state.Ca.Fingerprint).To(Equal(hex.EncodeToString(sum[:])))
 				ca := MustSucceed(x509.ParseCertificate(block.Bytes))
+				Expect(state.Ca.Starts).To(Equal(telem.NewTimeStamp(ca.NotBefore)))
 				Expect(state.Ca.Expires).To(Equal(telem.NewTimeStamp(ca.NotAfter)))
 				Expect(file).ToNot(ContainSubstring("PRIVATE KEY"))
 			})
+
+			DescribeTable("Should serve and warn while the CA is outside its dates",
+				func(ctx SpecContext, age time.Duration, warning string) {
+					factory := MustSucceed(securitycert.NewFactory(
+						securitycert.FactoryConfig{
+							CertsDir: certs,
+							KeySize:  testutil.SmallKeySize,
+							Now: func() time.Time {
+								return time.Now().Add(-age)
+							},
+						},
+					))
+					Expect(factory.CreateCAPair()).To(Succeed())
+					viper.Set(start.FlagNoDriver, false)
+					logs, ins := observeWarnings()
+					state, _ := serve(
+						ctx,
+						map[string]any{
+							"address":        "localhost:0",
+							"plain-loopback": true,
+							"cert":           map[string]any{"source": "auto"},
+						},
+						start.CoreConfig{Instrumentation: ins},
+					)
+					Expect(state.Ca).ToNot(BeNil())
+					Expect(logs.FilterMessageSnippet(warning).Len()).To(Equal(1))
+				},
+				Entry(
+					"because the clock of the computer is behind",
+					-365*24*time.Hour,
+					"is before the CA certificate was made",
+				),
+				Entry(
+					"because it ended",
+					21*365*24*time.Hour,
+					"The CA certificate ended on",
+				),
+			)
 
 			It("Should serve and warn when there is no CA file", func(
 				ctx SpecContext,
@@ -224,20 +271,14 @@ var _ = Describe("Core", func() {
 				Expect(factory.CreateCAPair()).To(Succeed())
 				Expect(factory.CreateNodePair()).To(Succeed())
 				Expect(os.Remove(filepath.Join(certs, "ca.crt"))).To(Succeed())
-				core, logs := observer.New(zapcore.WarnLevel)
+				logs, ins := observeWarnings()
 				state, _ := serve(
 					ctx,
 					map[string]any{
 						"address": "localhost:0",
 						"cert":    map[string]any{"source": "file"},
 					},
-					start.CoreConfig{
-						Instrumentation: alamos.New("start", alamos.WithLogger(
-							MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-								ZapLogger: zap.New(core),
-							})),
-						)),
-					},
+					start.CoreConfig{Instrumentation: ins},
 				)
 				Expect(state.Ca).To(BeNil())
 				Expect(logs.FilterMessageSnippet(
