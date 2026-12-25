@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -28,7 +29,7 @@ var _ = Describe("StructurallyEqual", func() {
 			"schemas/synnax/channel.oracle", "channel",
 			testutil.NewMockFileLoader(), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return table
 	}
 	typeOf := func(t *resolution.Table, name string) resolution.Type {
@@ -110,7 +111,7 @@ var _ = Describe("StructurallyEqual", func() {
 					def+"\n}\n",
 				"schemas/synnax/channel.oracle", "channel", loader, table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 		a, b, c := analyzeSpan("5000000000"), analyzeSpan("5s"), analyzeSpan("6s")
@@ -120,6 +121,30 @@ var _ = Describe("StructurallyEqual", func() {
 		Expect(schemadiff.StructurallyEqual(
 			typeOf(b, "Row"), typeOf(c, "Row"), b, c,
 		)).To(BeFalse())
+	})
+
+	It("Should distinguish declarations by type parameter default", func() {
+		a := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T extends numeric = float64> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeFalse())
+	})
+
+	It("Should distinguish a type parameter that loses its default", func() {
+		a := analyze("Row struct<T = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeFalse())
+	})
+
+	It("Should equate declarations with identical type parameters", func() {
+		a := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeTrue())
 	})
 
 	It("Should distinguish enums by member list", func() {
@@ -148,7 +173,7 @@ var _ = Describe("StructurallyEqual", func() {
 				source,
 				"schemas/synnax/channel.oracle", "channel", loader, table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 

@@ -26,7 +26,7 @@ const credentialsZSchema = z.object({
   /** username is the SASL username. */
   username: z.string().default(""),
   /** password is the SASL password. */
-  password: z.string().default(""),
+  password: zod.sensitive(z.string().default("")),
 });
 type CredentialsZSchema = typeof credentialsZSchema;
 export interface CredentialsZ extends CredentialsZSchema {}

@@ -13,6 +13,7 @@ package channel
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -28,9 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -177,6 +180,9 @@ type CreateRequest struct {
 	// Channels is a template for the Channels to create.
 	Channels             []Channel `json:"channels"`
 	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
+	// refused is the validation error for the first channel whose body was an index or
+	// named one. A decode sets it, and Create returns it.
+	refused error
 }
 
 // CreateResponse is the response returned after a set of channels have
@@ -230,12 +236,18 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	stored := translateChannelsBackward(req.Channels)
+	if req.refused != nil {
+		return CreateResponse{}, req.refused
+	}
+	stored, err := s.translateBackward(req.Channels)
+	if err != nil {
+		return CreateResponse{}, err
+	}
 	var opts []channel.CreateOption
 	if req.RetrieveIfNameExists {
 		opts = append(opts, channel.RetrieveIfNameExists())
 	}
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
+	if err = s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
 	}
 	return s.respond(ctx, tx, stored)
@@ -468,7 +480,7 @@ func (s *Service) enforceLookups(
 func (s *Service) refuseNamed(
 	ctx context.Context,
 	snap bind.Snapshot,
-	lookups []string,
+	lookups []lookup,
 	notFound error,
 ) error {
 	foldersOnly := func(id resource.ID) bool {
@@ -476,9 +488,9 @@ func (s *Service) refuseNamed(
 	}
 	named := make(channel.Keys, 0, len(lookups))
 	for _, l := range lookups {
-		keys, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, []string{l})
+		keys, err := s.keysOf(ctx, snap, foldersOnly, l)
 		if errors.Is(err, query.ErrNotFound) {
-			_, err = s.internal.KeysByPaths(ctx, snap, snap.Allowed, []string{l})
+			_, err = s.keysOf(ctx, snap, snap.Allowed, l)
 			return err
 		}
 		if err != nil {
@@ -515,6 +527,47 @@ func checkStrict(req RetrieveRequest) error {
 	return nil
 }
 
+// lookup is one channel that a strict retrieve looks up: a key, or a path when byPath
+// is set.
+type lookup struct {
+	key    channel.Key
+	path   string
+	byPath bool
+}
+
+// keysOf returns the key of the channel of each of lookups, in order, as a subject that
+// allowed accepts sees snap. The first lookup that finds no channel returns a
+// query.ErrNotFound error. A key finds a channel in any folder.
+func (s *Service) keysOf(
+	ctx context.Context,
+	snap bind.Snapshot,
+	allowed func(resource.ID) bool,
+	lookups ...lookup,
+) (channel.Keys, error) {
+	keys := make(channel.Keys, 0, len(lookups))
+	for _, l := range lookups {
+		if l.byPath {
+			found, err := s.internal.KeysByPaths(ctx, snap, allowed, []string{l.path})
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, found...)
+			continue
+		}
+		exists, err := s.internal.NewRetrieve().
+			Where(channel.MatchKeys(l.key)).
+			Exists(ctx, snap)
+		if err != nil {
+			return nil, err
+		}
+		if !exists || !allowed(channel.ResourceID(l.key)) {
+			return nil, query.NotFound("%s does not exist", l.key)
+		}
+		keys = append(keys, l.key)
+	}
+	return keys, nil
+}
+
 // lookUp returns the channel at each key, name, and path of the strict where, as the
 // subject of snap sees them (channel.Service.KeysByPaths): a name is the channel of
 // that name at the top level. It returns one channel for each lookup, a repeat
@@ -533,7 +586,7 @@ func (s *Service) lookUp(
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.internal.KeysByPaths(ctx, snap, snap.Allowed, lookups)
+	keys, err := s.keysOf(ctx, snap, snap.Allowed, lookups...)
 	if errors.Is(err, query.ErrNotFound) {
 		return nil, s.refuseNamed(ctx, snap, lookups, err)
 	}
@@ -553,10 +606,9 @@ func (s *Service) lookUp(
 	}), nil
 }
 
-// strictLookups returns each key, name, and path that a strict where looks up, a key as
-// its digits, and a validation error when where holds a match other than a key, name,
-// or path.
-func strictLookups(where *channel.Where) ([]string, error) {
+// strictLookups returns each key, name, and path that a strict where looks up, and a
+// validation error when where holds a match other than a key, name, or path.
+func strictLookups(where *channel.Where) ([]lookup, error) {
 	refuse := validate.PathedError(
 		validate.Errorf("a strict retrieve takes only key, name, and path matches"),
 		"where",
@@ -572,7 +624,7 @@ func strictLookups(where *channel.Where) ([]string, error) {
 		}
 		branches = where.Or
 	}
-	var lookups []string
+	var lookups []lookup
 	for _, b := range branches {
 		var ok bool
 		if lookups, ok = appendBranchLookups(lookups, b); !ok {
@@ -584,29 +636,31 @@ func strictLookups(where *channel.Where) ([]string, error) {
 
 // appendBranchLookups appends to lookups each key, name, and path that one branch of a
 // strict where looks up, and returns false when the branch holds any other match.
-func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
+func appendBranchLookups(lookups []lookup, b channel.Where) ([]lookup, bool) {
 	if !isLookup(b) {
 		return nil, false
 	}
 	if k := b.Key; k != nil {
 		for _, key := range k.In {
-			lookups = append(lookups, key.String())
+			lookups = append(lookups, lookup{key: key})
 		}
 		if k.Eq != nil {
-			lookups = append(lookups, k.Eq.String())
+			lookups = append(lookups, lookup{key: *k.Eq})
+		}
+	}
+	appendPaths := func(in []string, eq *string) {
+		for _, p := range in {
+			lookups = append(lookups, lookup{path: p, byPath: true})
+		}
+		if eq != nil {
+			lookups = append(lookups, lookup{path: *eq, byPath: true})
 		}
 	}
 	if n := b.Name; n != nil {
-		lookups = append(lookups, n.In...)
-		if n.Eq != nil {
-			lookups = append(lookups, *n.Eq)
-		}
+		appendPaths(n.In, n.Eq)
 	}
 	if p := b.Path; p != nil {
-		lookups = append(lookups, p.In...)
-		if p.Eq != nil {
-			lookups = append(lookups, *p.Eq)
-		}
+		appendPaths(p.In, p.Eq)
 	}
 	return lookups, true
 }
@@ -630,9 +684,9 @@ func looksUp(w channel.Where) bool {
 // lookupsOnly reports whether w holds no match but key, name, path, and or.
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && w.Calculated == nil && len(w.Groups) == 0 &&
-		len(w.Within) == 0 && w.Grouped == nil && w.Used == nil
+		w.DataType == nil && w.Builtin == nil && w.Virtual == nil &&
+		w.Calculated == nil && len(w.Groups) == 0 && len(w.Within) == 0 &&
+		w.Grouped == nil && w.Used == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact
@@ -664,7 +718,7 @@ func (s *Service) translateForward(
 	calcs map[channel.Key]calculation.Calculation,
 	shown map[channel.Key]calculation.Calculation,
 ) []Channel {
-	translated := translateChannelsForward(channels, s.internal.IsBuiltin)
+	translated := translateChannelsForward(s.internal, channels)
 	for i := range translated {
 		_, translated[i].Calculated = calcs[translated[i].Key]
 		if c, ok := shown[translated[i].Key]; ok {
@@ -711,21 +765,19 @@ func allowedIn(snap bind.Snapshot) func(ids []resource.ID) (bool, error) {
 }
 
 func translateChannelsForward(
+	svc *channel.Service,
 	channels []channel.Channel,
-	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
 		translated[i] = Channel{
 			Key:         ch.Key(),
 			Name:        ch.Name,
-			Leaseholder: ch.Leaseholder,
+			Leaseholder: svc.Leaseholder(ch.Key()),
 			DataType:    ch.DataType,
-			IsIndex:     ch.IsIndex,
-			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
-			Concurrency: ch.Concurrency,
-			Builtin:     builtin(ch.Key()),
+			Concurrency: ch.Concurrency(),
+			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
 		}
@@ -733,30 +785,55 @@ func translateChannelsForward(
 	return translated
 }
 
-// translateChannelsBackward translates a slice of api channel structs to a
-// slice of internal channel structs.
-func translateChannelsBackward(channels []Channel) []channel.Channel {
+// translateBackward returns the stored form of the channels of a create. It fails with
+// a query.ErrNotFound for a leaseholder that is neither the host nor node.KeyFree, and
+// with a validation error for a concurrency that the channel cannot have.
+func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, error) {
 	translated := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
-		tCh := channel.Channel{
+		key, err := s.createKey(ch)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i), "leaseholder")
+		}
+		if err = validateConcurrency(ch); err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
+		}
+		translated[i] = channel.Channel{
+			RawKey:      key,
 			Name:        ch.Name,
-			Leaseholder: ch.Leaseholder,
 			DataType:    ch.DataType,
-			IsIndex:     ch.IsIndex,
-			LocalIndex:  ch.Index.LocalKey(),
-			LocalKey:    ch.Key.LocalKey(),
 			Virtual:     ch.Virtual,
-			Concurrency: ch.Concurrency,
 			Group:       ch.Group,
 			Description: ch.Description,
 		}
-		if ch.IsIndex {
-			tCh.LocalIndex = tCh.LocalKey
-		}
-
-		translated[i] = tCh
 	}
-	return translated
+	return translated, nil
+}
+
+// createKey returns the key that a create gives the channel service for ch: its own
+// key, or a request for a free key when its leaseholder is node.KeyFree.
+func (s *Service) createKey(ch Channel) (channel.Key, error) {
+	if ch.Leaseholder == node.KeyFree {
+		if ch.Key.Free() {
+			return ch.Key, nil
+		}
+		return channel.FreeKey, nil
+	}
+	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.HostKey() {
+		return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
+	}
+	return ch.Key, nil
+}
+
+// validateConcurrency refuses shared concurrency on a channel that stores its samples.
+func validateConcurrency(ch Channel) error {
+	if !ch.Concurrency.IsValid() {
+		return validate.Errorf("%d is not a valid concurrency", ch.Concurrency)
+	}
+	if ch.Concurrency == control.ConcurrencyShared && !ch.Virtual {
+		return validate.Errorf("only virtual channels can have shared concurrency")
+	}
+	return nil
 }
 
 // CountLimitedRequest is a request for the count of the channels that count against the
@@ -788,8 +865,7 @@ type DeleteRequest struct {
 
 // DeleteResponse holds the key of each channel that a delete removed.
 type DeleteResponse struct {
-	// Keys are the keys of the request, the keys of its paths, and the index of each
-	// deleted calculated channel that no other channel uses.
+	// Keys are the keys of the request and the keys of its paths.
 	Keys channel.Keys `json:"keys" msgpack:"keys"`
 }
 

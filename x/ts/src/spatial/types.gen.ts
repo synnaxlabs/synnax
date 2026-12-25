@@ -244,7 +244,7 @@ export const closedBoundsZ = <T extends numeric.Value = number>(t?: z.ZodType<T>
     })
     .refine((v) => v.lower < v.upper, {
       path: ["lower"],
-      message: "must be less than upper",
+      error: "must be less than upper",
     });
 export interface ClosedBounds<T extends numeric.Value = number> {
   lower: T;

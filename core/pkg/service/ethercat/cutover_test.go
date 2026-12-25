@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -117,6 +118,16 @@ var _ = Describe("Cutover", func() {
 			Entry(&s).
 			Exec(ctx, cdb)).To(Succeed())
 		return s
+	}
+
+	// entryReports returns the text of each report of PDO entries that a move left out.
+	entryReports := func(ctx SpecContext) []string {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			return s.Description, s.Message == "Removed PDO entries in the update"
+		})
 	}
 
 	masters := func(ctx SpecContext, svc *ethercat.Service) []master.Master {
@@ -392,6 +403,9 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Inputs[0].PDOName).To(Equal(new("Channel 1")))
 		Expect(s.PDOs.Outputs).To(HaveLen(1))
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
+		Expect(entryReports(ctx)).To(HaveExactElements(
+			HaveSuffix("left them out: `Value 0x6000:01`, `Value 0x6000:01`."),
+		))
 	})
 
 	It("Should keep a serial number wider than 32 bits", func(ctx SpecContext) {
@@ -462,30 +476,76 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should drop each slave of an invalid master", func(ctx SpecContext) {
-		a := create(ctx, "ethercat", map[string]any{"network": "not an interface"})
-		b := create(ctx, "ethercat", map[string]any{"network": ""})
-		svc := open(ctx)
-		dropped(ctx, a)
-		dropped(ctx, b)
-		Expect(masters(ctx, svc)).To(BeEmpty())
-		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
+	DescribeTable(
+		"Should keep a slave with no usable network under a master with no network",
+		func(ctx SpecContext, network string, serial int, next string) {
+			d := create(ctx, "ethercat", map[string]any{
+				"network":      network,
+				"position":     1,
+				"serial":       serial,
+				"vendor_id":    2,
+				"product_code": 3,
+			})
+			onNetwork := create(ctx, "ethercat", map[string]any{
+				"network": "eth0", "position": 1,
+			})
+			svc := open(ctx)
+			s := slaveOf(ctx, svc, d)
+			Expect(s.Name).To(Equal(d.Name))
+			Expect(slaveOf(ctx, svc, onNetwork).Master).ToNot(Equal(s.Master))
+			var mst master.Master
+			Expect(svc.Masters.NewRetrieve().
+				Where(master.MatchKeys(s.Master)).
+				Entry(&mst).
+				Exec(ctx, cdb)).To(Succeed())
+			Expect(mst.Name).To(Equal("No network"))
+			Expect(mst.Interface).To(Equal("none"))
+			Expect(mst.Slaves).To(Equal([]uuid.UUID{s.Key}))
+			var all []status.Status[any]
+			Expect(statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, cdb)).
+				To(Succeed())
+			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
+				return s.Message == "No network interface"
+			})).To(HaveExactElements(And(
+				HaveField("Name", d.Name),
+				HaveField("Owner", BeNil()),
+				HaveField("Description", ContainSubstring(next)),
+			)))
+		},
+		Entry("with a serial number", "", 77, "moves to its network by itself"),
+		Entry("with no serial number", "", 0, "select the found device in each task"),
+		Entry("with a name that is no interface", "not an interface", 77, "by itself"),
+	)
+
+	It("Should keep a slave without its entries of no bits", func(ctx SpecContext) {
+		entry := func(pdo, index, bits int) map[string]any {
+			return map[string]any{
+				"name": "Value", "pdo_index": pdo, "index": index, "bit_length": bits,
+			}
+		}
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"pdos": map[string]any{
+				"inputs":  []any{entry(0x1A00, 0x6000, 0), entry(0x1A00, 0x6001, 16)},
+				"outputs": []any{entry(0x1600, 0x7000, 0), entry(0x1600, 0x7001, 16)},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.PDOs.Inputs).To(HaveExactElements(HaveField("Index", uint16(0x6001))))
+		Expect(s.PDOs.Outputs).To(HaveExactElements(HaveField("Index", uint16(0x7001))))
+		Expect(entryReports(ctx)).To(HaveExactElements(
+			HaveSuffix("left them out: `Value 0x6000:00`, `Value 0x7000:00`."),
+		))
 	})
 
 	It("Should drop an invalid slave and leave it out of its master", func(
 		ctx SpecContext,
 	) {
 		good := create(ctx, "ethercat", map[string]any{"network": "eth0"})
-		bad := create(ctx, "ethercat", map[string]any{
-			"network":  "eth0",
-			"position": 1,
-			"pdos": map[string]any{"inputs": []any{map[string]any{
-				"name":       "Value",
-				"pdo_index":  0x1A00,
-				"index":      0x6000,
-				"bit_length": 0,
-			}}},
-		})
+		bad := create(ctx, "ethercat", map[string]any{"network": "eth0", "position": 1})
+		bad.Name = ""
+		Expect(gorp.WrapWriter[device.Key, *device.Device](cdb).Set(ctx, &bad)).
+			To(Succeed())
 		svc := open(ctx)
 		dropped(ctx, bad)
 		ms := masters(ctx, svc)
@@ -579,12 +639,13 @@ var _ = Describe("Cutover", func() {
 			Expect(p.Value).To(Equal(uint8(7)))
 		})
 
-		It("Should move the indexes and the bindings", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 3))
+		It("Should move the bindings and leave the indexes out", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 4))
 			d := create(ctx, "ethercat", map[string]any{
-				"network":    "eth0",
-				"pdos":       pdos,
-				"read_index": keys[0],
+				"network":           "eth0",
+				"pdos":              pdos,
+				"read_index":        keys[0],
+				"write_state_index": keys[0],
 				"read": map[string]any{"channels": map[string]any{
 					"scaled_24576_1": keys[1],
 					"28672_1":        keys[2],
@@ -595,13 +656,11 @@ var _ = Describe("Cutover", func() {
 						"index":     0x7000,
 						"sub_index": 1,
 						"command":   keys[2],
-						"state":     keys[1],
+						"state":     keys[3],
 					},
 				}},
 			})
 			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadIndex).To(Equal(new(keys[0])))
-			Expect(s.WriteStateIndex).To(BeNil())
 			Expect(s.ReadBindings).To(Equal([]slave.ReadBinding{{
 				Index:    0x6000,
 				SubIndex: 1,
@@ -612,9 +671,56 @@ var _ = Describe("Cutover", func() {
 				Index:    0x7000,
 				SubIndex: 1,
 				Command:  keys[2],
-				State:    new(keys[1]),
+				State:    new(keys[3]),
 			}}))
 		})
+
+		It(
+			"Should keep the command of a binding whose state channel a read holds",
+			func(ctx SpecContext) {
+				keys := MustSucceed(
+					channeltestutil.CreateVirtual(ctx, cdb, channels, 2),
+				)
+				d := create(ctx, "ethercat", map[string]any{
+					"network": "eth0",
+					"pdos":    pdos,
+					"read": map[string]any{"channels": map[string]any{
+						"scaled_24576_1": keys[0],
+					}},
+					"write": map[string]any{"channels": []any{
+						map[string]any{
+							"index":     0x7000,
+							"sub_index": 1,
+							"command":   keys[1],
+							"state":     keys[0],
+						},
+					}},
+				})
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					DB:              cdb,
+					Status:          statuses,
+					Legacy:          devices,
+				}))
+				s := slaveOf(ctx, svc, d)
+				Expect(s.ReadBindings).To(HaveLen(1))
+				Expect(s.WriteBindings).To(Equal([]slave.WriteBinding{
+					{Index: 0x7000, SubIndex: 1, Command: keys[1]},
+				}))
+				warned := logs.FilterMessage(
+					"dropped write_bindings of an EtherCAT slave",
+				).All()
+				Expect(warned).To(HaveLen(1))
+				Expect(warned[0].ContextMap()["error"]).To(ContainSubstring(
+					"write_bindings.0: entry 0x7000:01 holds the channel of " +
+						"read_bindings.0 (entry 0x6000:01)",
+				))
+			},
+		)
 
 		It("Should drop a binding to a missing channel", func(ctx SpecContext) {
 			d := create(ctx, "ethercat", map[string]any{
@@ -625,18 +731,6 @@ var _ = Describe("Cutover", func() {
 				}}},
 			})
 			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(BeEmpty())
-		})
-
-		It("Should drop an index to a deleted channel", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 1))
-			d := create(ctx, "ethercat", map[string]any{
-				"network":           "eth0",
-				"read_index":        999999,
-				"write_state_index": keys[0],
-			})
-			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadIndex).To(BeNil())
-			Expect(s.WriteStateIndex).To(Equal(new(keys[0])))
 		})
 
 		It("Should convert each startup parameter by its data type", func(

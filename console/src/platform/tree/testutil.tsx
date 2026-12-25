@@ -325,6 +325,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   root: resource.ID | null;
   /** Real item overrides; every other resource type falls back to Tree.DefaultItem. */
   items?: Tree.Items;
+  /** The items that take drops on the root, by the type of the root. */
+  rootItems?: Tree.Items;
   listRoot?: Tree.TreeProps["listRoot"];
   /** Extra siblings rendered alongside the tree, e.g. CaptureStatuses. */
   extra?: ReactNode;
@@ -373,6 +375,7 @@ export const renderLiveTree = async ({
   client,
   root,
   items = {},
+  rootItems,
   listRoot,
   extra,
   projectClient = client,
@@ -392,7 +395,7 @@ export const renderLiveTree = async ({
   const rendered = render(
     <>
       <Haul.Provider>
-        <Tree.Provider items={items} contextMenus={contextMenus}>
+        <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
           {SearchableTree == null ? (
             <Tree.Tree root={root} listRoot={listRoot} />
           ) : (
@@ -434,9 +437,20 @@ const rowsHeight = (): number => {
   return rows == null ? 0 : parseInt(rows.style.minHeight, 10);
 };
 
+const SHOW_MORE = "Show more";
+
+interface Sweep {
+  /** Set when a show more node mounts during the sweep. */
+  more: boolean;
+}
+
 // Sweeps from the top by default: a previous lookup can leave the tree scrolled past
 // the row. Rows can land during the sweep, so it reads the height at each step.
-const sweepTree = async (text: Matcher, from = 0): Promise<HTMLElement | null> => {
+const sweepTree = async (
+  text: Matcher,
+  from = 0,
+  sweep?: Sweep,
+): Promise<HTMLElement | null> => {
   const tree = document.querySelector<HTMLElement>(VISIBLE_TREE);
   if (tree == null) return null;
   for (let offset = from; offset <= rowsHeight(); offset += SCROLL_STEP) {
@@ -446,11 +460,12 @@ const sweepTree = async (text: Matcher, from = 0): Promise<HTMLElement | null> =
     });
     const label = screen.queryByText(text, QUERY_OPTIONS);
     if (label != null) return label;
+    if (sweep != null && !sweep.more)
+      sweep.more = screen.queryAllByText(SHOW_MORE, QUERY_OPTIONS).length > 0;
   }
   return null;
 };
 
-const SHOW_MORE = "Show more";
 const MAX_PAGES = 20;
 const BOTTOM_SPAN = 5 * SCROLL_STEP;
 
@@ -486,20 +501,32 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * Finds the tree label matching text, scrolling the tree when the row sits outside the
  * window and loading the next pages of a folder. The tree keeps only the rows near the
  * window mounted, so a label further down reaches the DOM the same way a user reaches
- * it. Tries again until the label loads or the async util timeout passes. Leaves the
- * tree scrolled where the label was found.
+ * it. Tries again until the label loads, or until a try that starts after the async
+ * util timeout ends with the tree at the same height. Leaves the tree scrolled where
+ * the label was found.
  */
 const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   const deadline = performance.now() + getConfig().asyncUtilTimeout;
-  // A sweep from the top reaches the end of a full page only after a hundred steps.
-  const attempt = async () =>
-    (await sweepTree(text, bottomOffset())) ??
-    (await sweepTree(text)) ??
-    (await pageTo(text));
-  let label = screen.queryByText(text, QUERY_OPTIONS) ?? (await attempt());
-  while (label == null && performance.now() < deadline) {
-    await act(async () => await sleep.sleep(SWEEP_INTERVAL));
+  // A sweep from the top reaches the end of a full page only after a hundred steps. A
+  // tree that mounted no show more node during the sweeps has no page to load.
+  const attempt = async () => {
+    const sweep: Sweep = { more: false };
+    return (
+      (await sweepTree(text, bottomOffset(), sweep)) ??
+      (await sweepTree(text, 0, sweep)) ??
+      (sweep.more ? await pageTo(text) : null)
+    );
+  };
+  let label = screen.queryByText(text, QUERY_OPTIONS);
+  // One attempt on a tall tree can outlast the timeout, and a row that lands above the
+  // sweep waits for the next attempt. So the last attempt starts after the deadline,
+  // and no row lands during it.
+  while (label == null) {
+    const late = performance.now() >= deadline;
+    const height = rowsHeight();
     label = await attempt();
+    if (label != null || (late && rowsHeight() === height)) break;
+    await act(async () => await sleep.sleep(SWEEP_INTERVAL));
   }
   return label ?? screen.getByText(text, QUERY_OPTIONS);
 };
@@ -514,8 +541,8 @@ export const itemName =
     el?.matches(".lyra-text:not(.lyra-tree__item)") === true && el.textContent === name;
 
 /** Finds the rendered tree row containing the given text. */
-export const findTreeRow = async (text: Matcher): Promise<Element> => {
-  const row = (await findTreeLabel(text)).closest(".lyra-tree__item");
+export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
+  const row = (await findTreeLabel(text)).closest<HTMLElement>(".lyra-tree__item");
   if (row == null) throw new Error(`tree row for ${String(text)} not found`);
   return row;
 };
@@ -655,6 +682,8 @@ export const renderResourceMenu = async (
 
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {
   client: Synnax;
+  /** The session state before the first render, such as a selected project. */
+  preloadedState?: ConsolePreloadedState;
   /**
    * Real tree items keyed by resource type; other types fall back to Tree.DefaultItem.
    */
@@ -672,9 +701,12 @@ export interface ToolbarHandle {
  */
 export const renderToolbar = async (
   content: ReactNode,
-  { client, items, onCaughtError }: RenderToolbarOptions,
+  { client, items, onCaughtError, preloadedState }: RenderToolbarOptions,
 ): Promise<ToolbarHandle> => {
-  const { wrapper: Console, store } = await createConsoleWrapper({ client });
+  const { wrapper: Console, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+  });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Haul.Provider>
@@ -692,6 +724,21 @@ export const renderToolbar = async (
   );
   return { store };
 };
+
+/**
+ * Returns the empty space below the rows of a tree, which takes drops on the root, or
+ * null when the tree has none.
+ */
+export const queryTreeRootDrop = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".console-tree__root-drop");
+
+/** Finds the empty space below the rows of a tree, which takes drops on the root. */
+export const findTreeRootDrop = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const area = queryTreeRootDrop();
+    if (area == null) throw new Error("no root drop area");
+    return area;
+  });
 
 /** Opens the search of a tree or toolbar and types the term. */
 export const searchTree = (term: string): void => {

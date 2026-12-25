@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -82,7 +83,7 @@ var _ = Describe("Filter definitions", func() {
 
 		It("Should expand the tree fields and lines in declared order", func() {
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(fieldNames(form)).To(Equal([]string{
@@ -96,7 +97,7 @@ var _ = Describe("Filter definitions", func() {
 
 		It("Should pick each bare line's operator from its field type", func() {
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -143,7 +144,7 @@ var _ = Describe("Filter definitions", func() {
 					count
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -156,7 +157,7 @@ var _ = Describe("Filter definitions", func() {
 
 		It("Should record the target and lines", func() {
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			where := table.MustGet("test.Where")
 			Expect(where.Filter).ToNot(BeNil())
 			Expect(
@@ -179,7 +180,7 @@ var _ = Describe("Filter definitions", func() {
 
 		It("Should keep a line's doc and give a bare line one", func() {
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			doc := func(name string) string {
@@ -196,7 +197,7 @@ var _ = Describe("Filter definitions", func() {
 
 		It("Should mark the expanded struct recursive", func() {
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.IsRecursive).To(BeTrue())
@@ -219,7 +220,7 @@ var _ = Describe("Filter definitions", func() {
 					name
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -245,7 +246,7 @@ var _ = Describe("Filter definitions", func() {
 					kind
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -290,7 +291,7 @@ var _ = Describe("Filter definitions", func() {
 					kinds
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -316,7 +317,7 @@ var _ = Describe("Filter definitions", func() {
 					kind
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -340,7 +341,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			types := fieldTypes(form)
@@ -361,7 +362,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should not need the filter import for typed lines only", func() {
@@ -373,7 +374,7 @@ var _ = Describe("Filter definitions", func() {
 					labels uuid[]
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 	})
 
@@ -522,7 +523,7 @@ var _ = Describe("Filter definitions", func() {
 					@request strict "refuses each name that several things hold."
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			option := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
@@ -575,7 +576,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			flag := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
@@ -603,7 +604,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := table.MustGet("test.RetrieveRequest")
 			form, ok := req.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -676,7 +677,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				req, ok := table.MustGet("test.RetrieveRequest").
 					Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -711,7 +712,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				req, ok := table.MustGet("test.RetrieveRequest").
 					Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -741,7 +742,7 @@ var _ = Describe("Filter definitions", func() {
 					@cpp omit
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				typ := table.MustGet("test." + name)
 				MustBeOK(typ.Domains["cpp"].Expressions.Find("omit"))
 				_, omitted := typ.Domains["go"].Expressions.Find("omit")
@@ -762,7 +763,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -786,7 +787,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -829,7 +830,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(lo.Must(cursor.Field("span_start")).Type.Name).To(Equal("int64"))
@@ -846,7 +847,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			_, hasOrder := table.Get("test.Order")
 			Expect(hasOrder).To(BeFalse())
 			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
@@ -865,7 +866,7 @@ var _ = Describe("Filter definitions", func() {
 					name
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -933,7 +934,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -966,7 +967,7 @@ var _ = Describe("Filter definitions", func() {
 					@response type Wire
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			res := table.MustGet("test.RetrieveResponse")
 			form, ok := res.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -996,7 +997,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			doc := func(name string) string {
 				GinkgoHelper()
 				typ := table.MustGet("test." + name)
@@ -1028,7 +1029,7 @@ var _ = Describe("Filter definitions", func() {
 					key
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -1091,7 +1092,7 @@ var _ = Describe("Filter definitions", func() {
 					@go request_output "api"
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			goOutput := func(name string) string {
 				GinkgoHelper()
 				typ := table.MustGet("test." + name)
@@ -1120,7 +1121,7 @@ var _ = Describe("Filter definitions", func() {
 					@response type Wire
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req, ok := table.MustGet("test.RetrieveRequest").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -1277,7 +1278,7 @@ Where filter Thing {
 	key
 }
 `, "schemas/synnax/versions/thing/v0.oracle", "v0", loader, table)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			MustBeOK(table.Get("v0.Where"))
 			_, ok := table.Get("v0.RetrieveRequest")
 			Expect(ok).To(BeFalse())

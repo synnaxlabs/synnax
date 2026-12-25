@@ -27,6 +27,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -109,8 +110,9 @@ var _ = Describe("Graph", func() {
 					},
 				},
 			}
-			g = MustSucceed(graph.Parse(g))
-			Expect(g.Functions[0].Body.AST).ToNot(BeNil())
+			parsed := MustSucceed(graph.Parse(g))
+			Expect(parsed.Functions[0].Body.AST).ToNot(BeNil())
+			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
 		It("Should correctly parse a single function", func() {
@@ -157,7 +159,7 @@ var _ = Describe("Graph", func() {
 			}
 			g = MustSucceed(graph.Parse(g))
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Functions).To(HaveLen(1))
 			funcScope := MustSucceed(inter.Symbols.Resolve(ctx, "add"))
 			Expect(funcScope.Children()).To(HaveLen(4))
@@ -215,7 +217,7 @@ var _ = Describe("Graph", func() {
 					},
 				}
 				inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(channels))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(inter.Nodes).To(HaveLen(2))
 			},
 		)
@@ -280,7 +282,7 @@ var _ = Describe("Graph", func() {
 					ID:   1,
 				}}
 				inter, diags := graph.Analyze(ctx, g, NewGraphRoot(channels))
-				Expect(diags.Ok()).To(BeTrue(), diags.String())
+				Expect(diags).To(HaveNoDiagnostics())
 				Expect(inter.Nodes).To(ConsistOf(
 					HaveField("Channels.Write", HaveKey(uint32(1))),
 				))
@@ -332,7 +334,7 @@ var _ = Describe("Graph", func() {
 			symbol.AutoImportModules(root)
 			g = MustSucceed(graph.Parse(g))
 			inter, diagnostics := graph.Analyze(ctx, g, root)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Functions).To(HaveLen(2))
 			Expect(inter.Nodes).To(HaveLen(2))
 			Expect(inter.Edges).To(HaveLen(1))
@@ -398,7 +400,7 @@ var _ = Describe("Graph", func() {
 			root := symbol.NewRoot(nil, stl.NewSymbols())
 			symbol.AutoImportModules(root)
 			_, diagnostics := graph.Analyze(ctx, g, root)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should type the same constant in two bodies apart", func(ctx SpecContext) {
@@ -419,7 +421,7 @@ var _ = Describe("Graph", func() {
 			root := symbol.NewRoot(nil, stl.NewSymbols())
 			symbol.AutoImportModules(root)
 			_, diagnostics := graph.Analyze(ctx, g, root)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("Should reject a node that is not a flow function",
@@ -456,7 +458,7 @@ var _ = Describe("Graph", func() {
 					function("second", secondType, secondBody),
 				}}))
 				inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				within := func(node, ancestor antlr.Tree) bool {
 					for ; node != nil; node = node.GetParent() {
 						if node == ancestor {
@@ -581,7 +583,7 @@ var _ = Describe("Graph", func() {
 					}
 					g = MustSucceed(graph.Parse(g))
 					inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					// The fact that analysis succeeded without errors indicates
 					// that the type variables were successfully unified with F32
@@ -664,7 +666,7 @@ var _ = Describe("Graph", func() {
 					}
 					g = MustSucceed(graph.Parse(g))
 					inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					// Check that the multiplier node instance has concrete resolved
 					// types
@@ -773,7 +775,7 @@ var _ = Describe("Graph", func() {
 				}
 				g = MustSucceed(graph.Parse(g))
 				inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				// Both node instances should have concrete F64 types
 				add1Node, _ := lo.Find(
@@ -1301,7 +1303,7 @@ var _ = Describe("Graph", func() {
 					inter, diagnostics := graph.Analyze(ctx, parsed, NewGraphRoot(nil))
 
 					// The analysis should succeed
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					// Verify the graph structure
 					Expect(inter.Nodes).To(HaveLen(7))
@@ -1405,7 +1407,7 @@ var _ = Describe("Graph", func() {
 				}}
 				g = MustSucceed(graph.Parse(g))
 				_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, resolver...))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1450,7 +1452,7 @@ var _ = Describe("Graph", func() {
 				}}
 				g = MustSucceed(graph.Parse(g))
 				_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, resolver...))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1579,7 +1581,7 @@ var _ = Describe("Graph", func() {
 						}
 						g = MustSucceed(graph.Parse(g))
 						inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-						Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						Expect(inter.Edges).To(HaveLen(2))
 					},
 				)
@@ -1609,7 +1611,7 @@ var _ = Describe("Graph", func() {
 						}
 						g = MustSucceed(graph.Parse(g))
 						inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-						Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						Expect(inter.Nodes).To(HaveLen(2))
 					},
 				)
@@ -1713,7 +1715,7 @@ var _ = Describe("Graph", func() {
 						}
 						g = MustSucceed(graph.Parse(g))
 						_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-						Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 					},
 				)
 			})
@@ -1816,7 +1818,7 @@ var _ = Describe("Graph", func() {
 					}
 					g = MustSucceed(graph.Parse(g))
 					inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					Expect(inter.Edges).To(HaveLen(2))
 				},
 			)
@@ -1883,7 +1885,7 @@ var _ = Describe("Graph", func() {
 			}}
 			g = MustSucceed(graph.Parse(g))
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, resolver...))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Nodes).To(HaveLen(2))
 		})
 
@@ -1923,7 +1925,7 @@ var _ = Describe("Graph", func() {
 			}}
 			g = MustSucceed(graph.Parse(g))
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, resolver...))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Nodes).To(HaveLen(2))
 		})
 		It("Should analyze status.set with qualified name", func(ctx SpecContext) {
@@ -1993,7 +1995,7 @@ var _ = Describe("Graph", func() {
 			})
 			g = MustSucceed(graph.Parse(g))
 			inter, diagnostics := graph.Analyze(ctx, g, root)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Nodes).To(HaveLen(2))
 		})
 	})

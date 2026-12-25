@@ -191,7 +191,9 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if the user has no password.
    * @throws {AuthError} if another user holds the username.
    * @throws {AccessDeniedError} if the caller cannot retrieve or update the user.
-   * @throws {ValidationError} if the username is empty.
+   * @throws {ValidationError} if the username breaks the username rule of the Core.
+   * @throws {Error} if the username is empty, has more than 64 characters, or holds a
+   * space, a control character, or an invisible character.
    */
   async changeUsername(key: Key, username: string): Promise<void> {
     const { passwords } = this.cfg.auth;

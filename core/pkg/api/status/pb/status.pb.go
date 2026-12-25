@@ -39,6 +39,7 @@ type OrderField int32
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
 	OrderField_ORDER_FIELD_NAME        OrderField = 1
+	OrderField_ORDER_FIELD_TIME        OrderField = 2
 )
 
 // Enum value maps for OrderField.
@@ -46,10 +47,12 @@ var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
 		1: "ORDER_FIELD_NAME",
+		2: "ORDER_FIELD_TIME",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
 		"ORDER_FIELD_NAME":        1,
+		"ORDER_FIELD_TIME":        2,
 	}
 )
 
@@ -86,7 +89,9 @@ type Cursor struct {
 	// key is the key of the status at the position.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the status at the position, when the order sorts by it.
-	Name          *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// time is the time of the status at the position, when the order sorts by it.
+	Time          *int64 `protobuf:"varint,3,opt,name=time,proto3,oneof" json:"time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,6 +138,13 @@ func (x *Cursor) GetName() string {
 		return *x.Name
 	}
 	return ""
+}
+
+func (x *Cursor) GetTime() int64 {
+	if x != nil && x.Time != nil {
+		return *x.Time
+	}
+	return 0
 }
 
 // Order is a sort of statuses.
@@ -332,11 +344,13 @@ var File_core_pkg_api_status_pb_status_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\n" +
-	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"<\n" +
+	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"^\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
-	"\x05_name\"X\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
+	"\x04time\x18\x03 \x01(\x03H\x01R\x04time\x88\x01\x01B\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_time\"X\n" +
 	"\x05Order\x12/\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x19.api.status.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
@@ -355,11 +369,12 @@ const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\x06_limit\"[\n" +
 	"\x10RetrieveResponse\x125\n" +
 	"\bstatuses\x18\x01 \x03(\v2\x19.service.status.pb.StatusR\bstatuses\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*U\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x01B\xa6\x01\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01\x12\x14\n" +
+	"\x10ORDER_FIELD_TIME\x10\x02B\xa6\x01\n" +
 	"\x11com.api.status.pbB\vStatusProtoP\x01Z.github.com/synnaxlabs/synnax/pkg/api/status/pb\xa2\x02\x03ASP\xaa\x02\rApi.Status.Pb\xca\x02\rApi\\Status\\Pb\xe2\x02\x19Api\\Status\\Pb\\GPBMetadata\xea\x02\x0fApi::Status::Pbb\x06proto3"
 
 var (

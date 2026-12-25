@@ -537,6 +537,7 @@ describe("The channel client binding", () => {
       unary,
       batch: batches,
       writer: new channel.Writer(unary),
+      node: () => 1,
       groups: new group.Client({
         cache,
         unary,
@@ -550,6 +551,7 @@ describe("The channel client binding", () => {
         stream: new WebSocketClient({ endpoint, codec }),
         file: new HTTPClient({ endpoint, codec }),
         retrieveChannels: async () => [],
+        retrieveTopLevel: async () => [],
       }),
     });
     config.bind = (key, changed) => channels[binding.selection](key, changed);

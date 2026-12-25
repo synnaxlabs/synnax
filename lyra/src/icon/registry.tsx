@@ -107,6 +107,7 @@ import {
 } from "react-icons/lu";
 import {
   MdAccessTime,
+  MdAcUnit,
   MdAlignHorizontalCenter,
   MdAlignHorizontalLeft,
   MdAlignHorizontalRight,
@@ -128,6 +129,7 @@ import {
   MdContentCut,
   MdContentPaste,
   MdContrast,
+  MdCrop,
   MdDarkMode,
   MdDataArray,
   MdDataObject,
@@ -184,11 +186,13 @@ import {
   MdQuestionMark,
   MdRedo,
   MdReplay,
+  MdRocketLaunch,
   MdRotate90DegreesCcw,
   MdRotate90DegreesCw,
   MdRotateLeft,
   MdRotateRight,
   MdSaveAlt,
+  MdScience,
   MdSensors,
   MdSettingsEthernet,
   MdSettingsInputSvideo,
@@ -200,6 +204,8 @@ import {
   MdTypeSpecimen,
   MdUndo,
   MdVerticalDistribute,
+  MdVideocam,
+  MdWidgets,
   MdWorkspacesFilled,
 } from "react-icons/md";
 import {
@@ -210,6 +216,7 @@ import {
   PiCaretRight,
   PiCaretUpBold,
   PiDownloadSimple,
+  PiFileArrowDown,
   PiFileCsv,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
@@ -313,7 +320,12 @@ import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
-import { type IconProps, type ReactElement, wrapSVGIcon } from "@/icon/Icon";
+import {
+  createFromPath,
+  type IconProps,
+  type ReactElement,
+  wrapSVGIcon,
+} from "@/icon/Icon";
 import {
   Duo,
   Google,
@@ -368,6 +380,7 @@ export const Eyedropper = wrapSVGIcon(LuPipette, "eyedropper");
 export const Opacity = wrapSVGIcon(MdOpacity, "opacity");
 export const Cut = wrapSVGIcon(MdContentCut, "cut");
 export const Paste = wrapSVGIcon(MdContentPaste, "paste");
+export const Crop = wrapSVGIcon(MdCrop, "crop");
 export const Undo = wrapSVGIcon(MdUndo, "undo");
 export const Redo = wrapSVGIcon(MdRedo, "redo");
 export const Close = wrapSVGIcon(FaXmark, "close");
@@ -388,6 +401,11 @@ export const Acquire = wrapSVGIcon(FaStream, "acquire");
 export const Analyze = wrapSVGIcon(FaBezierCurve, "analyze");
 export const Concepts = wrapSVGIcon(BsLightbulbFill, "concepts");
 export const Visualize = wrapSVGIcon(MdAreaChart, "visualize");
+// A dot chart: four columns of dots, 2, 4, 1, and 3 high.
+export const Visualization = createFromPath(
+  "visualization",
+  "M2.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM2.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM7.6,4.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM12.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,19.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,14.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0zM17.6,9.5a1.9,1.9 0 1 0 3.8,0a1.9,1.9 0 1 0 -3.8,0z",
+);
 export const Panel = wrapSVGIcon(HiSquare2Stack, "panel");
 export const LinePlot = wrapSVGIcon(MdAreaChart, "line-plot");
 export const Expand = wrapSVGIcon(BiExpandAlt, "expand");
@@ -434,10 +452,15 @@ export const Bolt = wrapSVGIcon(HiLightningBolt, "bolt");
 export const Import = wrapSVGIcon(PiUploadSimple, "import");
 export const Export = wrapSVGIcon(PiDownloadSimple, "export");
 export const Download = wrapSVGIcon(PiDownloadSimple, "download");
+export const DownloadData = wrapSVGIcon(PiFileArrowDown, "download-data");
 export const Range = wrapSVGIcon(MdOutlineTimelapse, "range");
 export const Redline = wrapSVGIcon(TbBaselineDensitySmall, "redline");
 export const Node = wrapSVGIcon(MdOutlineDeviceHub, "node");
 export const Channel = wrapSVGIcon(MdSensors, "channel");
+export const Widgets = wrapSVGIcon(MdWidgets, "widgets");
+export const Rocket = wrapSVGIcon(MdRocketLaunch, "rocket");
+export const Flask = wrapSVGIcon(MdScience, "flask");
+export const Snowflake = wrapSVGIcon(MdAcUnit, "snowflake");
 export const Resources = wrapSVGIcon(AiFillFolder, "resources");
 export const Group = wrapSVGIcon(AiFillFolder, "group");
 export const Ungroup = wrapSVGIcon(LuUngroup, "ungroup");
@@ -623,6 +646,7 @@ export const Details = wrapSVGIcon(MdOutlineTableRows, "details");
 export const LinkExternal = wrapSVGIcon(BiLinkExternal, "link-external");
 export const Access = wrapSVGIcon(MdShield, "access");
 export const JSON = wrapSVGIcon(MdDataObject, "json");
+export const Video = wrapSVGIcon(MdVideocam, "video");
 export const Guide = wrapSVGIcon(MdBook, "guide");
 export const Focus = wrapSVGIcon(MdFilterCenterFocus, "focus");
 export const OpenInNewWindow = wrapSVGIcon(MdOutlineOpenInNew, "open-in-new-window");
@@ -751,6 +775,7 @@ const icons = {
   Add,
   Subtract,
   Copy,
+  Crop,
   Cut,
   Paste,
   Undo,
@@ -770,6 +795,7 @@ const icons = {
   UsageData,
   Concepts,
   Visualize,
+  Visualization,
   Panel,
   LinePlot,
   Expand,
@@ -783,6 +809,7 @@ const icons = {
   Reference,
   Bolt,
   Download,
+  DownloadData,
   Import,
   Export,
   Range,
@@ -861,6 +888,7 @@ const icons = {
   LinkExternal,
   Access,
   JSON,
+  Video,
   Guide,
   Focus,
   OpenInNewWindow,

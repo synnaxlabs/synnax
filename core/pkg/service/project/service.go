@@ -78,7 +78,6 @@ func OpenService(
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

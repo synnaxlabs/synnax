@@ -22,8 +22,10 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 func findField(fields []resolution.Field, name string) resolution.Field {
@@ -93,8 +95,10 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: filter.Key"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: filter.Key"),
+			)))
 			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -112,8 +116,10 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: color.Color"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: color.Color"),
+			)))
 		})
 	})
 
@@ -150,7 +156,7 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(diag.String()).ToNot(ContainSubstring("unresolved type"))
 		})
 	})
@@ -158,8 +164,10 @@ var _ = Describe("Analyzer", func() {
 	Describe("Version references", func() {
 		It("Should warn on a version the table does not seed", func() {
 			_, diag := Analyze("Key = v0.Key\n", "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: v0.Key"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: v0.Key"),
+			)))
 		})
 
 		It("Should reject a name a seeded version does not hold", func() {
@@ -221,7 +229,7 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -242,7 +250,7 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.State").Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Values[0].Domains["doc"].Expressions).To(HaveExactElements(
@@ -264,7 +272,7 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			valve := MustBeOK(form.Variant("valve"))
@@ -286,7 +294,7 @@ var _ = Describe("Analyzer", func() {
 					}
 				`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				entry := MustBeOK(table.Get("test.Entry"))
 				form, ok := entry.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -371,7 +379,7 @@ Insert struct {
 }
 `,
 				"schemas/x/versions/crdt/v0.oracle", "crdt")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -387,7 +395,7 @@ Entry struct {
 }
 `,
 					"schemas/synnax/versions/channel/v0.oracle", "v0")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -403,7 +411,7 @@ Entry struct {
 }
 `,
 					"schemas/synnax/versions/arc/v0.oracle", "v0")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -417,7 +425,7 @@ Entry struct {
 }
 `,
 				"schemas/synnax/versions/channel/v0.oracle", "v0")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject a live schema importing another resource's versions", func() {
@@ -446,7 +454,7 @@ Entry struct {
 }
 `,
 				"schemas/synnax/channel.oracle", "channel")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject an action declared in a version file", func() {
@@ -500,7 +508,7 @@ Entry struct {
 }
 `,
 				"schemas/synnax/channel.oracle", "channel")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept marshal tags in a version file", func() {
@@ -515,7 +523,7 @@ Entry struct {
 }
 `,
 				"schemas/synnax/versions/channel/v0.oracle", "v0")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept marshal tags in a live schema", func() {
@@ -535,7 +543,7 @@ Entry struct {
 }
 `,
 				"schemas/synnax/channel.oracle", "channel")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		Describe("Redeclaring types over aliases", func() {
@@ -572,7 +580,7 @@ Edge union on variant {
 `,
 					"schemas/synnax/versions/widget/v0.oracle", "v0", loader, table,
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			})
 
 			analyzeV1 := func(decls string) *diagnostics.Files {
@@ -630,7 +638,7 @@ Proof union on method Method {
 	password Credentials
 }
 `)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				panel := table.MustGet("v1.Panel")
 				Expect(fieldNames(resolution.UnifiedFields(panel, table))).To(
 					Equal([]string{"label", "size", "hidden"}),
@@ -706,7 +714,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept @go imex body", func() {
@@ -718,7 +726,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept @go imex hand", func() {
@@ -730,7 +738,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should error when @go imex carries an unknown argument", func() {
@@ -770,7 +778,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("Should error when @go migrate carries other arguments",
@@ -842,7 +850,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				payload := table.MustGet("test.ReductionLimitPayload")
 				Expect(omit.IsType(payload, "go")).To(BeTrue())
 			},
@@ -888,7 +896,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -953,7 +961,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -970,7 +978,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1019,7 +1027,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1036,7 +1044,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1058,7 +1066,7 @@ Node union on variant {
 					loader,
 					resolution.NewTable(),
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1091,7 +1099,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1134,7 +1142,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Session").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			hash := MustBeOK(form.Field("hash"))
@@ -1155,7 +1163,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable(
@@ -1370,7 +1378,7 @@ Node union on variant {
 					tags string[]? { @validate required }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -1381,7 +1389,7 @@ Node union on variant {
 					lower T { @validate finite }
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1460,7 +1468,7 @@ Node union on variant {
 					name  string { @validate required }
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1521,7 +1529,7 @@ Node union on variant {
 					key   Key? { @validate non_nil }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable(
@@ -1554,7 +1562,7 @@ Node union on variant {
 					name Name
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable(
@@ -1621,7 +1629,7 @@ Node union on variant {
 						host string { @validate pattern "`+pattern+`" }
 					}
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("with a non-capturing group", `^(?:[a-z0-9-]+[.])*[a-z]+$`),
 			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
@@ -1641,7 +1649,7 @@ Node union on variant {
 					}
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
@@ -1658,7 +1666,7 @@ Node union on variant {
 					by_mode Item[] { @validate unique mode }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable(
@@ -2048,7 +2056,7 @@ Node union on variant {
 			"Should accept an lt rule",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("naming a field of the struct", `
 				Range struct {
@@ -2098,7 +2106,7 @@ Node union on variant {
 			"Should accept a finite rule on a float",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("a float32 field", `
 				Entry struct {
@@ -2120,7 +2128,7 @@ Node union on variant {
 			"Should accept rules that a value can satisfy",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("a field min equal to its type's max", `
 				Decimal = float64 { @validate max 1 }
@@ -2219,7 +2227,7 @@ Node union on variant {
 			"Should accept one pattern on a value",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("on a field whose type sets none", `
 				Name = string
@@ -2256,7 +2264,7 @@ Node union on variant {
 						"test",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 				},
 				Entry("with Unicode classes and a format character", `
 					User struct {
@@ -2387,7 +2395,7 @@ Node union on variant {
 					}
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		Describe("References", func() {
@@ -2404,7 +2412,7 @@ Node union on variant {
 					Digit = string { @validate pattern "^[0-9]$" }
 					Code = string { @validate pattern "^{Digit}{2,3}$" }
 				`, "test", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					Expect(
 						typePattern(table, "test.Code"),
 					).To(Equal("^(?:[0-9]){2,3}$"))
@@ -2416,7 +2424,7 @@ Node union on variant {
 					Host = string { @validate pattern "^([a-z]+|{IP})$" }
 					IP = string { @validate pattern "^[0-9.]+$" }
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(typePattern(table, "test.Host")).To(
 					Equal("^([a-z]+|(?:[0-9.]+))$"),
 				)
@@ -2428,7 +2436,7 @@ Node union on variant {
 					B = string { @validate pattern "^{A}b$" }
 					C = string { @validate pattern "^{B}c$" }
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(typePattern(table, "test.C")).To(Equal("^(?:(?:a)b)c$"))
 			})
 
@@ -2438,7 +2446,7 @@ Node union on variant {
 					Name = Lower { @validate max_length 8 }
 					Pair = string { @validate pattern "^{Name}={Name}$" }
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(typePattern(table, "test.Pair")).To(
 					Equal("^(?:[a-z]+)=(?:[a-z]+)$"),
 				)
@@ -2452,7 +2460,7 @@ Node union on variant {
 						b string { @go validate pattern "^{Lower}?$" }
 					}
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				fields := form.Fields
@@ -2465,12 +2473,30 @@ Node union on variant {
 					To(Equal("^(?:[a-z]+)?$"))
 			})
 
+			It("Should expand references in action field pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						key uuid @key
+						action Rename {
+							name string { @validate pattern "^{Lower}!$" }
+						}
+					}
+				`, "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(*validation.Parse(
+					findField(form.Actions[0].Fields, "name").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+			})
+
 			It("Should keep repeats, escaped braces, and an escaped final $", func() {
 				table, diag := Analyze(`
 					Cost = string { @validate pattern "^[0-9]+\\$$" }
 					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(typePattern(table, "test.Entry")).To(
 					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
 				)
@@ -2483,7 +2509,7 @@ Node union on variant {
 						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
 					}
 				`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
@@ -2557,7 +2583,7 @@ Node union on variant {
 					value bytes[] { @validate min_length 2 }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			entry := MustBeOK(table.Get("test.Entry"))
 			form := resolution.MustForm[resolution.StructForm](entry)
 			field := MustBeOK(form.Field("value"))
@@ -2608,7 +2634,7 @@ Node union on variant {
 					points Point[] { @validate increasing x }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -2640,7 +2666,7 @@ Node union on variant {
 					@validate max_samples_per_read 100 sample_rate stream_rate items if enabled
 				}
 			`, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				config := MustBeOK(table.Get("test.Config"))
 				Expect(validation.SamplesPerReadOf(config)).To(Equal(
 					&validation.SamplesPerRead{
@@ -2822,7 +2848,7 @@ Node union on variant {
 			"Should accept a length rule on a string or bytes field",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("a string", `
 				Entry struct {
@@ -2990,7 +3016,7 @@ Node union on variant {
 					}
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 	})
 
@@ -3065,7 +3091,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -3115,7 +3141,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 	})
 
@@ -3128,7 +3154,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table).NotTo(BeNil())
 			Expect(table.StructTypes()).To(HaveLen(1))
 
@@ -3160,7 +3186,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table.EnumTypes()).To(HaveLen(1))
 
 			taskStateType := table.MustGet("task.TaskState")
@@ -3183,7 +3209,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "telem", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			dataTypeType := table.MustGet("telem.DataType")
 			form, ok := dataTypeType.Form.(resolution.EnumForm)
@@ -3233,7 +3259,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			taskStateType := table.MustGet("task.TaskState")
 			form, ok := taskStateType.Form.(resolution.EnumForm)
@@ -3279,7 +3305,7 @@ Node union on variant {
 				AxisKey enum extends XAxisKey, YAxisKey {}
 			`
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				axis := table.MustGet("lineplot.AxisKey")
 				form, ok := axis.Form.(resolution.EnumForm)
@@ -3307,7 +3333,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("x.More").Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Values).To(HaveLen(2))
@@ -3325,7 +3351,7 @@ Node union on variant {
 				Priority enum extends Low, High {}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("task.Priority").Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.IsIntEnum).To(BeTrue())
@@ -3409,7 +3435,7 @@ Node union on variant {
 				Diamond enum extends Left, Right {}
 			`
 				table, diag := Analyze(source, "x", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("x.Diamond").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				names := make([]string, len(form.Values))
@@ -3428,7 +3454,7 @@ Node union on variant {
 				A enum extends B { a = "a" }
 			`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("x.A").Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			names := make([]string, len(form.Values))
@@ -3457,7 +3483,7 @@ Node union on variant {
 				}
 			`)
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("lineplot.AxisKey").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				Expect(form.Values).To(HaveLen(4))
@@ -3499,7 +3525,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "modbus", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("modbus.DataType").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				Expect(form.Narrows()).To(BeTrue())
@@ -3538,7 +3564,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "x", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("x.Supported").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				Expect(form.IsIntEnum).To(BeTrue())
@@ -3559,7 +3585,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "x", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				narrow, ok := table.MustGet("x.Narrow").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				Expect(names(narrow)).To(Equal([]string{"a", "b"}))
@@ -3585,7 +3611,7 @@ Node union on variant {
 				}
 			`
 					table, diag := Analyze(source, "x", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					form, ok := table.MustGet("x.Kept").Form.(resolution.EnumForm)
 					Expect(ok).To(BeTrue())
 					Expect(form.Exclusion).To(BeTrue())
@@ -3618,7 +3644,7 @@ Node union on variant {
 				Wider enum extends base.Kept {}
 			`
 				table, diag := Analyze(source, "x", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				narrower, ok := table.MustGet("x.Narrower").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				Expect(names(narrower)).To(Equal([]string{"a"}))
@@ -3729,7 +3755,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "user", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			userType := table.MustGet("user.User")
 			form, ok := userType.Form.(resolution.StructForm)
@@ -3766,7 +3792,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			rangeType := table.MustGet("ranger.Range")
 			Expect(rangeType.Domains).To(HaveLen(1))
@@ -3785,7 +3811,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			rangeType := table.MustGet("ranger.Range")
 			form, ok := rangeType.Form.(resolution.StructForm)
@@ -3809,7 +3835,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			rangeType := table.MustGet("ranger.Range")
 			form, ok := rangeType.Form.(resolution.StructForm)
@@ -3838,7 +3864,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			// Both structs should be in the table
 			Expect(table.StructTypes()).To(HaveLen(2))
@@ -3862,7 +3888,7 @@ Node union on variant {
 			`
 			table, diag := Analyze(source, "main", loader)
 			// Should not error - circular imports are handled by tracking
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table.StructTypes()).To(HaveLen(3))
 		})
 
@@ -3907,7 +3933,7 @@ Node union on variant {
 				}
 			`)
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			testType := table.MustGet("test.Test")
 			form, ok := testType.Form.(resolution.StructForm)
@@ -3933,7 +3959,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "viz", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			viewportType := table.MustGet("viz.Viewport")
 			form, ok := viewportType.Form.(resolution.StructForm)
@@ -3963,7 +3989,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			rangeType := table.MustGet("ranger.Range")
 			form, ok := rangeType.Form.(resolution.StructForm)
@@ -3991,7 +4017,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			taskType := table.MustGet("task.Task")
 			form, ok := taskType.Form.(resolution.StructForm)
@@ -4007,6 +4033,63 @@ Node union on variant {
 	})
 
 	Describe("Error Handling", func() {
+		DescribeTable("Should reject a name that a declaration body repeats",
+			func(source, msg string) {
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag).To(MatchError(ContainSubstring(msg)))
+				Expect(table).To(BeNil())
+			},
+			Entry("a struct field", `
+				Entry struct {
+					value int32
+					value string
+				}
+			`, `struct Entry declares field "value" twice`),
+			Entry("a struct action", `
+				Entry struct {
+					value int32
+					action Set { value int32 }
+					action Set { other int32 }
+				}
+			`, `struct Entry declares action "Set" twice`),
+			Entry("an action field", `
+				Entry struct {
+					value int32
+					action Set {
+						value int32
+						value string
+					}
+				}
+			`, `struct Entry action Set declares field "value" twice`),
+			Entry("a union action", `
+				Shape union on type {
+					circle { radius float64 }
+					action Grow { by float64 }
+					action Grow { to float64 }
+				}
+			`, `union Shape declares action "Grow" twice`),
+			Entry("an inline variant field", `
+				Shape union on type {
+					circle {
+						radius float64
+						radius int32
+					}
+				}
+			`, `union Shape variant "circle" declares field "radius" twice`),
+			Entry("an integer enum member", `
+				State enum {
+					a = 0
+					a = 1
+				}
+			`, `enum State declares member "a" twice`),
+			Entry("a string enum member", `
+				State enum {
+					a = "x"
+					a = "y"
+				}
+			`, `enum State declares member "a" twice`),
+		)
+
 		It("Should report duplicate struct definitions", func() {
 			source := `
 				Range struct {}
@@ -4052,7 +4135,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				userType := table.MustGet("user.User")
 				Expect(userType.Domains).To(HaveKey("pb"))
@@ -4085,7 +4168,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				userType := table.MustGet("user.User")
 				Expect(userType.Domains).To(HaveKey("go"))
@@ -4119,7 +4202,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				// User should have overridden output
 				userType := table.MustGet("user.User")
@@ -4151,7 +4234,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table.StructTypes()).To(HaveLen(2))
 
 			childType := table.MustGet("test.Child")
@@ -4189,7 +4272,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			childType := table.MustGet("test.Child")
 			form, ok := childType.Form.(resolution.StructForm)
@@ -4220,7 +4303,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			childType := table.MustGet("test.Child")
 			form, ok := childType.Form.(resolution.StructForm)
@@ -4259,7 +4342,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				child := table.MustGet("test.Child")
 				fields := resolution.UnifiedFields(child, table)
@@ -4283,7 +4366,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				child := table.MustGet("test.Child")
 				fields := resolution.UnifiedFields(child, table)
@@ -4308,7 +4391,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				child := table.MustGet("test.Child")
 				fields := resolution.UnifiedFields(child, table)
@@ -4337,7 +4420,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				child := table.MustGet("test.Child")
 				form, ok := child.Form.(resolution.StructForm)
@@ -4370,7 +4453,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				child := table.MustGet("test.Child")
 				form, ok := child.Form.(resolution.StructForm)
@@ -4394,7 +4477,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			child := table.MustGet("test.Child")
 			fields := resolution.UnifiedFields(child, table)
@@ -4409,7 +4492,7 @@ Node union on variant {
 				source := "Key uint32\n\nParent struct {\n  " + parentField +
 					"\n}\n\nChild struct extends Parent {\n  " + childField + "\n}\n"
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				f := findField(
 					resolution.UnifiedFields(table.MustGet("test.Child"), table),
 					field,
@@ -4495,7 +4578,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			rackStatusType := table.MustGet("test.RackStatus")
 			form, ok := rackStatusType.Form.(resolution.StructForm)
@@ -4534,7 +4617,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			childType := table.MustGet("test.Child")
 			// UnifiedFields should include fields from all ancestors
@@ -4564,7 +4647,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			extendedType := table.MustGet("test.Extended")
 			form, ok := extendedType.Form.(resolution.StructForm)
@@ -4704,7 +4787,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			childType := table.MustGet("test.Child")
 			allFields := resolution.UnifiedFields(childType, table)
@@ -4742,7 +4825,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			childType := table.MustGet("test.Child")
 			allFields := resolution.UnifiedFields(childType, table)
@@ -4775,7 +4858,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				childType := table.MustGet("test.Child")
 				allFields := resolution.UnifiedFields(childType, table)
@@ -4810,7 +4893,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				childType := table.MustGet("test.Child")
 				allFields := resolution.UnifiedFields(childType, table)
@@ -4850,7 +4933,7 @@ Node union on variant {
 				C struct extends A, B { c string }
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				cType := table.MustGet("test.C")
 				form, ok := cType.Form.(resolution.StructForm)
@@ -4898,7 +4981,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				allFields := resolution.UnifiedFields(table.MustGet("test.C"), table)
 				Expect(allFields).To(HaveLen(1))
@@ -4931,7 +5014,7 @@ Node union on variant {
 				Diamond struct extends Left, Right {}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -4959,7 +5042,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				cType := table.MustGet("test.Combined")
 				allFields := resolution.UnifiedFields(cType, table)
@@ -4980,7 +5063,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			cType := table.MustGet("test.C")
 			allFields := resolution.UnifiedFields(cType, table)
@@ -5036,7 +5119,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Schematic", "Rename")
 				Expect(action.Fields).To(HaveLen(1))
 				Expect(action.Fields[0].Name).To(Equal("name"))
@@ -5062,7 +5145,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Schematic", "SetNodePosition")
 				names := make([]string, len(action.Fields))
 				for i, f := range action.Fields {
@@ -5089,7 +5172,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Container", "SetValue")
 				Expect(action.Fields).To(HaveLen(1))
 				Expect(findField(action.Fields, "value").Type.Name).To(Equal("string"))
@@ -5114,7 +5197,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Container", "Combine")
 				names := make([]string, len(action.Fields))
 				for i, f := range action.Fields {
@@ -5165,7 +5248,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Container", "Apply")
 				names := make([]string, len(action.Fields))
 				for i, f := range action.Fields {
@@ -5194,7 +5277,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Container", "Load")
 				Expect(action.Fields).To(HaveLen(1))
 				Expect(action.Fields[0].Name).To(Equal("data"))
@@ -5217,7 +5300,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := findAction(table, "test.Container", "Load")
 				Expect(action.Fields).To(HaveLen(1))
 				Expect(action.Fields[0].Type.IsTypeParam()).To(BeFalse())
@@ -5300,7 +5383,7 @@ Node union on variant {
 					}
 				`
 					table, diag := Analyze(source, "test", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					action := findAction(table, "test.Container", "Set")
 					Expect(action.IsAlias()).To(BeTrue())
 					Expect(action.Alias.Name).To(Equal("test.Set"))
@@ -5329,7 +5412,7 @@ Node union on variant {
 					}
 				`
 					table, diag := Analyze(source, "test", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					action := findAction(table, "test.Container", "Set")
 					Expect(action.Alias.Name).To(Equal("test.Set"))
 					Expect(doc.Get(action.Domains)).
@@ -5473,7 +5556,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			actions := table.MustGet("test.Shape").Actions()
 			Expect(actions).To(HaveLen(2))
 			Expect(actions[0].Name).To(Equal("Rename"))
@@ -5498,7 +5581,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				action := table.MustGet("test.Shape").Actions()[0]
 				names := make([]string, len(action.Fields))
 				for i, f := range action.Fields {
@@ -5556,7 +5639,7 @@ Node union on variant {
 				ChannelKey uint32
 			`
 			table, diag := Analyze(source, "channel", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			channelKeyType := table.MustGet("channel.ChannelKey")
 			form, ok := channelKeyType.Form.(resolution.DistinctForm)
@@ -5574,7 +5657,7 @@ Node union on variant {
 				Point = Position
 			`
 			table, diag := Analyze(source, "geo", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			pointType := table.MustGet("geo.Point")
 			form, ok := pointType.Form.(resolution.AliasForm)
@@ -5592,7 +5675,7 @@ Node union on variant {
 				Params Param[]
 			`
 			table, diag := Analyze(source, "ir", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			paramsType := table.MustGet("ir.Params")
 			form, ok := paramsType.Form.(resolution.DistinctForm)
@@ -5607,7 +5690,7 @@ Node union on variant {
 				Stratum = string[]
 			`
 			table, diag := Analyze(source, "ir", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			stratumType := table.MustGet("ir.Stratum")
 			form, ok := stratumType.Form.(resolution.AliasForm)
@@ -5627,7 +5710,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			containerType := table.MustGet("test.Container")
 			form, ok := containerType.Form.(resolution.StructForm)
@@ -5650,7 +5733,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				containerType := table.MustGet("test.NumberContainer")
 				form, ok := containerType.Form.(resolution.StructForm)
@@ -5670,7 +5753,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				stateType := table.MustGet("test.State")
 				form, ok := stateType.Form.(resolution.StructForm)
@@ -5690,7 +5773,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				boundsType := table.MustGet("test.Bounds")
 				form, ok := boundsType.Form.(resolution.StructForm)
@@ -5755,7 +5838,7 @@ Node union on variant {
 					b B
 				}`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -5768,7 +5851,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				containerType := table.MustGet("test.Container")
 				form, ok := containerType.Form.(resolution.StructForm)
@@ -5800,7 +5883,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("test.Wrapper").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				typeArgs := findField(form.Fields, "value").Type.TypeArgs
@@ -5832,7 +5915,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			wrapperType := table.MustGet("test.Wrapper")
 			form, ok := wrapperType.Form.(resolution.StructForm)
@@ -5857,7 +5940,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				taskType := table.MustGet("test.Task")
 				form, ok := taskType.Form.(resolution.StructForm)
@@ -5917,7 +6000,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				taskType := table.MustGet("test.Task")
 
@@ -5965,7 +6048,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			configType := table.MustGet("test.Config")
 			form, ok := configType.Form.(resolution.StructForm)
@@ -5992,7 +6075,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("test.Config").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 
@@ -6023,7 +6106,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("test.Box").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				Expect(form.TypeParams).To(HaveLen(2))
@@ -6136,7 +6219,7 @@ Node union on variant {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("primitive", "record"),
 			Entry("struct declared later", "Info"),
@@ -6155,7 +6238,7 @@ Node union on variant {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable(
@@ -6238,7 +6321,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Config").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			for _, name := range []string{"name", "box", "lookup"} {
@@ -6257,7 +6340,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			nodeType := table.MustGet("test.Node")
 			form, ok := nodeType.Form.(resolution.StructForm)
@@ -6273,7 +6356,7 @@ Node union on variant {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			simpleType := table.MustGet("test.Simple")
 			form, ok := simpleType.Form.(resolution.StructForm)
@@ -6293,7 +6376,7 @@ Node union on variant {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				aForm, ok := table.MustGet("test.A").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -6317,7 +6400,7 @@ Node union on variant {
 				Bs B[]
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				aForm, ok := table.MustGet("test.A").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -6341,7 +6424,7 @@ Node union on variant {
 				Bs = B[]
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				aForm, ok := table.MustGet("test.A").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -6365,7 +6448,7 @@ Node union on variant {
 				BWrap B
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				aForm, ok := table.MustGet("test.A").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -6383,7 +6466,7 @@ Node union on variant {
 			source := "Mode enum {\n\texclusive = \"Exclusive\"\n}\n\n" +
 				"Item struct {\n\t" + fieldDecl + "\n}\n"
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Item").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Fields).To(HaveLen(1))
@@ -6587,7 +6670,7 @@ Node union on variant {
 			"Should check a generic type against its type argument",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry(
 				"a struct",
@@ -6638,7 +6721,7 @@ Mode enum {
 		DescribeTable(
 			"Should accept an identifier default the generators can emit",
 			func(fieldDecl string) {
-				Expect(analyze(fieldDecl).Ok()).To(BeTrue())
+				Expect(analyze(fieldDecl)).To(HaveNoDiagnostics())
 			},
 			Entry("enum member", "mode Mode = fast"),
 			Entry("union variant", "cjc CJC = built_in"),
@@ -6678,7 +6761,7 @@ Mode enum {
 					"\n\nItem struct {\n\tshape Shape = line\n}\n"
 				_, diag := Analyze(source, "test", loader)
 				if want == "" {
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 				} else {
 					Expect(diag.Error()).To(ContainSubstring(want))
 				}
@@ -6718,7 +6801,7 @@ Mode enum {
 		DescribeTable(
 			"Should accept a union default whose variant fields are all defaulted",
 			func(fieldDecl string) {
-				Expect(analyze(fieldDecl).Ok()).To(BeTrue())
+				Expect(analyze(fieldDecl)).To(HaveNoDiagnostics())
 			},
 			Entry("inline variant", "cjc CJC = const_val"),
 			Entry("named payload", "cjc CJC = safe"),
@@ -6745,7 +6828,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "arc", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				tr := table.MustGet("arc.Transition")
 				form, ok := tr.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
@@ -6782,7 +6865,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(table.UnionTypes()).To(HaveLen(1))
 
 				scale := table.MustGet("ni.Scale")
@@ -6818,7 +6901,7 @@ Mode enum {
 				ElementConfig union on variant extends NodeConfig, EdgeConfig {}
 			`
 				table, diag := Analyze(source, "schematic", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				el := table.MustGet("schematic.ElementConfig")
 				form, ok := el.Form.(resolution.UnionForm)
@@ -6852,7 +6935,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "schematic", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("schematic.ElementConfig").
 					Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
@@ -6885,7 +6968,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "schematic", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("schematic.ElementConfig").
 					Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
@@ -6917,7 +7000,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "panel", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				form, ok := table.MustGet("panel.Tab").Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
@@ -7061,7 +7144,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				ch := table.MustGet("ni.AIChannel")
 				form, ok := ch.Form.(resolution.UnionForm)
@@ -7104,7 +7187,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				ch := table.MustGet("ni.AIChannel")
 				form, ok := ch.Form.(resolution.UnionForm)
@@ -7136,7 +7219,7 @@ Mode enum {
 				}
 			`
 			table, diag := Analyze(source, "ni", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			form, ok := table.MustGet("ni.Scale").Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
@@ -7163,7 +7246,7 @@ Mode enum {
 				}
 			`
 			table, diag := Analyze(source, "ni", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			scale := table.MustGet("ni.Scale")
 			Expect(scale.Domains).To(HaveKey("doc"))
@@ -7193,7 +7276,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				ch := table.MustGet("ni.AIChannel")
 				form, ok := ch.Form.(resolution.UnionForm)
@@ -7233,7 +7316,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				ch := table.MustGet("ni.AIChannel")
 				form, ok := ch.Form.(resolution.UnionForm)
@@ -7546,7 +7629,7 @@ Mode enum {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String)
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -7593,7 +7676,7 @@ Mode enum {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String)
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -7612,7 +7695,7 @@ Mode enum {
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String)
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -7691,7 +7774,7 @@ Mode enum {
 				}
 			`
 				table, diag := Analyze(source, "ni", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				all := table.TypesInNamespace("ni")
 				sorted := table.TopologicalSort(all)
@@ -7738,7 +7821,7 @@ Mode enum {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			mixed := table.MustGet("test.Mixed")
 			form, ok := mixed.Form.(resolution.UnionForm)
@@ -7790,7 +7873,7 @@ Mode enum {
 					}
 				`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(variantFieldNames(table, "test.Chan", "wired")).
 					To(Equal([]string{"name", "port", "gain"}))
 				Expect(variantFieldNames(table, "test.Chan", "builtin")).
@@ -7811,7 +7894,7 @@ Mode enum {
 					}
 				`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(variantFieldNames(table, "test.Chan", "a")).
 					To(Equal([]string{"min"}))
 			})
@@ -7856,7 +7939,7 @@ Mode enum {
 				Foo struct { x int32 }
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				foo := table.MustGet("test.Foo")
 				fakeVariant := resolution.UnionVariant{
@@ -7874,7 +7957,7 @@ Mode enum {
 		structDefaultOf := func(source string) *resolution.ExpressionValue {
 			GinkgoHelper()
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Outer").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			return form.Fields[0].Default
@@ -7950,7 +8033,7 @@ var _ = Describe("Analyze", func() {
 			}
 		`)
 		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 		Expect(table.MustGet("ranger.Range").Name).To(Equal("Range"))
 	})
@@ -7998,7 +8081,7 @@ var _ = Describe("Analyze", func() {
 					return nil
 				},
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(files).To(Equal([]string{"label.oracle", "ranger.oracle"}))
 			form, ok := table.MustGet("label.Label").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -8027,7 +8110,7 @@ var _ = Describe("Analyze", func() {
 			}
 		`)
 		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag).To(HaveNoDiagnostics())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 	})
 
@@ -8053,7 +8136,7 @@ var _ = Describe("Analyze", func() {
 			}
 		`)
 		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		Expect(table.MustGet("color.RetrieveRequest").FilePath).
 			To(Equal("schemas/synnax/color.oracle"))
 	})
@@ -8076,7 +8159,7 @@ var _ = Describe("Analyze", func() {
 	})
 })
 
-var _ = Describe("Integer enum values", func() {
+var _ = Describe("Enum values", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
 	It("Should refuse two members with one value", func() {
@@ -8086,10 +8169,29 @@ var _ = Describe("Integer enum values", func() {
 		))
 	})
 
+	DescribeTable("Should refuse two string members with one value",
+		func(source, message string) {
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(MatchError(ContainSubstring(message)))
+			Expect(table).To(BeNil())
+		},
+		Entry("in one enum", `
+			Mode enum {
+				read = "r"
+				view = "r"
+			}
+		`, `enum Mode members read and view have the same value "r"`),
+		Entry("from two extended enums", `
+			Read enum { read = "r" }
+			View enum { view = "r" }
+			Mode enum extends Read, View {}
+		`, `enum Mode members read and view have the same value "r"`),
+	)
+
 	DescribeTable("Should accept values of any width and sign",
 		func(members string) {
 			_, diag := Analyze("Size enum {\n"+members+"\n}", "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 		},
 		Entry("0 and 255 with gaps between members", "low = 0\nmid = 4\nhigh = 255"),
 		Entry("a value over 255", "low = 0\nhigh = 230400"),
@@ -8116,7 +8218,7 @@ var _ = Describe("Union enum discriminator", func() {
 			}
 		`
 		table, diag := Analyze(source, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		form, ok := table.MustGet("test.Proof").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Discriminator).To(Equal("method"))
@@ -8131,7 +8233,7 @@ var _ = Describe("Union enum discriminator", func() {
 			}
 		`
 		table, diag := Analyze(source, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		form, ok := table.MustGet("test.Proof").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.BorrowsEnum()).
@@ -8236,7 +8338,7 @@ var _ = Describe("Union enum discriminator", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			field := table.MustGet("test.ReadField")
 			form, ok := field.Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
@@ -8283,7 +8385,7 @@ var _ = Describe("Removed enum members", func() {
 
     @removed write "v1_drop_write_modes"
 }`)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should refuse a removed member that the enum still declares", func() {
@@ -8346,7 +8448,7 @@ Doc struct {
     @go imex
 }`)
 			if ok {
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				return
 			}
 			Expect(diag.Error()).To(ContainSubstring(
@@ -8390,7 +8492,7 @@ var _ = Describe("Enums that drop unknown values", func() {
 Doc struct {
     tags Tag[] = []
 }`)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	DescribeTable("Should refuse a field that holds the enum outside a list",
@@ -8419,7 +8521,7 @@ Doc struct {
 Where filter Doc {
     tags
 }`)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	DescribeTable("Should refuse the enum in a nested single-value position",

@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 GITHUB = Path(__file__).resolve().parents[2]
 SCRIPT = GITHUB / "scripts" / "last_attempt.sh"
@@ -76,12 +75,9 @@ def agent_job(
 class Harness:
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GITHUB_RUN_ID": "7",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax", GITHUB_RUN_ID="7"
+        )
 
     def run(self, *jobs: dict[str, Any], attempt: int = 1) -> str:
         caller = {**CALLER, "run_attempt": attempt, "steps": []}

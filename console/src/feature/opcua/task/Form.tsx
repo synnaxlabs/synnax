@@ -119,7 +119,10 @@ const ChannelListItem = <C extends Channel>({
   );
 };
 
-const root = deep.path<{ name: string; config: { device: string } }>();
+const root = deep.path<{
+  name: string;
+  config: { device: string; time?: opcua.TimeNode };
+}>();
 
 const EXPORT_LABEL = "Export channels to CSV";
 
@@ -127,14 +130,14 @@ const IMPORT_LABEL = "Import channels from CSV";
 
 interface HeaderProps<C extends Channel> extends Pick<
   ChannelListProps<C>,
-  "convertNodeToChannel" | "indexed" | "path"
+  "convertNodeToChannel" | "timed" | "path"
 > {
   onImport: (channels: C[]) => void;
 }
 
 const Header = <C extends Channel>({
   convertNodeToChannel,
-  indexed,
+  timed,
   onImport,
   path,
 }: HeaderProps<C>) => {
@@ -143,12 +146,16 @@ const Header = <C extends Channel>({
   const download = Runtime.useDownload();
   const handleError = Status.useErrorHandler();
   const getChannels = () => ctx.get(path).value;
+  const getTime = () =>
+    timed ? ctx.get(root.config.time, { optional: true })?.value : undefined;
   const handleExport = () =>
     handleError(
       async () =>
         await download({
           stream: Runtime.toStream(
-            new TextEncoder().encode(CSV.encode(getChannels(), { indexed })),
+            new TextEncoder().encode(
+              CSV.encode(getChannels(), { timed, time: getTime() }),
+            ),
           ),
           name: `${ctx.get(root.name).value}_channels`,
           extension: "csv",
@@ -160,13 +167,16 @@ const Header = <C extends Channel>({
       const file = await Runtime.pickFiles({ title: IMPORT_LABEL, extension: "csv" });
       if (file == null) return;
       const text = new TextDecoder().decode(await Runtime.toBytes(await file.read()));
-      onImport(
-        CSV.decode(text, {
-          existing: getChannels(),
-          convert: convertNodeToChannel,
-          indexed,
-        }),
-      );
+      const { channels, time } = CSV.decode(text, {
+        existing: getChannels(),
+        convert: convertNodeToChannel,
+        timed,
+        time: getTime(),
+      });
+      ctx.batch(() => {
+        onImport(channels);
+        if (time != null) ctx.set(root.config.time, time);
+      });
     }, "Failed to import channels");
   return (
     <Section.Header className={CSS.B("opc-task-header")}>
@@ -300,8 +310,8 @@ interface ChannelListProps<C extends Channel> extends Pick<
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
-  /** True when a channel can be the task's index, which adds a CSV index column. */
-  indexed?: boolean;
+  /** True when the task can have a time node, which adds a CSV time column. */
+  timed?: boolean;
 }
 
 const ChannelList = <C extends Channel>({
@@ -309,7 +319,7 @@ const ChannelList = <C extends Channel>({
   children,
   convertNodeToChannel,
   getChannelKeyAndID,
-  indexed,
+  timed,
   ...rest
 }: ChannelListProps<C>) => {
   const ctx = PForm.useContext();
@@ -435,7 +445,7 @@ const ChannelList = <C extends Channel>({
       header={
         <Header<C>
           convertNodeToChannel={convertNodeToChannel}
-          indexed={indexed}
+          timed={timed}
           onImport={push}
           path={path}
         />
@@ -455,7 +465,7 @@ export interface FormProps<C extends Channel>
     Required<
       Pick<ChannelListProps<C>, "convertNodeToChannel" | "contextMenuItems" | "path">
     >,
-    Pick<ChannelListProps<C>, "indexed" | "tareable"> {
+    Pick<ChannelListProps<C>, "timed" | "tareable"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
   getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
   /** Returns the bindings the server holds for a channel's node. */
@@ -473,7 +483,7 @@ const Body = <C extends Channel>({
   contextMenuItems,
   path,
   resolve,
-  indexed,
+  timed,
   tareable,
 }: BodyProps<C>) => {
   const isPreview = Task.useIsPreview();
@@ -488,7 +498,7 @@ const Body = <C extends Channel>({
         contextMenuItems={contextMenuItems}
         path={path}
         resolve={resolveOnTarget}
-        indexed={indexed}
+        timed={timed}
         tareable={tareable}
       >
         {children}

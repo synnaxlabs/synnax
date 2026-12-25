@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -36,8 +37,6 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		groupSvc = gs
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
@@ -50,6 +49,7 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 		}
 	}
 	folder := func(ctx SpecContext, name string, parent *group.Key) group.Group {
+		GinkgoHelper()
 		g := group.Group{Name: name, Scope: resource.TypeChannel}
 		if parent != nil {
 			g.Parent = new(group.ResourceID(*parent))
@@ -205,11 +205,11 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).
 				Rename(ctx, ch.Key(), "Stand A\u030A "+suffix, false)
-		})).To(MatchError(MatchRegexp("a (group|channel) named '.*' already exists")))
+		})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
 		decomposed := virtualIn("Stand A\u030A "+suffix, nil)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &decomposed)
-		})).To(MatchError(MatchRegexp("a (group|channel) named '.*' already exists")))
+		})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
 	})
 
 	It(
@@ -230,7 +230,7 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 					return err
 				}
 				return svc.NewWriter(tx).SetGroup(ctx, nil, ch.Key())
-			})).To(MatchError(MatchRegexp("a (group|channel) named '.*' already exists")))
+			})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
 		},
 	)
 })
@@ -241,18 +241,15 @@ var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 	) {
 		fresh := testutil.NewNode(ctx)
 		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		f := group.Group{Name: "pt_dup", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
 		})).To(Succeed())
 		stored := channel.Channel{
-			Name:        "pt_dup",
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     "pt_dup",
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		createStored(ctx, fresh.DB, stored)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
@@ -266,6 +263,6 @@ var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 		again := group.Group{Name: "pt_dup", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &again)
-		})).To(MatchError(MatchRegexp("a (group|channel) named '.*' already exists")))
+		})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
 	})
 })

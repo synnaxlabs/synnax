@@ -25,7 +25,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax } from "@synnaxlabs/pluto";
-import { array, type optional } from "@synnaxlabs/x";
+import { array, type optional, unique } from "@synnaxlabs/x";
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -57,9 +57,10 @@ interface BrowserNode extends ScannedNode {
   error?: string;
 }
 
-// A node can sit under more than one parent, so its key names the parent too.
+// A node can sit under more than one parent, and so can each of its parents, so its key
+// holds the key of its parent.
 const nodeKey = (node: ScannedNode, parent?: ScannedNode): string =>
-  `${nodeIdentity(node)}---${parent == null ? "" : nodeIdentity(parent)}`;
+  `${nodeIdentity(node)}---${parent?.key ?? ""}`;
 
 export interface BrowserProps {
   /** The server to browse. */
@@ -190,25 +191,29 @@ export const Browser = ({ target }: BrowserProps) => {
         if (parent == null) setStat(failure);
         return;
       }
+      // A member's name carries its structure's name, so channels made from members of
+      // different structures do not collide.
+      // A server lists a node once for each reference to it, so a node can repeat.
+      const nodes = unique.by(
+        channels.map((node) => ({
+          ...node,
+          name:
+            parent == null || node.field === ""
+              ? node.name
+              : `${parent.name}.${node.name}`,
+          key: nodeKey(node, parent),
+        })),
+        ({ key }) => key,
+      );
       if (truncated)
         addStatus({
           variant: "warning",
           name: parent?.name ?? target.name,
-          message: `Showing the first ${channels.length.toLocaleString()} nodes`,
+          message: `Showing the first ${nodes.length.toLocaleString()} nodes`,
           description:
             "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
         });
       setStat(status.create({ variant: "success", message: "Browsed OPC UA nodes" }));
-      // A member's name carries its structure's name, so channels made from members of
-      // different structures do not collide.
-      const nodes = channels.map((node) => ({
-        ...node,
-        name:
-          parent == null || node.field === ""
-            ? node.name
-            : `${parent.name}.${node.name}`,
-        key: nodeKey(node, parent),
-      }));
       opcNodesStore.setItem(nodes);
       const newNodes = nodes.map(({ key }): Tree.Node => ({ key, children: [] }));
       setInitialLoading(false);
