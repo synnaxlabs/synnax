@@ -43,11 +43,13 @@ var _ = Describe("Service", func() {
 		refusal  error
 		// updates holds the version of each update that started.
 		updates []string
+		// hang replaces the start of an update with one that shows nothing.
+		hang    func()
 		logs    *observer.ObservedLogs
 		version = resource.ID{Type: resource.TypeBuiltin, Key: "version"}
 	)
 	BeforeEach(func() {
-		restarts, refusal, updates = 0, nil, nil
+		restarts, refusal, updates, hang = 0, nil, nil, nil
 		dir := GinkgoT().TempDir()
 		config := filepath.Join(dir, "config.yaml")
 		Expect(os.WriteFile(config, []byte("console-updates: true\n"), 0o600)).
@@ -87,6 +89,10 @@ var _ = Describe("Service", func() {
 						Check: func() error { return nil },
 						Update: func(version string, _ bool) (uint32, error) {
 							updates = append(updates, version)
+							if hang != nil {
+								hang()
+								return uint32(os.Getpid()), nil
+							}
 							return show(installation.UpdatePhaseWaiting)
 						},
 						Resume: func() (uint32, error) {
@@ -213,6 +219,20 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("version", version[:64]),
 				HaveKeyWithValue("error", ContainSubstring("is not encrypted")),
 			))
+		})
+
+		It("Should not log a refusal when the client left", func(ctx SpecContext) {
+			client, leave := context.WithCancel(
+				encrypted(allowed(ctx, access.ActionUpdate)),
+			)
+			hang = leave
+			Expect(s.Update(client, apiinstallation.UpdateRequest{Version: "0.64.0"})).
+				Error().To(MatchError(installation.ErrUnconfirmed))
+			Expect(updates).To(Equal([]string{"0.64.0"}))
+			Expect(logs.FilterMessageSnippet("refused").All()).To(BeEmpty())
+			Expect(logs.FilterMessage(
+				"accepted a request to update the Core, but did not see the update begin",
+			).All()).To(HaveLen(1))
 		})
 
 		It("Should return the log", func(ctx SpecContext) {

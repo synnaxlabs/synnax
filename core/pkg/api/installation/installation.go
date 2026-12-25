@@ -236,7 +236,8 @@ func (s *Service) CancelUpdate(
 // text.
 const maxLogged = 64
 
-// logUpdate logs who asked the Core to do what, and err when the Core refused.
+// logUpdate logs who asked the Core to do what, and err when the Core did not do it or
+// cannot tell.
 func (s *Service) logUpdate(
 	ctx context.Context,
 	do string,
@@ -244,6 +245,13 @@ func (s *Service) logUpdate(
 	fields ...zap.Field,
 ) {
 	fields = append(fields, zap.Stringer("subject", auth.GetSubject(ctx)))
+	if errors.Is(err, installation.ErrUnconfirmed) {
+		s.L.Warn(
+			"accepted a request to "+do+", but did not see the update begin",
+			append(fields, zap.Error(err))...,
+		)
+		return
+	}
 	if err != nil {
 		s.L.Warn("refused a request to "+do, append(fields, zap.Error(err))...)
 		return

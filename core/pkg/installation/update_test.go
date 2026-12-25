@@ -75,13 +75,8 @@ var _ = Describe("Update", func() {
 	}
 	BeforeEach(func() {
 		dir := GinkgoT().TempDir()
-		state, data, calls = filepath.Join(
-			dir,
-			"state",
-		), filepath.Join(
-			dir,
-			"data",
-		), nil
+		state, data = filepath.Join(dir, "state"), filepath.Join(dir, "data")
+		calls = nil
 		Expect(os.Mkdir(data, 0o700)).To(Succeed())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -446,10 +441,41 @@ var _ = Describe("Update", func() {
 			// This process wrote the file before the request, so it does not count.
 			show(installation.UpdatePhaseFailed, "0.64.0")
 			updater.Update = func(string, bool) (uint32, error) { return self, nil }
-			Expect(update(ctx, true)).To(MatchError(
-				"the updater did not begin the update within 50ms. It can still begin",
+			Expect(update(ctx, true)).To(And(
+				MatchError(installation.ErrUnconfirmed),
+				MatchError("the updater did not begin the update within 50ms. It can "+
+					"still begin"),
 			))
 		})
+
+		It("Should not confirm one after the client left", func(ctx SpecContext) {
+			client, leave := context.WithCancel(ctx)
+			updater.Update = func(string, bool) (uint32, error) {
+				leave()
+				return self, nil
+			}
+			Expect(update(client, true)).To(And(
+				MatchError(installation.ErrUnconfirmed),
+				MatchError(context.Canceled),
+			))
+		})
+	})
+
+	It("Should confirm an update that stops the Core at once", func(ctx SpecContext) {
+		// A server that stops ends the requests that are open.
+		server, stop := context.WithCancel(ctx)
+		start, resumeNow := updater.Update, updater.Resume
+		updater.Update = func(version string, whenIdle bool) (uint32, error) {
+			defer stop()
+			return start(version, whenIdle)
+		}
+		updater.Resume = func() (uint32, error) {
+			defer stop()
+			return resumeNow()
+		}
+		Expect(update(server, true)).To(Succeed())
+		show(installation.UpdatePhaseWaiting, "0.64.0")
+		Expect(resume(server, true)).To(Succeed())
 	})
 
 	Describe("Info", func() {

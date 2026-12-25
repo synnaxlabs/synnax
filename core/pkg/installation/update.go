@@ -54,6 +54,10 @@ const (
 	maxVersion = 40
 )
 
+// ErrUnconfirmed is returned when an updater started, but update.json did not show its
+// update before the request ended. The updater can still begin.
+var ErrUnconfirmed = errors.New("the update can still begin")
+
 var errNotWaiting = errors.Wrap(query.ErrNotFound, "no update waits")
 
 // UpdateOptions are the options of an update that a client asks for.
@@ -69,7 +73,7 @@ type UpdateOptions struct {
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
 // its own or that the Core undid, while another update goes on or waits, and under a
-// hold.
+// hold. It returns ErrUnconfirmed when it cannot tell whether the update began.
 func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
 	release, err := s.acquire(opts.Encrypted)
 	if err != nil {
@@ -88,7 +92,7 @@ func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) err
 }
 
 // ResumeUpdate starts the update that waits now, and returns once update.json shows
-// that. It interrupts what the Core records. It refuses as Update does, and when no
+// that. It interrupts what the Core records. It fails as Update does, and when no
 // update waits.
 func (s *Service) ResumeUpdate(ctx context.Context, encrypted bool) error {
 	release, err := s.acquire(encrypted)
@@ -329,7 +333,7 @@ func (s *Service) startUpdater(
 }
 
 // awaitUpdater waits until the given process writes update.json, and returns whether it
-// did that before it ended.
+// did that before it ended. It returns ErrUnconfirmed when ctx ends first.
 func (s *Service) awaitUpdater(
 	ctx context.Context,
 	process uint32,
@@ -343,6 +347,9 @@ func (s *Service) awaitUpdater(
 	ticker := time.NewTicker(updateInterval)
 	defer ticker.Stop()
 	for {
+		// The update stops the Core, which ends ctx, so ctx needs one more look after
+		// its end.
+		last := ctx.Err() != nil
 		// The process can write and end between two looks, so this look comes first.
 		_, running, lookErr := processStart(process)
 		update, err := s.readUpdate()
@@ -355,9 +362,14 @@ func (s *Service) awaitUpdater(
 		if lookErr == nil && !running {
 			return false, nil
 		}
+		if last {
+			return false, errors.Combine(
+				errors.Mark(context.Cause(ctx), ErrUnconfirmed),
+				lookErr,
+			)
+		}
 		select {
 		case <-ctx.Done():
-			return false, errors.Combine(context.Cause(ctx), lookErr)
 		case <-ticker.C:
 		}
 	}
