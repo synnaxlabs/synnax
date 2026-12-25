@@ -49,6 +49,8 @@ TEST(ExecTest, RejectsUnknownOptions) {
         {{"login", "--ca-cert", "a", "--state-file", "b", "--nope"},
          "--nope: unknown option"},
         {{"login", "--state-file"}, "--state-file: needs a value"},
+        // install adds a hidden flag, which must not become the value.
+        {{"install", "--state-file"}, "--state-file: needs a value"},
         {{"clear", "--state-file", "a", "--nope"}, "--nope: unknown option"},
     };
     for (const auto &[command, expected]: cases) {
