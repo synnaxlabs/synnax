@@ -1360,7 +1360,7 @@ func (f fieldParser) intEnum(enumType string) string {
 // adding the JSON include when union lives in another namespace.
 func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	unionType := domain.GetName(union, "cpp")
-	parseFn := "parse_" + lo.SnakeCase(unionType)
+	parseFn := "parse_" + casing.FieldSnake(unionType)
 	outputPath := f.data.foreignOutputPath(union)
 	if outputPath == "" {
 		return unionType, parseFn
