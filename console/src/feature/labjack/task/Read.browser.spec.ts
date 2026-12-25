@@ -898,6 +898,31 @@ describe("Read ports", () => {
       expect(ports.digitalInput).toEqual({});
     });
 
+    it("should redeploy a named disabled channel on a terminal an enabled channel uses", async () => {
+      const dev = await createLabJackDevice(client);
+      const firstDraft = await createDraft(
+        client,
+        createConfig(dev.key, [
+          createAnalogReadChannel("AIN4"),
+          createDigitalReadChannel("DIO4", {
+            disabled: true,
+            name: uniqueName("chan_off"),
+          }),
+        ]),
+      );
+      const first = await renderRead({ client, taskKey: firstDraft.key });
+      const { config } = await deployAndAwaitTask(
+        client,
+        first.container,
+        firstDraft.key,
+        LabJack.Task.READ_SCHEMAS,
+      );
+      first.unmount();
+      const secondDraft = await createDraft(client, config);
+      const second = await renderRead({ client, taskKey: secondDraft.key });
+      await deployAndAwaitTask(client, second.container, secondDraft.key);
+    });
+
     it("should deploy and redeploy a disabled channel on a port another channel uses", async () => {
       const dev = await createLabJackDevice(client);
       const firstDraft = await createDraft(
