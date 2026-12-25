@@ -157,8 +157,7 @@ func SameFunction(a, b *symbol.Symbol) bool {
 }
 
 // foldConst returns v as the Go value that emitLiteralValue takes for a constant of
-// type
-// t, or nil when v is no value of t.
+// type t, or nil when v is no value of t.
 func foldConst(t types.Type, v any) any {
 	var cast any
 	switch t.Kind {
@@ -208,8 +207,8 @@ func foldConst(t types.Type, v any) any {
 	return cast
 }
 
-// castAndEmitConst compiles a read of a never-reassigned variable by casting
-// its initial value to the variable's type and emitting it as a constant.
+// castAndEmitConst compiles a read of a never-reassigned variable by casting its
+// initial value to the variable's type and emitting it as a constant.
 func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	sym *symbol.Symbol,

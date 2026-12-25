@@ -222,8 +222,7 @@ func (d *document) symbolAt(ctx context.Context, pos protocol.Position) *symbol.
 }
 
 // declaredHere returns sym, or nil when sym is nil or has its declaration in the text
-// of
-// a module.
+// of a module.
 func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
 	if sym == nil || sym.Root() != d.IR.Symbols {
 		return nil

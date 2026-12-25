@@ -218,8 +218,7 @@ type conversion struct {
 }
 
 // conversionOpcodes holds the opcode of each conversion between two different WASM
-// value
-// types, except for float to integer conversions, which emitFloatToInt saturates.
+// value types, except for float to integer conversions, which emitFloatToInt saturates.
 var conversionOpcodes = map[conversion]wasm.Opcode{
 	{from: wasm.I32, to: wasm.I64}:               wasm.OpI64ExtendI32U,
 	{from: wasm.I32, to: wasm.I64, signed: true}: wasm.OpI64ExtendI32S,

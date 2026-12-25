@@ -46,8 +46,7 @@ func intTypeDoc(name, desc, rng string) string {
 
 // pathHover returns the hover of the dotted name p at pos, a channel or a member of an
 // imported module. It returns false when the word at pos hovers instead. A segment
-// alone
-// names neither.
+// alone names neither.
 func (s *Server) pathHover(
 	ctx context.Context,
 	d *document,
