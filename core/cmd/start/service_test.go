@@ -46,16 +46,17 @@ var _ = Describe("Service", func() {
 			To(Succeed())
 		Expect(res.Installation.State.Phase).To(Equal(installation.PhaseRunning))
 		Expect(res.Installation.State.Addresses).To(HaveLen(1))
-		var log struct {
-			Entries []installation.LogEntry `json:"entries"`
-		}
-		Expect(
-			json.Unmarshal(client.Post("installation/log/retrieve", struct{}{}), &log),
-		).
-			To(Succeed())
-		Expect(log.Entries).To(ContainElement(HaveField(
-			"Message", ContainSubstring("Synnax is running and available"),
-		)))
+		// The Core writes to the terminal before the log that it keeps.
+		Eventually(func(g Gomega) {
+			var log struct {
+				Entries []installation.LogEntry `json:"entries"`
+			}
+			body := client.Post("installation/log/retrieve", struct{}{})
+			g.Expect(json.Unmarshal(body, &log)).To(Succeed())
+			g.Expect(log.Entries).To(ContainElement(HaveField(
+				"Message", ContainSubstring("Synnax is running and available"),
+			)))
+		}).Should(Succeed())
 		var files zip.Files
 		Expect(zip.Codec.Decode(
 			client.Post("installation/support-file", struct{}{}), &files,
@@ -69,8 +70,9 @@ var _ = Describe("Service", func() {
 	It("Should return the log of the log file when there is one", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
 		_, client := serve("ok", "--log-file-path", path)
-		Expect(client.Post("installation/log/retrieve", struct{}{})).
-			To(ContainSubstring("Synnax is running and available"))
+		Eventually(func() []byte {
+			return client.Post("installation/log/retrieve", struct{}{})
+		}).Should(ContainSubstring("Synnax is running and available"))
 	})
 
 	It("Should end with the code that makes the system start it again", func() {

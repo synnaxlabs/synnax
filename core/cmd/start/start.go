@@ -759,7 +759,6 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	b.announce()
 	b.cfg.Reporter.Running(lo.Map(
 		b.addresses,
 		func(a net.Address, _ int) installation.Address {
@@ -770,6 +769,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 			}
 		},
 	))
+	b.announce()
 	close(ready)
 	select {
 	case <-ctx.Done():
