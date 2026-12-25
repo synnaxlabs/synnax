@@ -210,6 +210,31 @@ describe("Input.DateTime", () => {
     expect(screen.getByTestId("effect").textContent).toBe(parent.end);
   });
 
+  it("should give the effect the value of a focused action until it loses focus", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const { container } = render(
+      <Input.DateTime
+        value={VALUE}
+        onChange={vi.fn()}
+        anchors={{ parent }}
+        effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+      />,
+    );
+    open(container);
+    const effect = (): string | null | undefined =>
+      screen.queryByTestId("effect")?.textContent;
+    const initial = effect();
+    const action = screen.getByRole("menuitem", { name: "Parent end" });
+    fireEvent.focus(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.blur(action);
+    expect(effect()).toBe(initial);
+    fireEvent.mouseEnter(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.mouseLeave(action);
+    expect(effect()).toBe(initial);
+  });
+
   it("should highlight a reading the pointer enters", () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     try {
