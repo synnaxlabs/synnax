@@ -1,0 +1,14 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "Slow_Link",
+      "sequence_order": "sequential",
+      "tests": [
+        {
+          "case": "driver/outage_slow_link"
+        }
+      ]
+    }
+  ]
+}
