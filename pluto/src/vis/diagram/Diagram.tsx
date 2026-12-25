@@ -699,7 +699,7 @@ export const create = ({
       setResizePosition,
     };
 
-    const defautlViewport = diagram.translateViewportForward(viewport);
+    const defaultViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
 
@@ -805,7 +805,7 @@ export const create = ({
                 connectionLineComponent={
                   connectionLineRenderer != null ? ConnectionLine : undefined
                 }
-                defaultViewport={defautlViewport}
+                defaultViewport={defaultViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
                 minZoom={minZoom}
