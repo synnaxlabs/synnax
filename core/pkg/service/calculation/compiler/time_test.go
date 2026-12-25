@@ -29,6 +29,21 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("CallsTimeOf", func() {
+	DescribeTable("Should report whether an expression calls time.of",
+		func(expression string, want bool) {
+			Expect(compiler.CallsTimeOf(expression)).To(Equal(want))
+		},
+		Entry("in its code", "return time.of(ai_0)", true),
+		Entry("with spaces", "return time . of ( ai_0 )", true),
+		Entry("in a placeholder", "return f\"at {time.of(ai_0)}\"", true),
+		Entry("in a comment only", "// time.of(ai_0)\nreturn ai_0", false),
+		Entry("in the text of a string only", "return \"time.of(ai_0)\"", false),
+		Entry("of another module", "return uptime.of(ai_0)", false),
+		Entry("with no call", "return ai_0", false),
+	)
+})
+
 var _ = Describe("time.of", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()

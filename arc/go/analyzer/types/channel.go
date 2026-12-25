@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // CheckChannel reports whether code can read or write sym. When sym is a channel, or a
@@ -41,6 +42,36 @@ func CheckChannel[T antlr.ParserRuleContext](
 	}
 	ctx.Diagnostics.Add(codes.UnsupportedChannel.Atf(ctx.AST,
 		"Arc has no type for the data type of channel '%s'", name))
+	return false
+}
+
+// CheckWritable reports whether a program can write the channel that sym is or holds,
+// and adds an error when it can only read it. It accepts an input of a function and a
+// variable that holds one, since only a call gives the channel.
+func CheckWritable[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+) bool {
+	channel := sym
+	if sym.SourceID != nil {
+		var err error
+		channel, err = ctx.Scope.ResolveChannelKey(ctx, uint32(*sym.SourceID))
+		if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined {
+			return true
+		}
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+			return false
+		}
+	}
+	if channel.Kind != symbol.KindChannel {
+		return true
+	}
+	if types.ChanDirectionWrite.CheckCompatibility(channel.Type.ChanDirection) == nil {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
+		"cannot write to channel '%s': it is read-only", channel.Name))
 	return false
 }
 
