@@ -57,6 +57,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			passwordReference(cfg.Secret),
 			certificateReference(cfg.Certificate),
 		),
+		// A channel delete rewrites the broker outside any broker write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, b *Broker) error {
+			s.state.Dispatcher().
+				Attach(tx, b.Key, NewCreateAction(CreatePayload{Broker: *b}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

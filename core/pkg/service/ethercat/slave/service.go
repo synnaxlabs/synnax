@@ -46,10 +46,17 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Slave]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// A channel delete rewrites the slave outside any slave write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sl *Slave) error {
+			s.state.Dispatcher().
+				Attach(tx, sl.Key, NewCreateAction(CreatePayload{Slave: *sl}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

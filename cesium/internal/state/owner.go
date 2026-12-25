@@ -334,10 +334,6 @@ func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
 	return nil
 }
 
-// Replayed returns the snapshot of the state that Replay built. Call it only before
-// Run.
-func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
-
 // ReplaySwitch returns the head before the first entry of the new log. It stamps later
 // kills with generation. Call it only before Run.
 func (s *State) ReplaySwitch(generation uint64) *Snapshot {

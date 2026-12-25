@@ -282,8 +282,7 @@ func (s *Service) retrieve(
 
 // writersOpened returns the names of the open writers that belong to none of tasks,
 // each with when the first writer of that name opened. A writer belongs to the task
-// that
-// the source of its control subject names.
+// that the source of its control subject names.
 func (s *Service) writersOpened(tasks []task.Task) map[string]telem.TimeStamp {
 	ids := set.New(task.ResourceIDsFromTasks(tasks)...)
 	opened := make(map[string]telem.TimeStamp)

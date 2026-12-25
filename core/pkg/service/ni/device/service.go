@@ -58,11 +58,18 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Migrations:      migrations,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Migrations: migrations,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// A channel delete rewrites the device outside any device write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, d *Device) error {
+			s.state.Dispatcher().
+				Attach(tx, d.Key, NewCreateAction(CreatePayload{Device: *d}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
