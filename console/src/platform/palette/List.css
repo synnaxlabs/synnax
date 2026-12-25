@@ -23,10 +23,15 @@
     /* Every icon takes the same room, so names line up whatever the width of the icon. */
     --console-palette-icon-width: 13px;
 
-    /* The height of a body with a pane, and the space at the sides of the pane. */
-    --console-palette-body-height: 81.5rem;
+    /* The space at the sides of the pane, and under its facts. */
     --console-palette-pane-inset: 3rem;
+    --console-palette-pane-foot: 1rem;
 
+    --console-palette-body-height: 81.5rem;
+
+    /* The height holds whatever the number of results and the facts of the highlighted
+       one. A short window takes results away, never the actions. */
+    height: min(var(--console-palette-body-height), var(--console-palette-room));
     overflow: hidden;
 }
 
@@ -37,19 +42,9 @@
     overflow-y: auto;
 }
 
-.console-palette__body:not(.console-palette__body--paned) > .console-palette__list {
-    max-height: var(--console-palette-room);
-}
-
-/* The height holds whatever the number of results and the facts of the highlighted one.
-   A short window takes results away, never the actions. */
-.console-palette__body--paned {
-    height: min(var(--console-palette-body-height), var(--console-palette-room));
-
-    /* The list keeps room for a name, a start, and a span. */
-    & > .console-palette__list {
-        flex: 0 0 max(48%, 340px);
-    }
+/* The list keeps room for a name, a start, and a span. */
+.console-palette__body--paned > .console-palette__list {
+    flex: 0 0 max(48%, 340px);
 }
 
 /* The name gives way before the facts beside it, which keep their width. */
@@ -124,7 +119,7 @@
 .console-palette__pane-body {
     flex: 1 1 auto;
     min-height: 0;
-    padding: 0 var(--console-palette-pane-inset) 1rem;
+    padding: 0 var(--console-palette-pane-inset) var(--console-palette-pane-foot);
     overflow: hidden;
 }
 

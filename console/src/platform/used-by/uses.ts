@@ -58,8 +58,8 @@ const USE_ORDER = compare.chain<ResolvedUse>(
 );
 
 /** Groups the uses by direction, each group in order of name. */
-export const groupRows = (rows: readonly ResolvedUse[]): Group<ResolvedUse>[] =>
-  groupByDirection(rows.toSorted(USE_ORDER), ({ direction }) => direction);
+export const groupResolved = (uses: readonly ResolvedUse[]): Group<ResolvedUse>[] =>
+  groupByDirection(uses.toSorted(USE_ORDER), ({ direction }) => direction);
 
 /**
  * Joins each use with its resource. It leaves out a use with none, since a resource can

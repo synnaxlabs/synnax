@@ -25,6 +25,7 @@ import { page } from "vitest/browser";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
+import { Tree } from "@/app/tree";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
 import {
@@ -51,10 +52,10 @@ const renderAppPalette = async () => {
   });
   await selectTestProject(store, client);
   render(
-    <>
+    <Tree.Context>
       <Palette.Palette />
       <Modals.Stack />
-    </>,
+    </Tree.Context>,
     { wrapper },
   );
   return { store, client };
@@ -85,6 +86,13 @@ const showsAtCenter = (el: Element): boolean => {
   const { left, top, width, height } = el.getBoundingClientRect();
   const hit = document.elementFromPoint(left + width / 2, top + height / 2);
   return hit != null && el.contains(hit);
+};
+
+/** Resizes the window until the test finishes. */
+const setSize = async (width: number, height: number): Promise<void> => {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(width, height);
+  onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
 };
 
 const findResult = async (name: string): Promise<HTMLElement> =>
@@ -221,6 +229,18 @@ describe("Palette", () => {
     });
   });
 
+  it("should name what reads the highlighted channel", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, virtual: true, dataType: DataType.FLOAT32 });
+    const reader = uniqueName("reader");
+    await client.calculations.create({ name: reader, expression: `return ${name}` });
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const label = await screen.findByText("Read by");
+    expect(label.nextElementSibling?.textContent).toBe(reader);
+  });
+
   describe("channel plot", () => {
     const getPlot = (): HTMLElement =>
       getBySelector(document.body, ".console-channel-preview");
@@ -261,15 +281,6 @@ describe("Palette", () => {
     });
 
     describe("layout", { timeout: MONACO_TIMEOUT }, () => {
-      const WIDE = { width: 1400, height: 900 };
-      const NARROW = { width: 800, height: 900 };
-
-      const setSize = async ({ width, height }: typeof WIDE): Promise<void> => {
-        const { innerWidth, innerHeight } = window;
-        await page.viewport(width, height);
-        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
-      };
-
       /** Creates a calculation of an expression and shows its pane, settled. */
       const showCalculation = async (expression: string): Promise<HTMLElement> => {
         const { client } = await renderAppPalette();
@@ -304,7 +315,7 @@ describe("Palette", () => {
         ["a calculation of 40 lines", linesOf(40)],
         ["a calculation of one long line", LONG_LINE],
       ])("should keep its place and size over %s", async (_, expression) => {
-        await setSize(WIDE);
+        await setSize(1400, 900);
         const pane = (await showCalculation(expression)).getBoundingClientRect();
         const head = getBySelector(document.body, ".console-palette__pane-head");
         const code = getBySelector(document.body, ".console-code-preview");
@@ -321,7 +332,7 @@ describe("Palette", () => {
       });
 
       it("should sit beside the facts in a narrow palette", async () => {
-        await setSize(NARROW);
+        await setSize(800, 900);
         const pane = (await showCalculation(linesOf(40))).getBoundingClientRect();
         const plot = getPlot().getBoundingClientRect();
         const code = getBySelector(document.body, ".console-code-preview");
@@ -335,10 +346,8 @@ describe("Palette", () => {
     });
   });
 
-  it("should be as tall for commands as for results", async () => {
-    const { innerWidth, innerHeight } = window;
-    await page.viewport(1400, 900);
-    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+  it("should be as tall for commands as for results, however many match", async () => {
+    await setSize(1400, 900);
     const { client } = await renderAppPalette();
     const name = uniqueName("ch");
     await client.channels.create({ name, dataType: DataType.FLOAT32 });
@@ -351,11 +360,18 @@ describe("Palette", () => {
     fireEvent.change(await paletteInput(), {
       target: { value: FeatureCommand.PREFIX },
     });
-    // Commands show as their permission queries answer.
-    const item = await waitFor(() => screen.getAllByRole("option")[0]);
-    await waitFor(() =>
-      expect(Math.abs(heightOf() - results)).toBeLessThan(item.offsetHeight / 2),
-    );
+    await screen.findAllByRole("option");
+    expect(heightOf()).toBe(results);
+    fireEvent.change(await paletteInput(), {
+      target: { value: `${FeatureCommand.PREFIX}${READ_DOCS}` },
+    });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(heightOf()).toBe(results);
+    fireEvent.change(await paletteInput(), {
+      target: { value: `${FeatureCommand.PREFIX}${uniqueToken()}` },
+    });
+    await screen.findByText("No commands found");
+    expect(heightOf()).toBe(results);
   });
 
   describe("description", () => {

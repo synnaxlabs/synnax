@@ -24,8 +24,4 @@
     container: palette / inline-size;
     width: 95vw;
     border-color: var(--console-palette-line-color);
-
-    & .lyra-list__scroll--empty {
-        min-height: 20rem;
-    }
 }

@@ -32,7 +32,7 @@ import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 import {
   groupByDirection,
-  groupRows,
+  groupResolved,
   resolve,
   type ResolvedUse,
   type Use,
@@ -240,7 +240,7 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
 /** Groups already resolved uses without starting another resource lookup. */
 export const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
   <>
-    {groupRows(rows).map(({ title, items }) => (
+    {groupResolved(rows).map(({ title, items }) => (
       <Section key={title ?? ""} title={title} count={items.length}>
         {items.map((row) => (
           <Entry

@@ -1,6 +1,5 @@
 {
   "foreignClasses": {
-    "console/src/app/palette/Palette.css": ["lyra-list__scroll--empty"],
     "console/src/app/window/Primary.css": [
       "lyra--hidden",
       "lyra--location-left",

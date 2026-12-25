@@ -16,7 +16,8 @@
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
-    margin: 0 calc(-1 * var(--console-palette-pane-inset)) -1rem;
+    margin: 0 calc(-1 * var(--console-palette-pane-inset))
+        calc(-1 * var(--console-palette-pane-foot));
 }
 
 .console-channel-pane__facts {
@@ -40,11 +41,6 @@
     &:empty {
         display: none;
     }
-}
-
-/* The label of several names is level with the first. */
-.console-channel-pane__item {
-    align-items: start;
 }
 
 /* The pane under the list is wide and short, so the facts go beside the plot. */

@@ -22,6 +22,7 @@ import {
   createPanelProject,
   createTestClient,
   createTestClientWithPolicy,
+  holdRequests,
   newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
@@ -216,12 +217,19 @@ describe("channel/search preview", () => {
     expect(getPreview().getBoundingClientRect().height).toBe(height);
   });
 
-  it("should draw nothing for a channel that the user passes", async () => {
+  it("should draw nothing and read no uses for a channel that the user passes", async () => {
     const channels = await Promise.all(
       Array.from({ length: 5 }, async () => await newStoredChannel(client)),
     );
+    const uses = holdRequests(
+      client,
+      (target, req) =>
+        target === "/channel/retrieve" &&
+        channel.retrieveRequestZ.parse(req).includeUses === true,
+    );
     const { highlight } = await renderChannelPanes(channels);
     await screen.findByText("No data yet");
+    await waitFor(() => expect(uses.sent()).toBe(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -235,6 +243,7 @@ describe("channel/search preview", () => {
       wait(149);
       expect(getPreview().querySelector("canvas")).toBeNull();
     });
+    expect(uses.sent()).toBe(1);
     wait(1);
     expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
   });
@@ -292,6 +301,8 @@ describe("channel/search facts", () => {
     await client.calculations.create({ name, expression: `return ${ch.name} * 2` });
     await renderChannelPane(ch);
     expect(await findFact("Read by")).toBe(name);
+    const icon = getBySelector(document.body, ".console-used-by__summary svg");
+    expect(icon.classList).toContain("lyra-icon--calculation");
     expect(screen.queryByText("Written by")).toBeNull();
   });
 

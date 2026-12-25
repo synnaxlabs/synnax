@@ -131,9 +131,7 @@ const Uses = ({ channel: ch }: FactsProps): ReactElement => {
     ({ id, direction }) =>
       direction !== "write" || id.type !== "calculation" || id.key !== calculation,
   );
-  return (
-    <UsedBy.Summary uses={uses ?? []} className={CSS.BE("channel-pane", "item")} />
-  );
+  return <UsedBy.Summary uses={uses ?? []} />;
 };
 
 const Facts = ({ channel: ch }: FactsProps): ReactElement => {
@@ -171,7 +169,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         icon={ICON}
         title={item.name}
         aside={
-          ch != null && (
+          ch == null ? undefined : (
             <>
               {PChannel.resolveKindName(ch.payload)}
               <Text.Text el="span" level="small" variant="code" color={9}>

@@ -79,8 +79,6 @@ export const ListItem = ({ onSelect, itemKey, ...rest }: Select.ItemProps<string
 };
 
 const ITEM_HEIGHT = 36;
-// The results of a list with no pane, which is then as tall as a list with one.
-const DISPLAY_ITEMS = 13;
 
 interface PaneFrameProps {
   pane: Component.RenderProp<PaneProps>;
@@ -162,11 +160,7 @@ export const BaseList = <E extends record.Keyed<string>>({
             )}
             onContextMenu={menu != null ? menuProps.open : undefined}
           >
-            <Base.Scroll
-              className={CSS.BE("palette", "list")}
-              displayItems={pane == null ? DISPLAY_ITEMS : undefined}
-              animateHeight={pane == null}
-            >
+            <Base.Scroll className={CSS.BE("palette", "list")}>
               <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
             </Base.Scroll>
             {pane != null && <PaneFrame pane={pane} />}

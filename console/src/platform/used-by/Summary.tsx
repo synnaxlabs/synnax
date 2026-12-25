@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/used-by/Summary.css";
+
 import { resource } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -15,8 +17,9 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Resource } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
-import { groupRows, resolve, type Use } from "@/platform/used-by/uses";
+import { groupResolved, resolve, type Use } from "@/platform/used-by/uses";
 
 // The most names one direction shows before it counts the rest.
 const SHOWN = 4;
@@ -27,10 +30,10 @@ interface NameProps {
 
 const Name = ({ resource: r }: NameProps): ReactElement => {
   const items = Tree.useItems();
-  // A calculation has no tree item. It shows as the channel that it writes.
+  // A calculation has no tree item.
   const icon =
     r.id.type === "calculation" ? (
-      <Icon.Channel />
+      <Icon.Calculation />
     ) : (
       (items[r.id.type] ?? Tree.DefaultItem).icon(r)
     );
@@ -47,12 +50,10 @@ interface NamesProps {
 }
 
 const Names = ({ resources }: NamesProps): ReactElement => {
-  // One name takes no more room than the line that counts it.
-  const count = resources.length === SHOWN + 1 ? SHOWN + 1 : SHOWN;
-  const rest = resources.length - count;
+  const rest = resources.length - SHOWN;
   return (
     <Flex.Box y gap="small">
-      {resources.slice(0, count).map((r) => (
+      {resources.slice(0, SHOWN).map((r) => (
         <Name key={resource.idToString(r.id)} resource={r} />
       ))}
       {rest > 0 && (
@@ -64,7 +65,7 @@ const Names = ({ resources }: NamesProps): ReactElement => {
   );
 };
 
-export interface SummaryProps extends Pick<Description.ItemProps, "className"> {
+export interface SummaryProps {
   /** The resources that use the item. */
   uses: Use[];
 }
@@ -74,14 +75,14 @@ export interface SummaryProps extends Pick<Description.ItemProps, "className"> {
  * item for each direction, with the first names and a count of the rest. It shows
  * nothing until the names load.
  */
-export const Summary = ({ uses, className }: SummaryProps): ReactElement => {
+export const Summary = ({ uses }: SummaryProps): ReactElement => {
   const { data = [] } = Resource.useResultMultiple(
     uses.length > 0 ? { ids: uses.map(({ id }) => id) } : null,
   );
   return (
     <>
-      {groupRows(resolve(uses, data)).map(({ title = "Used by", items }) => (
-        <Description.Item key={title} className={className}>
+      {groupResolved(resolve(uses, data)).map(({ title = "Used by", items }) => (
+        <Description.Item key={title} className={CSS.BE("used-by", "summary")}>
           <Description.Label>{title}</Description.Label>
           <Description.Value>
             <Names resources={items.map(({ resource: r }) => r)} />
