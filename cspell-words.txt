@@ -562,6 +562,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable

@@ -267,7 +267,8 @@
 - The legend uses the same icons, with absolute control on a line of its own. Pointing
   at an icon marks its line, and pointing at a line keeps only its symbols bright. A
   click on a line's icon takes or returns all of its symbols. A click on its name opens
-  the color picker.
+  the color picker. The legend hides while the schematic is edited, since nobody can
+  take control then.
 - The context menu of a symbol holds Take control, Take absolute control, and Return
   control. The control button of the schematic takes everything. While the schematic has
   control of any symbol, the button shows that, and a click releases all of them. The
