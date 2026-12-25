@@ -124,7 +124,6 @@ interface FrameProps
     Pick<CellProps, "cellKey" | "box" | "selected" | "editable" | "onSelect"> {
   variant: Variant;
   deleted: boolean;
-  fillColor?: color.Color;
   /** What the cell shows before its control. */
   state?: ReactNode;
   controlRef?: (el: HTMLDivElement | null) => void;
@@ -140,16 +139,12 @@ const Frame = ({
   editable,
   onSelect,
   deleted,
-  fillColor,
   state,
   controlRef,
   children,
 }: FrameProps): ReactElement => {
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
-  const style: CSSProperties = {
-    width: box.width(b),
-    [COLOR]: color.rgbaString(fillColor),
-  };
+  const style = { width: box.width(b) };
   return (
     <Base
       id={cellKey}
@@ -195,8 +190,7 @@ const Frame = ({
 export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement => {
   const { cellKey, commandChannel, mode, onClickDelay, label } = props;
   const resolve = Color.useResolve();
-  const { guard, ...rest } = useCommand("button", props);
-  const { deleted, disabled } = rest;
+  const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
     aetherKey: cellKey,
     sink: Command.booleanSink(commandChannel),
@@ -204,7 +198,7 @@ export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement =
     guard,
   });
   return (
-    <Frame {...props} fillColor={undefined} variant="button" deleted={deleted}>
+    <Frame {...props} variant="button" deleted={deleted}>
       <BaseButton.Button
         {...handlers}
         mode={mode}
@@ -225,7 +219,7 @@ export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement =
 
 const OFF = { key: "off", name: "Off", value: 0 };
 const ON = { key: "on", name: "On", value: 1 };
-const SWITCH_STATES: Options.State[] = [ON, OFF];
+const SWITCH_STATES: Options.State[] = [OFF, ON];
 
 /**
  * Switch is a cell that turns a device on and off. It shows what the device reports and
@@ -258,14 +252,10 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
     if (state == null || pending) ask();
     else send(state === ON ? OFF.value : ON.value);
   };
+  const tint = color.rgbaString(resolve(props.fillColor));
+  const style: CSSProperties = { [COLOR]: tint };
   return (
-    <Frame
-      {...props}
-      variant="switch"
-      deleted={deleted}
-      fillColor={resolve(props.fillColor)}
-      controlRef={setAnchor}
-    >
+    <Frame {...props} variant="switch" deleted={deleted} controlRef={setAnchor}>
       {stale && (
         <div className={CSS.BE("table", "stale")}>
           <Staleness.Badge />
@@ -278,10 +268,11 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
         onChange={handleChange}
         onClickDelay={new TimeSpan(onClickDelay)}
         disabled={disabled}
+        style={style}
         className={CSS.cls(
+          CSS.symbolColored,
           CSS.BE("table", "switch"),
-          props.fillColor != null && CSS.M("colored"),
-          pending && CSS.M("waiting"),
+          tint != null && CSS.M("colored"),
         )}
       />
       {asking && (
@@ -361,7 +352,6 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
       {...props}
       variant="setpoint"
       deleted={deleted}
-      fillColor={undefined}
       state={showsState(props, MIN_WIDTHS.setpoint) && <NumberState {...props} />}
     >
       <Command.NumberField
@@ -435,7 +425,6 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
       {...props}
       variant="select"
       deleted={deleted}
-      fillColor={undefined}
       state={
         showsState(props, MIN_WIDTHS.select) && (
           <OptionState {...props} options={options} />

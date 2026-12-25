@@ -60,6 +60,11 @@
     pointer-events: none;
 }
 
+.pluto-table__switch.pluto--colored {
+    --pluto-switch-on-track: var(--pluto-symbol-display);
+    --pluto-switch-on-knob: var(--pluto-symbol-contrast);
+}
+
 /* The cell sizes it, to match the box that the canvas draws a number in. */
 .pluto-table__control-state {
     display: flex;

@@ -12,7 +12,8 @@ import "@/table/Table.css";
 import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, id, TimeSpan } from "@synnaxlabs/x";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { box, color, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -71,6 +72,7 @@ const setup = async (
   const onSelect = vi.fn();
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
+  const { Counted, counts, reset } = createRenderCounter();
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -87,21 +89,25 @@ const setup = async (
   const { container, unmount } = await renderThemed(
     <Wrapper>
       <TestProvider>
-        <table className="pluto-table">
-          <tbody>
-            <tr className="pluto-table__row">
-              <Component
-                {...schema.parse({ commandChannel: COMMAND, ...config })}
-                cellKey="c1"
-                box={box.construct(0, 0, width, 36)}
-                selected={false}
-                editable={editable}
-                onSelect={onSelect}
-                onChange={vi.fn()}
-              />
-            </tr>
-          </tbody>
-        </table>
+        <div className="pluto-table-frame">
+          <table className="pluto-table">
+            <tbody>
+              <tr className="pluto-table__row">
+                <Counted id="c1">
+                  <Component
+                    {...schema.parse({ commandChannel: COMMAND, ...config })}
+                    cellKey="c1"
+                    box={box.construct(0, 0, width, 36)}
+                    selected={false}
+                    editable={editable}
+                    onSelect={onSelect}
+                    onChange={vi.fn()}
+                  />
+                </Counted>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </TestProvider>
     </Wrapper>,
   );
@@ -122,6 +128,8 @@ const setup = async (
     sent: () => sinks.get(config.commandChannel ?? COMMAND)?.values ?? [],
     receive: async (channel: number, sample: number) =>
       await act(async () => sources.get(channel)?.setValue(sample)),
+    renders: () => counts.get("c1") ?? 0,
+    resetRenders: reset,
   };
 };
 
@@ -164,7 +172,7 @@ describe("Cell.Switch", () => {
     expect(shown(s)).toBe("unknown");
     await click(s.getByRole("checkbox"));
     expect(s.sent()).toEqual([]);
-    expect(choices(s)).toEqual(["On", "Off"]);
+    expect(choices(s)).toEqual(["Off", "On"]);
     await click(s.getByRole("menuitem", { name: "Off" }));
     expect(s.sent()).toEqual([0]);
     expect(choices(s)).toEqual([]);
@@ -174,7 +182,7 @@ describe("Cell.Switch", () => {
     const s = await setup(SWITCH, { values: { [STATE]: 0, [COMMAND]: 1 } });
     await click(s.getByRole("checkbox"));
     expect(s.sent()).toEqual([]);
-    expect(choices(s)).toEqual(["On", "Off"]);
+    expect(choices(s)).toEqual(["Off", "On"]);
   });
 
   it.each([240, 100])(
@@ -195,6 +203,25 @@ describe("Cell.Switch", () => {
       expect(box.left(badge)).toBeGreaterThan(box.left(cell));
     },
   );
+
+  it("should take its color while it is on", async () => {
+    const look = async (config: Partial<table.SwitchCellConfig>, state: number) => {
+      const s = await setup({ ...SWITCH, ...config }, { values: { [STATE]: state } });
+      const track = s.find(".lyra-input__switch-indicator");
+      const colors = {
+        track: getComputedStyle(track).backgroundColor,
+        knob: getComputedStyle(track, "::before").backgroundColor,
+      };
+      await s.unmount();
+      return colors;
+    };
+    const fillColor = { type: "fixed", value: color.construct("#C2410C") } as const;
+    const plain = await look({}, 1);
+    const colored = await look({ fillColor }, 1);
+    expect(colored.track).not.toBe(plain.track);
+    expect(colored.knob).not.toBe(plain.knob);
+    expect(await look({ fillColor }, 0)).toEqual(await look({}, 0));
+  });
 
   describe("with a hold", () => {
     afterEach(() => vi.useRealTimers());
@@ -279,6 +306,26 @@ describe("Cell.Setpoint", () => {
     expect(s.queryByText("psi")).not.toBeNull();
     fireEvent.input(s.getByRole("textbox"), { target: { value: "90" } });
     expect(s.queryByText("psi")).toBeNull();
+  });
+
+  it("should not render for a new state of the same width", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
+    // rendersOf counts the renders until the cell holds still for a few frames.
+    const rendersOf = async (sample: number): Promise<number> => {
+      s.resetRenders();
+      await s.receive(STATE, sample);
+      let last = -1;
+      while (last !== s.renders()) {
+        last = s.renders();
+        await act(async () => {
+          for (let i = 0; i < 5; i++) await scheduler.nextFrame();
+        });
+      }
+      return last;
+    };
+    await rendersOf(69);
+    expect(await rendersOf(70)).toBe(0);
+    expect(await rendersOf(123456)).toBeGreaterThan(0);
   });
 
   it("should leave out the state and the units in a narrow cell", async () => {
@@ -455,6 +502,16 @@ describe("control cells", () => {
       expect(box.width(parts[1])).toBeGreaterThan(40);
     },
   );
+
+  it("should show the focus ring of a button that the keyboard reaches", async () => {
+    const s = await setup({ variant: "button" });
+    const button = s.getByRole("button", { name: "Button" });
+    await userEvent.keyboard("{Shift}");
+    act(() => button.focus());
+    const { outlineStyle, outlineColor } = getComputedStyle(button);
+    expect(outlineStyle).toBe("solid");
+    expect(outlineColor).toBe(resolve("var(--pluto-primary-z)"));
+  });
 
   it("should take and return only the channel of its cell from the icon", async () => {
     const s = await setup({ variant: "button" }, { held: [SEQUENCE] });
