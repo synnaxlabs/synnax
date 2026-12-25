@@ -17,15 +17,13 @@
 }
 
 /* the tallest login fits the card only with a smaller mark */
-.console-login__content .console-shell__mark-ring {
+.console-login__content .lyra-logo-mark {
     width: 9rem;
     height: 9rem;
-    min-width: 9rem;
-    min-height: 9rem;
     margin: 0;
 }
 
-.console-login__content .console-shell__mark {
+.console-login__content .lyra-logo-mark__icon {
     height: 4.5rem;
 }
 
