@@ -442,10 +442,9 @@ func warnEmptyThresholds(s v13.Schematic, ins alamos.Instrumentation) {
 	}
 }
 
-// InternLights makes each light of old with an on color a symbol node in s, whose
-// binding has an enumeration from intern: the built-in's entries, with On in that
-// color. It is named for the light's label, or the schematic name when it is empty. s
-// must be old lifted to v14.
+// InternLights gives the binding of each light of old with an on color an enumeration
+// from intern: the built-in's entries, with On in that color. It is named for the
+// light's label, or the schematic name when it is empty. s must be old lifted to v14.
 func InternLights(
 	ctx context.Context,
 	s *Schematic,
@@ -458,10 +457,7 @@ func InternLights(
 			continue
 		}
 		on := light.OnColor
-		cfg, _, err := SymbolNode(ctx, n.Config)
-		if err != nil {
-			return err
-		}
+		cfg := as[SymbolNodeConfig](s.Nodes[i].Config.Variant)
 		name := "Light: " + nameOr(s.Nodes[i].Name, s.Name)
 		e, err := intern(ctx, name, []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},

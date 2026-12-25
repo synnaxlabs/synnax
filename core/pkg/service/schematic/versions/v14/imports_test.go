@@ -28,6 +28,7 @@ import (
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -450,6 +451,50 @@ var _ = Describe("ImportCustomNodes", func() {
 		Expect(nodes[1].Spec.Variant).To(Equal(symbol.CustomRef{Key: created[1].Key}))
 		Expect(created[0].Data.Commands).To(BeEmpty())
 		Expect(created[1].Data.Commands).To(HaveLen(2))
+	})
+
+	Describe("Places", func() {
+		right := v14.PlacedItem{Item: v14.ItemKindLabel, Side: spatial.LocationRight}
+		// moved returns the actuator of key and overrides with its label on the right
+		// and its control state on the left.
+		moved := func(
+			key symbol.Key,
+			overrides []symbolv4.State,
+		) v13.CustomActuatorNodeConfig {
+			cfg := actuator(key, overrides)
+			cfg.Label.Orientation = spatial.LocationRight
+			cfg.Control.Orientation = spatial.LocationLeft
+			return cfg
+		}
+		both := []v14.PlacedItem{
+			right,
+			{Item: v14.ItemKindControl, Side: spatial.LocationLeft},
+		}
+
+		It("Should keep the sides that a person moved on a custom actuator",
+			func(ctx SpecContext) {
+				Expect(importNodes(ctx, moved(src.Key, nil))[0].Places.Items).
+					To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node that gets a copy",
+			func(ctx SpecContext) {
+				static := defaults.Fill(v13.CustomStaticNodeConfig{
+					SpecKey: src.Key.String(),
+				})
+				static.StateOverrides = newFill()
+				static.Label.Orientation = spatial.LocationRight
+				nodes := importNodes(ctx, static, moved(src.Key, newFill()))
+				Expect(created).ToNot(BeEmpty())
+				Expect(nodes[0].Places.Items).To(Equal([]v14.PlacedItem{right}))
+				Expect(nodes[1].Places.Items).To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node whose symbol the Core "+
+			"lacks", func(ctx SpecContext) {
+			Expect(importNodes(ctx, moved(uuid.New(), stored))[0].Places.Items).
+				To(Equal(both))
+		})
 	})
 
 	It("Should leave a node whose symbol the Core lacks on that symbol",
