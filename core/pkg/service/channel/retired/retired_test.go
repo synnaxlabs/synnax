@@ -1105,6 +1105,33 @@ var _ = Describe("Convert", func() {
 		}))
 	})
 
+	It("Should name the moved entry of another text that a module can raise", func(
+		ctx SpecContext,
+	) {
+		f := facts()
+		delete(f.Channels, spaced)
+		res := MustSucceed(retired.Convert(ctx, retired.Program{
+			Sources: []channelv1.Source{
+				{
+					Text: "authority (50 ai_0 200)\ntrig -> ai_0\n" +
+						"daq_time -> feed_time",
+					Form: channelv1.FormProgram,
+				},
+				{
+					Text: "import rig.valves\n\ntrig -> valves.open()\n" +
+						"daq_time -> stamp_in",
+					Form: channelv1.FormProgram,
+				},
+			},
+		}, f))
+		Expect(res.Program.Sources[0].Text).
+			To(HavePrefix("import time\n\nauthority (50 ai_0 50)\n"))
+		Expect(res.Limits).To(ConsistOf(retired.Limit{
+			Site: retired.Site{Source: 0, Line: 3, Column: 14},
+			User: daq.Users[0], Level: 50, Imported: true,
+		}))
+	})
+
 	It("Should name a function that takes the channel", func(ctx SpecContext) {
 		res := MustSucceed(retired.Convert(ctx, program(
 			"import valves\n\ntrig -> valves.open(c=daq_time)",

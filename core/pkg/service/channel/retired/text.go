@@ -474,26 +474,34 @@ type conversion struct {
 	changes []change
 }
 
+// rewritten is a text with its changes.
+type rewritten struct {
+	out   string
+	edits []text.Edit
+	// head is the import at the top of out, or "" with none.
+	head string
+}
+
 // convert returns the text of s with the changes of plans, and adds to res what it
-// changed and what stays.
+// changed and what stays. The sites it adds are places in the text of s before the
+// changes.
 func (c converter) convert(
 	ctx context.Context,
 	s *source,
 	plans map[channel.Key]plan,
 	levels authority,
 	res *Result,
-) (string, error) {
+) (rewritten, error) {
 	conv := conversion{source: s, plans: plans, levels: levels, res: res}
-	n := countsOf(res)
 	if err := conv.names(ctx, c.names); err != nil {
-		return "", err
+		return rewritten{}, err
 	}
 	conv.settleCalls()
 	conv.settleEntries()
 	conv.warnImports()
 	good, err := c.good(ctx, s, conv.changes)
 	if err != nil {
-		return "", err
+		return rewritten{}, err
 	}
 	var kept []change
 	for i, ch := range conv.changes {
@@ -515,8 +523,7 @@ func (c converter) convert(
 		}
 	}
 	out, edits, head := s.rewrite(kept)
-	s.move(res, n, out, edits, head)
-	return out, nil
+	return rewritten{out: out, edits: edits, head: head}, nil
 }
 
 // names changes the uses that take another name or time.of. It leaves the levels, which
@@ -771,25 +778,19 @@ func (s *source) rewrite(
 	return head + out, edits, head
 }
 
-// move puts each site of the results from index n on that is a place in the text of s
-// at its place in out, the text of s with edits and head at its top.
-func (s *source) move(
-	res *Result,
-	n counts,
-	out string,
-	edits []text.Edit,
-	head string,
-) {
+// move puts each site of res that is a place in the text of s at its place in r.out.
+// Call it once for each text, after all texts are converted.
+func (s *source) move(res *Result, r rewritten) {
 	starts := lineStarts(s.runes)
-	outRunes := []rune(out)
+	outRunes := []rune(r.out)
 	outStarts := lineStarts(outRunes)
 	at := func(site *Site) {
 		if site.Source != s.index || site.Line < 1 || site.Line > len(starts) {
 			return
 		}
 		old := starts[site.Line-1] + site.Column
-		moved := old + utf8.RuneCountInString(head)
-		for _, e := range edits {
+		moved := old + utf8.RuneCountInString(r.head)
+		for _, e := range r.edits {
 			if e.End <= old && e.Start < old {
 				moved += utf8.RuneCountInString(e.Text) - (e.End - e.Start)
 			}
@@ -797,29 +798,17 @@ func (s *source) move(
 		line, _ := slices.BinarySearch(outStarts, moved+1)
 		site.Line, site.Column = line, moved-outStarts[line-1]
 	}
-	for i := n.reads; i < len(res.Reads); i++ {
+	for i := range res.Reads {
 		at(&res.Reads[i].Site)
 	}
-	for i := n.stops; i < len(res.Stops); i++ {
+	for i := range res.Stops {
 		at(&res.Stops[i].Site)
 	}
-	for i := n.stays; i < len(res.Stays); i++ {
+	for i := range res.Stays {
 		at(&res.Stays[i].Site)
 	}
-	for i := n.limits; i < len(res.Limits); i++ {
+	for i := range res.Limits {
 		at(&res.Limits[i].Site)
-	}
-}
-
-// counts are the numbers of the sites of a result.
-type counts struct{ reads, stops, stays, limits int }
-
-func countsOf(res *Result) counts {
-	return counts{
-		reads:  len(res.Reads),
-		stops:  len(res.Stops),
-		stays:  len(res.Stays),
-		limits: len(res.Limits),
 	}
 }
 

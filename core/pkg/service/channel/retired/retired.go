@@ -227,12 +227,15 @@ func Convert(ctx context.Context, program Program, facts Facts) (Result, error) 
 		}
 	}
 	res.Program.Sources = slices.Clone(program.Sources)
+	outs := make([]rewritten, len(texts))
 	for i, t := range texts {
-		text, err := c.convert(ctx, t, plans, levels, &res)
-		if err != nil {
+		if outs[i], err = c.convert(ctx, t, plans, levels, &res); err != nil {
 			return unchanged, err
 		}
-		res.Program.Sources[i].Text = text
+		res.Program.Sources[i].Text = outs[i].out
+	}
+	for i, t := range texts {
+		t.move(&res, outs[i])
 	}
 	if program.Graph != nil {
 		g := convertGraph(*program.Graph, nodes, plans, levels, &res)
