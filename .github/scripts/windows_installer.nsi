@@ -104,12 +104,14 @@ FunctionEnd
     DetailPrint "Removing the Synnax service..."
     nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service uninstall'
     Pop $0
-    nsExec::ExecToLog '"$SYSDIR\sc.exe" delete SynnaxCore'
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
     Pop $0
+    Pop $1
     ; 1060: there is no service. 1072: Windows already removes it.
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1072
+        DetailPrint "$1"
         MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
         Abort
     ${EndIf}
