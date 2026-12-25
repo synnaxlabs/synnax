@@ -115,8 +115,9 @@ export class Client {
   }
 
   /**
-   * Installs the update that waits until nothing records now. The Core can stop before
-   * it answers, and the call then rejects with a connection error.
+   * Installs the update that waits until nothing records now. The update stops the
+   * Core, so the answer can be lost. The call then rejects with an error that Freighter
+   * reports as lost, such as Unreachable or Interrupted, and the update goes on.
    * @throws {NotFoundError} if no update waits.
    * @throws {ValidationError} if the Core does not let this connection update it.
    */

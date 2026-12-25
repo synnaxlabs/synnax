@@ -10,9 +10,9 @@
 import {
   DisconnectedError,
   installation,
-  isConnectionError,
   type Synnax as Client,
 } from "@synnaxlabs/client";
+import { lost } from "@synnaxlabs/freighter";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -44,6 +44,10 @@ const BLOCKS: Record<installation.UpdateBlock, string> = {
   not_encrypted:
     "The connection of this Console is not encrypted. Connect with TLS, or update in the Synnax Core tool on the computer of the Core.",
 };
+
+// The Synnax Core tool cannot allow the version again.
+const UNDONE =
+  "The Core went back from this version, and does not install it again until you allow it. Fix the cause, then run `synnax update retry` as an administrator on the computer of the Core.";
 
 /** @returns the update with its versions as the Console shows them. */
 const withFormat = (update: installation.Update): installation.Update => ({
@@ -209,6 +213,8 @@ const NoCheck = ({ blocks, onCheck }: NoCheckProps): ReactElement => {
 
 interface AvailableProps {
   version: string;
+  /** Whether the Core undid an update to the version, so it refuses the version. */
+  undone: boolean;
   blocks: installation.UpdateBlock[];
   disabled: boolean;
   onUpdate: () => void;
@@ -216,36 +222,43 @@ interface AvailableProps {
 
 const Available = ({
   version,
+  undone,
   blocks,
   disabled,
   onUpdate,
-}: AvailableProps): ReactElement => (
-  <Settings.Entry
-    label={`Version ${Version.format(version)} available`}
-    description={
-      blocks.length > 0 ? (
-        <Blocks blocks={blocks} />
-      ) : (
-        "Recording stops while the Core updates."
-      )
-    }
-  >
-    {blocks.length === 0 && (
-      <Button.Button variant="filled" disabled={disabled} onClick={onUpdate}>
-        <Icon.Download />
-        Update the Core
-      </Button.Button>
-    )}
-    {blocks.includes(NO_SERVICE) && <UpgradeGuide />}
-  </Settings.Entry>
-);
+}: AvailableProps): ReactElement => {
+  let description: ReactNode = "Recording stops while the Core updates.";
+  // The other ways to update that a block names refuse the version too.
+  if (undone)
+    description = (
+      <Status.Description level="small" color={9}>
+        {UNDONE}
+      </Status.Description>
+    );
+  else if (blocks.length > 0) description = <Blocks blocks={blocks} />;
+  return (
+    <Settings.Entry
+      label={`Version ${Version.format(version)} available`}
+      description={description}
+    >
+      {!undone && blocks.length === 0 && (
+        <Button.Button variant="filled" disabled={disabled} onClick={onUpdate}>
+          <Icon.Download />
+          Update the Core
+        </Button.Button>
+      )}
+      {blocks.includes(NO_SERVICE) && <UpgradeGuide />}
+    </Settings.Entry>
+  );
+};
 
 const resumeUpdate = async (client: Client): Promise<void> => {
   try {
     await client.installation.resumeUpdate();
   } catch (error) {
+    const failure = errors.fromUnknown(error);
     // This update stops the Core at once, so the answer can be lost.
-    if (!isConnectionError(error)) throw errors.fromUnknown(error);
+    if (!lost(failure)) throw failure;
   }
 };
 
@@ -354,6 +367,7 @@ export const Update = ({ info, refresh }: UpdateProps): ReactElement | null => {
       {version != null && (
         <Available
           version={version}
+          undone={version === info.undoneVersion}
           blocks={updateBlocks}
           disabled={disabled}
           onUpdate={() => handleUpdate(version)}

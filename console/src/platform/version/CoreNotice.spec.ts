@@ -38,6 +38,7 @@ const client = createTestClient();
 
 const createInstallation = (
   updateBlocks: installation.UpdateBlock[],
+  undoneVersion?: string,
 ): installation.Info =>
   installation.infoZ.parse({
     state: {
@@ -52,6 +53,7 @@ const createInstallation = (
       activities: [],
     },
     updateBlocks,
+    undoneVersion,
   });
 
 /** Renders a Provider for a Core at coreVersion and returns its notifications. */
@@ -118,6 +120,7 @@ describe("version Core notice", () => {
 
   it.each<[string, () => Promise<installation.Info | null>]>([
     ["is blocked", async () => createInstallation(["setting_off"])],
+    ["failed before", async () => createInstallation([], "1.6.0")],
     [
       "fails to answer",
       async () => {

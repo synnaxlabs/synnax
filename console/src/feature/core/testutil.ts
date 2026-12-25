@@ -47,6 +47,7 @@ interface InfoOptions {
   version?: string;
   update?: object;
   updateBlocks?: installation.UpdateBlock[];
+  undoneVersion?: string;
 }
 
 /** Creates an update from 0.63.0 to 0.64.0, as the Core sends it. */
@@ -73,6 +74,7 @@ export const createInfo = ({
   version = "0.63.0",
   update,
   updateBlocks = [],
+  undoneVersion,
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
@@ -99,6 +101,7 @@ export const createInfo = ({
     free_space: 120_500_000_000,
     update,
     update_blocks: updateBlocks,
+    undone_version: undoneVersion,
   },
 });
 

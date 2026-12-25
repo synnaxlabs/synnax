@@ -232,6 +232,41 @@ describe("Core.Service update", () => {
     expect(service.update).not.toHaveBeenCalled();
   });
 
+  it("should go on when the Core stops during the request", async () => {
+    const service = answerAsService({
+      retrieve: () => json(createInfo({ update: WAITING })),
+    });
+    service.resumeUpdate.mockImplementation(() =>
+      Response.json(
+        { type: "freighter.interrupted", data: "server stopped during the request" },
+        { status: 400 },
+      ),
+    );
+    const harness = await renderService();
+    const dialog = await openQuestion("Update now");
+    fireEvent.click(dialog.getByRole("button", { name: /^Update now/ }));
+    await waitFor(() => expect(service.resumeUpdate).toHaveBeenCalledOnce());
+    disconnect(harness);
+    expect(await screen.findByText("Updating to v0.64.0")).toBeTruthy();
+  });
+
+  it("should stay with the update that waits when the Core refuses", async () => {
+    const service = answerAsService({
+      retrieve: () => json(createInfo({ update: WAITING })),
+    });
+    service.resumeUpdate.mockImplementation(() =>
+      Response.json({ type: "validation", data: "a hold is on" }, { status: 400 }),
+    );
+    const harness = await renderService();
+    const dialog = await openQuestion("Update now");
+    fireEvent.click(dialog.getByRole("button", { name: /^Update now/ }));
+    await waitFor(() => expect(service.resumeUpdate).toHaveBeenCalledOnce());
+    disconnect(harness);
+    await act(async () => {});
+    expect(screen.queryByText("Updating to v0.64.0")).toBeNull();
+    expect(screen.getByText("v0.64.0 installs when nothing records")).toBeTruthy();
+  });
+
   it("should cancel an update that waits", async () => {
     const service = answerAsService({
       retrieve: () => json(createInfo({ update: WAITING })),
@@ -297,6 +332,7 @@ describe("Core.Service update", () => {
             step: "restore",
             error: "update to Core 0.64.0 failed. Core 0.63.0 is back",
           }),
+          undoneVersion: "0.64.0",
         }),
       ),
     );
@@ -305,8 +341,35 @@ describe("Core.Service update", () => {
     expect(
       screen.getByText("Update to Core 0.64.0 failed. Core 0.63.0 is back."),
     ).toBeTruthy();
-    // A person can try again.
-    expect(await screen.findByRole("button", { name: "Update the Core" })).toBeTruthy();
+    // The Core refuses this version until a person allows it again.
+    expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
+    expect(screen.getByText("synnax update retry")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update the Core" })).toBeNull();
+  });
+
+  it("should offer a version again that failed before it opened the data", async () => {
+    const update = createUpdate({ phase: "failed", error: "the disk is full" });
+    const service = answerAsService({
+      retrieve: () => json(createInfo({ update })),
+      latest,
+    });
+    await renderService();
+    expect(await screen.findByText("Failed to update to v0.64.0")).toBeTruthy();
+    expect(screen.getByText("The disk is full.")).toBeTruthy();
+    const dialog = await openQuestion("Update the Core");
+    fireEvent.click(dialog.getByRole("button", { name: "Update now" }));
+    await waitFor(() => expect(service.update).toHaveBeenCalledOnce());
+  });
+
+  it("should offer a version that is newer than the one it went back from", async () => {
+    answerAsService({
+      retrieve: () => json(createInfo({ undoneVersion: "0.64.0" })),
+      latest: () => json({ version: "0.64.1" }),
+    });
+    await renderService();
+    expect(await screen.findByText("Version v0.64.1 available")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update the Core" })).toBeTruthy();
+    expect(screen.queryByText("synnax update retry")).toBeNull();
   });
 
   it("should show an update that only downloads now and an undo by their names", async () => {

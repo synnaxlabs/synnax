@@ -23,11 +23,12 @@ const UPGRADE_URL = "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 /** The start of the key of a status about a Core that the Console can update. */
 export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
 
-const canUpdateHere = async (client: Client | null): Promise<boolean> => {
+const canUpdateHere = async (client: Client | null, to: string): Promise<boolean> => {
   if (client == null) return false;
   try {
     const info = await client.installation.retrieve();
-    return info != null && info.updateBlocks.length === 0;
+    if (info == null) return false;
+    return info.updateBlocks.length === 0 && info.undoneVersion !== to;
   } catch (error) {
     // The command works also when the Console cannot tell.
     console.warn(error);
@@ -60,7 +61,7 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         return;
       }
       if (signal.aborted || latest == null) return;
-      const here = await canUpdateHere(client);
+      const here = await canUpdateHere(client, latest);
       if (signal.aborted) return;
       addStatus({
         key: `${here ? CORE_UPDATE_KEY_PREFIX : "coreUpdate"}-${latest}`,
