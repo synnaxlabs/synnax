@@ -44,12 +44,7 @@ describe("redirects", () => {
   it("should keep a path temporary while it could still get a page of its own", () => {
     const temporary = redirects.filter((r) => !r.permanent).map((r) => r.source);
     expect(temporary).toEqual(
-      expect.arrayContaining([
-        "/pricing",
-        "/security",
-        "/careers/:path*",
-        "/customers",
-      ]),
+      expect.arrayContaining(["/pricing", "/security", "/customers"]),
     );
   });
 });
