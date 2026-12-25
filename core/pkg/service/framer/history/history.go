@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package history publishes the history changes of channels stored on a Core, and of
-// channels whose calculation changed, to the sy_history_change channel.
+// the calculations that depend on a changed calculation or stored channel, to the
+// sy_history_change channel.
 package history
 
 import (
