@@ -94,7 +94,7 @@ jobs:
     name: Test (synnax-server-1)
     needs: build
     runs-on: [self-hosted, hitl]
-    timeout-minutes: 150
+    timeout-minutes: 160
     # gh run download reads the build artifacts.
     permissions:
       actions: read
@@ -255,8 +255,7 @@ jobs:
           uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
             --port $env:CORE_PORT --password synnax-test-password @skip hitl
 
-      # The correctness tests run long enough for other load to come back. A longer wait
-      # does not fit in the time limit of the job.
+      # The correctness tests run long enough for other load to come back.
       - name: Wait for server-2 to be idle again
         id: idle_perf
         if: >-
