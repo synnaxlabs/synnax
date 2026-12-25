@@ -640,10 +640,9 @@ var _ = Describe("Read config", func() {
 				create := func(dt telem.DataType, virtual bool) channel.Channel {
 					GinkgoHelper()
 					ch := channel.Channel{
-						Name:        UniqueChannelName(),
-						DataType:    dt,
-						Leaseholder: node.Identity.HostKey,
-						Virtual:     virtual,
+						Name:     UniqueChannelName(),
+						DataType: dt,
+						Virtual:  virtual,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &ch)
