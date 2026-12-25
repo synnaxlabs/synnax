@@ -68,12 +68,13 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 		return err
 	}
 	inst := u.cfg.Installation
-	if update.From, err = version.OfBinary(ctx, inst.Binary); err != nil {
-		return err
-	}
 	c := u.begin(update)
-	ok := false
-	to, err := version.OfBinary(ctx, inst.Waiting())
+	ok, to := false, ""
+	from, err := version.OfBinary(ctx, inst.Binary)
+	if err == nil {
+		c.update.From = from
+		to, err = version.OfBinary(ctx, inst.Waiting())
+	}
 	if err == nil {
 		// Another program can have updated the Core since the wait began.
 		ok, err = c.check(ctx, to)

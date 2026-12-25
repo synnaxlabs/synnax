@@ -27,6 +27,7 @@ import (
 	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -702,6 +703,101 @@ var _ = Describe("Update", func() {
 			Expect(resume(ctx, true)).To(MatchError(updater.ErrNotWaiting))
 			Expect(updater.New(h.cfg).Cancel()).To(MatchError(updater.ErrNotWaiting))
 		})
+	})
+
+	Describe("An update that the Core starts", func() {
+		BeforeEach(func() {
+			h.publish("0.61.0")
+			h.cfg.Detached = true
+		})
+		release := func(ctx context.Context, to string, whenIdle bool) error {
+			return updater.New(h.cfg).Release(ctx, to, whenIdle)
+		}
+
+		It("Should update the Core", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+			Expect(h.installed()).To(Equal("0.61.0"))
+		})
+
+		It("Should wait until nothing records", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(waiting)))
+		})
+
+		DescribeTable(
+			"Should show a failure before its first step",
+			func(ctx SpecContext, to string, prepare func(), message string) {
+				prepare()
+				err := release(ctx, to, false)
+				Expect(err).To(MatchError(ContainSubstring(message)))
+				Expect(h.calls).To(BeEmpty())
+				Expect(h.update()).To(HaveValue(And(
+					HaveField("To", HaveValue(Equal(to))),
+					HaveField("Phase", installation.UpdatePhaseFailed),
+					HaveField("Step", installation.UpdateStepDownload),
+					HaveField("Error", HaveValue(Equal(err.Error()))),
+				)))
+			},
+			Entry("an older version", "0.59.0", func() {},
+				"Core 0.59.0 is older than the installed Core 0.60.0."),
+			Entry(
+				"the installed version, which does not serve yet",
+				"0.60.0",
+				func() {},
+				"Core 0.60.0 is already installed. Restart the Core to use it.",
+			),
+			Entry("data that is gone", "0.61.0", func() {
+				Expect(os.RemoveAll(h.data)).To(Succeed())
+			}, "failed to open the data of the Core service"),
+			Entry("a binary that does not run", "0.61.0", func() {
+				Expect(os.WriteFile(
+					h.cfg.Installation.Binary, []byte("not a binary"), 0o600,
+				)).To(Succeed())
+			}, "synnax.exe"),
+		)
+
+		It("Should not write over an update that waits", func(ctx SpecContext) {
+			h.cfg.Detached = false
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			h.cfg.Detached = true
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			before := MustSucceed(os.ReadFile(filepath.Clean(path)))
+			h.publish("0.62.0")
+			for _, to := range []string{"0.59.0", "0.60.0", "0.61.0", "0.62.0"} {
+				for _, whenIdle := range []bool{false, true} {
+					Expect(release(ctx, to, whenIdle)).To(MatchError(
+						"another update waits until nothing records",
+					))
+				}
+			}
+			Expect(os.ReadFile(filepath.Clean(path))).To(Equal(before))
+			Expect(installed(h.cfg.Installation.Waiting())).To(Equal("0.61.0"))
+			Expect(h.calls).To(BeEmpty())
+		})
+
+		It("Should not write over an update that goes on", func(ctx SpecContext) {
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			h.cfg.Stop = func() error {
+				before := MustSucceed(os.ReadFile(filepath.Clean(path)))
+				for _, to := range []string{"0.59.0", "0.61.0", "0.62.0"} {
+					Expect(release(ctx, to, false)).To(MatchError(
+						HavePrefix("another update or undo is in progress: "),
+					))
+				}
+				Expect(os.ReadFile(filepath.Clean(path))).To(Equal(before))
+				return h.stop()
+			}
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+		})
+	})
+
+	It("Should show no refusal of a request from a person", func(ctx SpecContext) {
+		Expect(updater.New(h.cfg).Release(ctx, "0.59.0", false)).
+			To(MatchError(HavePrefix("Core 0.59.0 is older than the installed Core")))
+		Expect(updater.New(h.cfg).Release(ctx, "0.60.0", false)).To(Succeed())
+		Expect(h.update()).To(BeNil())
 	})
 
 	It("Should not hand over an update when none waits", func(ctx SpecContext) {

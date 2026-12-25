@@ -65,6 +65,13 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 0, which takes only one look.
 	Timeout time.Duration
+	// Detached is whether nobody reads Out and the errors, as for a process that the
+	// Core starts. An update then shows also a failure before its first step in the
+	// state folder. It never replaces an update that waits, and changes nothing while
+	// another updater works.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Detached bool
 	// Out gets a line for each step.
 	//
 	// [REQUIRED]

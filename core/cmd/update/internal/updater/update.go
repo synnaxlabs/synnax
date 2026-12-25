@@ -110,23 +110,49 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
-	from, err := version.OfBinary(ctx, u.cfg.Installation.Binary)
-	if err != nil {
-		return err
-	}
 	c := u.begin(installation.Update{
-		From:     from,
+		// The updater is the installed Core, unless a person starts another one.
+		From:     version.Get(),
 		WhenIdle: r.whenIdle,
 		Step:     installation.UpdateStepDownload,
 	})
-	if r.to != "" {
-		if ok, err := c.check(ctx, r.to); !ok || err != nil {
+	_, waitErr := u.waiting()
+	waits := waitErr == nil
+	if u.cfg.Detached && waits {
+		// The person who asked for the other update did not give it up.
+		return errors.New("another update waits until nothing records")
+	}
+	if ok, err := c.prepareVersion(ctx, r.to); !ok || err != nil {
+		if !u.cfg.Detached {
 			return c.errors(err)
 		}
-		c.update.To = &r.to
+		if err == nil {
+			err = errors.Newf(
+				"Core %s is already installed. Restart the Core to use it.",
+				r.to,
+			)
+		}
+		return c.finish(ctx, err)
 	}
-	_, err = u.waiting()
-	return c.do(ctx, r, err == nil)
+	return c.do(ctx, r, waits)
+}
+
+// prepareVersion finds the version of the installed Core, and checks that it can update
+// to Core to. It returns false, after it prints why, when Core to is already installed.
+// It checks nothing when to is empty.
+func (c *change) prepareVersion(ctx context.Context, to string) (bool, error) {
+	if to != "" {
+		c.update.To = &to
+	}
+	from, err := version.OfBinary(ctx, c.Installation.Binary)
+	if err != nil {
+		return false, err
+	}
+	c.update.From = from
+	if to == "" {
+		return true, nil
+	}
+	return c.check(ctx, to)
 }
 
 // do gets the binary of r, and installs it or lets it wait. waits is whether an update
@@ -134,9 +160,6 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 	inst := c.Installation
 	if !waits {
-		if err = removeBinary(inst.Waiting()); err != nil {
-			return err
-		}
 		c.step(installation.UpdateStepDownload)
 	}
 	defer func() {
@@ -147,6 +170,11 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 			err = c.finish(ctx, err)
 		}
 	}()
+	if !waits {
+		if err = removeBinary(inst.Waiting()); err != nil {
+			return err
+		}
+	}
 	if ok, err := c.prepare(ctx, r); !ok || err != nil {
 		return err
 	}
