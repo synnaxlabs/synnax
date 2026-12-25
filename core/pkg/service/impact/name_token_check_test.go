@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,18 +55,8 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		GinkgoHelper()
 		ch := MustSucceed(channel.ParseKey(createChannel(ctx).Key))
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: UniqueChannelName(),
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": ch,
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, ch)
+		tsk.Name = UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err

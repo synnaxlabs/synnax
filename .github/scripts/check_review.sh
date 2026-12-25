@@ -13,11 +13,12 @@
 # <pr_number>. Prints "<state>\t<description>\t<head>" where state is pending, failure,
 # or success, and head is the commit it judged. A pull request with the hold label stays
 # pending. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
-# request Dependabot opened and wrote every commit of passes without a review. A fork
-# also needs a signed contributor license agreement and a maintainer's approval of the
-# head. A pull request that Agent - Shepherd works on also needs an agent answer to each
-# review body from a person with write access. Exits non-zero only when the GitHub API
-# fails.
+# request Dependabot opened and wrote every commit of passes without a review. While a
+# bot's auto-merge is on for a review/human one, a maintainer must approve its head. A
+# fork also needs a signed contributor license agreement and a maintainer's approval of
+# the head. A pull request that Agent - Shepherd works on also needs an agent answer to
+# each review body from a person with write access. Exits non-zero only when the GitHub
+# API fails.
 
 # shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
@@ -38,14 +39,16 @@ PULL_QUERY='query($owner: String!, $name: String!, $pr: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
         headRefOid baseRefName isCrossRepository
         author { __typename login }
+        autoMergeRequest { enabledBy { __typename } }
         labels(first: 100) { nodes { name } } } } }'
 PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="${REPO%%/*}" \
     -f name="${REPO#*/}" -F pr="$PR" --jq '.data.repository.pullRequest
         | "\(.headRefOid) \(.baseRefName) \(.isCrossRepository) \(
             (.author.login // "ghost") + (if .author.__typename == "Bot"
             then "[bot]" else "" end)) \(any(.labels.nodes[]; .name == "hold")) \(
+            .autoMergeRequest.enabledBy.__typename == "Bot") \(
             [.labels.nodes[].name | select(startswith("review/"))] | join(","))"')
-read -r HEAD BASE FORK AUTHOR HOLD TIER <<< "$PULL"
+read -r HEAD BASE FORK AUTHOR HOLD BOT_MERGE TIER <<< "$PULL"
 
 # No path can merge or queue a held pull request.
 if [ "$HOLD" = true ]; then
@@ -60,6 +63,14 @@ if [ "$AUTHOR" = "dependabot[bot]" ]; then
             or .committer.login != "web-flow"
             or .commit.verification.verified != true) | .sha')
     if [ -z "$OTHERS" ]; then
+        # A push by Dependabot starts no workflow, so auto-merge from an approval of an
+        # earlier head stays on until the next Relay - Sweep.
+        if [ "$BOT_MERGE" = true ] && [ "$TIER" = review/human ]; then
+            APPROVED=$("$HERE/fork_approved.sh" "$PR" "$HEAD")
+            if [ "$APPROVED" != true ]; then
+                report pending "waiting for a maintainer to approve the head"
+            fi
+        fi
         report success "Dependabot wrote every commit"
     fi
 fi

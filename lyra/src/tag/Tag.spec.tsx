@@ -17,7 +17,7 @@ describe("Tag", () => {
     const c = render(<Tag.Tag>Test</Tag.Tag>);
     expect(c.getByText("Test")).toBeTruthy();
   });
-  it("should render a tag wiht an icon", () => {
+  it("should render a tag with an icon", () => {
     const c = render(<Tag.Tag icon={<div>Icon</div>}>Test</Tag.Tag>);
     expect(c.getByText("Test")).toBeTruthy();
     expect(c.getByText("Icon")).toBeTruthy();
