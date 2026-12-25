@@ -23,6 +23,7 @@ cc_library(
         "//x/cpp/base64",
         "//x/cpp/errors",
         "//x/cpp/mem",
+        "//x/cpp/strings",
         "@nlohmann_json//:json",
         "@protobuf",
     ],

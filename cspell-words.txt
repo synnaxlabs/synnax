@@ -2,6 +2,7 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
 aexpression
@@ -72,6 +73,7 @@ arctypes
 arcversions
 argjson
 armhf
+arraydimensions
 asname
 assetsv
 asyncua
@@ -96,6 +98,7 @@ benchtime
 bento
 binfmt
 bitrates
+blackbox
 bluenviron
 bonilla
 bootout
@@ -223,6 +226,7 @@ devicev
 deviceversions
 dewesoft
 diffable
+differencer
 distchannel
 distframer
 distincts
@@ -237,6 +241,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -262,6 +267,7 @@ ethercat
 ethercatmaster
 ethercatslave
 excit
+expandednodeid
 failf
 fanout
 fasthttp
@@ -299,8 +305,10 @@ fuzztime
 gaal
 gbytes
 gctx
+genproto
 genrule
 getconf
+getfixturevalue
 getrandom
 gexec
 gfni
@@ -315,7 +323,9 @@ glog
 gocognit
 gofips
 gofmt
+gofumpt
 goldens
+golines
 gomega
 gomod
 goprimitives
@@ -343,11 +353,14 @@ größe
 gstruct
 handleid
 handlepos
+hascomponent
 hasdc
 headerless
 healthpb
 hectosecond
 hectoseconds
+hierarchicalreferences
+historizing
 historyless
 hitl
 hklm
@@ -459,6 +472,7 @@ microfortnights
 milliday
 millidays
 millihertz
+minimumsamplinginterval
 minisign
 mjson
 mldsa
@@ -513,6 +527,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -534,9 +549,11 @@ opcua
 opcuaserver
 opcuatls
 opcuav
+operationlimits
 opfs
 oracleparser
 orientable
+overlayable
 owrite
 paho
 panelversions
@@ -561,6 +578,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -622,6 +640,7 @@ repoint
 repointed
 repoints
 reportf
+repost
 reqwest
 rescanned
 respan
@@ -644,6 +663,7 @@ rtsps
 runsv
 rustls
 rvdt
+rvid
 safed
 safing
 samber
@@ -663,6 +683,7 @@ sedosaur
 seldon
 selectables
 selsrc
+servercapabilities
 serverpb
 servicecolor
 setpoints
@@ -719,6 +740,7 @@ svclayer
 svcs
 svcserver
 svctestutil
+swaggo
 swiftshader
 symboltest
 symboltestutil
@@ -755,6 +777,7 @@ temurin
 ternaryf
 tescom
 testonly
+testpackage
 testpass
 testpaths
 testutil
@@ -766,6 +789,7 @@ thrmstr
 timegroup
 timespan
 timestamppb
+timestampstoreturn
 timetestutil
 tlsoverlay
 tobytes
@@ -820,6 +844,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated
@@ -882,13 +907,16 @@ xconfig
 xcontrol
 xcrun
 xdiagnostics
+xerror
 xerrors
 xhttp
 xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
+xslices
 xstg
 xstrconv
 xtce
