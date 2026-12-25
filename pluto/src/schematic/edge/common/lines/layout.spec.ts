@@ -278,6 +278,21 @@ describe("Lines.layout", () => {
       ).toEqual(line.points.toReversed());
     });
 
+    it("should keep a leg straight out of its handle through a symbol on it", () => {
+      const over = body("c", { x: 80, y: 60 }, "around", { width: 40, height: 40 });
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const { points } = layout([body("a", { x: 80, y: 200 }), B, over], [up]).get(
+        "ab",
+      )!;
+      expect(points).toEqual([
+        { x: 100, y: 202 },
+        { x: 100, y: 20 },
+        { x: 402, y: 20 },
+      ]);
+    });
+
     it("should route other lines clear of a leg straight out of its handle", () => {
       const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
         bends: [{ x: 100, y: 20 }],
