@@ -825,6 +825,27 @@ var _ = Describe("DeviceMigration", func() {
 			))
 		})
 
+		It("Should bind a channel to each topic that it had when no target has it",
+			func(ctx SpecContext) {
+				// A v0.62.1 Console kept the old topic of a target that a person
+				// edited.
+				dev.Properties = map[string]any{"write": map[string]any{
+					"plant/new": virtual.Key(),
+					"plant/old": virtual.Key(),
+				}}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				run(ctx)
+				whole := func(topic string) broker.Write {
+					return broker.Write{Variant: broker.MessageWrite{
+						Topic:   topic,
+						Channel: virtual.Key(),
+					}}
+				}
+				Expect(MustSucceed(retrieve(ctx, dev)).Writes).
+					To(HaveExactElements(whole("plant/new"), whole("plant/old")))
+			})
+
 		It("Should move a device whose stored channels do not decode", func(
 			ctx SpecContext,
 		) {

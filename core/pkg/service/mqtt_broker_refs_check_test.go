@@ -406,6 +406,27 @@ var _ = Describe(
 				Expect(MustSucceed(stored(ctx, b.Key)).Writes).To(BeEmpty())
 			})
 
+		It("Should drop each binding of a deleted channel and keep the others",
+			func(ctx SpecContext) {
+				gone, kept := newChannel(ctx), newChannel(ctx)
+				whole := func(topic string, k channel.Key) broker.Write {
+					return broker.Write{Variant: broker.MessageWrite{
+						Topic:   topic,
+						Channel: k,
+					}}
+				}
+				b := newBroker(rk.Key)
+				b.Writes = []broker.Write{
+					whole("plant/a", gone),
+					whole("plant/b", kept),
+					whole("plant/c", gone),
+				}
+				Expect(create(ctx, b)).To(Succeed())
+				Expect(deleteChannel(ctx, gone)).To(Succeed())
+				Expect(MustSucceed(stored(ctx, b.Key)).Writes).
+					To(HaveExactElements(whole("plant/b", kept)))
+			})
+
 		It("Should free the channels of a deleted broker", func(ctx SpecContext) {
 			data := newChannel(ctx)
 			b := newBroker(rk.Key)
