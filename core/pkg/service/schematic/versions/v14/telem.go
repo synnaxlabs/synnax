@@ -26,97 +26,134 @@ import (
 func telemNode(
 	ctx context.Context,
 	old v13.NodeConfig,
-) (NodeConfigVariant, bool, error) {
+) (node NodeConfigVariant, ok bool, err error) {
 	switch v := old.Variant.(type) {
 	case v13.ButtonNodeConfig:
-		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
-		if err != nil {
-			return nil, false, err
-		}
-		return ButtonNodeConfig{
-			LabeledConfig:  labeled,
-			CommandChannel: v.CommandChannel,
-			OnClickDelay:   v.OnClickDelay,
-			FillColor:      fixed(v.FillColor),
-			Mode:           vis.ButtonMode(v.Mode),
-			Size:           v.Size,
-			Control:        control,
-		}, true, nil
+		node, err = migrateButton(ctx, v)
 	case v13.InputNodeConfig:
-		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
-		if err != nil {
-			return nil, false, err
-		}
-		return InputNodeConfig{
-			LabeledConfig: labeled,
-			SettableConfig: migrateSettable(
-				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
-				v.FillColor, v.Disabled,
-			),
-			Size:       v.Size,
-			Dimensions: v.Dimensions,
-			Control:    control,
-			InlineSize: v.InlineSize,
-		}, true, nil
+		node, err = migrateInput(ctx, v)
 	case v13.SelectNodeConfig:
-		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
-		if err != nil {
-			return nil, false, err
-		}
-		return SelectNodeConfig{
-			LabeledConfig: labeled,
-			SettableConfig: migrateSettable(
-				v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
-				v.FillColor, v.Disabled,
-			),
-			Size:       v.Size,
-			Control:    control,
-			InlineSize: v.InlineSize,
-		}, true, nil
+		node, err = migrateSelect(ctx, v)
 	case v13.SetpointNodeConfig:
-		labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
-		if err != nil {
-			return nil, false, err
-		}
-		return SetpointNodeConfig{
-			LabeledConfig: labeled,
-			SettableConfig: migrateSettable(
-				v.CommandChannel,
-				v.StateChannel,
-				v.OnClickDelay,
-				v.StalenessTimeout,
-				v.FillColor,
-				v.Disabled,
-			),
-			Units:      v.Units,
-			Size:       v.Size,
-			Dimensions: v.Dimensions,
-			Control:    control,
-			InlineSize: v.InlineSize,
-		}, true, nil
+		node, err = migrateSetpoint(ctx, v)
 	case v13.GaugeNodeConfig:
-		labeled, err := MigrateLabeledConfig(ctx, v.LabeledConfig)
-		if err != nil {
-			return nil, false, err
-		}
-		numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
-			ctx, v.NumericTelemConfig,
-		)
-		if err != nil {
-			return nil, false, err
-		}
-		return GaugeNodeConfig{
-			LabeledConfig:      labeled,
-			NumericTelemConfig: numeric,
-			StalenessTimeout:   v.StalenessTimeout,
-			StrokeColor:        fixed(v.StrokeColor),
-			Bounds:             spatial.Endpoints(v.Bounds),
-			BarWidth:           v.BarWidth,
-			Units:              v.Units,
-			Level:              v.Level,
-		}, true, nil
+		node, err = migrateGauge(ctx, v)
+	default:
+		return nil, false, nil
 	}
-	return nil, false, nil
+	return node, err == nil, err
+}
+
+func migrateButton(
+	ctx context.Context,
+	v v13.ButtonNodeConfig,
+) (NodeConfigVariant, error) {
+	labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
+	if err != nil {
+		return nil, err
+	}
+	return ButtonNodeConfig{
+		LabeledConfig:  labeled,
+		CommandChannel: v.CommandChannel,
+		OnClickDelay:   v.OnClickDelay,
+		FillColor:      fixed(v.FillColor),
+		Mode:           vis.ButtonMode(v.Mode),
+		Size:           v.Size,
+		Control:        control,
+	}, nil
+}
+
+func migrateInput(
+	ctx context.Context,
+	v v13.InputNodeConfig,
+) (NodeConfigVariant, error) {
+	labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
+	if err != nil {
+		return nil, err
+	}
+	return InputNodeConfig{
+		LabeledConfig: labeled,
+		SettableConfig: migrateSettable(
+			v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
+			v.FillColor, v.Disabled,
+		),
+		Size:       v.Size,
+		Dimensions: v.Dimensions,
+		Control:    control,
+		InlineSize: v.InlineSize,
+	}, nil
+}
+
+func migrateSelect(
+	ctx context.Context,
+	v v13.SelectNodeConfig,
+) (NodeConfigVariant, error) {
+	labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
+	if err != nil {
+		return nil, err
+	}
+	return SelectNodeConfig{
+		LabeledConfig: labeled,
+		SettableConfig: migrateSettable(
+			v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
+			v.FillColor, v.Disabled,
+		),
+		Size:       v.Size,
+		Control:    control,
+		InlineSize: v.InlineSize,
+	}, nil
+}
+
+func migrateSetpoint(
+	ctx context.Context,
+	v v13.SetpointNodeConfig,
+) (NodeConfigVariant, error) {
+	labeled, control, err := migrateControl(ctx, v.LabeledConfig, v.Control)
+	if err != nil {
+		return nil, err
+	}
+	return SetpointNodeConfig{
+		LabeledConfig: labeled,
+		SettableConfig: migrateSettable(
+			v.CommandChannel,
+			v.StateChannel,
+			v.OnClickDelay,
+			v.StalenessTimeout,
+			v.FillColor,
+			v.Disabled,
+		),
+		Units:      v.Units,
+		Size:       v.Size,
+		Dimensions: v.Dimensions,
+		Control:    control,
+		InlineSize: v.InlineSize,
+	}, nil
+}
+
+func migrateGauge(
+	ctx context.Context,
+	v v13.GaugeNodeConfig,
+) (NodeConfigVariant, error) {
+	labeled, err := MigrateLabeledConfig(ctx, v.LabeledConfig)
+	if err != nil {
+		return nil, err
+	}
+	numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+		ctx, v.NumericTelemConfig,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return GaugeNodeConfig{
+		LabeledConfig:      labeled,
+		NumericTelemConfig: numeric,
+		StalenessTimeout:   v.StalenessTimeout,
+		StrokeColor:        fixed(v.StrokeColor),
+		Bounds:             spatial.Endpoints(v.Bounds),
+		BarWidth:           v.BarWidth,
+		Units:              v.Units,
+		Level:              v.Level,
+	}, nil
 }
 
 func migrateControl(
