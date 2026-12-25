@@ -725,9 +725,9 @@ export const useCommandChannels = (): ((
  * Gives each channel binding of each enabled target a command channel that its field
  * takes, in order: the one it has, the one that record holds at its key, the one that
  * record holds at its address for a field of its name that no target has and no other
- * task uses, or a new one. Changes the bindings of targets and the channels of record
- * in place, each as it gets its channel, so a failure keeps the channels given before
- * it.
+ * task uses, the free one of the whole message when no other field has a channel, or a
+ * new one. Changes the bindings of targets and the channels of record in place, each as
+ * it gets its channel, so a failure keeps the channels given before it.
  * @param others - The writes of the other tasks on the device.
  */
 export const configureChannels = async (

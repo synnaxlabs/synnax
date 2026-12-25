@@ -49,11 +49,12 @@ type binding struct {
 	off bool
 }
 
-// taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, and the request of each read endpoint, by server. A binding takes the method,
-// path, and query of the HTTP request of its ICD message, and a read field takes the
-// pointer of its ICD field. It leaves out a binding to no channel, a read of a field
-// that its ICD lacks, and an endpoint whose ICD lacks its request.
+// taskBindings returns the bindings of the enabled read endpoints and of every write
+// endpoint of the HTTP tasks, and the request of each read endpoint, by server. A
+// binding takes the method, path, and query of the HTTP request of its ICD message, and
+// a read field takes the pointer of its ICD field. It leaves out a binding to no
+// channel, a read of a field that its ICD lacks, and an endpoint whose ICD lacks its
+// request.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -224,8 +225,9 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 	return out
 }
 
-// bind adds the bindings of the tasks of the server stored under key to that server. It
-// drops, with a warning, a binding to a missing channel, a second binding to one
+// bind adds the bindings of the server stored under key to that server, but the off
+// ones. It drops, with a warning, a binding to a missing channel, a second binding to
+// one
 // channel, and a binding that the server refuses. The first two drop with no warning
 // for a stored binding, and so does one of the place of another binding.
 func (m *move) bind(ctx context.Context, key server.Key) error {

@@ -825,6 +825,19 @@ var _ = Describe("DeviceMigration", func() {
 			))
 		})
 
+		It("Should move a device whose stored channels do not decode", func(
+			ctx SpecContext,
+		) {
+			dev.Properties = map[string]any{"write": "none"}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+			run(ctx)
+			b := MustSucceed(retrieve(ctx, dev))
+			Expect(b.Reads).To(HaveLen(1))
+			Expect(b.Writes).To(BeEmpty())
+		})
+
 		DescribeTable("Should give the broker the channels that the device stores",
 			func(ctx SpecContext, disabled bool) {
 				idx := createChannels(ctx, telem.TimestampT)[0]
