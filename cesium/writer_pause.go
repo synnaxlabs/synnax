@@ -358,7 +358,7 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 					if o.w.st != nil {
 						err = errors.Join(
 							err,
-							o.w.close(context.WithoutCancel(ctx), true),
+							o.w.close(context.WithoutCancel(ctx)),
 						)
 					}
 				}
@@ -448,7 +448,7 @@ func (w *Writer) movePause(
 		}
 	}
 	if p.st != nil {
-		err = errors.Join(err, p.close(context.WithoutCancel(ctx), true))
+		err = errors.Join(err, p.close(context.WithoutCancel(ctx)))
 	}
 	if ctx.Err() != nil {
 		return nil, errors.Join(err, ctx.Err())
@@ -660,7 +660,7 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 		)
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
-				err = errors.Join(err, opened.close(context.WithoutCancel(ctx), true))
+				err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))
 			}
 			return err
 		}

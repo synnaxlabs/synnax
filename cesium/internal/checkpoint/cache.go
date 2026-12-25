@@ -1104,18 +1104,8 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	if cap(buf.data) < size {
 		buf.data = make([]byte, size)
 	}
-	var got int
-	read := func() (err error) {
-		got, err = f.ReadAt(buf.data[:size], 0)
-		if err == nil {
-			return p.mismatch()
-		}
-		if bareEOF(err) {
-			return nil
-		}
-		return err
-	}
-	if err = again(read(), read); err != nil {
+	got, err := p.read(f, buf.data[:size])
+	if err != nil {
 		return nil, err
 	}
 	b := buf.data[:got]
@@ -1138,6 +1128,23 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 		buf.ptrs = make([]state.Pointer, n)
 	}
 	return partFormat.parseChannels(b, secs, nil, buf.ptrs[:n])
+}
+
+// read reads the file f of the part into b, which is longer than the part, and returns
+// the count of bytes. It returns an error when the file fills b.
+func (p *namedPart) read(f xfs.File, b []byte) (got int, err error) {
+	read := func() (err error) {
+		got, err = f.ReadAt(b, 0)
+		if err == nil {
+			return p.mismatch()
+		}
+		if bareEOF(err) {
+			return nil
+		}
+		return err
+	}
+	err = again(read(), read)
+	return got, err
 }
 
 func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {

@@ -127,7 +127,7 @@ const sensorTable = (keys: Map<string, channel.Key>): table.New => {
     return [
       add({ variant: "text", value: label, level: "h4", align: "start" }),
       add({
-        variant: "value",
+        variant: "readout",
         channel: key,
         precision: 1,
         level: "h3",

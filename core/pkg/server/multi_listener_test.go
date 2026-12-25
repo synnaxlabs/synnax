@@ -60,8 +60,16 @@ var _ = Describe("MultiListener", func() {
 		srcB := MustSucceed(auto.NewSource(ca, "hostB"))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: localhost, TLS: prov.TLSConfigFor(srcA)},
-				{Address: localhost, TLS: prov.TLSConfigFor(srcB)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcA),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcB),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -97,8 +105,16 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: localhost, TLS: prov.TLSConfigFor(autoSrc)},
-				{Address: localhost, TLS: prov.TLSConfigFor(fileSrc)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(autoSrc),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(fileSrc),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -142,7 +158,11 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: localhost, TLS: prov.TLSConfigFor(src)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(src),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -366,14 +386,15 @@ func skipWithoutIPv6() {
 	Expect(l.Close()).To(Succeed())
 }
 
-// externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
-// an empty string when it has none.
+// externalIPv4 returns an IPv4 address of this machine on a network, or an empty string
+// when it has none. Windows gives an adapter with no network a link-local address, and
+// no program can bind it.
 func externalIPv4() string {
 	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
+		if !ok || !ipNet.IP.IsGlobalUnicast() || ipNet.IP.To4() == nil {
 			continue
 		}
 		return ipNet.IP.String()

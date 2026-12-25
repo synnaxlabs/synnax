@@ -90,6 +90,64 @@ func (t *Table[K, E]) Retarget(
 	})
 }
 
+// MoveFunc returns the target that each target of held moves to. One reference with tag
+// holds them. A target that maps to the zero Target leaves the entry, and one that the
+// map does not hold stays.
+type MoveFunc func(
+	ctx context.Context,
+	tx Tx,
+	tag uint8,
+	held []Target,
+) (map[Target]Target, error)
+
+// MoveTargets moves the targets of e as move says, through the Retarget and the Detach
+// of each reference. It writes nothing, so call it before a create of e. It skips each
+// reference with no Retarget, and does nothing when move is nil. It fails with the
+// error of move or of a Retarget, and when a target must leave a reference with no
+// Detach.
+func (t *Table[K, E]) MoveTargets(
+	ctx context.Context,
+	tx Tx,
+	e E,
+	move MoveFunc,
+) error {
+	if move == nil {
+		return nil
+	}
+	for _, ref := range t.references {
+		held := ref.targets(e)
+		if len(held) == 0 || !ref.canRetarget() {
+			continue
+		}
+		to, err := move(ctx, tx, ref.referenceTag(), held)
+		if err != nil {
+			return err
+		}
+		moves := make(map[Target]Target, len(to))
+		for from, target := range to {
+			if target != (Target{}) {
+				moves[from] = target
+				continue
+			}
+			if !ref.canDetach() {
+				id := ref.referenceID()
+				return errors.Newf(
+					"%s of %s cannot drop %s: it has no Detach",
+					id.Name, id.Table, from.Key,
+				)
+			}
+			ref.detachTarget(e, from)
+		}
+		if len(moves) == 0 {
+			continue
+		}
+		if err = ref.retargetTargets(ctx, tx, e, moves); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // retarget implements registeredTable.
 func (t *Table[K, E]) retarget(
 	ctx context.Context,

@@ -509,7 +509,6 @@ class AsyncIterator:
                     if r.variant == _ResponseVariant.ACK:
                         break
                     self.value.append(_adapt(self._adapter, r))
-            await self._adapter.ask_clocks(self.value)
             self._busy = False
             return r.ack
         except Exception as e:

@@ -57,6 +57,11 @@ const selectPropertiesTab = (
 
 export const useSelectPropertiesTab = createSelector(selectPropertiesTab);
 
+const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
+  selectState(params).controlStatus === "acquired";
+
+export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
+
 const selectSelectedCellKeys = (params: KeyedSelectorParams): string[] =>
   selectState(params).selectedCells;
 

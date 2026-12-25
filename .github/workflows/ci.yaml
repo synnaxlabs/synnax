@@ -141,7 +141,6 @@ jobs:
       client_ts: ${{ steps.filter.outputs.client_ts }}
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
-      console_deps: ${{ steps.filter.outputs.console_deps }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -172,6 +171,9 @@ jobs:
       lint_inputs_moved_go: ${{ steps.lint.outputs.go }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
+      macos_installer: ${{ steps.filter.outputs.macos_installer }}
+      manager: ${{ steps.filter.outputs.manager }}
+      manager_shell: ${{ steps.filter.outputs.manager_shell }}
       openssl_fips: ${{ steps.filter.outputs.openssl_fips }}
       oracle: ${{ steps.filter.outputs.oracle }}
       oracle_check: ${{ steps.filter.outputs.oracle_check }}
@@ -184,6 +186,7 @@ jobs:
       scripts: ${{ steps.filter.outputs.scripts }}
       spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
+      tauri_deps: ${{ steps.filter.outputs.tauri_deps }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
       site_common: ${{ steps.filter.outputs.site_common }}
@@ -684,6 +687,7 @@ jobs:
       full_sweep: *full
       lint_inputs_moved: *go_lint
       macos: *full
+      root_suites: ./cmd/purge ./cmd/service ./cmd/update
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 6
       warmed: true
@@ -925,7 +929,7 @@ jobs:
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -964,8 +968,12 @@ jobs:
     name: Desktop shell audit
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.console_deps == 'true' ||
+      inputs.full || needs.changes.outputs.tauri_deps == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell-audit')
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [console, manager]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -975,12 +983,12 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit@0.23.0
 
       - name: Audit
-        working-directory: console/src-tauri
+        working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
 
   docs:
@@ -1102,10 +1110,11 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Fails on the exported identifiers no other package uses that the change adds, and
-  # on every one of a module and usage that .github/exports-go.json gates, for Linux and
-  # Windows. It checks each changed module and each module that depends on one. It counts
-  # the module of each entry in .github/exports-go/ as changed, so the change that adds
-  # its caller fails on the entry. Check - Go exports reports every finding each night.
+  # on every one of a module and usage that .github/exports-go.json gates, for macOS,
+  # Linux, and Windows. It checks each changed module and each module that depends on
+  # one. It counts the module of each entry in .github/exports-go/ as changed, so the
+  # change that adds its caller fails on the entry. Check - Go exports reports every
+  # finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -1182,7 +1191,7 @@ jobs:
         run: |
           set +e
           # shellcheck disable=SC2086
-          "$RUNNER_TEMP/exports" -goos linux,windows -base "$RUNNER_TEMP/base" \
+          "$RUNNER_TEMP/exports" -base "$RUNNER_TEMP/base" \
             -gates .github/exports-go.json -pending .github/exports-go \
             -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
@@ -1554,6 +1563,90 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  manager:
+    name: Core management tool
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: manager
+      directory: manager
+      macos: *full
+      package: manager
+      webkit: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Most of this code is for one system, so each change compiles on both.
+  manager-shell:
+    name: Core management tool shell (${{ matrix.os }})
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager_shell == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager-shell')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          components: llvm-tools-preview
+          rust-src-dir: manager/src-tauri
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-llvm-cov@0.9.2
+
+      - name: Create an empty frontend
+        # The Tauri context embeds the frontend directory, so it must exist.
+        shell: bash
+        run: mkdir -p manager/dist && touch manager/dist/index.html
+
+      - name: Check formatting
+        if: runner.os == 'macOS'
+        working-directory: manager/src-tauri
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: manager/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        working-directory: manager/src-tauri
+        run: cargo llvm-cov --lcov --output-path lcov.info
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: manager/src-tauri/lcov.info
+          flags: manager-shell
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   openssl-fips:
     name: OpenSSL FIPS module
     needs: changes
@@ -1769,6 +1862,33 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Checks the spelling of the files that the change adds or edits. An unknown word that
+  # is real goes in cspell-words.txt.
+  spelling:
+    name: Spelling
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Check spelling
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          git diff --name-only --diff-filter=d "$BASE" HEAD |
+            pnpm check-spelling --file-list stdin ||
+            { echo "::error::Fix the spelling, or add a real word to cspell-words.txt."
+              exit 1; }
+
   studio:
     name: Studio
     needs: changes
@@ -1807,7 +1927,8 @@ jobs:
         # lint of another whose own job does not run.
         run: >-
           pnpm --filter "./lyra" --filter "./pluto" --filter "./console" --filter
-          "./site/*" exec stylelint "src/**/*.{css,astro}" --allow-empty-input
+          "./manager" --filter "./site/*" exec stylelint "src/**/*.{css,astro}"
+          --allow-empty-input
 
   stylelint-config:
     name: Stylelint config
@@ -1856,6 +1977,14 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  macos-installer:
+    name: macOS installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.macos_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
+    uses: ./.github/workflows/test.macos-installer.yaml
 
   windows-installer:
     name: Windows installer
@@ -2121,6 +2250,9 @@ jobs:
       - knip
       - lint-integration
       - lyra
+      - macos-installer
+      - manager
+      - manager-shell
       - openssl-fips
       - oracle
       - oracle-check
@@ -2135,6 +2267,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spelling
       - spec0-py
       - studio
       - stylelint

@@ -43,7 +43,8 @@ not use `0.0.0.0`. Use `localhost` only when every client runs on the same compu
 
    The Core creates a certificate authority (CA) and a certificate for the `--listen`
    host. It writes `ca.crt`, `ca.key`, `node.crt`, and `node.key` to
-   `/usr/local/synnax/certs`. To use a different folder, set `--certs-dir`.
+   `/usr/local/synnax/certs`, or to `%LOCALAPPDATA%\Synnax\certs` on Windows. To use a
+   different folder, set `--certs-dir`.
 
 2. [Install `ca.crt`](/reference/enterprise/certificates) on each client computer.
 

@@ -658,7 +658,10 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 		return nil
 	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
-		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
+		ControlSubject: control.Subject{
+			Name:   e.task.Name,
+			Source: framer.SubjectReference(e.task.ResourceID()),
+		},
 		Keys:              keys,
 		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
