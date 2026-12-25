@@ -16,16 +16,14 @@ import { useDispatch } from "react-redux";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
-const DEFAULT_NAME = "New panel";
-
 // A minted panel takes its tab's name. A resource whose name cannot be read still
 // moves; only the name falls back.
 const resolveName = async (client: Client | null, tab: panel.Tab): Promise<string> => {
-  if (client == null || tab.variant !== "resource") return DEFAULT_NAME;
+  if (client == null || tab.variant !== "resource") return PlatformPanel.DEFAULT_NAME;
   try {
     return (await client.resources.retrieve(tab.resource)).name;
   } catch {
-    return DEFAULT_NAME;
+    return PlatformPanel.DEFAULT_NAME;
   }
 };
 
@@ -49,11 +47,12 @@ export const useMintPanelForTab = (): MintPanelForTab => {
   const { dispatch } = Panel.useDispatch();
   const client = Synnax.use();
   const getIconKey = PlatformPanel.useGetIconKey();
+  const { createFree } = PlatformPanel.useNames();
   return async ({ panel: source, tab }) => {
     const key = uuid.create();
     const created = await create({
       key,
-      name: await resolveName(client, tab),
+      name: createFree(await resolveName(client, tab)),
       icon: getIconKey(tab),
       project: projectKey,
       root: { variant: "leaf", tabs: [tab] },

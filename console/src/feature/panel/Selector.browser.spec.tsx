@@ -47,6 +47,8 @@ import { createPanelWrapper } from "@/platform/panel/testutil";
 import { findModalButton } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import {
+  CaptureStatuses,
+  type CaptureStatusesProps,
   countEditableText,
   getIconButton,
   HaulProvider,
@@ -123,6 +125,7 @@ const createViewer = async () =>
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
+  onStatuses: CaptureStatusesProps["onStatuses"] = () => {},
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -143,6 +146,7 @@ const renderStrip = async (
       <>
         <Panel.Selector />
         <Modals.Stack />
+        <CaptureStatuses onStatuses={onStatuses} />
       </>,
       { wrapper },
     );
@@ -156,6 +160,21 @@ const renderStrip = async (
     .filter((pan) => pan != null);
   expect(row).toHaveLength(panels.length);
   return { store, row };
+};
+
+const createProject = async (): Promise<project.Project> =>
+  await client.projects.create({ name: uniqueName("project") });
+
+const renamePanel = async (from: string, to: string): Promise<void> => {
+  fireEvent.contextMenu(screen.getByText(from));
+  fireEvent.click(await screen.findByText("Rename"));
+  const field = screen.getByText(from);
+  await waitFor(() => expect(field.getAttribute("contenteditable")).toBe("true"));
+  field.innerText = to;
+  await act(async () => {
+    fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+    fireEvent.blur(field);
+  });
 };
 
 const deletePanel = async (pan: panel.Panel): Promise<void> => {
@@ -566,6 +585,51 @@ describe("Panel.Selector", () => {
 
   // Deleting the selected panel hands the window to the panel beside it in the
   // strip, the way closing a browser tab does.
+  describe("rename", () => {
+    it("should refuse the name of another panel in any case", async () => {
+      const proj = await createProject();
+      const target = await createProjectPanel(proj.key, { name: "target" });
+      const other = await createProjectPanel(proj.key, { name: "Other" });
+      let messages: string[] = [];
+      await renderStrip([target, other], proj.key, (statuses) => {
+        messages = statuses.map(({ message }) => message);
+      });
+      await renamePanel(target.name, other.name.toUpperCase());
+      expect(messages).toEqual([`A panel named "${other.name}" already exists`]);
+      await waitFor(() => expect(screen.getByText(target.name)).toBeTruthy());
+      expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
+    });
+
+    it("should let a panel change the case of its own name", async () => {
+      const proj = await createProject();
+      const target = await createProjectPanel(proj.key, { name: "target" });
+      await renderStrip([target], proj.key);
+      const name = target.name.toUpperCase();
+      await renamePanel(target.name, name);
+      await waitFor(async () =>
+        expect((await client.panels.retrieve(target.key)).name).toBe(name),
+      );
+    });
+  });
+
+  it("should number a new panel while another has the default name", async () => {
+    const proj = await createProject();
+    const { wrapper } = await createPanelWrapper({ client, project: proj.key });
+    await act(async () => {
+      render(<Panel.Selector />, { wrapper });
+    });
+    for (const name of ["New panel", "New panel 2", "New panel 3"]) {
+      const [create] = screen.getAllByRole("button").slice(-1);
+      await act(async () => {
+        fireEvent.click(create);
+      });
+      await waitFor(async () => {
+        const panels = await client.panels.retrieve({ projects: [proj.key] });
+        expect(panels.map((p) => p.name)).toContain(name);
+      });
+    }
+  });
+
   describe("delete", () => {
     const createStrip = async (): Promise<{ store: TestStore; row: panel.Panel[] }> => {
       const { key: projectKey } = await client.projects.create({

@@ -52,6 +52,7 @@ import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
+import { Panel as PlatformPanel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
@@ -184,7 +185,20 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   const draft = Panel.useDraft({ key: tabKey });
   const canEdit = Panel.useCanEdit({ key: tabKey });
   const { update: rename } = Panel.useRename();
-  const handleChange = (name: string) => rename({ key: tabKey, name });
+  const { findTaken } = PlatformPanel.useNames();
+  const addStatus = Status.useAdder();
+  const handleChange = (name: string): boolean => {
+    const taken = findTaken(name, tabKey);
+    if (taken != null) {
+      addStatus({
+        variant: "error",
+        message: `A panel named "${taken}" already exists`,
+      });
+      return false;
+    }
+    rename({ key: tabKey, name });
+    return true;
+  };
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "PanelSelector" });
   const handleDragStart = (event: DragEvent<HTMLDivElement>) =>
     startDrag({
