@@ -512,8 +512,8 @@ catalogs:
       specifier: ^2.2.6
       version: 2.2.6
     playwright:
-      specifier: ^1.66.0
-      version: 1.66.0
+      specifier: ^1.66.1
+      version: 1.66.1
     pluralize:
       specifier: ^8.0.0
       version: 8.0.0
@@ -814,7 +814,7 @@ importers:
         version: 8.18.2
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -826,7 +826,7 @@ importers:
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       rollup:
         specifier: 'catalog:'
         version: 5.2.0
@@ -1143,7 +1143,7 @@ importers:
         version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1161,7 +1161,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       stylelint:
         specifier: 'catalog:'
         version: 18.2.0
@@ -1356,7 +1356,7 @@ importers:
         version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1368,7 +1368,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1453,7 +1453,7 @@ importers:
         version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1465,7 +1465,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       stylelint:
         specifier: 'catalog:'
         version: 18.2.0
@@ -1611,7 +1611,7 @@ importers:
         version: 6.3.1(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1635,7 +1635,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1823,7 +1823,7 @@ importers:
         version: 19.3.0(@types/react@19.3.4)
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1841,7 +1841,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       remark:
         specifier: 'catalog:'
         version: 15.0.1(supports-color@8.1.1)
@@ -2029,7 +2029,7 @@ importers:
         version: 19.3.0(@types/react@19.3.4)
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -2044,7 +2044,7 @@ importers:
         version: 31.3.0
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       stylelint:
         specifier: 'catalog:'
         version: 18.2.0
@@ -2168,7 +2168,7 @@ importers:
         version: link:../x/ts
       playwright:
         specifier: 'catalog:'
-        version: 1.66.0
+        version: 1.66.1
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -8556,13 +8556,13 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
-  playwright-core@1.66.0:
-    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
     engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.66.0:
-    resolution: {integrity: sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==}
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -13317,11 +13317,11 @@ snapshots:
       '@rolldown/plugin-babel': 0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       babel-plugin-react-compiler: 1.0.0
 
-  '@vitest/browser-playwright@5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)':
+  '@vitest/browser-playwright@5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
       '@vitest/browser': 5.1.2(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/mocker': 5.1.2(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
-      playwright: 1.66.0
+      playwright: 1.66.1
       tinyrainbow: 3.2.0
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.3.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
     transitivePeerDependencies:
@@ -16127,11 +16127,11 @@ snapshots:
 
   picomatch@4.0.7: {}
 
-  playwright-core@1.66.0: {}
+  playwright-core@1.66.1: {}
 
-  playwright@1.66.0:
+  playwright@1.66.1:
     dependencies:
-      playwright-core: 1.66.0
+      playwright-core: 1.66.1
 
   pluralize@8.0.0: {}
 
@@ -17159,7 +17159,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.12
-      '@vitest/browser-playwright': 5.1.2(playwright@1.66.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+      '@vitest/browser-playwright': 5.1.2(playwright@1.66.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest/coverage-v8': 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       '@vitest/ui': 5.1.2(vitest@5.1.2)
       jsdom: 31.3.0
