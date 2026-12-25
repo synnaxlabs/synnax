@@ -14,6 +14,8 @@ package service_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -234,7 +236,8 @@ var _ = Describe("WriteConfig", func() {
 })
 
 var _ = Describe("The answer flag", func() {
-	const id = "00112233445566778899aabbccddeeff"
+	// Each spec has its own pipe, because the specs execute in parallel.
+	var id string
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
@@ -243,6 +246,7 @@ var _ = Describe("The answer flag", func() {
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
+		id = fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
 		Expect(json.Unmarshal(
 			testutil.MustSucceed(os.ReadFile("../../testdata/manager/requests.json")),
 			&contract,
