@@ -35,8 +35,9 @@ const csvFlushSize = 64 << 10
 // not only a decimal number, gets a leading ' and quotes, so a spreadsheet does not run
 // it as a formula. A cell that starts with ' gets one more ' when formula text follows
 // its ' characters. A latest or earliest read holds only the newest or oldest rows. A
-// read of a channel with no time, or a read under a limit reduction, fails before the
-// first byte. A read that fails after the first byte truncates the body.
+// read of a channel with no time or of a video channel, or a read under a limit
+// reduction, fails before the first byte. A read that fails after the first byte
+// truncates the body.
 func NewCSVEncoder() http.Encoder { return csvEncoder{} }
 
 type csvEncoder struct{}

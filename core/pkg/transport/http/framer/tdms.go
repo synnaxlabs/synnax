@@ -38,9 +38,9 @@ import (
 // sample of a channel has another type, every column of the channel takes a group of
 // its own. Each group sets wf_xcolumns to mark its first channel as its time channel.
 // UUID, bytes, and JSON samples become TDMS strings in their text form. A latest or
-// earliest read holds only the newest or oldest rows. A read of a channel with no time,
-// or a read under a limit reduction, fails before the first byte. A read that fails
-// after the first byte truncates the body.
+// earliest read holds only the newest or oldest rows. A read of a channel with no time
+// or of a video channel, or a read under a limit reduction, fails before the first
+// byte. A read that fails after the first byte truncates the body.
 func NewTDMSEncoder() http.Encoder { return tdmsEncoder{} }
 
 type tdmsEncoder struct{}
