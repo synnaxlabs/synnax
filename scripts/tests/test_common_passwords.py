@@ -92,4 +92,5 @@ class TestMain:
         output = tmp_path / "common.txt"
         monkeypatch.setattr(common_passwords, "OUTPUT", output)
         main()
-        assert output.read_text().endswith("# MIT License\n\nmanchesterunited\n")
+        lines = output.read_text().split("\n")
+        assert lines[-4:] == ["# MIT License", "", "manchesterunited", ""]
