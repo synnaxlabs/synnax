@@ -22,16 +22,12 @@ import (
 // ErrNotWaiting is returned when no update waits until nothing records.
 var ErrNotWaiting = errors.Wrap(query.ErrNotFound, "no update waits")
 
-// wait keeps the binary at staged, which is Core to, for Resume.
-func (c *change) wait(staged, to string) error {
-	waiting := c.Installation.Waiting()
-	if err := rename(staged, waiting); err != nil {
-		return err
-	}
+// wait shows that the binary at Waiting, which is Core to, waits for Resume.
+func (c *change) wait(to string) error {
 	c.update.Phase = installation.UpdatePhaseWaiting
 	// Nothing would ever install a binary that the state folder does not name.
 	if err := c.record(); err != nil {
-		return errors.Combine(err, removeBinary(waiting))
+		return errors.Combine(err, removeBinary(c.Installation.Waiting()))
 	}
 	c.say(fmt.Sprintf(
 		"Core %s waits until nothing records. To end the wait, run `synnax update "+
