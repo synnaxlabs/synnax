@@ -335,14 +335,14 @@ export interface StraightenLinesParams {
   degree: ReadonlyMap<string, number>;
 }
 
-/** MIN_REACH is the offset that always counts as a mistake: two grid steps. */
-const MIN_REACH = 2 * snap.GRID;
+/** NEAR is the widest offset that always reads as a mistake: two grid steps. */
+const NEAR = 2 * snap.GRID;
 
 interface Facing extends EndedLine {
   offset: number;
-  // The widest offset that reads as a mistake: the size of the smaller symbol. A tall
-  // symbol would otherwise reach across the canvas.
-  reach: number;
+  // The size of the smaller symbol across the line. A wider offset reads as a bend. A
+  // tall symbol would otherwise reach across the canvas.
+  size: number;
 }
 
 // facingOf returns the lines whose ends face each other and that a move along across
@@ -361,22 +361,21 @@ const facingOf = (lines: EndedLine[], across: direction.Direction): Facing[] =>
       source,
       target,
       offset: target.position[across] - source.position[across],
-      reach: Math.max(
-        MIN_REACH,
-        Math.min(box.dim(source.box, across), box.dim(target.box, across)),
-      ),
+      size: Math.min(box.dim(source.box, across), box.dim(target.box, across)),
     };
   });
 
 /**
- * @returns how far each mover moves so that lines whose end handles face each other run
- * straight. A line counts only while its offset is under the size of the smaller of its
- * two symbols, so a wider step stays a bend. Movers that straight lines join move as
- * one, so no straight line bends. Of the two sides of a line, the one that moves fewer
- * movers outside the selection moves, then the smaller one, then the one with fewer
- * lines. Over more than two grid steps, only two kinds of side move: a symbol that no
- * straight line joins to another, and a side in the selection toward one outside it. A
- * fixed mover never moves.
+ * Lines up the ends of lines whose handles face each other, the smallest offset first.
+ * Movers that straight lines join move as one side, so no straight line bends. Of the
+ * two sides of a line, the one with fewer movers outside the selection moves, then the
+ * smaller one, then the end with fewer lines. A side with a fixed mover never moves.
+ *
+ * An offset of up to two grid steps always counts. A wider one counts only while it is
+ * under the size of the smaller of the two symbols, and a side then moves only when it
+ * is a single symbol or is all selected. When the mover at the other end is selected
+ * too, the side must be both.
+ * @returns how far each mover moves. A mover that stays is left out.
  */
 export const straightenLines = ({
   lines,
@@ -402,10 +401,11 @@ export const straightenLines = ({
       if (Math.abs(offset) < EPS) join(sideOf(source.mover), sideOf(target.mover));
     wanted.sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset));
 
-    for (const { source, target, reach, ...line } of wanted) {
+    for (const { source, target, size, ...line } of wanted) {
       const offset = line.offset + shiftOf(target) - shiftOf(source);
       if (sideOf(source.mover) === sideOf(target.mover)) continue;
-      if (Math.abs(offset) >= reach) continue;
+      const isFar = Math.abs(offset) > NEAR;
+      if (isFar && Math.abs(offset) >= size) continue;
       const [best] = [
         { end: target, other: source, by: -offset },
         { end: source, other: target, by: offset },
@@ -414,15 +414,15 @@ export const straightenLines = ({
           const side = [...sideOf(end.mover)];
           const outside = side.filter((m) => !selected.has(m)).length;
           const isAlone = side.length === 1 && !end.grouped;
+          const isSelected = outside === 0;
           const mayMoveFar = selected.has(other.mover)
-            ? isAlone && outside === 0
-            : isAlone || outside === 0;
+            ? isAlone && isSelected
+            : isAlone || isSelected;
           return { by, side, outside, mayMoveFar, lines: degree.get(end.mover) ?? 0 };
         })
         .filter(
           ({ side, mayMoveFar }) =>
-            !side.some((m) => fixed.has(m)) &&
-            (Math.abs(offset) <= MIN_REACH || mayMoveFar),
+            !side.some((m) => fixed.has(m)) && (!isFar || mayMoveFar),
         )
         .sort(
           (a, b) =>

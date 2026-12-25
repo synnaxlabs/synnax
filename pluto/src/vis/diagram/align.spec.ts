@@ -1146,6 +1146,48 @@ describe("straightenLines", () => {
     });
   });
 
+  it("should line up two small symbols over two grid steps, and no further", () => {
+    const small = (mover: string, position: xy.XY, side: Diagram.LineEnd["side"]) => ({
+      ...createEnd(mover, position, side),
+      box: box.construct(position, { width: 8, height: 8 }),
+    });
+    const move = (y: number) =>
+      Object.fromEntries(
+        Diagram.straightenLines({
+          lines: [
+            {
+              source: small("a", { x: 0, y: 0 }, "right"),
+              target: small("b", { x: 50, y }, "left"),
+            },
+          ],
+          selected: new Set(["b"]),
+          fixed: new Set(),
+          degree: new Map(),
+        }),
+      );
+    expect(move(12)).toEqual({ b: { x: 0, y: -12 } });
+    expect(move(13)).toEqual({});
+  });
+
+  it("should straighten the line with the smallest offset first", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("b", { x: 70, y: 10 }, "right"),
+          target: createEnd("c", { x: 110, y: 15 }, "left"),
+        },
+        {
+          source: createEnd("a", { x: 10, y: 13 }, "right"),
+          target: createEnd("b", { x: 50, y: 10 }, "left"),
+        },
+      ],
+      selected: new Set(["b"]),
+      fixed: new Set(["a", "c"]),
+      degree: new Map(),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: 3 } });
+  });
+
   it("should move movers that a straight line joins as one", () => {
     const moves = Diagram.straightenLines({
       lines: [
@@ -1228,6 +1270,20 @@ describe("straightenLines", () => {
     expect(move(["b"])).toEqual({ b: { x: 0, y: -30 } });
     expect(move(["a", "b"])).toEqual({});
     expect(move([])).toEqual({});
+  });
+
+  it("should not move a symbol outside the selection far toward a selected one", () => {
+    const wide = (mover: string, y: number, side: Diagram.LineEnd["side"]) => ({
+      ...createEnd(mover, { x: side === "right" ? 0 : 100, y }, side),
+      box: box.construct({ x: 0, y }, { width: 40, height: 40 }),
+    });
+    const moves = Diagram.straightenLines({
+      lines: [{ source: wide("a", 0, "right"), target: wide("b", 30, "left") }],
+      selected: new Set(["a"]),
+      fixed: new Set(["a"]),
+      degree: new Map(),
+    });
+    expect(moves.size).toBe(0);
   });
 
   it("should straighten the lines of one mover in both directions", () => {
