@@ -270,6 +270,7 @@ gbytes
 gctx
 genrule
 getconf
+getfixturevalue
 gexec
 ginkgohelper
 ginkgosuite
