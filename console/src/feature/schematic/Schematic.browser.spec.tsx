@@ -65,6 +65,7 @@ import { createControlRegistry } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
   createTestClientWithGrants,
   dragHandle,
   getIconButton,
@@ -727,6 +728,46 @@ describe("Schematic tab content", () => {
           b: { x: 200, y: 0 },
         }),
       );
+    });
+
+    it("should say so when there is no line to straighten", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const onStatuses = vi.fn();
+      const WithStatuses = (): ReactElement => (
+        <>
+          <Content />
+          <CaptureStatuses onStatuses={onStatuses} />
+        </>
+      );
+      const { key } = await renderSchematic(WithStatuses, {
+        schematic: { nodes: [tank("a", 0), tank("b", 200)], edges: [line] },
+        sessionState: { editable: true, selected: ["b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("b");
+      await open(getElement("b"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(() =>
+        expect(onStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            variant: "info",
+            message: "No lines to straighten",
+          }),
+        ]),
+      );
+      expect(await positionsOf(key)).toEqual({
+        a: { x: 0, y: 0 },
+        b: { x: 200, y: 0 },
+      });
     });
 
     it("should straighten a line by its free end when the other end is locked", async () => {
