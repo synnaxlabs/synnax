@@ -879,7 +879,9 @@ describe("control/aether/Controller", SUITE, () => {
         const { controller, handle, a, authorityOn } = await setupPair();
         // The writer of the controller opens first, so the Core would give it a tie.
         controller.acquire();
-        await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+        // A first read can overtake the stream, whose older event then undoes it. Once
+        // this one is in, only the event of the other holder changes the state.
+        await expect.poll(() => authorityOn(a), POLL).toEqual(0);
         await holdAt(a.key, authority);
         await expect.poll(() => authorityOn(a), POLL).toBeNull();
         controller.takeChannels({ channels: [a.key], absolute });
