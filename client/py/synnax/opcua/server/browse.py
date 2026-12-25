@@ -75,7 +75,8 @@ class BrowseVariablesResult(BaseModel):
         variables: The variables.
         truncated: Whether the Driver stopped at a limit before it found every
             variable.
-        skipped: Why the Driver could not browse each object that it skipped.
+        skipped: Why variables are missing, for each object that did not list all its
+            nodes.
     """
 
     variables: list[Variable]

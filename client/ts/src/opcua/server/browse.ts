@@ -105,7 +105,7 @@ export interface BrowseVariablesResult {
   variables: Variable[];
   /** Whether the Driver stopped at a limit before it found every variable. */
   truncated: boolean;
-  /** Why the Driver could not browse each object that it skipped. */
+  /** Why variables are missing, for each object that did not list all its nodes. */
   skipped: string[];
 }
 

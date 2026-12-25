@@ -221,7 +221,7 @@ for variable in found.variables:
 if found.truncated:
     print("The Driver stopped before it found every variable.")
 for reason in found.skipped:
-    print("Skipped an object:", reason)
+    print("Some variables are missing:", reason)
 ```
 
   </Fragment>
@@ -240,7 +240,7 @@ const found = await client.opcua.servers.browseVariables(server, {
 for (const variable of found.variables)
   console.log(["Line1", ...variable.path].join("_"), variable.nodeId);
 if (found.truncated) console.log("The Driver stopped before it found every variable.");
-for (const reason of found.skipped) console.log("Skipped an object:", reason);
+for (const reason of found.skipped) console.log("Some variables are missing:", reason);
 ```
 
   </Fragment>
