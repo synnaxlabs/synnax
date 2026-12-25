@@ -255,31 +255,35 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// legacyChannels is a frozen copy of the channel properties of a legacy MQTT device.
-// Read holds the channels that the Console made for each message, by pointer. The key
-// of a message is its topic and message key joined with "#". The v0.61 Console made no
-// message key. Write holds the command channel of each topic and of each Sparkplug B
-// tag, whose key is its path in the Sparkplug B namespace.
-type legacyChannels struct {
+// legacyReads is a frozen copy of the read properties of a legacy MQTT device: the
+// channels that the Console made for each message, by pointer. The key of a message is
+// its topic and message key joined with "#". The v0.61 Console made no message key.
+type legacyReads struct {
 	Read map[string]struct {
 		Index    channel.Key            `json:"index"`
 		Channels map[string]channel.Key `json:"channels"`
 	} `json:"read"`
+}
+
+// legacyWrites is a frozen copy of the write properties of a legacy MQTT device: the
+// command channel of each topic and of each Sparkplug B tag, whose key is its path in
+// the Sparkplug B namespace.
+type legacyWrites struct {
 	Write map[string]channel.Key `json:"write"`
 }
 
-// storedChannels returns the channel properties of the legacy device of m. It drops
-// them, with a warning, when they do not decode.
-func (m *move) storedChannels() legacyChannels {
-	var p legacyChannels
+// decodeStored returns the properties P of the legacy device of m. It drops them, with
+// a warning that names kind, when they do not decode.
+func decodeStored[P any](m *move, kind string) P {
+	var p, none P
 	if err := m.d.Properties.Unmarshal(&p); err != nil {
 		m.ins.L.Warn(
 			"dropped the stored channels of an MQTT device that do not decode",
 			zap.String("key", m.d.Key),
 			zap.String("name", m.d.Name),
-			zap.Error(err),
+			zap.String("binding", kind),
 		)
-		return legacyChannels{}
+		return none
 	}
 	return p
 }
@@ -290,7 +294,7 @@ func (m *move) storedChannels() legacyChannels {
 // own. It leaves out a time channel and a topic that messages lacks, such as a
 // Sparkplug B tag, whose channel stays in its task.
 func storedReads(
-	p legacyChannels,
+	p legacyReads,
 	messages map[string][]icd.ReadMessage,
 ) []broker.Read {
 	var out []broker.Read
@@ -331,7 +335,7 @@ func storedReads(
 // storedWrites returns a write of the whole message for each topic of p whose command
 // channel no target of b has, in topic order. A person removed the target of such a
 // topic, or its task.
-func storedWrites(p legacyChannels, b bindings) []broker.Write {
+func storedWrites(p legacyWrites, b bindings) []broker.Write {
 	held := set.New(b.off...)
 	for _, w := range b.writes {
 		held.Add(writeChannel(w))
@@ -357,9 +361,11 @@ func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error)
 	if t := m.bindings[key]; t != nil {
 		b = *t
 	}
-	tasks, stored := len(b.reads), m.storedChannels()
-	b.reads = slices.Concat(b.reads, storedReads(stored, b.messages))
-	b.writes = slices.Concat(b.writes, storedWrites(stored, b))
+	tasks := len(b.reads)
+	reads := storedReads(decodeStored[legacyReads](m, "read"), b.messages)
+	b.reads = slices.Concat(b.reads, reads)
+	writes := storedWrites(decodeStored[legacyWrites](m, "write"), b)
+	b.writes = slices.Concat(b.writes, writes)
 	found, err := m.existing(ctx, &b)
 	if err != nil {
 		return bindings{}, err

@@ -846,18 +846,53 @@ var _ = Describe("DeviceMigration", func() {
 					To(HaveExactElements(whole("plant/new"), whole("plant/old")))
 			})
 
-		It("Should move a device whose stored channels do not decode", func(
-			ctx SpecContext,
-		) {
-			dev.Properties = map[string]any{"write": "none"}
-			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
-				To(Succeed())
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
-			run(ctx)
-			b := MustSucceed(retrieve(ctx, dev))
-			Expect(b.Reads).To(HaveLen(1))
-			Expect(b.Writes).To(BeEmpty())
-		})
+		It("Should keep the stored reads of a device whose stored writes do not decode",
+			func(ctx SpecContext) {
+				dev.Properties = map[string]any{
+					"read": map[string]any{
+						"plant/a#" + m.Key.String(): map[string]any{
+							"channels": map[string]any{"/off": data[1].Key()},
+						},
+					},
+					"write": "none",
+				}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+				run(ctx)
+				read := func(pointer payload.Pointer, ch channel.Channel) broker.Read {
+					return broker.Read{Variant: broker.PlainRead{
+						Topic:   "plant/a",
+						Message: m.Key,
+						Pointer: pointer,
+						Channel: ch.Key(),
+					}}
+				}
+				b := MustSucceed(retrieve(ctx, dev))
+				Expect(b.Reads).To(HaveExactElements(
+					read("/speed", data[0]), read("/off", data[1]),
+				))
+				Expect(b.Writes).To(BeEmpty())
+			})
+
+		It("Should keep the stored writes of a device whose stored reads do not decode",
+			func(ctx SpecContext) {
+				dev.Properties = map[string]any{
+					"read":  "none",
+					"write": map[string]any{"plant/cmd": cmd.Key()},
+				}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				run(ctx)
+				b := MustSucceed(retrieve(ctx, dev))
+				Expect(b.Reads).To(BeEmpty())
+				Expect(b.Writes).To(HaveExactElements(broker.Write{
+					Variant: broker.MessageWrite{
+						Topic:   "plant/cmd",
+						Channel: cmd.Key(),
+					},
+				}))
+			})
 
 		DescribeTable("Should give the broker the channels that the device stores",
 			func(ctx SpecContext, disabled bool) {
