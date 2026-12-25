@@ -105,7 +105,7 @@ func newIndexes() indexes {
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
@@ -129,14 +129,6 @@ func newIndexes() indexes {
 			Detach: func(e *Cluster, t channel.Key) {
 				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
 					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Cluster, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Channel == t {
 						return true
 					}
 					return false

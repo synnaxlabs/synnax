@@ -33,8 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -108,20 +110,25 @@ func stopCore(
 	}, xsignal.WithKey("force_exit"))
 }
 
-func run(cmd *cobra.Command, opts Options) error {
+func run(cmd *cobra.Command, opts Options) (err error) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins, err := instrumentation.Configure()
+	ins, closeLog, err := instrumentation.Configure()
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Combine(err, closeLog()) }()
+	return serve(cmd.Context(), ins, opts)
+}
 
+// serve runs a Core that logs to ins until it fails or a person stops it.
+func serve(ctx context.Context, ins alamos.Instrumentation, opts Options) error {
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
 	sCtx, cancel := xsignal.WithCancel(
-		cmd.Context(),
+		ctx,
 		xsignal.WithInstrumentation(ins),
 	)
 	defer cancel()
@@ -191,7 +198,7 @@ func readLicenseKey() (string, error) {
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read the --%s file", FlagLicenseFile)
 	}
-	return strings.TrimSpace(string(b)), nil
+	return strings.TrimSpace(string(encoding.TrimBOM(b))), nil
 }
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
@@ -240,6 +247,7 @@ func GetCoreConfigFromViper(
 	}
 	cfg := configFromFlags(ins)
 	cfg.fips = fips
+	cfg.serviceConfigPath = serviceConfigPath
 	cfg.licenseKey = licenseKey
 	cfg.listeners = listeners
 	cfg.certFactoryConfig = factoryCfg
@@ -252,6 +260,12 @@ func GetCoreConfigFromViper(
 	cfg.taskPollInterval = durations[FlagTaskPollInterval]
 	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
 	cfg.taskWorkerCount = taskWorkerCount
+	// The default depends on the size of the disk, so only a set flag counts.
+	if viper.IsSet(FlagDiskReserve) {
+		cfg.diskReserve = new(
+			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
+		)
+	}
 	cfg.oidcProviders = oidcProviders
 	return defaultCoreConfig().Override(cfg), nil
 }

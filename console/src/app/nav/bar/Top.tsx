@@ -79,6 +79,7 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
       </Nav.Bar.Start>
       <Nav.Bar.Content data-tauri-drag-region grow />
       <Nav.Bar.End justify="end" align="center" data-tauri-drag-region gap="small">
+        <Core.SavingIndicator />
         {secondary ? (
           os === "macOS" && <BottomToggleButton />
         ) : (

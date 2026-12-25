@@ -74,7 +74,7 @@ var _ = Describe("Reduce", func() {
 				panel.SplitTabPayload{Key: k2, Direction: spatial.DirectionX},
 			),
 		))
-		MustBeOk(asSplit(next.Root))
+		MustBeOK(asSplit(next.Root))
 	})
 
 	It("Should route a ResizeSplit action", func() {
@@ -84,7 +84,7 @@ var _ = Describe("Reduce", func() {
 			},
 			panel.NewResizeSplitAction(panel.ResizeSplitPayload{Split: 1, Size: 0.7}),
 		))
-		split := MustBeOk(asSplit(next.Root))
+		split := MustBeOK(asSplit(next.Root))
 		Expect(split.Size).To(Equal(0.7))
 	})
 
@@ -96,7 +96,7 @@ var _ = Describe("Reduce", func() {
 				panel.SetTabResourcePayload{Key: k, Resource: tabResource(other)},
 			),
 		))
-		leaf := MustBeOk(asLeaf(next.Root))
+		leaf := MustBeOK(asLeaf(next.Root))
 		Expect(leaf.Tabs[0]).To(Equal(panel.Tab{Variant: panel.ResourceTab{
 			Key:      k,
 			Resource: tabResource(other),
@@ -110,7 +110,7 @@ var _ = Describe("Reduce", func() {
 			panel.Panel{Root: leafNode(tab(k))},
 			panel.NewSetTabViewAction(panel.SetTabViewPayload{Key: k, View: view}),
 		))
-		leaf := MustBeOk(asLeaf(next.Root))
+		leaf := MustBeOK(asLeaf(next.Root))
 		Expect(leaf.Tabs[0]).To(Equal(panel.Tab{Variant: panel.ViewTab{
 			Key:  k,
 			View: view,

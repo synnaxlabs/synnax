@@ -78,7 +78,7 @@ receives 1. Nothing stores the button press, because only the live value is nece
 
 ### Store data from a script
 
-A script can create its own index and data channels, then
+A script can create its own data channels, then
 [write data](/reference/client/write-data) to them. Use this for data from equipment
 that Synnax has no task for, or for results of an analysis.
 
@@ -102,57 +102,101 @@ Choose a channel kind according to where the values come from and whether you ne
 store them. In Python and TypeScript, a calculation can start or stop writing an
 existing virtual channel.
 
-| Kind                               | Stores samples      | Index        | Values come from   | Use it to                                                                                                           |
-| ---------------------------------- | ------------------- | ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| [Index](#index-channels)           | Yes, unless virtual | Is an index  | A task or a script | Hold the timestamps of data channels.                                                                               |
-| [Data](#data-channels)             | Yes                 | One, or none | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
-| [Virtual](#virtual-channels)       | No                  | None         | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
-| [Calculated](#calculated-channels) | No                  | None         | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
-
-### Index channels
-
-An index channel gives one or more channels their timestamps. Its data type is always
-`timestamp`, in nanoseconds since the Unix epoch in UTC. A virtual index does not store
-its timestamps.
-
-An index channel works like the index of a book. To find the samples of a data channel
-in a time range, Synnax finds the timestamps in the index channel. Then it gets the
-samples at the same positions in the data channel. Here, one index channel holds the
-timestamps of two data channels:
-
-| `tank_time` (index)           | `tank_pressure` (data) | `tank_temperature` (data) |
-| ----------------------------- | ---------------------- | ------------------------- |
-| `2026-09-29T14:00:00.000000Z` | 101.2                  | 21.4                      |
-| `2026-09-29T14:00:00.040000Z` | 101.5                  | 21.4                      |
-| `2026-09-29T14:00:00.080000Z` | 102.1                  | 21.5                      |
-
-Data channels that share an index share their timestamps. Each write gives one timestamp
-for each sample of all of these channels. Sensors that you sample at the same times can
-share an index. A command channel almost always needs its own index, because commands do
-not arrive at the same times as sensor samples.
+| Kind                               | Stores samples | Values come from   | Use it to                                                                                                           |
+| ---------------------------------- | -------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| [Data](#data-channels)             | Yes            | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
+| [Virtual](#virtual-channels)       | No             | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
+| [Calculated](#calculated-channels) | No             | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
 
 ### Data channels
 
-A data channel stores values, such as sensor readings, commands, or text. Each data
-channel has one [data type](/reference/channels/reference#data-types). It can have one
-index channel, or keep its own timestamps. You set the data type and the index when you
-create the channel. You can change the data type later, but not the index.
+A data channel stores values, such as sensor readings, commands, or text, and the
+[time](#time) of each value. Each data channel has one
+[data type](/reference/channels/reference#data-types). You set the data type when you
+create the channel, and you can change it later.
 
 ### Virtual channels
 
 Use a virtual channel for a live signal such as a button press or a test value. A
-virtual channel that you create for a task or script has no index. Synnax does not store
-its values. If a calculation writes the channel, you can also read the values that
-Synnax can compute from stored inputs.
+virtual channel has no stored values and no stored times. If a calculation writes the
+channel, you can also read the values that Synnax can compute from stored inputs.
 
 ### Calculated channels
 
 A calculated channel is a virtual channel whose values a calculation computes from other
 channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
 values. It computes them when you stream or read the channel, for live data and for past
-time ranges. It has no index: the samples of its inputs set its
+time ranges. The samples of its inputs set its
 [output times](/reference/channels/calculated#output-times). See
 [calculated channels](/reference/channels/calculated).
+
+<Divider.Divider x />
+
+## Time
+
+<span id="index-channels" />
+
+Each stored sample has a time, in nanoseconds since the Unix epoch in UTC. The time is
+part of the data channel, so you create no channel for it.
+
+Earlier versions of Synnax kept times in index channels. The upgrade removes the index
+channels, and each data channel keeps its samples and their times. What used an index
+channel changes too:
+
+- **A line plot with it as the X axis** -> the plot shows time.
+- **An Arc automation or a calculation that read it** -> the text now reads
+  [`time.of`](/reference/control/arc/standard-library/time#of) of a data channel that it
+  timed. When no such text fits, the automation or the calculation stops. A status names
+  each change, and each line that you must change.
+- **An Arc automation that wrote to it** -> if the automation also writes a data channel
+  that it timed, it stops until you remove the line that writes the index channel. A
+  status names the line. If not, it goes on, and writes to a channel whose name ends in
+  `_extra`, or to the index channel when that one stays.
+- **An HTTP or OPC UA read task that wrote to two of them in one read** -> two tasks,
+  such as `Press` and `Press (time 2)`. A status names the new task.
+- **A Sift stream task that sent it** -> the task no longer sends it, because each
+  channel goes to Sift with its times.
+- **A schematic button or input that wrote to it** -> the symbol shows a deleted
+  channel. The status "Removed time channels that are still in use" names each
+  schematic. Choose another channel there.
+
+Three kinds of channel can stay in place of an index channel:
+
+- **A calculated channel with the same name** -> a view shows the values of the index
+  channel, or a task, such as a Kafka write task, sends them. The calculated channel
+  gives the times of one data channel: of those that the index channel timed, the one
+  with the newest sample.
+- **A `timestamp` channel whose name ends in `_extra`** -> the index channel held times
+  at which no data channel has a sample, or an Arc automation writes the index channel
+  and none of its data channels.
+- **The index channel itself, as a `timestamp` channel** -> a task writes it, or it held
+  samples and none of its data channels did.
+
+When an automation stops because of the index channel, the calculated channel or the
+index channel that stays gets a new name, such as `tank_time_2`. The tasks and the views
+use it under that name.
+
+Channels that you write together share their times, and Synnax stores those times once.
+Here, one write gives the samples of two channels:
+
+| Time                          | `tank_pressure` | `tank_temperature` |
+| ----------------------------- | --------------- | ------------------ |
+| `2026-09-29T14:00:00.000000Z` | 101.2           | 21.4               |
+| `2026-09-29T14:00:00.040000Z` | 101.5           | 21.4               |
+| `2026-09-29T14:00:00.080000Z` | 102.1           | 21.5               |
+
+The time of a sample comes from the writer of the channel:
+
+- **A task** -> a read task gives each sample the time of its measurement. Some tasks
+  can take the time from the device or from the message instead.
+- **A script** -> each write holds the times under `time`, or the Core gives each write
+  the time at which it arrives. See
+  [the time of a write](/reference/client/write-data#the-time-of-a-write).
+- **An Arc automation** -> each value has the time of the sample that caused it. See
+  [writes](/reference/control/arc/execution-model#writes).
+
+A read gives the time of each channel with its samples. See
+[read data](/reference/client/read-data).
 
 <Divider.Divider x />
 
@@ -243,7 +287,8 @@ click its icon or press **C**.
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to edit, rename, or delete it. To move channels into a group,
   drag them onto the group, or right-click them and select **Group selection** to make a
-  new group for them. A move changes the [path](#groups-and-paths) of the channel.
+  new group for them. To move channels to the top level, drag them onto the empty space
+  below the last row. A move changes the [path](#groups-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -264,9 +309,9 @@ The toolbar has buttons to open the channel explorer, to
 
 Yes, for a data channel or a virtual channel. In the Console, right-click the channel
 and select **Edit channel**. Samples that are already stored keep their data type, and a
-running task writes the new type after its next deploy. The data type of an index
-channel never changes. For a calculated channel, Synnax sets the type from the
-expression and operations. An edit of the calculation can change that type.
+running task writes the new type after its next deploy. For a calculated channel, Synnax
+sets the type from the expression and operations. An edit of the calculation can change
+that type.
 
 A running Arc automation reads and writes the old type until you deploy or start it
 again. It also takes the new type when the Driver or Core that runs it restarts. When an

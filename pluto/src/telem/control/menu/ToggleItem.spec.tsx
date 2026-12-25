@@ -8,58 +8,65 @@
 // included in the file licenses/APL.txt.
 
 import type { ReactElement } from "react";
-import { assert, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { Control } from "@/telem/control";
-import { control } from "@/telem/control/aether";
+import {
+  createControl,
+  type TestControl,
+  TestProvider,
+} from "@/telem/control/parts/testutil";
 import { render } from "@/testutil";
 
-const CONTROLLER_NAME = "Valve Controller";
-const OPTIONS = {
-  synnax: { props: null },
-  registry: {
-    [control.Controller.TYPE]: control.Controller,
-    [control.Colors.TYPE]: control.Colors,
-  },
-};
-
-const renderItem = (
-  item: ReactElement,
-  props: Partial<Control.ControllerProps> = {},
-): HTMLElement => {
-  const c = render(
-    <Control.Colors>
-      <Control.Controller name={CONTROLLER_NAME} {...props}>
-        {item}
-      </Control.Controller>
-    </Control.Colors>,
-    OPTIONS,
-  );
-  const found = c.queryByRole("menuitem");
-  assert(found != null, "the toggle item did not render");
-  return found;
-};
-
 describe("Control.Menu.ToggleItem", () => {
-  it("should offer control", () => {
-    const item = renderItem(<Control.Menu.ToggleItem />);
-    expect(item.textContent).toContain("Take control");
-    expect(item.getAttribute("aria-disabled")).toBeNull();
+  let control: TestControl;
+  beforeEach(() => {
+    control = createControl();
   });
 
-  it("should still offer control while the controller is disabled", () => {
-    const item = renderItem(<Control.Menu.ToggleItem />, { disabled: true });
-    expect(item.textContent).toContain("Take control");
-    expect(item.getAttribute("aria-disabled")).toBeNull();
+  const renderItem = (item: ReactElement, disabled = false) =>
+    render(<TestProvider disabled={disabled}>{item}</TestProvider>, {
+      synnax: { props: null },
+      registry: control.registry,
+    });
+
+  it("should offer control once a part of the view sends commands", async () => {
+    const c = renderItem(<Control.Menu.ToggleItem />);
+    await control.need();
+    expect(c.queryByRole("menuitem")).toBeNull();
+    await control.need(1);
+    expect(c.getByRole("menuitem").textContent).toContain("Take control");
+    expect(c.getByRole("menuitem").getAttribute("aria-disabled")).toBeNull();
   });
 
-  it("should bar control when the caller disables it", () => {
-    const item = renderItem(<Control.Menu.ToggleItem disabled />);
-    expect(item.getAttribute("aria-disabled")).toEqual("true");
+  it("should still return control after the last part that sends commands goes", async () => {
+    const c = renderItem(<Control.Menu.ToggleItem />);
+    await control.need(1);
+    await control.setStatus("acquired");
+    await control.need();
+    expect(c.getByRole("menuitem").textContent).toContain("Return control");
+    await control.setStatus("released");
+    expect(c.queryByRole("menuitem")).toBeNull();
+  });
+
+  it("should still offer control while the controller is disabled", async () => {
+    const c = renderItem(<Control.Menu.ToggleItem />, true);
+    await control.need(1);
+    expect(c.getByRole("menuitem").textContent).toContain("Take control");
+    expect(c.getByRole("menuitem").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("should bar control when the caller disables it", async () => {
+    const c = renderItem(<Control.Menu.ToggleItem disabled />);
+    await control.need(1);
+    expect(c.getByRole("menuitem").getAttribute("aria-disabled")).toEqual("true");
   });
 
   it("should render nothing outside a controller", () => {
-    const c = render(<Control.Menu.ToggleItem />, OPTIONS);
+    const c = render(<Control.Menu.ToggleItem />, {
+      synnax: { props: null },
+      registry: control.registry,
+    });
     expect(c.queryByRole("menuitem")).toBeNull();
   });
 });

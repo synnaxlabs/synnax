@@ -20,7 +20,6 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Access,
-  Color,
   Panel as PPanel,
   type Properties,
   Staleness,
@@ -34,6 +33,7 @@ import type { z } from "zod";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
+import { Enumeration } from "@/platform/enumeration";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
 import type { Panel } from "@/platform/panel";
@@ -54,11 +54,8 @@ const Internal = (): ReactElement => {
   const singleSelectedKey =
     liveCellCount === 1 ? (cellsByKey.keys().next().value ?? null) : null;
   const selectedCellPos = Table.useCellPosition({ cellKey: singleSelectedKey ?? "" });
-  const dispatch = Table.useSingleDispatch();
   const variants = new Set(Array.from(cellsByKey.values(), ({ variant }) => variant));
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
-  const handleVariantChange = (next: Table.Cell.Variant): void =>
-    dispatch(buildVariantSwapActions(cellsByKey, next));
   return (
     <Base.Content>
       <Base.Header>
@@ -79,7 +76,7 @@ const Internal = (): ReactElement => {
             )}
           </Breadcrumb.Breadcrumb>
           {canEdit && liveCellCount > 0 && (
-            <Variant value={variant} onChange={handleVariantChange} />
+            <Variant value={variant} cells={cellsByKey} />
           )}
         </Flex.Box>
         <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
@@ -109,10 +106,16 @@ const Internal = (): ReactElement => {
 interface VariantProps {
   /** The shared variant of the selected cells, or undefined when they disagree. */
   value?: Table.Cell.Variant;
-  onChange: (variant: Table.Cell.Variant) => void;
+  /** The selected cells by key. */
+  cells: ReadonlyMap<string, Table.Cell.Config>;
 }
 
-const Variant = ({ value, onChange }: VariantProps): ReactElement => {
+const Variant = ({ value, cells }: VariantProps): ReactElement => {
+  const rows = Table.useRows();
+  const columns = Table.useColumns();
+  const dispatch = Table.useSingleDispatch();
+  const handleChange = (next: Table.Cell.Variant): void =>
+    dispatch(buildVariantSwapActions(cells, next, rows, columns));
   const spec = value == null ? null : Table.Cell.REGISTRY[value];
   return (
     <Flex.Box x align="center" gap="small" className={CSS.BE("table", "variant")}>
@@ -126,7 +129,7 @@ const Variant = ({ value, onChange }: VariantProps): ReactElement => {
           </>
         )}
       </Text.Text>
-      <Table.Cell.ChangeVariant value={value} onChange={onChange} />
+      <Table.Cell.ChangeVariant value={value} onChange={handleChange} />
     </Flex.Box>
   );
 };
@@ -135,26 +138,39 @@ export const Toolbar: Panel.Toolbar = () => {
   const { key } = PPanel.useTabResource();
   return (
     <Table.Suspended tableKey={key}>
-      <Internal />
+      <Enumeration.CreatePromptProvider>
+        <Internal />
+      </Enumeration.CreatePromptProvider>
     </Table.Suspended>
   );
 };
 
 // buildVariantSwapActions returns one setCell action per cell whose variant
-// differs from the target. Compatible fields survive the swap.
+// differs from the target. Compatible fields survive the swap. A column that is too
+// narrow for the target widens.
 const buildVariantSwapActions = (
   cells: Iterable<[string, Table.Cell.Config]>,
   variant: Table.Cell.Variant,
+  rows: Table.RowLayout[],
+  columns: table.Column[],
 ): table.Action[] => {
-  const spec = Table.Cell.REGISTRY[variant];
   const actions: table.Action[] = [];
+  const { minWidth } = Table.Cell.REGISTRY[variant];
+  const widened = new Set<string>();
   for (const [key, cell] of cells) {
     if (cell.variant === variant) continue;
-    const config = deep.overrideValidItems(
-      cell,
-      Table.Cell.defaultConfig(variant),
-      spec.schema as z.ZodType<Table.Cell.Config>,
-    );
+    const position = Table.findCellPosition(rows, key);
+    const column = position == null ? undefined : columns.at(position.x);
+    if (
+      minWidth != null &&
+      column != null &&
+      column.size < minWidth &&
+      !widened.has(column.key)
+    ) {
+      widened.add(column.key);
+      actions.push(table.resizeCol({ key: column.key, size: minWidth }));
+    }
+    const config = Table.Cell.changeConfig(cell, variant);
     actions.push(table.setCell({ cell: { key, config } }));
   }
   return actions;
@@ -194,10 +210,12 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
   const key = Table.useKey();
   const dispatch = Session.useDispatch();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
+  const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
     <Empty.Action
       message={`${name} is not editable`}
-      action={hasUpdatePermission ? "Enable editing" : undefined}
+      action={hasUpdatePermission ? action : undefined}
       onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
     />
   );
@@ -238,22 +256,23 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
 
-  const levels = new Set(Array.from(cellsByKey.values(), (cell) => cell.level));
-  const commonLevel = levels.size === 1 ? levels.values().next().value : undefined;
-
   return (
     <Form.Sections x>
       <MultiEdit.ColorsSection>
-        <MultiEdit.ColorField
-          label="Text"
-          values={selection.colors("textColor", () =>
-            Table.Cell.colorFallbacks.textColor(theme),
-          )}
-          onChange={(c) => selection.set("textColor", c)}
-        />
+        {selection.has("textColor") && (
+          <MultiEdit.ColorField
+            label="Text"
+            values={selection.colors("textColor", () =>
+              Table.Cell.colorFallbacks.textColor(theme),
+            )}
+            onChange={(c) => selection.set("textColor", c)}
+          />
+        )}
         <MultiEdit.ColorField
           label="Fill"
-          values={selection.colors("fillColor", Table.Cell.colorFallbacks.fillColor)}
+          values={selection.colors("fillColor", (cell) =>
+            Table.Cell.fillFallback(cell, theme),
+          )}
           onChange={(c) => selection.set("fillColor", c)}
         />
         <MultiEdit.SelectionColors
@@ -261,26 +280,30 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           onChange={selection.setColors}
         />
       </MultiEdit.ColorsSection>
-      <Form.Section title="Text">
-        <Input.Item label="Size" padHelpText={false}>
-          <Select.Text.Level
-            value={commonLevel}
-            onChange={(level: text.Level) => selection.set("level", level)}
-          />
-        </Input.Item>
-      </Form.Section>
+      {selection.has("level") && (
+        <Form.Section title="Text">
+          <Input.Item label="Size" padHelpText={false}>
+            <Select.Text.Level
+              value={MultiEdit.common(selection.values("level"))}
+              onChange={(level: text.Level) => selection.set("level", level)}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
       {selection.has("stalenessTimeout") && (
         <MultiEdit.StalenessSection
           timeout={selection.first("stalenessTimeout")}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
         >
-          <MultiEdit.ColorField
-            label="Color"
-            values={selection.colors("stalenessColor", () =>
-              Staleness.resolveColor(undefined, theme),
-            )}
-            onChange={(c) => selection.set("stalenessColor", c)}
-          />
+          {selection.has("stalenessColor") && (
+            <MultiEdit.ColorField
+              label="Color"
+              values={selection.colors("stalenessColor", () =>
+                Staleness.resolveColor(undefined, theme),
+              )}
+              onChange={(c) => selection.set("stalenessColor", c)}
+            />
+          )}
         </MultiEdit.StalenessSection>
       )}
       {selection.has("precision") && (
@@ -298,7 +321,6 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
 
 interface RedlineValues {
   redline: color.Scale;
-  units: string;
 }
 
 const redlinePath = deep.path<RedlineValues>();
@@ -323,7 +345,6 @@ interface RedlineSectionsProps {
 // Shows the bands that every cell holds, or no bands marked Mixed. A band edit sets
 // the bands of every cell, and an option edit keeps each cell's own bands.
 const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
-  const resolve = Color.useResolve();
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
   const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
@@ -331,11 +352,8 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
     bands: mixed ? [] : redlines[0].bands,
     smooth: smooth ?? false,
   };
-  const units = MultiEdit.common(selection.values("units")) ?? "";
-  const fills = selection.values("fillColor");
-  const fill = MultiEdit.common(fills);
   const form = Form.use<z.ZodType<RedlineValues>>({
-    values: { redline, units },
+    values: { redline },
     onChange: ({ values, path }) =>
       path.startsWith(BANDS_PATH)
         ? selection.update("redline", (r) => ({
@@ -348,19 +366,13 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
           })),
   });
   useEffect(() => {
-    form.batch(() => {
-      if (!deep.equal(form.get(redlinePath.redline).value, redline))
-        form.set(redlinePath.redline, redline, SYNC);
-      if (form.get(redlinePath.units).value !== units)
-        form.set(redlinePath.units, units, SYNC);
-    });
+    if (!deep.equal(form.get(redlinePath.redline).value, redline))
+      form.set(redlinePath.redline, redline, SYNC);
   });
   return (
     <Form.Form<z.ZodType<RedlineValues>> {...form}>
       <Value.RedlineSections
         path={redlinePath.redline}
-        background={resolve(fill)}
-        backgroundMixed={fill == null && fills.some((f) => f != null)}
         smoothMixed={smooth == null}
         titles={{ bands: "Redline", options: "Redline options" }}
         actions={

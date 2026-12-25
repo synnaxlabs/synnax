@@ -71,8 +71,9 @@ class Entry(BaseModel):
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
         path: Is the path of the channel that a tombstone entry or an import entry
-            names, with its segments joined by a dot. Absent on other entries, and on an
-            import entry whose path passes a group that the caller cannot retrieve.
+            names, with its segments joined by a dot. Absent on other entries, on an
+            import entry of a key of no live channel, and on one whose channel, or a
+            group above it, the caller cannot retrieve.
         notes: Are what the plan notes about the record, empty when none.
     """
 

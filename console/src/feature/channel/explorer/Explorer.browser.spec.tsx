@@ -24,6 +24,7 @@ import { Channel } from "@/feature/channel";
 import { createVirtualChannel } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
@@ -334,6 +335,54 @@ describe("channel explorer", () => {
       await expect
         .poll(async () => (await client.channels.retrieve(alpha.key)).name)
         .toBe(name);
+    });
+
+    it("should ask before a rename edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const raw = (name: string) => `func a() f64 {\n    return ${name}\n}`;
+      const program = await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: { mode: "text", text: { raw: raw(ch.name) } },
+      });
+      await renderExplorer(await createView("list", { key: { in: [ch.key] } }));
+      fireEvent.contextMenu(await screen.findByRole("listitem", { name: ch.name }));
+      fireEvent.click(await screen.findByText("Rename"));
+      const name = uniqueName("renamed");
+      commitTextEdit(await awaitTextEditingElement(), name);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(`Rename channel ${ch.name} to ${name}`);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name);
+        const { source } = await client.arcs.retrieve(program.key);
+        expect(source.mode === "text" ? source.text.raw : null).toBe(raw(name));
+      });
+    });
+
+    it("should show the old name again when the user cancels a rename", async () => {
+      const ch = await createVirtualChannel(client);
+      await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `func a() f64 {\n    return ${ch.name}\n}` },
+        },
+      });
+      await renderExplorer(await createView("list", { key: { in: [ch.key] } }));
+      fireEvent.contextMenu(await screen.findByRole("listitem", { name: ch.name }));
+      fireEvent.click(await screen.findByText("Rename"));
+      const name = uniqueName("renamed");
+      commitTextEdit(await awaitTextEditingElement(), name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      fireEvent.click(findLastButton("Cancel"));
+      const line = await screen.findByRole("listitem", { name: ch.name });
+      await waitFor(() => expect(within(line).queryByText(name)).toBeNull());
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
     it("should show the channels in the groups under a group that the filter picks", async () => {
