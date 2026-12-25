@@ -133,11 +133,12 @@ A change request blocks the merge until its reviewer approves. When a person who
 the PR asks that reviewer for a new review, `Dismiss - Review` dismisses the change
 request at once. The PR can then merge before the reviewer looks again, so ask only when
 the fix is in. An agent's request dismisses nothing. A pull request Dependabot opened
-and wrote every commit of passes the gate without a review. `OK` is the CI workflow's
-last job: it fails when any check the PR's paths select failed. A merge into `main` goes
-through a merge queue, which reruns CI with the integration suite added before the
-branch moves. A queue entry's CI builds `main` with the entries ahead of it and the
-entry itself, and selects checks from the entry's own change. An entry skips the
+and wrote every commit of passes the gate without a review. While a bot's auto-merge is
+on for a `review/human` one, a maintainer must approve its head. `OK` is the CI
+workflow's last job: it fails when any check the PR's paths select failed. A merge into
+`main` goes through a merge queue, which reruns CI with the integration suite added
+before the branch moves. A queue entry's CI builds `main` with the entries ahead of it
+and the entry itself, and selects checks from the entry's own change. An entry skips the
 integration suite when its own change touches only unit tests. The queue merges an entry
 only after it and every entry ahead of it pass. GitHub refuses a queue on a wildcard
 branch pattern, so a `release/**` merge goes in directly, and CI runs again on the
