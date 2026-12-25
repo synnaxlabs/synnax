@@ -34,7 +34,7 @@ AFTER_SAMPLES = 500
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _stopped(status: sy.task.Status) -> bool:
+def is_stopped(status: sy.task.Status) -> bool:
     return status.details is not None and not status.details.running
 
 
@@ -75,7 +75,7 @@ class _OutageRestart(CounterCase):
         wait.task(
             self.core,
             manual.key,
-            _stopped,
+            is_stopped,
             since=self._restarted,
             timeout=STATUS_TIMEOUT,
         )
