@@ -61,6 +61,7 @@ export const SelectField = ({
         <Select.Simple<string>
           value={draft.value ?? undefined}
           onChange={draft.edit}
+          onReselect={draft.edit}
           disabled={disabled}
           resourceName="option"
           className={CSS.BE("command-select", "frame")}
@@ -73,7 +74,7 @@ export const SelectField = ({
             </Select.Item>
           ))}
         </Select.Simple>
-        {(draft.dirty || !compact) && (
+        {(!compact || draft.dirty || draft.staged) && (
           <SetButton
             size={size}
             level={level}

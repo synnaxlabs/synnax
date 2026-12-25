@@ -16,6 +16,11 @@ export interface Draft<V> {
   /** dirty is true while the field shows a value the target does not report. */
   dirty: boolean;
   /**
+   * staged is true from an edit until it is sent or discarded, also when the edit is
+   * the value that the target already reports.
+   */
+  staged: boolean;
+  /**
    * edit stages a value for the field to show. Null, or the value the field shows
    * without an edit, discards the edit.
    */
@@ -40,6 +45,7 @@ interface Sent<V> {
  */
 export const useDraft = <V>(target: V | null): Draft<V> => {
   const [edited, setEdited] = useState<V | null>(null);
+  const [repeated, setRepeated] = useState<V | null>(null);
   const [sent, setSent] = useState<Sent<V> | null>(null);
   // Any new report settles a send, since the target can hold a value other than the
   // one sent, such as a rounded number. A set during render, behind a guard, makes
@@ -49,14 +55,20 @@ export const useDraft = <V>(target: V | null): Draft<V> => {
   const base = (settled ? null : sent?.value) ?? target;
   // An edit that matches the base is dropped, so the field keeps following the target.
   if (edited != null && edited === base) setEdited(null);
+  if (repeated != null && repeated !== base) setRepeated(null);
   const value = edited ?? base;
   return {
     value,
     dirty: value !== target,
-    edit: setEdited,
+    staged: edited != null || repeated != null,
+    edit: (next) => {
+      setEdited(next);
+      setRepeated(next === base ? next : null);
+    },
     send: () => {
       if (value != null) setSent({ value, target });
       setEdited(null);
+      setRepeated(null);
     },
   };
 };

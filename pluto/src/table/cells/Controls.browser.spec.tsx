@@ -340,6 +340,41 @@ describe("Cell.Setpoint", () => {
     expect(s.sent()).toEqual([90]);
   });
 
+  // A press on Set blurs the input, which commits what was typed.
+  const typeAndPressSet = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    ...typed: string[]
+  ) => {
+    const input = s.getByRole("textbox");
+    fireEvent.focus(input);
+    typed.forEach((value) => fireEvent.input(input, { target: { value } }));
+    const set = s.getByText("Set");
+    await act(async () => {
+      fireEvent.mouseDown(set);
+      fireEvent.blur(input);
+    });
+    return set;
+  };
+
+  it("should send the last commanded number again", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
+    const set = await typeAndPressSet(s, "7", "70");
+    expect(set.isConnected).toBe(true);
+    await click(set);
+    expect(s.sent()).toEqual([70]);
+    expect(s.queryByText("Set")).toBeNull();
+    expect(s.queryByText("psi")).not.toBeNull();
+  });
+
+  it("should send the result of a typed expression", async () => {
+    const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
+    const set = await typeAndPressSet(s, "2 * 40");
+    await expect.poll(() => s.getByRole<HTMLInputElement>("textbox").value).toBe("80");
+    expect(set.isConnected).toBe(true);
+    await click(set);
+    expect(s.sent()).toEqual([80]);
+  });
+
   it("should give the room of the units to a typed number", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
     expect(s.queryByText("psi")).not.toBeNull();
@@ -400,6 +435,25 @@ describe("Cell.Select", () => {
     expect(state()).toBe("Slow");
     await s.receive(stateChannel, 2);
     await expect.poll(state).toBe("Fast");
+  });
+
+  it("should send the last commanded option again", async () => {
+    const [commandChannel] = await createChannels(1);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", commandChannel, enumeration: key },
+      { client, values: { [commandChannel]: 1 } },
+    );
+    const field = () => s.find(".pluto-table__field");
+    await expect.poll(() => field().textContent).toBe("Slow");
+    await click(field().querySelector(".lyra-dialog__trigger"));
+    await click(await s.findByRole("option", { name: "Slow" }));
+    await click(s.getByText("Set"));
+    await expect.poll(s.sent).toEqual([1]);
+    expect(s.queryByText("Set")).toBeNull();
   });
 
   it("should show a state with no name as its number, and no state as blank", async () => {

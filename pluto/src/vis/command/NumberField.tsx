@@ -43,8 +43,12 @@ export const NumberField = ({
   // edited until then.
   const [edited, setEdited] = useState(false);
   const dirty = edited || draft.dirty;
+  // A press on Set blurs the input, and a typed expression commits after the blur. The
+  // button stays until the press ends, so that the click reaches it.
+  const [pressed, setPressed] = useState(false);
+  const showSet = !compact || dirty || draft.staged || pressed;
   // A compact field has no room for its units beside the Set button.
-  const showUnits = units !== "" && !(compact && dirty);
+  const showUnits = units !== "" && !(compact && showSet);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <Field {...rest} dirty={dirty} disabled={disabled}>
@@ -67,11 +71,12 @@ export const NumberField = ({
         borderWidth={1}
         disabled={disabled}
       >
-        {(dirty || !compact) && (
+        {showSet && (
           <SetButton
             size={size}
             level={level}
             onClick={() => {
+              setPressed(false);
               if (shown == null || onSend(shown) === false) return;
               draft.send();
             }}
@@ -79,7 +84,11 @@ export const NumberField = ({
             disabled={disabled}
             // WebKit leaves the input focused on a button press, so the typed value
             // would never commit. Blurring commits it before the click or hold sends.
-            onMouseDown={() => inputRef.current?.blur()}
+            onMouseDown={() => {
+              setPressed(true);
+              inputRef.current?.blur();
+            }}
+            onMouseLeave={() => setPressed(false)}
           />
         )}
       </Input.Numeric>
