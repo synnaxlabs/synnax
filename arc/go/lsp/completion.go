@@ -1183,7 +1183,17 @@ func (s *Server) getAuthorityEntryCompletions(
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
 	appendChanCompletions := func(scope, sym *symbol.Symbol) {
-		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
+		if existingSet.Contains(sym.Name) {
+			return
+		}
+		_, ok, err := sym.ChannelKey(ctx)
+		if err != nil {
+			s.cfg.L.Error(
+				"failed to find the channel of an authority completion",
+				zap.Error(err),
+			)
+		}
+		if !ok {
 			return
 		}
 		existingSet.Add(sym.Name)

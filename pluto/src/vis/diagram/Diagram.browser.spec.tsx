@@ -165,18 +165,21 @@ const renderDiagram = async (
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
   const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
-  render(
+  const harness = (overrides: Pick<HarnessProps, "editable"> = {}): ReactElement => (
     <Harness
       onSelectionChange={onSelectionChange}
       onViewportChange={onViewportChange}
       {...props}
+      {...overrides}
     >
       {children}
-    </Harness>,
-    { registry: diagram.REGISTRY, render: true },
+    </Harness>
   );
+  const result = render(harness(), { registry: diagram.REGISTRY, render: true });
   await waitFor(() => expect(node("b")).not.toBeNull());
-  return { onSelectionChange, onViewportChange };
+  const rerender = (overrides: Pick<HarnessProps, "editable">): void =>
+    result.rerender(harness(overrides));
+  return { onSelectionChange, onViewportChange, rerender };
 };
 
 const node = (key: string): HTMLElement =>
@@ -680,6 +683,98 @@ describe("Diagram", () => {
         expect(document.querySelector(".react-flow__background")).toBeNull();
       },
     );
+  });
+
+  describe("resize", () => {
+    const isInView = (key: string): boolean => {
+      const view = container().getBoundingClientRect();
+      const { left, right } = node(key).getBoundingClientRect();
+      return left >= view.left && right <= view.right;
+    };
+
+    const shrink = (): void => {
+      const parent = container().parentElement;
+      if (parent == null) throw new Error("the diagram has no parent");
+      parent.style.width = "120px";
+    };
+
+    // Shrinks the diagram and runs the debounce of the fit to its end. The observer
+    // here starts last, so it reports after the observers of the diagram.
+    const shrinkAndSettle = async (): Promise<void> => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
+      await act(async () => {
+        shrink();
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(container());
+        });
+      });
+      await act(async () => void vi.runAllTimers());
+    };
+
+    it("should fit again in view mode while the view is still a fit", async () => {
+      const { onViewportChange } = await renderDiagram(undefined, { editable: false });
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      await shrinkAndSettle();
+      expect(onViewportChange).toHaveBeenCalled();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep a view that a person set", async () => {
+      const { onViewportChange } = await renderDiagram(<Pan />, { editable: false });
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() =>
+        expect(onViewportChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ zoom: ZOOMS.Pan }),
+        ),
+      );
+      onViewportChange.mockClear();
+      await shrinkAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should fit again after the fit button ends a view that a person set", async () => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <Pan />
+          <Diagram.Controls.FitView />
+        </>,
+        { editable: false },
+      );
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await shrinkAndSettle();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view in edit mode until editing ends", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      await shrinkAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+      rerender({ editable: false });
+      expect(onViewportChange).toHaveBeenCalled();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view when editing ends at the size of the fit", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      rerender({ editable: false });
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("zoom reset", () => {
