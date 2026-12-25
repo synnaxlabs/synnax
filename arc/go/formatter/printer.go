@@ -740,11 +740,14 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 	switch {
 	case p.atLineStart:
 		p.writeIndent()
+	case p.needsSpace:
+		p.writeSpace()
 	case p.prevToken != nil && p.isBinaryOperator(p.lastTokenType):
 		p.writeSpace()
 	case ctx != parenContextInputList && p.needsSpaceBeforeParen(tokens[idx]):
 		p.writeSpace()
 	}
+	p.needsSpace = false
 
 	if ctx == parenContextInputValues && !p.shouldInlineInputValues(idx, tokens) {
 		p.multilineParens.Add(len(p.parenContextStack))
@@ -1000,9 +1003,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.prevToken != nil && p.isBinaryOperator(p.lastTokenType) {
+	if p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
 		p.writeSpace()
 	}
+	p.needsSpace = false
 	p.emitChar("[")
 	p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLBRACKET)
 }
