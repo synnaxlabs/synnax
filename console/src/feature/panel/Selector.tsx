@@ -187,16 +187,18 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   const { update: rename } = Panel.useRename();
   const { findTaken } = PlatformPanel.useNames();
   const addStatus = Status.useAdder();
-  const handleChange = (name: string): boolean => {
-    const taken = findTaken(name, tabKey);
+  const handleChange = (next: string): boolean => {
+    const taken = findTaken(next, tabKey);
     if (taken != null) {
       addStatus({
         variant: "error",
-        message: `A panel named "${taken}" already exists`,
+        name,
+        message: "Failed to rename panel",
+        description: `A panel named "${taken}" already exists.`,
       });
       return false;
     }
-    rename({ key: tabKey, name });
+    rename({ key: tabKey, name: next });
     return true;
   };
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "PanelSelector" });

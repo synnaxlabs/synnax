@@ -192,7 +192,7 @@ export const useOpenTabs = (): OpenTabs => {
     // store update keeps focus optimistic.
     const tabs = params.map((p) => panel.tabZ.parse({ ...p }));
     createPanel({
-      name: createFree(draft?.name ?? DEFAULT_NAME),
+      name: draft?.name ?? createFree(DEFAULT_NAME),
       icon: getIconKey(tabs[0]),
       root: { variant: "leaf", tabs },
       project: getSelectedProject(),

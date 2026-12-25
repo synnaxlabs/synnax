@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
@@ -451,6 +452,22 @@ describe("Panel.Selector", () => {
       });
     });
 
+    it("should number the panel of a dropped tab whose name is taken", async () => {
+      const { store, source } = await createHarness(0);
+      await client.panels.create({ name: "New panel", project: source.project });
+      await screen.findByText("New panel");
+      await startDrag();
+      await act(async () => {
+        fireDrop(getIconButton(document.body, "add"));
+      });
+      await screen.findByText("New panel 2");
+      await waitFor(async () => {
+        const minted = Session.Panel.selectSelected(store.getState());
+        if (minted == null) throw new Error("no minted panel selected");
+        expect((await client.panels.retrieve(minted)).name).toBe("New panel 2");
+      });
+    });
+
     it("should light the pills that can take the tab and not its own", async () => {
       const { source, others } = await createHarness(1);
       const [destination] = others;
@@ -583,19 +600,28 @@ describe("Panel.Selector", () => {
     });
   });
 
-  // Deleting the selected panel hands the window to the panel beside it in the
-  // strip, the way closing a browser tab does.
   describe("rename", () => {
     it("should refuse the name of another panel in any case", async () => {
       const proj = await createProject();
       const target = await createProjectPanel(proj.key, { name: "target" });
       const other = await createProjectPanel(proj.key, { name: "Other" });
-      let messages: string[] = [];
+      let texts: Pick<Status.NotificationSpec, "name" | "message" | "description">[] =
+        [];
       await renderStrip([target, other], proj.key, (statuses) => {
-        messages = statuses.map(({ message }) => message);
+        texts = statuses.map(({ name, message, description }) => ({
+          name,
+          message,
+          description,
+        }));
       });
       await renamePanel(target.name, other.name.toUpperCase());
-      expect(messages).toEqual([`A panel named "${other.name}" already exists`]);
+      expect(texts).toEqual([
+        {
+          name: target.name,
+          message: "Failed to rename panel",
+          description: `A panel named "${other.name}" already exists.`,
+        },
+      ]);
       await waitFor(() => expect(screen.getByText(target.name)).toBeTruthy());
       expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
     });
@@ -630,6 +656,8 @@ describe("Panel.Selector", () => {
     }
   });
 
+  // Deleting the selected panel hands the window to the panel beside it in the
+  // strip, the way closing a browser tab does.
   describe("delete", () => {
     const createStrip = async (): Promise<{ store: TestStore; row: panel.Panel[] }> => {
       const { key: projectKey } = await client.projects.create({
