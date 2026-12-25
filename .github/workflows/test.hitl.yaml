@@ -61,9 +61,9 @@ jobs:
                 .conclusion == "success")')
             if [ -n "$passed" ]; then skip=true; fi
           done
-          # The build takes about 40 minutes and the test job up to 150, and an attempt
+          # The build takes about 40 minutes and the test job up to 160, and an attempt
           # that waited for the one before it can start late.
-          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1045 ]; then
+          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1035 ]; then
             echo "::error::The attempt started too late to end by 14:00 UTC."
             exit 1
           fi
