@@ -1,0 +1,76 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary: measures main against this branch. A later commit deletes it.
+name: SY-7436 bench
+on:
+  push:
+    branches: [sy-7436-commit-waits]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-build-bot, macos-build-bot]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: fix
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: main
+          ref: sy-7436-sync-benches
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: fix/core/go.mod
+          cache: false
+      - name: Host
+        run: |
+          uname -a; uptime
+          (nproc || sysctl -n hw.ncpu); df -h "$RUNNER_TEMP"
+          (sysctl -n machdep.cpu.brand_string || lscpu | head -15) 2>/dev/null || true
+      - name: Build
+        run: |
+          pkg=pkg/distribution/framer/writer
+          cp "main/core/$pkg/relay_bench_test.go" "fix/core/$pkg/"
+          for side in main fix; do
+            (cd "$side/core" && go test -c -o "$RUNNER_TEMP/$side.test" "./$pkg")
+          done
+          (cd main/cesium && go test -c -o "$RUNNER_TEMP/cesium.test" .)
+      - name: Relay delay, five runs of each side in turn
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          cd "$RUNNER_TEMP"
+          for run in 1 2 3 4 5; do
+            uptime
+            sides="main fix"
+            if [ $((run % 2)) = 0 ]; then sides="fix main"; fi
+            for side in $sides; do
+              "./$side.test" -test.run '^$' -test.bench '^BenchmarkRelayDelay$' \
+                -test.benchtime 20x > out.txt 2>&1 || { cat out.txt; exit 1; }
+              grep '^Benchmark' out.txt | sed "s/^/$side $run /"
+            done
+          done
+      - name: Concurrent sync
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          cd "$RUNNER_TEMP"
+          ./cesium.test -test.run '^$' -test.bench '^BenchmarkConcurrentSync$' \
+            -test.benchtime 2000x -test.count 5 | grep '^Benchmark'
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/{main,fix,cesium}.test "$RUNNER_TEMP/out.txt"
