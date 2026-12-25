@@ -490,15 +490,15 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Channels", func() {
-		It("Should keep a channel that a slave binds from being deleted", func(
+		It("Should drop the binding of a deleted command channel", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(w.Apply(ctx, s.Key, set("write_bindings", []slave.WriteBinding{
 				{Index: 0x7000, SubIndex: 1, Command: chs[1]},
 			}))).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).WriteBindings).To(BeEmpty())
 		})
 	})
 })

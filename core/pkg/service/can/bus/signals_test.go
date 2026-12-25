@@ -10,8 +10,11 @@
 package bus_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,4 +61,20 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish a create when a channel that a bus holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_can_bus_action_set",
+			func(ch channel.Key) *bus.Bus {
+				b := newBus()
+				b.Key = uuid.New()
+				b.Writes = map[string]bus.WriteChannel{"m#s": {Channel: ch}}
+				return &b
+			},
+		)
+	})
 })

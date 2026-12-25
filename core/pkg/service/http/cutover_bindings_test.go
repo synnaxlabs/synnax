@@ -644,6 +644,54 @@ var _ = Describe("DeviceMigration bindings", func() {
 		},
 	)
 
+	It("Should bind each command channel that a v0.62.1 Console stored and no "+
+		"endpoint has to the whole message of its path", func(ctx SpecContext) {
+		other := createChannel(ctx, telem.Float64T)
+		dev.Properties = map[string]any{
+			"version": 1,
+			"write": map[string]any{
+				"/set_point": virtual.Key(),
+				"/task":      value.Key(),
+				"/off":       other.Key(),
+				"/gone":      999999,
+			},
+		}
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+			To(Succeed())
+		off := write("/off", other.Key())
+		off.Disabled = true
+		store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key()), off})
+		Expect(move(ctx).Writes).To(HaveExactElements(
+			HaveField("Request.Path", "/task"),
+			SatisfyAll(
+				HaveField("Request.Method", xhttp.MethodPost),
+				HaveField("Request.Path", "/setPoint"),
+				HaveField("Channel", virtual.Key()),
+				HaveField("Field", BeNil()),
+			),
+		))
+	})
+
+	It("Should bind a channel that two paths stored once, and move the device",
+		func(ctx SpecContext) {
+			// A v0.62.1 Console kept the old path of an endpoint that a person edited.
+			dev.Properties = map[string]any{
+				"version": 1,
+				"write": map[string]any{
+					"/new": virtual.Key(),
+					"/old": virtual.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			store(ctx, nil, nil)
+			Expect(move(ctx).Writes).To(HaveExactElements(SatisfyAll(
+				HaveField("Request.Path", "/new"),
+				HaveField("Channel", virtual.Key()),
+			)))
+		},
+	)
+
 	It("Should give a stored command channel the parameters of the host",
 		func(ctx SpecContext) {
 			dev.Location += "?site=a&token=x&site=b"

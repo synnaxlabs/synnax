@@ -91,8 +91,8 @@ export const Provider = ({
       virtual && concurrency === xControl.Concurrency.shared;
     store.setShared((channels ?? []).filter(isShared).map((ch) => ch.key));
   }, [store, channels]);
-  // Nobody took a part when this view released it, as from the toolbar, or when
-  // its writer ended.
+  // Nobody took a part when this view released it, as from the toolbar, or when its
+  // writer ended.
   useEffect(() => {
     if (status !== "released" && status !== "failed") return;
     store.expectReturn();

@@ -10,7 +10,10 @@
 package device_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -58,4 +61,20 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish a create when a channel that a device holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_ni_device_action_set",
+			func(ch channel.Key) *device.Device {
+				d := newDevice()
+				d.Key = uuid.New()
+				d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
+				return &d
+			},
+		)
+	})
 })

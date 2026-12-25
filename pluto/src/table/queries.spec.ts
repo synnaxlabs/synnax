@@ -25,6 +25,7 @@ import {
   expectMultiple,
   expectMultipleRename,
   expectNoSuspend,
+  expectRename,
   renderHookSuspended,
   renderResolved,
 } from "@/testutil";
@@ -265,24 +266,7 @@ describe("table queries", () => {
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = Table.use({ key: created.key });
-          const rename = Table.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: created.key,
-          name: "renamed_table",
-        });
-      });
+      await expectRename(Table, wrapper, created.key, "original_name", "renamed_table");
 
       const retrieved = await client.tables.retrieve(created.key);
       expect(retrieved.name).toEqual("renamed_table");
