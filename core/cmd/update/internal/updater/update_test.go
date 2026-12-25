@@ -480,6 +480,17 @@ var _ = Describe("Update", func() {
 					))
 				})
 
+			// The macOS package asks for its own Core first, and hands over what waits.
+			It("Should install what waits after a package of the installed Core",
+				func(ctx SpecContext) {
+					versiontest.WriteBinary(h.next, "0.60.0")
+					Expect(from(ctx, true)).To(Succeed())
+					Expect(handOver(ctx, service(ctx))).To(Succeed())
+					Eventually(result).WithTimeout(time.Minute).
+						Should(Receive(BeNil()))
+					Expect(h.installed()).To(Equal("0.61.0"))
+				})
+
 			It("Should return why the update failed", func(ctx SpecContext) {
 				h.onStart = []func() error{func() error { return errPort }}
 				Expect(handOver(ctx, service(ctx))).To(MatchError(
