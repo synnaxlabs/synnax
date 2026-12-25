@@ -1372,8 +1372,11 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 func (f fieldParser) union(union resolution.Type) string {
 	unionType, parseFn := f.unionNames(union)
 	if f.field.Optional {
+		// A null value counts as absent, as it does for any other optional field.
 		return fmt.Sprintf(
-			`parser.has("%s") ? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			`parser.has("%s") && !parser.field<x::json::json>("%s").is_null() `+
+				`? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			f.jsonName,
 			f.jsonName,
 			f.cppType,
 			parseFn,
