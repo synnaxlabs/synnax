@@ -591,15 +591,16 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
         std::vector<synnax::ethercat::slave::Key> order;
         for (std::size_t pos = 0; pos < positions.size(); pos++) {
             if (const auto &index = positions[pos]; index.has_value()) {
-                const auto got = this->slaves.get(
-                    this->slave_store.match_key(bus_slaves[*index])
-                );
-                if (!got.has_value()) break;
-                order.push_back(got->key);
-                continue;
+                const auto match = this->slave_store.match_key(bus_slaves[*index]);
+                if (const auto got = this->slaves.get(match); got.has_value()) {
+                    order.push_back(got->key);
+                    continue;
+                }
+                // A signal dropped the slave during the scan.
+                if (!this->slaves.refused(match).has_value()) break;
             }
-            // A left out slave keeps its stored key, so a module that is slow to
-            // identify keeps its place.
+            // The position of a left out or refused slave keeps its stored key, so a
+            // module that is slow to identify keeps its place.
             const bool kept = pos < m.slaves.size() &&
                               std::ranges::none_of(
                                   bus_slaves,
