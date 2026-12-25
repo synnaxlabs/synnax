@@ -441,7 +441,10 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had. One port
+  feeds the manifold, so once a pipe holds either one, the spare port closes. Its handle
+  stays, so a pipe can still open it; a wire does not. With no pipe on either, both draw
+  open.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
