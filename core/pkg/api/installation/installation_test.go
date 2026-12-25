@@ -11,9 +11,15 @@ package installation_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiinstallation "github.com/synnaxlabs/synnax/pkg/api/installation"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -24,6 +30,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Service", func() {
@@ -32,23 +41,63 @@ var _ = Describe("Service", func() {
 		none     *apiinstallation.Service
 		restarts int
 		refusal  error
-		version  = resource.ID{Type: resource.TypeBuiltin, Key: "version"}
+		// updates holds the version of each update that started.
+		updates []string
+		logs    *observer.ObservedLogs
+		version = resource.ID{Type: resource.TypeBuiltin, Key: "version"}
 	)
 	BeforeEach(func() {
-		restarts, refusal = 0, nil
+		restarts, refusal, updates = 0, nil, nil
+		dir := GinkgoT().TempDir()
+		config := filepath.Join(dir, "config.yaml")
+		Expect(os.WriteFile(config, []byte("console-updates: true\n"), 0o600)).
+			To(Succeed())
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.InfoLevel)
+		state := filepath.Join(dir, "state")
+		show := func(phase installation.UpdatePhase) (uint32, error) {
+			return uint32(os.Getpid()), installation.WriteUpdate(
+				state,
+				installation.Update{
+					From:  "0.63.0",
+					To:    new("0.64.0"),
+					Phase: phase,
+					Step:  installation.UpdateStepDownload,
+				},
+			)
+		}
 		reporter := MustSucceed(installation.OpenReporter(
-			installation.ReporterConfig{Version: "0.63.0"},
+			installation.ReporterConfig{Version: "0.63.0", Dir: state},
 		))
 		DeferCleanup(func() { reporter.Close(nil) })
 		log := &installation.LogBuffer{}
 		MustSucceed(log.Write([]byte(`{"level":"info","ts":1,"msg":"one"}` + "\n")))
 		s = MustSucceed(apiinstallation.NewService(apiinstallation.ServiceConfig{
+			Instrumentation: alamos.New("installation", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			))),
 			DB:   db,
 			RBAC: rbacSvc,
 			Installation: MustSucceed(
 				installation.NewService(installation.ServiceConfig{
-					Reporter:  reporter,
-					LogBuffer: log,
+					Reporter:   reporter,
+					ConfigPath: config,
+					LogBuffer:  log,
+					Updater: &installation.Updater{
+						Check: func() error { return nil },
+						Update: func(version string, _ bool) (uint32, error) {
+							updates = append(updates, version)
+							return show(installation.UpdatePhaseWaiting)
+						},
+						Resume: func() (uint32, error) {
+							updates = append(updates, "resume")
+							return show(installation.UpdatePhaseWaiting)
+						},
+						Cancel: func(context.Context) error {
+							updates = append(updates, "cancel")
+							return nil
+						},
+					},
 					Restart: func() error {
 						restarts++
 						return refusal
@@ -69,6 +118,12 @@ var _ = Describe("Service", func() {
 			ctx, db, rbacSvc, userSvc, u.Key, []access.Action{action}, version,
 		))
 		return AuthedCtx(ctx, u)
+	}
+	// encrypted returns ctx for a connection with TLS that ends at the Core.
+	encrypted := func(ctx context.Context) context.Context {
+		md := freighter.MDFromContext(ctx)
+		md.Sec.TLS.Used = true
+		return md
 	}
 
 	Describe("NewService", func() {
@@ -95,6 +150,69 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Installation).ToNot(BeNil())
 			Expect(res.Installation.State.Version).To(Equal("0.63.0"))
+		})
+
+		It("Should tell whether the connection lets the client update", func(
+			ctx SpecContext,
+		) {
+			admin := allowed(ctx, access.ActionUpdate)
+			blocks := func(ctx context.Context) []installation.UpdateBlock {
+				GinkgoHelper()
+				return MustSucceed(s.Retrieve(ctx, apiinstallation.RetrieveRequest{})).
+					Installation.UpdateBlocks
+			}
+			Expect(blocks(admin)).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockNotEncrypted,
+			}))
+			Expect(blocks(encrypted(admin))).To(BeEmpty())
+		})
+
+		It("Should update the Core, and log who asked for it", func(ctx SpecContext) {
+			admin := encrypted(allowed(ctx, access.ActionUpdate))
+			MustSucceed(s.Update(admin, apiinstallation.UpdateRequest{
+				Version:  "0.64.0",
+				WhenIdle: true,
+			}))
+			MustSucceed(s.ResumeUpdate(admin, apiinstallation.ResumeUpdateRequest{}))
+			MustSucceed(s.CancelUpdate(admin, apiinstallation.CancelUpdateRequest{}))
+			Expect(updates).To(Equal([]string{"0.64.0", "resume", "cancel"}))
+			subject := auth.GetSubject(admin).String()
+			entry := logs.FilterMessage("accepted a request to update the Core").All()
+			Expect(entry).To(HaveLen(1))
+			Expect(entry[0].ContextMap()).To(And(
+				HaveKeyWithValue("subject", subject),
+				HaveKeyWithValue("version", "0.64.0"),
+				HaveKeyWithValue("when_idle", true),
+			))
+			for _, message := range []string{
+				"accepted a request to install the update that waits",
+				"accepted a request to cancel the update that waits",
+			} {
+				entry = logs.FilterMessage(message).All()
+				Expect(entry).To(HaveLen(1), message)
+				Expect(entry[0].ContextMap()).To(HaveKeyWithValue("subject", subject))
+			}
+		})
+
+		It("Should refuse a plain connection, and log who asked", func(
+			ctx SpecContext,
+		) {
+			admin := allowed(ctx, access.ActionUpdate)
+			version := strings.Repeat("9", 100)
+			Expect(s.Update(admin, apiinstallation.UpdateRequest{Version: version})).
+				Error().To(MatchError(ContainSubstring("is not encrypted")))
+			Expect(s.ResumeUpdate(admin, apiinstallation.ResumeUpdateRequest{})).
+				Error().To(MatchError(ContainSubstring("is not encrypted")))
+			Expect(s.CancelUpdate(admin, apiinstallation.CancelUpdateRequest{})).
+				Error().To(MatchError(ContainSubstring("is not encrypted")))
+			Expect(updates).To(BeEmpty())
+			entry := logs.FilterMessage("refused a request to update the Core").All()
+			Expect(entry).To(HaveLen(1))
+			Expect(entry[0].ContextMap()).To(And(
+				HaveKeyWithValue("subject", auth.GetSubject(admin).String()),
+				HaveKeyWithValue("version", version[:64]),
+				HaveKeyWithValue("error", ContainSubstring("is not encrypted")),
+			))
 		})
 
 		It("Should return the log", func(ctx SpecContext) {
@@ -144,18 +262,35 @@ var _ = Describe("Service", func() {
 		return err
 	}
 
+	update := func(ctx context.Context, s *apiinstallation.Service) error {
+		_, err := s.Update(ctx, apiinstallation.UpdateRequest{Version: "0.64.0"})
+		return err
+	}
+	resumeUpdate := func(ctx context.Context, s *apiinstallation.Service) error {
+		_, err := s.ResumeUpdate(ctx, apiinstallation.ResumeUpdateRequest{})
+		return err
+	}
+	cancelUpdate := func(ctx context.Context, s *apiinstallation.Service) error {
+		_, err := s.CancelUpdate(ctx, apiinstallation.CancelUpdateRequest{})
+		return err
+	}
+
 	DescribeTable("Should refuse a user without the update action",
 		func(ctx SpecContext, call call) {
-			reader := allowed(ctx, access.ActionRetrieve)
+			reader := encrypted(allowed(ctx, access.ActionRetrieve))
 			Expect(call(reader, s)).To(MatchError(access.ErrDenied))
 			// The refusal does not tell how the Core runs.
 			Expect(call(reader, none)).To(MatchError(access.ErrDenied))
 			Expect(restarts).To(BeZero())
+			Expect(updates).To(BeEmpty())
 		},
 		Entry("retrieve", retrieve),
 		Entry("log", retrieveLog),
 		Entry("support file", supportFile),
 		Entry("restart", restart),
+		Entry("update", update),
+		Entry("resume an update", resumeUpdate),
+		Entry("cancel an update", cancelUpdate),
 	)
 
 	Describe("For a Core that does not run as a service", func() {
@@ -176,6 +311,9 @@ var _ = Describe("Service", func() {
 			Entry("log", retrieveLog),
 			Entry("support file", supportFile),
 			Entry("restart", restart),
+			Entry("update", update),
+			Entry("resume an update", resumeUpdate),
+			Entry("cancel an update", cancelUpdate),
 		)
 	})
 })

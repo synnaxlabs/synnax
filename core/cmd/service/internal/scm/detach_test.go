@@ -26,13 +26,14 @@ var _ = Describe("Detach", func() {
 	It("Should start the program and not wait for it", func() {
 		done := filepath.Join(GinkgoT().TempDir(), "done")
 		system := MustSucceed(filepath.Abs(os.Getenv("ComSpec")))
-		Expect(scm.Detach(system, "/c", "mkdir", done)).To(Succeed())
+		Expect(scm.Detach(system, "/c", "mkdir", done)).
+			To(And(BeNumerically(">", 0), Not(BeEquivalentTo(os.Getpid()))))
 		Eventually(done).WithTimeout(time.Minute).Should(BeADirectory())
 	})
 
 	It("Should return an error when there is no such program", func() {
 		missing := filepath.Join(GinkgoT().TempDir(), "none.exe")
-		Expect(scm.Detach(missing)).To(MatchError(And(
+		Expect(scm.Detach(missing)).Error().To(MatchError(And(
 			ContainSubstring("failed to start"),
 			ContainSubstring(missing),
 		)))

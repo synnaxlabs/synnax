@@ -287,6 +287,18 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/installation/restart",
 		),
+		InstallationUpdate: unary[installation.UpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update",
+		),
+		InstallationResumeUpdate: unary[installation.ResumeUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/resume",
+		),
+		InstallationCancelUpdate: unary[installation.CancelUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/cancel",
+		),
 
 		// FRAME
 		FrameWriter: stream[framer.WriterRequest, framer.WriterResponse](

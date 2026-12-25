@@ -7,13 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package installation lets the administrators of a Core see and restart the service
-// that runs it.
+// Package installation lets the administrators of a Core see, restart, and update the
+// service that runs it.
 package installation
 
 import (
 	"context"
 
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -26,10 +28,15 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for the installation API service.
 type ServiceConfig struct {
+	// Instrumentation logs each request to update the Core.
+	//
+	// [OPTIONAL] - Defaults to noop instrumentation.
+	alamos.Instrumentation
 	// DB opens the snapshots that access checks read.
 	//
 	// [REQUIRED]
@@ -48,6 +55,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Installation = override.Nil(c.Installation, other.Installation)
@@ -65,6 +73,7 @@ func (c ServiceConfig) Validate() error {
 // Service serves the installation endpoints. Each needs the update action on the
 // version of the Core.
 type Service struct {
+	alamos.Instrumentation
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *installation.Service
@@ -76,7 +85,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: cfg.DB, access: cfg.RBAC, internal: cfg.Installation}, nil
+	return &Service{
+		Instrumentation: cfg.Instrumentation,
+		db:              cfg.DB,
+		access:          cfg.RBAC,
+		internal:        cfg.Installation,
+	}, nil
 }
 
 type (
@@ -100,6 +114,17 @@ type (
 	SupportFileResponse = zip.Files
 	// RestartRequest is a request to restart the Core.
 	RestartRequest struct{}
+	// UpdateRequest is a request to update the Core.
+	UpdateRequest struct {
+		// Version is the version of the new Core, such as 0.64.0.
+		Version string `json:"version"`
+		// WhenIdle is whether the update waits until nothing records.
+		WhenIdle bool `json:"when_idle"`
+	}
+	// ResumeUpdateRequest is a request to install the update that waits now.
+	ResumeUpdateRequest struct{}
+	// CancelUpdateRequest is a request to remove the update that waits.
+	CancelUpdateRequest struct{}
 )
 
 // logSize is how many bytes of the log RetrieveLog reads. That is about 1000 entries.
@@ -119,7 +144,7 @@ func (s *Service) Retrieve(
 	if err := s.enforceUpdate(ctx); err != nil || s.internal == nil {
 		return RetrieveResponse{}, err
 	}
-	info, err := s.internal.Info()
+	info, err := s.internal.Info(isEncrypted(ctx))
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
@@ -159,6 +184,74 @@ func (s *Service) Restart(
 		return struct{}{}, err
 	}
 	return struct{}{}, s.internal.Restart()
+}
+
+// Update starts the update of the Core to a version, and answers once the update shows.
+// It refuses as installation.Service.Update does.
+func (s *Service) Update(ctx context.Context, req UpdateRequest) (struct{}, error) {
+	err := s.enforceService(ctx)
+	if err == nil {
+		err = s.internal.Update(ctx, req.Version, req.WhenIdle, isEncrypted(ctx))
+	}
+	s.logUpdate(
+		ctx,
+		"update the Core",
+		err,
+		zap.String("version", req.Version[:min(len(req.Version), maxLogged)]),
+		zap.Bool("when_idle", req.WhenIdle),
+	)
+	return struct{}{}, err
+}
+
+// ResumeUpdate installs the update that waits now, and answers before the Core stops.
+func (s *Service) ResumeUpdate(
+	ctx context.Context,
+	_ ResumeUpdateRequest,
+) (struct{}, error) {
+	err := s.enforceService(ctx)
+	if err == nil {
+		err = s.internal.ResumeUpdate(ctx, isEncrypted(ctx))
+	}
+	s.logUpdate(ctx, "install the update that waits", err)
+	return struct{}{}, err
+}
+
+// CancelUpdate removes the update that waits.
+func (s *Service) CancelUpdate(
+	ctx context.Context,
+	_ CancelUpdateRequest,
+) (struct{}, error) {
+	err := s.enforceService(ctx)
+	if err == nil {
+		err = s.internal.CancelUpdate(ctx, isEncrypted(ctx))
+	}
+	s.logUpdate(ctx, "cancel the update that waits", err)
+	return struct{}{}, err
+}
+
+// maxLogged is how many bytes of a version go to the log, because a client can send any
+// text.
+const maxLogged = 64
+
+// logUpdate logs who asked the Core to do what, and err when the Core refused.
+func (s *Service) logUpdate(
+	ctx context.Context,
+	do string,
+	err error,
+	fields ...zap.Field,
+) {
+	fields = append(fields, zap.Stringer("subject", auth.GetSubject(ctx)))
+	if err != nil {
+		s.L.Warn("refused a request to "+do, append(fields, zap.Error(err))...)
+		return
+	}
+	s.L.Info("accepted a request to "+do, fields...)
+}
+
+// isEncrypted reports whether the connection of the client has TLS that ends at this
+// Core. Only the transport sets that, so a header of a proxy does not count.
+func isEncrypted(ctx context.Context) bool {
+	return freighter.MDFromContext(ctx).Sec.TLS.Used
 }
 
 // enforceService returns an error for a user without access, and then for a Core that

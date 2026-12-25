@@ -74,7 +74,7 @@ var _ = Describe("Reporter", func() {
 			Reporter: r,
 			Restart:  func() error { return nil },
 		}))
-		return MustSucceed(s.Info()).State
+		return MustSucceed(s.Info(true)).State
 	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.

@@ -73,6 +73,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Restart func() error
+	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
+	// does.
+	//
+	// [OPTIONAL] - Defaults to nil. Clients then cannot update the Core.
+	Updater *installation.Updater
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -186,10 +191,12 @@ func run(
 	}
 	restarts := start.NewRestarts()
 	service, err := installation.NewService(installation.ServiceConfig{
-		Reporter:   reporter,
-		ConfigPath: cfg.Path,
-		LogPath:    viper.GetString(instrumentation.FlagLogFilePath),
-		Describe:   cfg.Describe,
+		Instrumentation: ins.Child("installation"),
+		Reporter:        reporter,
+		ConfigPath:      cfg.Path,
+		LogPath:         viper.GetString(instrumentation.FlagLogFilePath),
+		Describe:        cfg.Describe,
+		Updater:         cfg.Updater,
 		Restart: func() error {
 			if cfg.Restart != nil {
 				return cfg.Restart()

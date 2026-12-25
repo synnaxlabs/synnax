@@ -205,11 +205,30 @@ var _ = Describe("PlainLoopback", func() {
 		req.Header.Set("Content-Type", "application/json")
 		return req
 	}
+	// forward sets the headers of a proxy that claims TLS on this computer. A client
+	// can
+	// write each of them itself, so none of them can count.
+	forward := func(req *http.Request) {
+		req.Header.Set("Forwarded", "for=127.0.0.1;host=localhost;proto=https")
+		req.Header.Set("X-Forwarded-For", "127.0.0.1")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Real-IP", "127.0.0.1")
+	}
 	// expectHTTP calls the Core at url and expects an answer from its API on the given
 	// HTTP major version, and that the Core knows whether the call used TLS.
-	expectHTTP := func(ctx context.Context, url string, major int, usesTLS bool) {
+	expectHTTP := func(
+		ctx context.Context,
+		url string,
+		major int,
+		usesTLS bool,
+		changes ...func(*http.Request),
+	) {
 		GinkgoHelper()
-		res := MustSucceed(httptestutil.Send(client(major).Do, request(ctx, url)))
+		req := request(ctx, url)
+		for _, change := range changes {
+			change(req)
+		}
+		res := MustSucceed(httptestutil.Send(client(major).Do, req))
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		Expect(res.ProtoMajor).To(Equal(major))
 		var got int
@@ -253,11 +272,7 @@ var _ = Describe("PlainLoopback", func() {
 	expectNoPlain := func(ctx context.Context, target string) {
 		GinkgoHelper()
 		req := request(ctx, "http://"+target)
-		// A client writes each of these itself, so none of them can count.
-		req.Header.Set("Forwarded", "for=127.0.0.1;host=localhost;proto=https")
-		req.Header.Set("X-Forwarded-For", "127.0.0.1")
-		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Header.Set("X-Real-IP", "127.0.0.1")
+		forward(req)
 		req.Host = "127.0.0.1"
 		res := MustSucceed(httptestutil.Send(client(1).Do, req))
 		Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))
@@ -297,6 +312,10 @@ var _ = Describe("PlainLoopback", func() {
 		})
 		It("Should reach the Core with TLS", func(ctx SpecContext) {
 			expectTLS(ctx, target)
+		})
+		It("Should not count the TLS of a proxy", func(ctx SpecContext) {
+			expectHTTP(ctx, "http://"+target, 1, false, forward)
+			expectHTTP(ctx, "http://"+target, 2, false, forward)
 		})
 	})
 

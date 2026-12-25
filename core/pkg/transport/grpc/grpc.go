@@ -200,6 +200,9 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.InstallationRetrieveLog = noop.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]{}
 	t.InstallationSupportFile = noop.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]{}
 	t.InstallationRestart = noop.UnaryServer[installation.RestartRequest, struct{}]{}
+	t.InstallationUpdate = noop.UnaryServer[installation.UpdateRequest, struct{}]{}
+	t.InstallationResumeUpdate = noop.UnaryServer[installation.ResumeUpdateRequest, struct{}]{}
+	t.InstallationCancelUpdate = noop.UnaryServer[installation.CancelUpdateRequest, struct{}]{}
 
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}

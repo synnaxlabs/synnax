@@ -20,14 +20,15 @@ import (
 )
 
 // Detach starts program with args as a process of its own, which goes on after this
-// process ends. It returns once the program starts.
-func Detach(program string, args ...string) error {
+// process ends. It returns the ID of that process once the program starts.
+func Detach(program string, args ...string) (uint32, error) {
 	cmd := exec.Command(program, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
 	if err := cmd.Start(); err != nil {
-		return errors.Wrapf(err, "failed to start %s", program)
+		return 0, errors.Wrapf(err, "failed to start %s", program)
 	}
-	return cmd.Process.Release()
+	id := uint32(cmd.Process.Pid)
+	return id, cmd.Process.Release()
 }

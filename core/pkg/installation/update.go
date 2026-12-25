@@ -1,0 +1,327 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package installation
+
+import (
+	"context"
+	"time"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// Updater changes the version of the Core. An update stops the Core, so each update is
+// a process of its own, which shows its steps in update.json.
+type Updater struct {
+	// Check returns why the operating system would not start the Core after an update,
+	// such as a hold.
+	//
+	// [REQUIRED]
+	Check func() error
+	// Update starts the update to a version, and returns the ID of its process. With
+	// whenIdle, the update waits until nothing records.
+	//
+	// [REQUIRED]
+	Update func(version string, whenIdle bool) (process uint32, err error)
+	// Resume starts the update that waits, and returns the ID of its process.
+	//
+	// [REQUIRED]
+	Resume func() (process uint32, err error)
+	// Cancel removes the update that waits.
+	//
+	// [REQUIRED]
+	Cancel func(context.Context) error
+}
+
+const (
+	defaultUpdateTimeout = 45 * time.Second
+	updateInterval       = 100 * time.Millisecond
+	// maxVersion is the length of the longest version that the control job of macOS
+	// takes.
+	maxVersion = 40
+)
+
+var errNotWaiting = errors.Wrap(query.ErrNotFound, "no update waits")
+
+// Update starts the update of the Core to a version, and returns once update.json shows
+// it. With whenIdle, the update waits until nothing records. encrypted is whether the
+// connection of the client that asks is encrypted up to this Core.
+//
+// Update refuses when the Core has an UpdateBlock, for a version that is not newer than
+// its own, while another update goes on or waits, and under a hold.
+func (s *Service) Update(
+	ctx context.Context,
+	to string,
+	whenIdle, encrypted bool,
+) error {
+	release, err := s.acquire(encrypted)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err = s.checkVersion(to); err != nil {
+		return err
+	}
+	return s.startUpdater(ctx, s.checkFree, func() (uint32, error) {
+		return s.cfg.Updater.Update(to, whenIdle)
+	})
+}
+
+// ResumeUpdate starts the update that waits now, and returns once update.json shows
+// that. It interrupts what the Core records. It refuses as Update does, and when no
+// update waits.
+func (s *Service) ResumeUpdate(ctx context.Context, encrypted bool) error {
+	release, err := s.acquire(encrypted)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.startUpdater(ctx, s.checkWaiting, s.cfg.Updater.Resume)
+}
+
+// CancelUpdate removes the update that waits. It refuses when the Core has an
+// UpdateBlock, and when no update waits.
+func (s *Service) CancelUpdate(ctx context.Context, encrypted bool) error {
+	release, err := s.acquire(encrypted)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err = s.checkWaiting(); err != nil {
+		return err
+	}
+	return s.cfg.Updater.Cancel(ctx)
+}
+
+// acquire keeps every other request to change the version out until the caller calls
+// release. It returns an error when the Core has an UpdateBlock.
+func (s *Service) acquire(encrypted bool) (release func(), err error) {
+	if blocks := s.updateBlocks(encrypted); len(blocks) > 0 {
+		return nil, blocks[0].err()
+	}
+	if !s.updating.TryLock() {
+		return nil, errors.New(
+			"another request changes the version of the Core at this moment",
+		)
+	}
+	return s.updating.Unlock, nil
+}
+
+// updateBlocks returns the reasons why a client cannot change the version of the Core.
+func (s *Service) updateBlocks(encrypted bool) []UpdateBlock {
+	if s.cfg.Updater == nil {
+		return []UpdateBlock{UpdateBlockNoService}
+	}
+	blocks := []UpdateBlock{}
+	if !ConsoleUpdates(s.cfg.ConfigPath) {
+		blocks = append(blocks, UpdateBlockSettingOff)
+	}
+	if !encrypted {
+		blocks = append(blocks, UpdateBlockNotEncrypted)
+	}
+	return blocks
+}
+
+func (b UpdateBlock) err() error {
+	switch b {
+	case UpdateBlockNoService:
+		return errors.New(
+			"only a Core that is a service of Windows or macOS updates from the Console",
+		)
+	case UpdateBlockSettingOff:
+		return errors.New(
+			"updates from the Console are off. An administrator can turn them on in " +
+				"the Synnax Core tool on the computer of the Core",
+		)
+	case UpdateBlockNotEncrypted:
+		return errors.New(
+			"the connection to the Core is not encrypted. Connect with TLS, or use " +
+				"the Synnax Core tool on the computer of the Core",
+		)
+	default:
+		return errors.Newf("the Core cannot update: %s", string(b))
+	}
+}
+
+func (s *Service) checkVersion(to string) error {
+	own := s.cfg.Reporter.cfg.Version
+	switch {
+	case !version.Valid(to) || len(to) > maxVersion:
+		return invalid("the version is not one of a release, such as 0.64.0")
+	case version.Compare(to, own) < 0:
+		return invalid("Core " + to + " is older than this Core, which is " + own)
+	case version.Compare(to, own) == 0:
+		return invalid("this Core has version " + own + " already")
+	default:
+		return nil
+	}
+}
+
+func invalid(message string) error {
+	return errors.Mark(errors.New(message), validate.ErrValidation)
+}
+
+// checkFree returns an error while an update waits or goes on.
+func (s *Service) checkFree() error {
+	update, err := s.readUpdate()
+	if err != nil || update == nil {
+		return err
+	}
+	if update.Phase == UpdatePhaseWaiting {
+		return errors.Newf(
+			"the update to Core %s waits until nothing records. Install it now, or "+
+				"cancel it first",
+			lo.FromPtr(update.To),
+		)
+	}
+	return update.checkEnded()
+}
+
+// checkWaiting returns an error when no update waits.
+func (s *Service) checkWaiting() error {
+	update, err := s.readUpdate()
+	if err != nil {
+		return err
+	}
+	if update == nil {
+		return errNotWaiting
+	}
+	if update.Phase == UpdatePhaseWaiting {
+		return nil
+	}
+	return errors.Combine(update.checkEnded(), errNotWaiting)
+}
+
+// checkEnded returns an error while the updater of u works.
+func (u Update) checkEnded() error {
+	if u.Phase != UpdatePhaseRunning {
+		return nil
+	}
+	if live, err := u.live(); err != nil || !live {
+		return err
+	}
+	return errors.New("an update or an undo of the Core is in progress")
+}
+
+func (s *Service) readUpdate() (*Update, error) {
+	if s.cfg.Reporter.cfg.Dir == "" {
+		return nil, nil
+	}
+	return ReadUpdate(s.cfg.Reporter.cfg.Dir)
+}
+
+// shownUpdate returns the update that a client must see. An update that the Core cannot
+// read must not hide the state of the Core, so that is only a warning.
+func (s *Service) shownUpdate() *Update {
+	update, err := s.readUpdate()
+	live := false
+	if err == nil && update != nil && update.Phase == UpdatePhaseRunning {
+		live, err = update.live()
+	}
+	if s.unread.Swap(err != nil) != (err != nil) && err != nil {
+		s.cfg.L.Warn("failed to read the last update of the Core", zap.Error(err))
+	}
+	if err != nil || update == nil {
+		return nil
+	}
+	return update.shown(live, s.cfg.Reporter.cfg.Version)
+}
+
+// shown returns u as a client must see it, or nil when u no longer matters for a Core
+// with version own. live is whether the updater works.
+func (u Update) shown(live bool, own string) *Update {
+	if u.Phase == UpdatePhaseWaiting || live {
+		return &u
+	}
+	if u.Phase == UpdatePhaseDone || lo.FromPtr(u.To) == own {
+		return nil
+	}
+	if u.Phase == UpdatePhaseRunning {
+		u.Phase = UpdatePhaseFailed
+		u.Error = new("the updater stopped before the end of the update")
+	}
+	return &u
+}
+
+// startUpdater starts a process that changes the version, and returns once update.json
+// shows it. check returns why the process would refuse to work.
+func (s *Service) startUpdater(
+	ctx context.Context,
+	check func() error,
+	start func() (process uint32, err error),
+) error {
+	checkAll := func() error {
+		if err := check(); err != nil {
+			return err
+		}
+		return s.cfg.Updater.Check()
+	}
+	if err := checkAll(); err != nil {
+		return err
+	}
+	began := telem.NewTimeStamp(time.Now())
+	process, err := start()
+	if err != nil {
+		return err
+	}
+	shown, err := s.awaitUpdater(ctx, process, began)
+	if err != nil || shown {
+		return err
+	}
+	// The updater writes nothing over the update of another one, so what stopped it
+	// can be in update.json now.
+	if err = checkAll(); err != nil {
+		return err
+	}
+	return errors.New(
+		"the updater ended before it began the update. Try again. If it ends again, " +
+			"use the Synnax Core tool on the computer of the Core",
+	)
+}
+
+// awaitUpdater waits until the given process writes update.json, and returns whether it
+// did that before it ended.
+func (s *Service) awaitUpdater(
+	ctx context.Context,
+	process uint32,
+	began telem.TimeStamp,
+) (bool, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, s.cfg.UpdateTimeout, errors.Newf(
+		"the updater did not begin the update within %s. It can still begin",
+		s.cfg.UpdateTimeout,
+	))
+	defer cancel()
+	ticker := time.NewTicker(updateInterval)
+	defer ticker.Stop()
+	for {
+		// The process can write and end between two looks, so this look comes first.
+		_, running, lookErr := processStart(process)
+		update, err := s.readUpdate()
+		if err != nil {
+			return false, err
+		}
+		if update != nil && update.Process == process && update.Updated >= began {
+			return true, nil
+		}
+		if lookErr == nil && !running {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, errors.Combine(context.Cause(ctx), lookErr)
+		case <-ticker.C:
+		}
+	}
+}
