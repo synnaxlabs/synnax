@@ -168,7 +168,11 @@ var _ = Describe("Progressions", func() {
 						Expect(got).To(Equal(stampBytes(stamps[at[0] : at[0]+at[1]])))
 					}
 					Expect(s.Stamp(rd, h, 8*3, 2)).To(Equal(stamps[5]))
+					got = make([]byte, 8*4)
+					Expect(s.Stamps(rd, h, got, 8*3, 2)).To(Succeed())
+					Expect(got).To(Equal(stampBytes(stamps[5:9])))
 					search := func(x int64) (int64, bool) {
+						GinkgoHelper()
 						lower, upper := MustSucceed2(
 							rd.Search(h, s, x, 0, int64(len(stamps))),
 						)
@@ -446,9 +450,11 @@ var _ = Describe("Pad", func() {
 		w := MustSucceed(segment.NewWriter(h, cfg))
 		Expect(w.Write(pattern(100))).To(Succeed())
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ := w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		Expect(w.Pad()).To(Succeed())
-		Expect(w.Len()).To(BeEquivalentTo(segment.BlockSize))
+		padded, _ = w.Pending()
+		Expect(padded).To(BeEquivalentTo(segment.BlockSize))
 		length, tail := w.Commit()
 		got := make([]byte, segment.BlockSize)
 		s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: tail}

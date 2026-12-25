@@ -829,15 +829,16 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   const plain = (d: string, w: number, cap = "round"): string =>
     `<path d="${d}" fill="none" stroke-width="${n(w)}" stroke-linecap="${cap}" ` +
     `stroke-linejoin="round" />`;
-  const tint =
-    `<path class="${CASING}" d="${casing.outline}" fill-opacity="${CASING_FILL}" ` +
+  const running =
+    `<path class="${CASING}" d="${casing.outline}" ` +
+    `fill-opacity="${Sketch.overTint(CASING_FILL)}" ` +
     `stroke="none" />`;
   const r = (v: number): number => v * SIZE;
   const [left, right] = casing.ports;
   return {
     shapes:
-      Sketch.fill(casing.outline, Sketch.GROUND) +
-      tint +
+      Sketch.inside(casing.outline) +
+      running +
       plain(casing.walls, WALL, "butt") +
       plain(circle(r(12.6)) + teeth(16, r(9.6), r(12.6)), r(1.4)) +
       Sketch.group(
@@ -857,12 +858,7 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   };
 };
 
-const ACTIVE = "active";
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
+const RUNNING = Custom.whenActive(1);
 
 /**
  * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its
@@ -870,9 +866,7 @@ const RUNNING: schematic.symbol.Condition = {
  */
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts = [part("solid", "Flange", Custom.SOLID)];
-  const looks: schematic.symbol.Look[] = [
-    { key: "solid", part: "solid", fill: Custom.NODE },
-  ];
+  const looks: schematic.symbol.Look[] = [Custom.createSolidLook(Custom.NODE)];
   if (shapes.includes(IMPELLER)) {
     parts.push(part("impeller", "Impeller", IMPELLER));
     looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });
@@ -887,9 +881,14 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
 /** MIXER gives a mixer the parts and looks of a pump: walls in the color of its state,
  * and a casing that fills and a rotor that is lit while it runs. */
 const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
-  parts: [part("casing", "Casing", CASING), part("rotor", "Rotor", ROTOR)],
+  parts: [
+    Custom.SOLID_PART,
+    part("casing", "Casing", CASING),
+    part("rotor", "Rotor", ROTOR),
+  ],
   looks: [
     Custom.STROKE_LOOK,
+    Custom.createSolidLook(Custom.ENTRY),
     Custom.createFillLook(1, "casing"),
     { key: "running", part: "rotor", when: RUNNING, stroke: Custom.LIT },
   ],

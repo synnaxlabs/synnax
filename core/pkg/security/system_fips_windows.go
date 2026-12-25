@@ -15,7 +15,7 @@ import (
 )
 
 // SystemFIPS reports whether the operating system runs in FIPS mode.
-func SystemFIPS() (bool, error) {
+func SystemFIPS() (enabled bool, err error) {
 	k, err := registry.OpenKey(
 		registry.LOCAL_MACHINE,
 		`SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`,
@@ -27,10 +27,14 @@ func SystemFIPS() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = k.Close() }()
-	enabled, _, err := k.GetIntegerValue("Enabled")
+	defer func() {
+		if closeErr := k.Close(); closeErr != nil {
+			enabled, err = false, errors.Combine(err, closeErr)
+		}
+	}()
+	value, _, err := k.GetIntegerValue("Enabled")
 	if errors.Is(err, registry.ErrNotExist) {
 		return false, nil
 	}
-	return enabled == 1, err
+	return value == 1, err
 }

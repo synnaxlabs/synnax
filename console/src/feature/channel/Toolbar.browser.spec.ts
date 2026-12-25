@@ -54,8 +54,7 @@ const createGroupedChannel = async (
   const grp = await client.groups.create({ scope: "channel", name: groupName });
   const ch = await client.channels.create({
     name,
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
+    dataType: DataType.FLOAT32,
     group: grp.key,
   });
   return { ch, groupName };
@@ -67,7 +66,7 @@ describe("channel/Toolbar", () => {
     const create = await waitFor(() => getIconButton(document.body, "add"));
     fireEvent.click(create);
     expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Index" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Virtual" })).toBeTruthy();
   });
 
   it("opens the channel explorer from the toolbar action", async () => {

@@ -42,7 +42,10 @@ export interface PortInputProps extends Omit<
   emptyValue?: number;
 }
 
-/** A numeric input that holds a port: a whole number from 1 to 65535. */
+/**
+ * A numeric input that holds a port: a whole number from 1 to 65535, or from 0 when any
+ * is set.
+ */
 export const PortInput = ({
   className,
   any = false,

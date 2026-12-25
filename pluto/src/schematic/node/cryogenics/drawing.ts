@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -757,7 +758,6 @@ const heatSwitch = (): Sketch.Sketch => {
   const fins =
     [-6.5, 0, 6.5].map((x) => `M${x} -30V9`).join("") +
     [-3.25, 3.25].map((x) => `M${x} 30V-9`).join("");
-  const capillary = "M10 0H22";
   return {
     shapes:
       Sketch.fill(gap, Sketch.GROUND) +
@@ -772,11 +772,7 @@ const heatSwitch = (): Sketch.Sketch => {
         plate(-12, 30, 24, 8, 1.2),
         plate(34, -6, 8, 12, 1.2),
       ) +
-      Sketch.stroke(capillary, Sketch.DEAD, 2.4, { cap: "butt" }) +
-      Sketch.stroke(capillary, Sketch.COLOR, 2.4, {
-        cap: "butt",
-        className: `${WALL_CLASS} ${GAS_CLASS}`,
-      }) +
+      walls("M10 0H22", 2.4, "butt") +
       solid(rect(22, -10, 34, 10, 3), Sketch.GROUND, Sketch.REST, 1.1) +
       Sketch.stroke("M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31", Sketch.QUIET, 1.2, {
         extra: ' stroke-dasharray="1 1.4"',
@@ -839,8 +835,8 @@ const dilution = (
   return {
     shapes:
       held(mixer, { full: true }) +
-      tube(condensing, Tube.SMALL, LIQUID) +
-      adapter([cond, -24], "top", Tube.SMALL, pipe, px, LIQUID) +
+      tube(condensing, Tube.SMALL, Flow.TINT.rest) +
+      adapter([cond, -24], "top", Tube.SMALL, pipe, px, Flow.TINT.rest) +
       tube(`M-8 ${cy + 9}V34`, 7, LIQUID) +
       held(still, { surface: surfaceOf(0, 36, 0.42) }) +
       heater(zigzag(4, 18, 30, 2.4), 1.2) +
@@ -959,9 +955,9 @@ const shield = (_: Sketch.Width, px: number, tubes?: Custom.Tubes): Sketch.Sketc
   );
   return {
     shapes:
-      tube(coolant, Tube.SMALL, LIQUID) +
-      adapter([-out, end], "left", Tube.SMALL, left, px, LIQUID) +
-      adapter([out, end], "right", Tube.SMALL, right, px, LIQUID) +
+      tube(coolant, Tube.SMALL, Flow.TINT.rest) +
+      adapter([-out, end], "left", Tube.SMALL, left, px, Flow.TINT.rest) +
+      adapter([out, end], "right", Tube.SMALL, right, px, Flow.TINT.rest) +
       shell(can(-hw, hw, top + 6, floor, 10)) +
       F(plate(-hw - 1, top, 2 * hw + 2, 7, 1.5)),
     x0: -out,
@@ -1094,20 +1090,6 @@ export type FixedKindName = keyof typeof FIXED;
  */
 export type Behavior = "machine" | "power" | "report" | "reading" | "still";
 
-const ACTIVE = "active";
-/** VALUE is the key of the number state that holds the value a gauge reads. */
-const VALUE = "value";
-
-const READING_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /** SHOWN_WHILE_ON are the parts that show only while their part is on. */
 const SHOWN_WHILE_ON: Array<[className: string, key: string, name: string]> = [
   [FROST_CLASS, "frost", "Frost"],
@@ -1134,7 +1116,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   const has = (className: string): boolean => shapes.includes(className);
   if (has(Custom.SOLID)) {
     parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
+    looks.push(Custom.createSolidLook(Custom.NODE));
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
@@ -1143,23 +1125,28 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   for (const [className, key, name] of LIT_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(1), stroke: Custom.LIT });
+      looks.push({ key, part: key, when: Custom.whenActive(1), stroke: Custom.LIT });
     }
   if (has(LAMP)) {
     parts.push(part("display", "Display", LAMP));
-    looks.push({ key: "display", part: "display", when: when(1), fill: Custom.LIT });
+    looks.push({
+      key: "display",
+      part: "display",
+      when: Custom.whenActive(1),
+      fill: Custom.LIT,
+    });
   }
   for (const [className, key, name] of SHOWN_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(0), hidden: true });
+      looks.push({ key, part: key, when: Custom.whenActive(0), hidden: true });
     }
   if (has(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      motion: { type: "level", state: VALUE, side: "left" },
+      motion: { type: "level", state: Custom.VALUE, side: "left" },
     });
   }
   return { parts, looks };
@@ -1173,7 +1160,7 @@ const BEHAVIORS: Record<
   machine: { family: "pump" },
   power: { family: "switch" },
   report: { family: "contact" },
-  reading: { states: READING_STATES, interactions: [] },
+  reading: { states: Custom.VALUE_STATES, interactions: [] },
   still: {},
 };
 

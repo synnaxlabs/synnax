@@ -139,6 +139,7 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 					errs   hookErrs
 				)
 				take := func() {
+					GinkgoHelper()
 					mu.Lock()
 					defer mu.Unlock()
 					images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{

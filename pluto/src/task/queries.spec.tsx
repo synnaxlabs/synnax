@@ -17,7 +17,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Task } from "@/task";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -42,7 +46,7 @@ describe("queries", () => {
           owner: task.resourceID(key),
           variant: "error",
           message: "Task failed",
-          details: { running: false, cmd: "", configHash: "", rack: 0, data: {} },
+          details: { running: false, cmd: "", configHash: "", data: {} },
         }),
       );
 
@@ -221,7 +225,6 @@ describe("queries", () => {
           running: true,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: {},
         },
       });
@@ -251,26 +254,13 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = Task.use({ key: testTask.key });
-          const rename = Task.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
+      await expectRename(
+        Task,
+        wrapper,
+        testTask.key,
+        "original_retrieve",
+        "renamed_retrieve",
       );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_retrieve");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: testTask.key,
-          name: "renamed_retrieve",
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.retrieve?.name).toEqual("renamed_retrieve");
-      });
     });
 
     it("should update when task status changes", async () => {
@@ -300,7 +290,6 @@ describe("queries", () => {
           running: false,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: { error: "Test error" },
         },
       });
@@ -543,7 +532,6 @@ describe("queries", () => {
           running: false,
           cmd: "",
           configHash: "",
-          rack: 0,
           data: { errorCode: 500 },
         },
       });
@@ -634,7 +622,6 @@ describe("queries", () => {
             running: true,
             cmd: "",
             configHash: "",
-            rack: 0,
             data: {},
           },
         });

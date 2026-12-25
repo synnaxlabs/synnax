@@ -13,7 +13,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,6 +37,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("NewCmd", func() {
@@ -49,6 +54,14 @@ var _ = Describe("NewCmd", func() {
 })
 
 var _ = Describe("AddFlags", func() {
+	It("Should hide the flag that turned channel name validation off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagDisableChannelNameValidation)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Hidden).To(BeTrue())
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
@@ -155,7 +168,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
 					field + `: unknown integration "nope", must be one of arc, can, ` +
 						`ethercat, file, http, kafka, labjack, modbus, mqtt, ni, opc, ` +
-						`pagerduty, serial, sift, tcp, udp, websocket`,
+						`pagerduty, rtsp, serial, sift, tcp, udp, websocket`,
 				)))
 			},
 			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
@@ -249,6 +262,55 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Channel name validation", func() {
+		const message = "--disable-channel-name-validation is not supported"
+
+		It("Should start with a stored false", func() {
+			viper.Set(start.FlagDisableChannelNameValidation, false)
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				ToNot(HaveOccurred())
+		})
+
+		It("Should reject a true flag", func() {
+			cmd := &cobra.Command{}
+			start.AddFlags(cmd)
+			Expect(cmd.ParseFlags([]string{"--disable-channel-name-validation"})).
+				To(Succeed())
+			Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true environment variable", func() {
+			GinkgoT().Setenv("SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION", "true")
+			viper.SetEnvPrefix("synnax")
+			viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+			viper.AutomaticEnv()
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true in a config file", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.yaml")
+			Expect(os.WriteFile(
+				path,
+				[]byte("disable-channel-name-validation: true\n"),
+				0o600,
+			)).To(Succeed())
+			viper.SetConfigFile(path)
+			Expect(viper.ReadInConfig()).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+		})
+	})
+
 	Describe("Session idle timeout", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
@@ -331,6 +393,52 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			)
 			Expect(cfg.Validate()).
 				To(MatchError(ContainSubstring("stream_part_size")))
+		})
+	})
+
+	Describe("Disk reserve", func() {
+		It(
+			"Should leave the reserve to the storage layer when the flag is unset",
+			func() {
+				viper.Set(start.FlagInsecure, true)
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+				)
+				Expect(cfg.Validate()).
+					ToNot(MatchError(ContainSubstring("disk_reserve")))
+			},
+		)
+
+		It("Should reject a negative reserve", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagDiskReserve, -1)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("disk_reserve: must not be negative")))
+		})
+
+		It("Should stop saving at the reserve, in megabytes", func(ctx SpecContext) {
+			configureCore()
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk, and 100 MB is less.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core, logs := observer.New(zapcore.ErrorLevel)
+			c := newCore(start.CoreConfig{
+				Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+			})
+			errs := runCore(ctx, c)
+			Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			c.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(logs.FilterMessage("survived a storage fault").All()).To(
+				ContainElement(HaveField("ContextMap()", HaveKeyWithValue(
+					"error", ContainSubstring("the disk is full"),
+				))),
+			)
 		})
 	})
 
@@ -435,6 +543,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"client-id":              "synnax",
 				"client-secret":          "secret",
 				"user-creation-disabled": true,
+				"pictures-disabled":      true,
 			}})
 			cfg := MustSucceed(
 				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
@@ -449,6 +558,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					ClientID:             "synnax",
 					ClientSecret:         "secret",
 					UserCreationDisabled: true,
+					PicturesDisabled:     true,
 				},
 			)))
 		})
@@ -551,6 +661,16 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 						"failed to read the --license-file file",
 					)),
 				))
+		})
+
+		It("Should read a license file with a byte order mark", func() {
+			file := filepath.Join(GinkgoT().TempDir(), "synnax.lic")
+			Expect(os.WriteFile(file, []byte("\ufeffa.b.c\r\n"), 0o600)).To(Succeed())
+			viper.Set(start.FlagLicenseFile, file)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("licenseKey:a.b.c "))
 		})
 
 		It("Should not read the license file when the key flag is set", func() {

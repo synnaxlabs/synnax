@@ -39,14 +39,14 @@ channel.
 
 - **Bare values** -> a field with an empty pointer reads the whole payload, such as
   `42.7`. A payload that is not JSON, such as `ON`, reads as a string.
-- **All or nothing** -> the task writes all fields of a payload or none. It skips a
-  payload that has no value for a field with no
+- **All or nothing** -> the task writes all stored fields of a message or none. It skips
+  them when the payload has no value for a field with no
   [default](/reference/hardware/icds/reference#defaults), or a value that the channel
-  cannot hold.
-- **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+  cannot hold. A field on a virtual channel skips alone, and fields that different
+  multiplexor values select skip separately.
+- **Multiplexed fields** -> a message can hold binary fields that different multiplexor
+  values select. For a payload whose multiplexor does not select a field, the task
+  writes the default of the field, or nothing when it has none.
 - **Topics** -> a topic can be in a task once, and it cannot hold the wildcards `+` or
   `#`. Two topics cannot write to the same channel.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
@@ -66,8 +66,8 @@ into a new ICD named after the task, with one message for each topic.
 
 1. In the devices toolbar, right-click the broker and select **Create read task**. You
    can also run the "Create MQTT read task" command.
-2. Click **Add data**. The dialog listens to the broker for 3 seconds and lists the
-   topics that it saw.
+2. Click **Add data**. The dialog listens to the broker for up to 3 seconds and lists
+   the topics that it saw. It stops early when the list is full.
 3. Select a topic to see the last value and the type of each field, then select the
    values to read. For a topic that publishes rarely, click **Add a topic by name**,
    enter the topic, and click **Add**.
@@ -82,18 +82,20 @@ into a new ICD named after the task, with one message for each topic.
    field**.
 9. Click <Icon.Play /> (**Deploy and start**).
 
-The first topic makes an ICD named after the broker. Each topic gets a message in it,
-named after the topic. Click **Open in editor** to see the ICD in the ICD editor.
+A new topic reads a message that an ICD of the task holds when its values fit that
+message. To change the message, select one in the list under the topic. Each other topic
+gets a new message, named after the topic. The first new message makes an ICD named
+after the broker. Click **Open in editor** to see the ICD in the ICD editor.
 
-The Console creates a channel for each field that the task reads, and an index channel
-for each message. It names them after the broker, the topic, and the field. To change
-the name of a new channel, rename its field. After the task creates the channel, select
-the field and type a new name in **Channel** to rename the channel.
+The Console creates a channel for each field that the task reads. It names them after
+the broker, the topic, and the field. To change the name of a new channel, rename its
+field. After the task creates the channel, select the field and type a new name in
+**Channel** to rename the channel.
 
-A message stores all of its fields on its index channel when it reads a number, boolean,
-timestamp, or UUID field, or when one of its fields reads into an existing channel that
-stores data. A field that reads into an existing virtual channel does not count. A
-message with none of these fields reads its fields into
+A message stores all of its fields when it reads a number, boolean, timestamp, or UUID
+field, or when one of its fields reads into an existing channel that stores data. A
+field that reads into an existing virtual channel does not count. A message with none of
+these fields reads its fields into
 [virtual channels](/reference/channels#virtual-channels), which store no data.
 
 <Video id="hardware/mqtt/read-task" label="Create and start an MQTT read task" />
@@ -108,15 +110,10 @@ import synnax as sy
 from synnax import mqtt
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-time = client.channels.create(
-    name="line1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 temperature = client.channels.create(
-    name="line1_temperature", index=time.key, data_type=sy.DataType.FLOAT64
+    name="line1_temperature", data_type=sy.DataType.FLOAT64
 )
-pressure = client.channels.create(
-    name="line1_pressure", index=time.key, data_type=sy.DataType.FLOAT64
-)
+pressure = client.channels.create(name="line1_pressure", data_type=sy.DataType.FLOAT64)
 
 # The payload of plant/line1/sensors is {"temperature": 23.5, "pressure": 101.3}
 temperature_field = sy.icd.FloatJSONField(
@@ -168,19 +165,12 @@ import { icd, mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const time = await client.channels.create({
-  name: "line1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const temperature = await client.channels.create({
   name: "line1_temperature",
-  index: time.key,
   dataType: "float64",
 });
 const pressure = await client.channels.create({
   name: "line1_pressure",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -242,8 +232,8 @@ The options of a field read values that its type alone cannot:
   a field with [words](/reference/hardware/icds/reference#words). No value means that
   the pointer finds nothing. Except on a JSON channel, `null` is also no value, and so
   is `""` on a channel that is not a string or bytes channel. With no default, or a now
-  or random default, the task skips the fields of the payload on the field's index
-  channel, or the field alone when its channel is virtual.
+  or random default, the task skips the stored fields of the message, or the field alone
+  when its channel is virtual.
 - **Enumeration** -> links a number or boolean field to an enumeration. The task reads
   each [word](/reference/hardware/icds/reference#words) of the field, such as `ON`, as
   the value of its entry.
@@ -331,27 +321,22 @@ const level = icd.floatJSONFieldZ.parse({
 
 ## Timestamps
 
-A message can bind channels on more than one index channel. Each index channel takes its
-timestamps from one of two sources:
+All the samples of a payload have one time. It comes from one of two sources:
 
 - **Arrival time** -> the time at which the payload arrives at the Core. The default.
-- **Payload value** -> a timestamp field of the message. The
+- **Payload value** -> a timestamp field of the message, its time field. The
   [type](/reference/hardware/icds/reference#types) of the field sets its format, and a
-  field with a constant default cannot be the source. The value goes to the index
-  channel of the field. The other index channels of the message take the arrival time.
+  field with a constant default cannot be the source.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to
-**Payload value** and select the **Field**. The list does not show the field, and
-**Channel** under **Timestamp** names its index channel.
+**Payload value** and select the **Field**. The list does not show the field.
 
-Timestamps in an index channel must increase. When the timestamp field of a payload is
-not after the last timestamp that the task wrote to its index channel, the task skips
-the whole payload. A broker can send such a payload when it delivers a message twice at
-quality of service 1.
+These timestamps must increase. When the timestamp field of a payload is not after the
+last timestamp that the task wrote for the message, the task skips the whole payload. A
+broker can send such a payload when it delivers a message twice at quality of service 1.
 
-In code, bind the timestamp field to the index channel, and put the key of the field in
-`index` on the message:
+In code, put the key of the timestamp field in `time` on the message:
 
 <Client.Tabs
   unavailable={{
@@ -371,11 +356,8 @@ sample = sy.icd.Message(
 )
 read = sy.icd.ReadMessage(
     message=sample.key,
-    index=stamp.key,
-    bindings=[
-        sy.icd.ReadBinding(field=stamp.key, channel=sample_time.key),
-        sy.icd.ReadBinding(field=value.key, channel=sample_value.key),
-    ],
+    time=stamp.key,
+    bindings=[sy.icd.ReadBinding(field=value.key, channel=sample_value.key)],
 )
 ```
 
@@ -401,11 +383,8 @@ const sample = icd.messageZ.parse({
 });
 const read = icd.readMessageZ.parse({
   message: sample.key,
-  index: stamp.key,
-  bindings: [
-    { field: stamp.key, channel: sampleTime.key },
-    { field: value.key, channel: sampleValue.key },
-  ],
+  time: stamp.key,
+  bindings: [{ field: value.key, channel: sampleValue.key }],
 });
 ```
 
@@ -437,8 +416,7 @@ in the ICD, with a match rule that tells the task which message a payload is.
 To stop reading a message, right-click it and select **Remove**. The message stays in
 the ICD. A topic always reads at least one message.
 
-The Console creates an index channel for each message. From the second message on, a
-channel name also holds the name of its message, such as
+From the second message on, a channel name also holds the name of its message, such as
 `broker_plant_line1_all_event_code`.
 
   </Fragment>
@@ -465,7 +443,6 @@ event = sy.icd.Message(
 )
 line1 = client.icds.create(name="Line 1", messages=[reading, event])
 
-# temperature and event_code are on different index channels.
 entry = mqtt.PlainReadEntry(
     topic="plant/line1/all",
     icd=line1.key,
@@ -519,7 +496,6 @@ const line1 = await client.icds.create({
   messages: [reading, event],
 });
 
-// temperature and eventCode are on different index channels.
 const entry = mqtt.plainReadEntryZ.parse({
   type: "plain",
   topic: "plant/line1/all",
@@ -569,7 +545,7 @@ The task warns with `the payload matches no message`.
 </Rule.Item>
 <Rule.Item title="Each message writes to its own channels">
 
-Two messages cannot write to the same channel, an index channel included.
+Two messages cannot write to the same channel.
 
 </Rule.Item>
 </Rule.List>
@@ -647,11 +623,11 @@ A topic has these settings:
 | `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                                |
 | `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2).         |
 | `retained_ignored` | `false`          | Skips the retained message of the topic.                                                                 |
-| `index`            |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
+| `time`             |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
 | `icd`              |                  | The key of the ICD that holds the messages of the topic.                                                 |
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
-its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding
+its `messages` has the key of the `message`, its `time`, and its `bindings`. A binding
 gives the key of a `field` and the `channel` that records it.
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
@@ -672,10 +648,11 @@ message and its fields, and the data types that each field type can write to.
 
 The task read some messages that it cannot record. The description gives the topic and
 the reason for the last one, such as `field temp: no value at /temp`, a payload that
-matches no message, or a timestamp that is not after the last one written. A field that
-the task cannot read drops only the fields on its index channel, or the field alone when
-its channel is virtual, and the other fields of the payload still write. The warning
-clears 5 seconds after the last skip.
+matches no message, or a timestamp that is not after the last one written.
+
+A field that the task cannot read drops the other stored fields of its message. A field
+on a virtual channel drops alone. Fields that different multiplexor values select drop
+separately. The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -754,20 +731,19 @@ See [types](/reference/hardware/icds/reference#types). After an edit of the type
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["The index field ... must be a timestamp field", "The index field ... cannot take a constant default", "The index field ... must write to an index channel", "Field ... cannot write to index channel ..., because only the index field can"]}>
+<Problem.Item message={["The time field ... must be a timestamp field", "The time field ... cannot take a constant default", "The time field ... does not exist in message ..."]}>
 <Problem.Cause>
 
-The `index` of a message names a field that cannot give timestamps, or a field other
-than the index writes to an index channel. An index field cannot have a constant
-default, because each sample needs the time from its own payload.
+The `time` of a message names a field that the message does not have, or a field that
+cannot give timestamps. A field with a constant default cannot, because each sample
+needs the time from its own payload.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `index` to a timestamp field with no constant default, and bind it to the index
-channel. Bind each other field to a data channel. To keep a second timestamp, bind its
-field to a data channel of the `timestamp` data type. To remove a default in the
-Console, open the field's **Options** in the ICD editor and turn off **Optional**.
+Set `time` to a timestamp field of the message with no constant default, or clear `time`
+to stamp each message with its arrival time. To remove a default in the Console, open
+the field's **Options** in the ICD editor and turn off **Optional**.
 
 </Problem.Fix>
 </Problem.Item>
@@ -812,18 +788,11 @@ the start of the error names the second part:
 - **Two fields or tags write to the same channel** -> the path names a binding, such as
   `entries.0.messages.0.bindings.1.channel`, or a tag entry, such as
   `entries.1.channel`.
-- **Two messages have channels on the same index channel** -> the path names a message,
-  such as `entries.0.messages.1`. The messages can be in one topic or in different
-  topics. The task writes the timestamps of the index channel for each of them.
-- **Two Sparkplug B tags have channels on the same index channel** -> the path names a
-  tag entry, such as `entries.1.channel`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read each topic in one entry, and give each field and each tag its own channel. Give
-each message and each tag channels on an index channel that no other message or tag
-uses.
+Read each topic in one entry, and give each field and each tag its own channel.
 
 </Problem.Fix>
 </Problem.Item>
@@ -883,12 +852,12 @@ Select a broker in the task, or set `device` to the key of a broker.
 <Problem.Item message={"device: broker ... is on another rack"}>
 <Problem.Cause>
 
-The task and its broker are on different racks.
+The task and its broker are on different Drivers.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Move the broker to the rack of the task with **Connect from** in **Edit connection**.
+Move the broker to the Driver of the task with **Connect from** in **Edit connection**.
 
 </Problem.Fix>
 </Problem.Item>

@@ -23,6 +23,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import {
   type CrudeTimeRange,
+  DataType,
   deep,
   type StringTimeRange,
   stringTimeRangeZ,
@@ -60,9 +61,13 @@ export interface DownloadModalParams {
   icon?: Icon.ReactElement;
 }
 
-// Each channel with data: a stored channel or the output of a calculation.
+// Each channel with data that a file can hold: a stored channel or the output of a
+// calculation, but no video.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { or: [{ virtual: false }, { calculated: true }] },
+  where: {
+    not: { dataType: { eq: DataType.VIDEO } },
+    or: [{ virtual: false }, { calculated: true }],
+  },
 };
 const CHANNEL_SELECT_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to download",
@@ -128,9 +133,7 @@ const Download = ({
 }: Modals.ContentProps<DownloadModalParams, void>) => {
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
-    const sorted = timeRanges
-      .map((tr) => new TimeRange(tr))
-      .sort((a, b) => TimeRange.sort(a, b));
+    const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
     return { given: sorted, shown: sorted.map(shownRange) };
   });
   // An open end left as shown stays open.

@@ -53,11 +53,8 @@ export type Content<
 export type Guard = () => Promise<boolean>;
 
 /**
- * A single open modal. Its render and dismiss closures already have the modal's params
- * and result type bound (at push time, where they are known), so the entry itself is
- * untyped — letting the store hold a heterogeneous stack without erasing through
- * assertions. The closures cannot live in serializable state, which is why the stack
- * cannot live in Redux.
+ * A single open modal. Its closures bind the modal's params and result type at push
+ * time, so the stack holds modals of every type. Closures cannot live in Redux.
  */
 export interface Entry {
   /** A unique identity for the open modal. */
@@ -67,8 +64,9 @@ export interface Entry {
   /**
    * Dismisses the modal, resolving its caller with null. Does nothing while busy. With
    * a guard, it dismisses only when the guard resolves true.
+   * @returns whether the modal closed.
    */
-  dismiss: () => void;
+  dismiss: () => Promise<boolean>;
   /** Marks the modal busy or idle. */
   setBusy: (busy: boolean) => void;
   /** Sets the guard that a dismiss asks first, or removes it. */
@@ -125,12 +123,11 @@ export class Store {
     const entry: Entry = {
       key,
       render: () => <Component {...bound} close={settle} />,
-      dismiss: () => {
-        if (busy) return;
-        if (guard == null) return settle();
-        void guard().then((allowed) => {
-          if (allowed) settle();
-        });
+      dismiss: async () => {
+        if (busy) return false;
+        if (guard != null && !(await guard())) return false;
+        settle();
+        return true;
       },
       setBusy: (next) => {
         busy = next;
@@ -144,7 +141,7 @@ export class Store {
 
   /** closeTop dismisses the topmost open modal unless it is busy. */
   closeTop(): void {
-    this.stack.at(-1)?.dismiss();
+    void this.stack.at(-1)?.dismiss();
   }
 
   /** clear dismisses every open modal, busy and guarded ones included. */
@@ -152,7 +149,7 @@ export class Store {
     this.stack.forEach((e) => {
       e.setBusy(false);
       e.setGuard(undefined);
-      e.dismiss();
+      void e.dismiss();
     });
   }
 }
@@ -165,9 +162,8 @@ const [BaseContext, useStore] = context.create<Store>({
 export { useStore };
 
 /**
- * Provider creates the window-local modal store and makes it available to descendants
- * via context. Mount once near the root of each window; the store lives for the
- * window's lifetime and is never shared across windows or persisted.
+ * Context creates the modal store of a window and provides it to its descendants. Mount
+ * it once near the root of each window.
  */
 export const Context = ({ children }: PropsWithChildren): ReactElement => {
   const [store] = useState(() => new Store());

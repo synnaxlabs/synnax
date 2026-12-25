@@ -9,12 +9,12 @@
 
 #include <algorithm>
 #include <chrono>
-#include <tuple>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
@@ -137,35 +137,27 @@ status::Health spool_lost(
     const std::uint64_t cut
 ) {
     std::string description;
+    const auto add = [&description](const std::string &part) {
+        if (!description.empty()) description += ' ';
+        description += part;
+    };
     if (lost.frames > 0)
-        description += "The Core refused " + std::to_string(lost.frames) +
-                       " spooled frames, most often because it had stored data at "
-                       "their times.";
+        add("The Core refused " + std::to_string(lost.frames) +
+            " spooled frames, most often because it had stored data at their times.");
     if (lost.segments > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver deleted " + std::to_string(lost.segments) +
-                       " spool segments of another cluster.";
+        add("The Driver deleted " + std::to_string(lost.segments) +
+            " spool segments of another cluster.");
     if (lost.deleted_samples > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver dropped " + std::to_string(lost.deleted_samples) +
-                       " spooled samples of channels that were deleted from the Core.";
-    if (lost.uncontrolled_samples > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver dropped " +
-                       std::to_string(lost.uncontrolled_samples) +
-                       " spooled samples of channels whose index the task did not "
-                       "control during the outage.";
+        add("The Driver dropped " + std::to_string(lost.deleted_samples) +
+            " spooled samples of channels that were deleted from the Core.");
     if (!bad.empty()) {
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver kept the segments that failed their checks in " +
-                       dir.string() + ":";
+        add("The Driver kept the segments that failed their checks in " + dir.string() +
+            ":");
         for (const auto &segment: bad)
             description += " " + segment.path.filename().string() + ": " +
                            sentence(segment.cause);
     }
-    if (cut > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       spool_cut(dir, cut).description;
+    if (cut > 0) add(spool_cut(dir, cut).description);
     return {
         .variant = synnax::status::VARIANT_WARNING,
         .message = bad.empty()
@@ -186,34 +178,39 @@ status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t b
     };
 }
 
+namespace {
+/// @returns the error of a failed create of dir.
+x::errors::Error
+create_failed(const std::filesystem::path &dir, const std::error_code &ec) {
+    return x::errors::Error(
+        STATE_ERROR,
+        "failed to create " + dir.string() + ": " + ec.message()
+    );
+}
+
+/// @brief creates the data directory data.
+/// @returns the hook that gives each file created under data the owner of data.
+std::pair<x::fs::OnCreate, x::errors::Error>
+create_data_dir(const std::filesystem::path &data) {
+    std::error_code ec;
+    std::filesystem::create_directories(data, ec);
+    if (ec) return {nullptr, create_failed(data, ec)};
+    return state::owner_hook(data);
+}
+}
+
 std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
     const auto data = cfg.state_dir / DATA_DIR;
     auto spool_cfg = cfg.spool;
     spool_cfg.dir = data / SPOOL_DIR;
     auto [spool, err] =
         [&]() -> std::pair<std::unique_ptr<spool::Spool>, x::errors::Error> {
-        std::error_code ec;
-        std::filesystem::create_directories(data, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + data.string() + ": " + ec.message()
-                )
-            };
-        auto [hook, hook_err] = state::owner_hook(data);
+        auto [hook, hook_err] = create_data_dir(data);
         if (hook_err) return {nullptr, hook_err};
         // The spool runs the hook only on its files, so the directory gets it here.
+        std::error_code ec;
         const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
-                )
-            };
+        if (ec) return {nullptr, create_failed(spool_cfg.dir, ec)};
         if (created)
             if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
         spool_cfg.on_create = std::move(hook);
@@ -294,17 +291,7 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     // without it.
     auto [outbox, outbox_err] =
         [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
-        std::error_code ec;
-        std::filesystem::create_directories(data, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + data.string() + ": " + ec.message()
-                )
-            };
-        auto [hook, hook_err] = state::owner_hook(data);
+        auto [hook, hook_err] = create_data_dir(data);
         if (hook_err) return {nullptr, hook_err};
         outbox_cfg.on_create = std::move(hook);
         // The keys load before the outbox opens, so a set that the outbox sends again
@@ -355,36 +342,6 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
         cfg.outbox_lost_alert->raise(std::move(health));
     }
     return std::move(outbox);
-}
-
-std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg) {
-    const auto data = cfg.state_dir / DATA_DIR;
-    const auto path = data / bypass::CLOCKS_FILE;
-    std::error_code ec;
-    if (!std::filesystem::is_directory(data, ec)) {
-        LOG(WARNING) << "[rack] failed to open the channel clocks: " << data
-                     << " is not a directory";
-        return nullptr;
-    }
-    auto [hook, err] = state::owner_hook(data);
-    std::shared_ptr<bypass::Clocks> clocks;
-    if (!err)
-        std::tie(clocks, err) = bypass::Clocks::open(
-            path,
-            cfg.remote_info.cluster_key.to_string(),
-            bypass::DEFAULT_MAX_CLOCKS,
-            std::move(hook)
-        );
-    if (clocks == nullptr) {
-        LOG(WARNING) << "[rack] failed to open the channel clocks in " << path << ": "
-                     << err;
-        return nullptr;
-    }
-    if (err)
-        LOG(WARNING) << "[rack] dropped the damaged channel clocks in " << path << ": "
-                     << err;
-    if (const auto t_err = clocks->remove_temps()) LOG(WARNING) << "[rack] " << t_err;
-    return clocks;
 }
 
 bool Rack::should_exit(
@@ -447,7 +404,8 @@ Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
     // exits.
-    if (this->task_manager != nullptr && this->task_manager->worker_detached()) {
+    if (this->task_manager != nullptr &&
+        this->task_manager->detached_worker_running()) {
         [[maybe_unused]] const auto *const leaked = this->task_manager.release();
     }
 }
@@ -485,8 +443,6 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     cfg.hold.client = cfg.new_client({}, closing->auth);
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
-    // Only the Driver that holds the outbox saves the clocks.
-    auto clocks = outbox != nullptr ? open_clocks(cfg) : nullptr;
     // A Driver that logs in with a password has no key to renew.
     std::shared_ptr<key::Renewer> renewer;
     if (!cfg.connection.api_key.empty()) {
@@ -550,8 +506,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 .cluster = cfg.remote_info.cluster_key,
                 .rack = cfg.rack.key,
                 .version = driver::version::get(),
-            },
-            std::move(clocks)
+            }
         );
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
@@ -563,9 +518,9 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             this->tasks_stopped = std::chrono::steady_clock::now();
         }
         this->cv.notify_all();
-        this->task_manager->send_cut_statuses(closing->statuses);
+        this->task_manager->finish_statuses(closing->statuses);
         // A detached worker still uses the task manager.
-        if (this->task_manager->worker_detached()) return;
+        if (this->task_manager->detached_worker_running()) return;
         std::unique_ptr<task::Manager> manager;
         {
             std::lock_guard lock{this->mu};

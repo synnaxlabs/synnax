@@ -138,11 +138,16 @@ class Controller:
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
+            distinct = list({ch.key: ch for ch in write_channels}.values())
+            groups = [[ch.key] for ch in distinct if not ch.virtual]
+            # The Core refuses a kind of time on a writer with no stored data channel.
+            stored = len(groups) > 0
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_channels,
+                channels=[ch.key for ch in distinct],
                 authorities=write_authorities,
-                auto_index=True,
+                time_groups=groups if stored else None,
+                arrival_timed=stored,
             )
         if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
@@ -157,19 +162,6 @@ class Controller:
         for lookup, ch in found.items():
             self._channels[ch.key] = ch
             self._channels[lookup] = ch
-
-    def _command_key(self, ch: channel_.Key | str) -> channel_.Key:
-        """Returns the key of the channel that ch names.
-
-        :raises ValidationError: If the channel is an index channel.
-        """
-        pld = self._resolve(ch)
-        if pld.is_index:
-            raise ValidationError(
-                f"cannot set {pld.name}, because it is an index channel. The Core "
-                "stamps each command when it arrives."
-            )
-        return pld.key
 
     def _resolve(self, ch: channel_.Key | str | channel_.Payload) -> channel_.Payload:
         """Resolves a channel by the key or path that acquired it, or by any other key
@@ -226,8 +218,6 @@ class Controller:
         and names to their corresponding values to set.
         :param value: The value to set the channel to. This parameter should not be
         provided if channel is a dictionary.
-        :raises ValidationError: If a channel is an index channel, because the Core
-        stamps each command when it arrives.
 
         Examples:
         >>> controller.set("my_channel", 42)
@@ -237,11 +227,10 @@ class Controller:
         ... })
         """
         if isinstance(channel, dict):
-            self._writer.write({self._command_key(k): v for k, v in channel.items()})
+            self._writer.write({self._resolve(k).key: v for k, v in channel.items()})
             return
-        key = self._command_key(channel)
         assert value is not None
-        self._writer.write({key: value})
+        self._writer.write({self._resolve(channel).key: value})
 
     @overload
     def set_authority(
@@ -292,13 +281,10 @@ class Controller:
         if isinstance(value, dict):
             resolved: dict[channel_.Key | str | channel_.Payload, CrudeAuthority] = {}
             for k, a in value.items():
-                ch = self._resolve(k)
-                resolved[ch.key] = a
-                resolved[ch.index] = a
+                resolved[self._resolve(k).key] = a
             self._writer.set_authority(resolved)
         elif authority is not None:
-            ch = self._resolve(value)
-            self._writer.set_authority({ch.key: authority, ch.index: authority})
+            self._writer.set_authority({self._resolve(value).key: authority})
         elif isinstance(value, str):
             raise TypeError("authority must be provided when setting by channel name")
         else:
@@ -611,7 +597,7 @@ class _Receiver(AsyncThread):
     def _apply(self, frame: framer.Frame) -> None:
         with self.lock:
             for i, key in enumerate(frame.channels):
-                if isinstance(key, int):
+                if isinstance(key, int) and len(frame.series[i]) > 0:
                     v = frame.series[i][-1]
                     if isinstance(v, (np.number, int, float)):
                         self.state[key] = v

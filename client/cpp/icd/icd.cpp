@@ -48,7 +48,7 @@ x::errors::Error Client::create(ICD &ic) const {
     grpc::icd::CreateRequest req;
     auto [pb, pb_err] = ic.to_proto();
     if (pb_err) return pb_err;
-    *req.add_icds() = pb;
+    *req.add_icds() = std::move(pb);
     auto [res, err] = this->create_client->send("/icd/create", req);
     if (err) return err;
     if (res.icds_size() == 0) return errors::unexpected_missing_error("ICD");

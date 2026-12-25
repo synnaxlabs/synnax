@@ -1003,7 +1003,10 @@ export class TimeSpan
   /** A zod schema for validating and transforming time spans */
   static readonly z = z.union([
     z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
-    z.string().transform((n) => new TimeSpan(BigInt(n))),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeSpan(BigInt(n))),
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
     z.instanceof(TimeSpan),
@@ -1319,14 +1322,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    */
   static readonly boundedZ = TimeRange.z
     .refine(({ isValid }) => isValid, {
-      message: "Time range start time must be before or equal to time range end time",
+      error: "Time range start time must be before or equal to time range end time",
     })
     .refine(({ end }) => end.valueOf() <= math.MAX_INT64, {
-      message:
+      error:
         "Time range end time must be less than or equal to the maximum value of an int64",
     })
     .refine(({ start }) => start.valueOf() >= math.MIN_INT64, {
-      message:
+      error:
         "Time range start time must be greater than or equal to the minimum value of an int64",
     });
 

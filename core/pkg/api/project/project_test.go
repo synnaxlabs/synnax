@@ -19,21 +19,18 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -284,20 +281,14 @@ var _ = Describe("Create", func() {
 			Expect(second.Projects[0].Name).To(Equal(key))
 		})
 
-		It("Should return a not found error for a deleted project", func(
-			ctx SpecContext,
-		) {
-			first := MustSucceed(send(ctx, key))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return projectSvc.NewWriter(tx).Delete(ctx, first.Projects[0].Key)
-			})).To(Succeed())
-			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apiproject.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return projectSvc.NewWriter(tx).Delete(ctx, res.Projects[0].Key)
+				})).To(Succeed())
+			},
+		)
 	})
 
 	It("Should refuse the create without create on the project", func(
@@ -337,56 +328,32 @@ var _ = Describe("Create", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	setGroup := func(g group.Key) []project.Action {
-		return []project.Action{project.NewSetAction(project.SetPayload{
-			Path:  []string{"group"},
-			Value: g,
-		})}
-	}
+	rename := []project.Action{project.NewSetAction(project.SetPayload{
+		Path:  []string{"name"},
+		Value: "Renamed",
+	})}
 	It("Should refuse the dispatch without update on the project", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch denied")
-		g := createProjectGroup(ctx, "Dispatch denied")
-		grantOn(ctx, u.ResourceID(), access.ActionUpdate, g.ResourceID())
 		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
-			Actions: setGroup(g.Key),
+			Actions: rename,
 		})).Error().To(Denied(u, access.ActionUpdate, p.ResourceID()))
-		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
+		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Dispatch denied"))
 	})
-	It("Should refuse a group change without update on the group", func(
-		ctx SpecContext,
-	) {
-		u := createUser(ctx)
-		p := createProject(ctx, "Dispatch group denied")
-		g := createProjectGroup(ctx, "Dispatch group denied")
-		grantOn(ctx, u.ResourceID(), access.ActionUpdate, p.ResourceID())
-		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
-			Key:     p.Key,
-			Actions: setGroup(g.Key),
-		})).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
-		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
-	})
-	It("Should apply the actions with update on the project and the group", func(
+	It("Should apply the actions with update on the project", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch granted")
-		g := createProjectGroup(ctx, "Dispatch granted")
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			access.ActionUpdate,
-			p.ResourceID(),
-			g.ResourceID(),
-		)
+		grantOn(ctx, u.ResourceID(), access.ActionUpdate, p.ResourceID())
 		MustSucceed(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
-			Actions: setGroup(g.Key),
+			Actions: rename,
 		}))
-		Expect(retrieveProject(ctx, p.Key).Group).To(Equal(&g.Key))
+		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Renamed"))
 	})
 })
 
@@ -461,16 +428,6 @@ func projectExists(ctx SpecContext, key project.Key) bool {
 		Exists(ctx, db))
 }
 
-// createProjectGroup creates a project group with no top parent.
-func createProjectGroup(ctx SpecContext, name string) group.Group {
-	GinkgoHelper()
-	g := group.Group{Name: name, Scope: resource.TypeProject}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return groupSvc.NewWriter(tx).Create(ctx, &g)
-	})).To(Succeed())
-	return g
-}
-
 func retrieveProject(ctx SpecContext, key project.Key) project.Project {
 	GinkgoHelper()
 	var p project.Project
@@ -480,34 +437,3 @@ func retrieveProject(ctx SpecContext, key project.Key) project.Project {
 		Exec(ctx, db)).To(Succeed())
 	return p
 }
-
-var _ = Describe("Create in a group", func() {
-	projectType := resource.ID{Type: resource.TypeProject}
-	It(
-		"Should refuse the create without update on the group",
-		func(ctx SpecContext) {
-			u := createUser(ctx)
-			g := createProjectGroup(ctx, "Create denied")
-			grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
-			Expect(create(
-				AuthedCtx(ctx, u),
-				apiproject.CreateRequest{
-					Projects: []project.Project{{Name: "Denied", Group: &g.Key}},
-				},
-			)).Error().To(MatchError(access.ErrDenied))
-		},
-	)
-	It("Should create the project with update on the group", func(ctx SpecContext) {
-		u := createUser(ctx)
-		g := createProjectGroup(ctx, "Create granted")
-		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
-		grantOn(ctx, u.ResourceID(), access.ActionUpdate, g.ResourceID())
-		res := MustSucceed(create(
-			AuthedCtx(ctx, u),
-			apiproject.CreateRequest{
-				Projects: []project.Project{{Name: "Granted", Group: &g.Key}},
-			},
-		))
-		Expect(retrieveProject(ctx, res.Projects[0].Key).Group).To(Equal(&g.Key))
-	})
-})

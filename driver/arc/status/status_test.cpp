@@ -179,7 +179,7 @@ protected:
         return std::make_shared<synnax::Synnax>(cfg);
     }
 
-    void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
+    void wait_sent() const { testutil::wait_sent(*this->outbox); }
 };
 
 /// @brief it should send a set that an outbox behind on its writes refused to the
@@ -342,7 +342,8 @@ TEST_F(StatusTest, OutputsKeyOfReplayedSet) {
     EXPECT_EQ(ASSERT_NIL_P(this->client->statuses.retrieve(key)).name, name);
 }
 
-/// @brief it should stamp the status with the time the node runs.
+/// @brief it should stamp the status with the time of the clock of its module when it
+/// runs.
 TEST_F(StatusTest, NextStampsTimeWhenItRuns) {
     const auto name = unique_name("set_time_");
     const auto preset_key = ASSERT_NIL_P(this->client->statuses.set_by_key_or_name(
@@ -353,19 +354,19 @@ TEST_F(StatusTest, NextStampsTimeWhenItRuns) {
                                          ))
                                 .key;
     const auto f = set_spec().config({preset_key, "the message", "info"});
-    Module module(this->outbox, this->keys, noopReporter());
+    // After the preset, so the Core takes the set, and in the past, so the Core keeps
+    // the time as sent.
+    const x::telem::Timestamp stamp(x::telem::SECOND);
+    Module module(this->outbox, this->keys, noopReporter(), [stamp] { return stamp; });
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
 
     auto ctx = make_context();
-    const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(created->next(ctx));
-    const auto after = x::telem::Timestamp::now();
     this->wait_sent();
 
     const auto retrieved = ASSERT_NIL_P(this->client->statuses.retrieve(preset_key));
     EXPECT_EQ(retrieved.message, "the message");
-    EXPECT_GE(retrieved.time, before);
-    EXPECT_LE(retrieved.time, after);
+    EXPECT_EQ(retrieved.time, stamp);
 }
 
 /// @brief it should send every set, in order.
@@ -419,10 +420,10 @@ TEST_F(StatusTest, NeverBlocksWithCoreUnreachable) {
     const auto node = f.make_node();
 
     auto ctx = make_context();
-    const auto start = x::telem::Timestamp::now();
+    const x::telem::Stopwatch sw;
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(created->next(ctx));
-    EXPECT_LT(x::telem::Timestamp::now() - start, x::telem::SECOND);
+    EXPECT_LT(sw.elapsed(), x::telem::SECOND);
     EXPECT_EQ(std::get<std::string>((*node.output(0)).at(0)), "");
     // The outbox can drop a set that a later set of the same status replaces.
     EXPECT_GE(this->outbox->size(), 1);
@@ -610,8 +611,9 @@ TEST_F(StatusTest, ReportsAFailedKeySave) {
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
-    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    this->wait_sent();
     const auto got = reports->snapshot();
+    ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].message, KEY_SAVE_FAILURE_MSG);
     EXPECT_TRUE(got[0].description.contains("disk full"));
 }
@@ -634,8 +636,9 @@ TEST_F(StatusTest, ReportsDuplicateStatusNames) {
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
-    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    this->wait_sent();
     const auto got = reports->snapshot();
+    ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].message, MULTI_MATCH_MSG);
     EXPECT_TRUE(got[0].description.contains(name));
 }

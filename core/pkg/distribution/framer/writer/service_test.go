@@ -12,13 +12,14 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
@@ -29,30 +30,17 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
+var _ = Describe("Service", func() {
 	var (
-		db        *testDB
-		idx, data cesium.ChannelKey
-		keys      []cesium.ChannelKey
-		live      = control.Subject{Key: "live", Name: "Live"}
-		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
+		db       *testDB
+		data     cesium.ChannelKey
+		live     = control.Subject{Key: "live", Name: "Live"}
+		backfill = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem(), pointerLog, alamos.Instrumentation{})
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		db = openTestDB(ctx, xfs.NewMem())
+		data = db.createStored(ctx, telem.Int64T)
 	})
-	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(make([]int64, len(seconds))),
-		})
-	}
 	open := func(
 		ctx SpecContext,
 		subject control.Subject,
@@ -62,7 +50,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, storageConfig{
 			ControlSubject: subject,
-			Channels:       keys,
+			Channels:       []cesium.ChannelKey{data},
 			Start:          start,
 			Mode:           mode,
 		}))
@@ -86,30 +74,30 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			return ok && chErr.Key == channel.Key(key)
 		}, fmt.Sprintf("a channel error of channel %d", key))
 	}
-	// deleteRange deletes tr from idx and names the holder in a refusal.
+	// deleteRange deletes tr from data and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
-		return db.svc.NameHolder(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr))
+		return db.svc.NameHolder(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr),
+		)
 	}
 
 	Describe("Open", func() {
-		It(
-			"Should name the live writer that holds the nanosecond at the start of a "+
-				"refused persist only open",
-			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				start := 15 * telem.SecondTS
-				Expect(db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Start:          start,
-					Mode:           writer.ModePersistOnly,
-				})).Error().To(SatisfyAll(
-					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
-					ofChannel(idx),
-				))
-				Expect(l.Close()).To(Succeed())
-			},
-		)
+		It("Should refuse a persist only writer open that a live writer holds, naming "+
+			"the time range at its start and the live writer", func(ctx SpecContext) {
+			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			start := 15 * telem.SecondTS
+			Expect(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: backfill,
+				Channels:       []cesium.ChannelKey{data},
+				Start:          start,
+				Mode:           writer.ModePersistOnly,
+			})).Error().To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+				Not(MatchError(ContainSubstring("control authority"))),
+				ofChannel(data),
+			))
+		})
 
 		It(
 			"Should name the live writer that refuses a persist only writer with no "+
@@ -121,15 +109,11 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				))
 				w := open(ctx, backfill, 0, writer.ModePersistOnly)
 				refused := SatisfyAll(
-					MatchError(validate.ErrValidation), holds, ofChannel(idx),
+					MatchError(validate.ErrValidation), holds, ofChannel(data),
 				)
-				if pointerLog {
-					// The log refuses the commit of the write.
-					MustSucceed(w.Write(ctx, frame(20)))
-					Expect(w.Commit(ctx)).Error().To(refused)
-				} else {
-					Expect(w.Write(ctx, frame(20))).Error().To(refused)
-				}
+				// The log refuses the commit of the write.
+				MustSucceed(w.Write(ctx, w.frame([]cesium.ChannelKey{data}, 20)))
+				Expect(w.Commit(ctx)).Error().To(refused)
 				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
 			},
@@ -159,64 +143,42 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				"live writer that opened before it",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				MustSucceed(l.Write(ctx, frame(100, 101)))
-				if pointerLog {
-					// The log moves the claim of a live writer at a commit.
-					MustSucceed(l.Commit(ctx))
-				}
+				MustSucceed(l.Write(ctx, l.frame([]cesium.ChannelKey{data}, 100, 101)))
+				// The log moves the claim of a live writer at a commit.
+				MustSucceed(l.Commit(ctx))
 				b := open(
 					ctx,
 					backfill,
 					20*telem.SecondTS,
 					writer.ModePersistOnly,
 				)
-				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
+				MustSucceed(
+					b.Write(ctx, b.frame([]cesium.ChannelKey{data}, 20, 25, 30)),
+				)
 				MustSucceed(b.Commit(ctx))
 				tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
 					refusal(tr, "writer "+backfill.String()),
-					ofChannel(idx),
+					ofChannel(data),
 				))
 				Expect(b.Close()).To(Succeed())
 				Expect(l.Close()).To(Succeed())
 			},
 		)
 
-		if pointerLog {
-			It(
-				"Should delete under the samples that a live writer has not committed "+
-					"before its open, and name it once it commits them",
-				func(ctx SpecContext) {
-					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-					MustSucceed(l.Write(ctx, frame(5, 6)))
-					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-					Expect(deleteRange(ctx, tr)).To(Succeed())
-					MustSucceed(l.Commit(ctx))
-					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-						refusal(tr, "writer "+live.String()),
-						ofChannel(idx),
-					))
-					f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-					Expect(f.Get(idx).Series[0].Data).
-						To(Equal(telem.NewSeriesSecondsTSV(5, 6).Data))
-					Expect(l.Close()).To(Succeed())
-				},
-			)
-		} else {
-			It(
-				"Should name a live writer whose domain starts before its open",
-				func(ctx SpecContext) {
-					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-					MustSucceed(l.Write(ctx, frame(5, 6)))
-					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-						refusal(tr, "writer "+live.String()),
-						ofChannel(idx),
-					))
-					Expect(l.Close()).To(Succeed())
-				},
-			)
-		}
+		It(
+			"Should name a live writer whose domain starts before its open",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				MustSucceed(l.Write(ctx, l.frame([]cesium.ChannelKey{data}, 5, 6)))
+				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+live.String()),
+					ofChannel(data),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
 
 		It(
 			"Should name the part of the time range that the holder holds",
@@ -232,10 +194,15 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		)
 
 		It("Should name a writer with no holder as a writer", func(ctx SpecContext) {
+			clock := MustSucceed(newClockKeys(ctx, 1))[0]
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{clock, data},
+				Clock:    clock,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					clock: telem.TimestampT,
+					data:  telem.Int64T,
+				},
+				Start: 10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -246,13 +213,24 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			"Should keep a refused commit a validation error",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				clock := MustSucceed(newClockKeys(ctx, 1))[0]
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    1 * telem.SecondTS,
-					Bounded:  true,
+					Channels: []cesium.ChannelKey{clock, data},
+					Clock:    clock,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						data:  telem.Int64T,
+					},
+					Start:   1 * telem.SecondTS,
+					Bounded: true,
 				}))
-				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 30),
+						telem.NewSeriesV[int64](1, 30),
+					},
+				), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }
 				Expect(w.Commit(ctx, nil)).Error().To(WithTransform(named, SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -276,10 +254,38 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			Expect(db.svc.NameHolder(nil)).To(Succeed())
 		})
 	})
-},
-	Entry("on the old layout", false),
-	Entry("on the pointer log layout", true),
-)
+
+	It("Should close a session while a delete of one of its channels races it", func(
+		ctx SpecContext,
+	) {
+		for i := range 20 {
+			d := db.createStored(ctx, telem.Int64T)
+			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
+			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: live,
+				Channels:       []cesium.ChannelKey{d},
+				Start:          start,
+				Mode:           writer.ModePersistStream,
+			}))
+			second := start / telem.SecondTS
+			MustSucceed(w.Write(
+				ctx,
+				w.frame([]cesium.ChannelKey{d}, second, second+1),
+			))
+			closed := make(chan error, 1)
+			go func() { closed <- w.Close() }()
+			Eventually(ctx, func() error {
+				release, err := db.svc.ClaimDelete(channel.Keys{channel.Key(d)})
+				if err != nil {
+					return err
+				}
+				defer release()
+				return db.Delete([]cesium.ChannelKey{d})
+			}).Should(Succeed())
+			Eventually(ctx, closed).Should(Receive(BeNil()))
+		}
+	})
+})
 
 var _ = Describe("Service on a skipped directory", func() {
 	var (
@@ -289,7 +295,10 @@ var _ = Describe("Service on a skipped directory", func() {
 	BeforeEach(func(ctx SpecContext) {
 		key = GenerateChannelKey()
 		fsys := xfs.NewMem()
-		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		dir := MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		meta := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_WRONLY))
+		MustSucceed(meta.Write([]byte("{")))
+		Expect(meta.Close()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fsys)
 	})
 	open := func(ctx SpecContext) (*writer.Writer, error) {
@@ -301,7 +310,7 @@ var _ = Describe("Service on a skipped directory", func() {
 	}
 
 	It("Should open a writer on a leased virtual channel", func(ctx SpecContext) {
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			Virtual:  true,
 			DataType: telem.Int64T,
@@ -312,6 +321,10 @@ var _ = Describe("Service on a skipped directory", func() {
 	It("Should refuse a writer on a stored channel that storage skipped", func(
 		ctx SpecContext,
 	) {
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+			Key:      key,
+			DataType: telem.Int64T,
+		})).To(Succeed())
 		Expect(open(ctx)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrMetaInvalid),
 			Not(MatchError(cesium.ErrChannelNotFound)),

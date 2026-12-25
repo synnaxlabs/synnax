@@ -20,9 +20,11 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	. "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -128,11 +130,73 @@ var _ = Describe("Testutil", func() {
 				_ struct{},
 			) (apikey.APIKey, error) {
 				key, _, err := services.APIKey.NewWriter(tx).
-					Create(ctx, apiauth.GetSubject(ctx), "spec", 0)
+					Create(ctx, apiauth.GetSubject(ctx), "spec", apikey.Expiry{})
 				return key, err
 			})
 			key := MustSucceed(create(authed, struct{}{}))
 			Expect(key.Subject).To(Equal(services.Root.ResourceID()))
 		})
+	})
+
+	Describe("CreateUser", func() {
+		It(
+			"Should create a user that logs in with the password",
+			func(ctx SpecContext) {
+				u := services.CreateUser(ctx, "alice", "alice-password")
+				Expect(u.Name).To(Equal("alice"))
+				authSvc := services.OpenAuth(ctx, nil)
+				c := auth.Credentials{Username: "alice", Password: "alice-password"}
+				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				Expect(session.Subject).To(Equal(u.ResourceID()))
+			},
+		)
+	})
+
+	Describe("CreateKey", func() {
+		It("Should return a token that logs in as the subject", func(ctx SpecContext) {
+			u := services.CreateUser(ctx, "bob", "bob-password")
+			token := services.CreateKey(ctx, u.ResourceID())
+			authSvc := services.OpenAuth(ctx, nil)
+			proof := auth.Proof{Variant: auth.APIKeyProof{
+				APIKeyCredentials: auth.APIKeyCredentials{Key: token},
+			}}
+			session, _ := MustSucceed2(authSvc.LogIn(ctx, proof))
+			Expect(session.Subject).To(Equal(u.ResourceID()))
+		})
+	})
+
+	Describe("Grant", func() {
+		It("Should let the subject do the action on the object", func(ctx SpecContext) {
+			u := services.CreateUser(ctx, "carol", "carol-password")
+			req := access.Request{
+				Subject: u.ResourceID(),
+				Action:  access.ActionRetrieve,
+				Objects: []resource.ID{services.Root.ResourceID()},
+			}
+			Expect(services.RBAC.NewEnforcer(services.DB).Enforce(ctx, req)).
+				To(MatchError(access.ErrDenied))
+			services.Grant(
+				ctx,
+				u.Key,
+				access.ActionRetrieve,
+				services.Root.ResourceID(),
+			)
+			Expect(services.RBAC.NewEnforcer(services.DB).Enforce(ctx, req)).
+				To(Succeed())
+		})
+	})
+
+	Describe("Authed", func() {
+		It(
+			"Should return a context whose subject owns the token",
+			func(ctx SpecContext) {
+				u := services.CreateUser(ctx, "dave", "dave-password")
+				authSvc := services.OpenAuth(ctx, nil)
+				c := auth.Credentials{Username: "dave", Password: "dave-password"}
+				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				authed := Authed(ctx, authSvc, token)
+				Expect(apiauth.GetSubject(authed)).To(Equal(u.ResourceID()))
+			},
+		)
 	})
 })

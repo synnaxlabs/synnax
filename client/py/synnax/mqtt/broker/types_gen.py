@@ -113,7 +113,6 @@ class PlainRead(BaseModel):
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: payload.Pointer = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -125,7 +124,6 @@ class SparkplugRead(BaseModel):
     edge_node: str = Field(min_length=1)
     device: str = ""
     tag: str = Field(min_length=1)
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -145,6 +143,14 @@ class PlainWrite(BaseModel):
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
+class MessageWrite(BaseModel):
+    """Binds the whole message published to a topic to a channel."""
+
+    type: Literal["message"] = "message"
+    topic: str = Field(min_length=1)
+    channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
 class SparkplugWrite(BaseModel):
     """Binds a Sparkplug B tag to the channel whose commands write it."""
 
@@ -158,7 +164,7 @@ class SparkplugWrite(BaseModel):
 
 # Binds a channel to the value that its commands publish to a broker.
 Write = Annotated[
-    PlainWrite | SparkplugWrite,
+    PlainWrite | MessageWrite | SparkplugWrite,
     Field(discriminator="type"),
 ]
 

@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"strconv"
 
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -22,46 +23,48 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-// Poll is a query that a read task sends at a fixed rate.
-type Poll struct {
-	// Query is the request that the device must receive before it answers. The task
-	// frames it with the framing of the ICD.
-	Query []byte `json:"query" msgpack:"query"`
-	// Rate is how often the task sends the query, in Hertz.
+// Request is an ICD message that a read task sends to a device at a fixed rate.
+type Request struct {
+	// Key uniquely identifies the request within its entry.
+	Key string `json:"key" msgpack:"key"`
+	// Message is the ICD message that the task sends, and the value of each open field.
+	// The messages that the ICD names as its replies answer it.
+	Message icd.WriteMessage `json:"message" msgpack:"message"`
+	// Rate is how often the task sends the request, in Hertz.
 	Rate telem.Rate `json:"rate" msgpack:"rate"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
-func (p *Poll) SetDefaults() {
-	p.Rate = 1
+func (r *Request) SetDefaults() {
+	r.Rate = 1
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
-func (p *Poll) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Poll
-	if reflect.ValueOf(*p).IsZero() {
-		p.SetDefaults()
+func (r *Request) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Request
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(p))
+	return json.UnmarshalDecode(dec, (*plain)(r))
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (p *Poll) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Poll
-	if reflect.ValueOf(*p).IsZero() {
-		p.SetDefaults()
+func (r *Request) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Request
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(p))
+	return dec.Decode((*plain)(r))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (p Poll) Validate() error {
+func (r Request) Validate() error {
 	v := validate.New()
-	v.MinBytes("query", p.Query, 1)
-	v.GreaterThan("rate", p.Rate, 0)
-	v.LessThanEq("rate", p.Rate, 1000000000)
+	v.GreaterThan("rate", r.Rate, 0)
+	v.LessThanEq("rate", r.Rate, 1000000000)
+	v.Exec(func() error { return validate.PathedError(r.Message.Validate(), "message") })
 	return v.Error()
 }
 
@@ -76,21 +79,24 @@ type ReadEntry struct {
 	// Messages are the messages the device sends. Each frame is read as the message
 	// whose match rule it meets.
 	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
-	// StartRequest is the request that the device must receive once each time the
+	// StartRequest is the ICD message that the device must receive once each time the
 	// connection opens, before it sends, such as a subscribe message. The task frames
-	// it with the framing of the ICD. Empty when the device needs none.
-	StartRequest []byte `json:"start_request" msgpack:"start_request"`
-	// Poll is the query that asks the device to send. Absent when the device sends on
-	// its own.
-	Poll *Poll `json:"poll,omitzero" msgpack:"poll,omitempty"`
+	// it with the framing of the ICD. Absent when the device needs none.
+	StartRequest *icd.WriteMessage `json:"start_request,omitzero" msgpack:"start_request,omitempty"`
+	// Requests are the requests that ask the device to send. The task sends one at a
+	// time. Empty when the device sends on its own.
+	Requests []Request `json:"requests" msgpack:"requests"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadEntry) Validate() error {
 	v := validate.New()
-	if r.Poll != nil {
-		v.Exec(func() error { return validate.PathedError(r.Poll.Validate(), "poll") })
+	if r.StartRequest != nil {
+		v.Exec(func() error { return validate.PathedError(r.StartRequest.Validate(), "start_request") })
+	}
+	for i := range r.Requests {
+		v.Exec(func() error { return validate.PathedError(r.Requests[i].Validate(), "requests", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

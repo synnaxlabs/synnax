@@ -34,6 +34,47 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::ni {
+/// @brief creates an NI device on rack with the given model and alias.
+synnax::ni::device::Device create_device(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack,
+    const std::string &model,
+    const std::string &alias = "dev1",
+    const std::string &name = "my_device"
+) {
+    auto dev = synnax::ni::device::Device{
+        .rack = rack,
+        .name = name,
+        .resource_name = x::uuid::create().to_string(),
+        .alias = alias,
+        .model = model,
+    };
+    EXPECT_NIL(client->ni.devices.create(dev));
+    return dev;
+}
+
+/// @brief creates the config of an analog voltage output from 0 to upper volts.
+x::json::json ao_voltage_channel(
+    const synnax::ni::device::Device &dev,
+    const std::string &key,
+    const int port,
+    const int upper,
+    const synnax::channel::Key state,
+    const synnax::channel::Key cmd
+) {
+    return {
+        {"type", "ao_voltage"},
+        {"device", dev.key.to_string()},
+        {"key", key},
+        {"port", port},
+        {"disabled", false},
+        {"range", {{"lower", 0}, {"upper", upper}}},
+        {"state_channel", state},
+        {"cmd_channel", cmd},
+        {"custom_scale", {{"type", "none"}}}
+    };
+}
+
 class SingleChannelAnalogWriteTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
@@ -44,17 +85,9 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_writer_factory;
     std::shared_ptr<pipeline::testutil::StreamerFactory> mock_streamer_factory;
-    synnax::channel::Channel state_idx_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("state_idx_ch"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
     synnax::channel::Channel state_ch_1 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_1"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = state_idx_ch.key
+        .data_type = x::telem::FLOAT64_T
     };
     synnax::channel::Channel cmd_ch_1 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_1"),
@@ -63,9 +96,7 @@ protected:
     };
     synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_2"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = state_idx_ch.key
+        .data_type = x::telem::FLOAT64_T
     };
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
@@ -76,10 +107,6 @@ protected:
     void parse_config() {
         client = std::make_shared<synnax::Synnax>(new_test_client());
 
-        ASSERT_NIL(client->channels.create(state_idx_ch));
-
-        state_ch_1.index = state_idx_ch.key;
-        state_ch_2.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch_1));
         ASSERT_NIL(client->channels.create(state_ch_2));
         ASSERT_NIL(client->channels.create(cmd_ch_1));
@@ -87,14 +114,7 @@ protected:
 
         const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        auto dev = synnax::ni::device::Device{
-            .rack = rack.key,
-            .name = "my_device",
-            .resource_name = x::uuid::create().to_string(),
-            .alias = "dev1",
-            .model = "PXI-6255",
-        };
-        ASSERT_NIL(client->ni.devices.create(dev));
+        auto dev = create_device(client, rack.key, "PXI-6255");
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -107,27 +127,22 @@ protected:
             {"state_rate", 25},
             {"channels",
              x::json::json::array({
-                 {{"type", "ao_voltage"},
-                  {"device", dev.key.to_string()},
-                  {"key", "output_key"},
-                  {"port", 0},
-                  {"disabled", false},
-                  {"range", {{"lower", 0}, {"upper", 1}}},
-                  {"state_channel", state_ch_1.key},
-                  {"cmd_channel", cmd_ch_1.key},
-                  {"custom_scale", {{"type", "none"}}}},
-                 {
-
-                     {"type", "ao_voltage"},
-                     {"device", dev.key.to_string()},
-                     {"key", "output_key"},
-                     {"port", 1},
-                     {"disabled", false},
-                     {"range", {{"lower", 0}, {"upper", 1}}},
-                     {"state_channel", state_ch_2.key},
-                     {"cmd_channel", cmd_ch_2.key},
-                     {"custom_scale", {{"type", "none"}}}
-                 },
+                 ao_voltage_channel(
+                     dev,
+                     "output_key",
+                     0,
+                     1,
+                     state_ch_1.key,
+                     cmd_ch_1.key
+                 ),
+                 ao_voltage_channel(
+                     dev,
+                     "output_key",
+                     1,
+                     1,
+                     state_ch_2.key,
+                     cmd_ch_2.key
+                 ),
              })}
         };
 
@@ -296,11 +311,12 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     auto first = mock_writer_factory->writes
                      ->at(mock_writer_factory->writes->size() - 1)
                      .deep_copy();
-    ASSERT_EQ(first.size(), 3);
+    ASSERT_EQ(first.size(), 2);
     ASSERT_EQ(first.length(), 1);
     ASSERT_TRUE(first.contains(state_ch_1.key));
     ASSERT_TRUE(first.contains(state_ch_2.key));
-    ASSERT_TRUE(first.contains(state_idx_ch.key));
+    ASSERT_NE(first.times, nullptr);
+    ASSERT_EQ(first.times->size(), 1);
     ASSERT_EQ(first.at<double>(state_ch_1.key, 0), 0);
     ASSERT_EQ(first.at<double>(state_ch_2.key, 0), 1);
 
@@ -360,14 +376,7 @@ x::json::json func_gen_channel(const int port, const synnax::ni::device::Device 
 TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "ELVIS II",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
+    auto dev = create_device(client, rack.key, "ELVIS II");
     const x::json::json j{
         {"state_rate", 25},
         {"channels",
@@ -395,33 +404,23 @@ class GeneratorWriteTest : public SingleChannelAnalogWriteTest {
 protected:
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
-        ASSERT_NIL(client->channels.create(state_idx_ch));
-        state_ch_1.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch_1));
         ASSERT_NIL(client->channels.create(cmd_ch_1));
         const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-        auto dev = synnax::ni::device::Device{
-            .rack = rack.key,
-            .name = "my_device",
-            .resource_name = x::uuid::create().to_string(),
-            .alias = "dev1",
-            .model = "ELVIS II",
-        };
-        ASSERT_NIL(client->ni.devices.create(dev));
+        auto dev = create_device(client, rack.key, "ELVIS II");
         const x::json::json j{
             {"state_rate", 25},
             {"channels",
              x::json::json::array(
                  {func_gen_channel(0, dev),
-                  {{"type", "ao_voltage"},
-                   {"device", dev.key.to_string()},
-                   {"key", "voltage"},
-                   {"port", 1},
-                   {"disabled", false},
-                   {"range", {{"lower", 0}, {"upper", 5}}},
-                   {"state_channel", state_ch_1.key},
-                   {"cmd_channel", cmd_ch_1.key},
-                   {"custom_scale", {{"type", "none"}}}}}
+                  ao_voltage_channel(
+                      dev,
+                      "voltage",
+                      1,
+                      5,
+                      state_ch_1.key,
+                      cmd_ch_1.key
+                  )}
              )}
         };
         auto p = x::json::Parser(j);
@@ -434,19 +433,10 @@ protected:
 TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto create_dev = [&](const std::string &alias) {
-        auto dev = synnax::ni::device::Device{
-            .rack = rack.key,
-            .name = alias,
-            .resource_name = x::uuid::create().to_string(),
-            .alias = alias,
-            .model = "NI 9263",
-        };
-        EXPECT_NIL(client->ni.devices.create(dev));
-        return dev;
-    };
-    const auto mod1 = create_dev("cDAQ1Mod1");
-    const auto mod2 = create_dev("cDAQ1Mod2");
+    const auto
+        mod1 = create_device(client, rack.key, "NI 9263", "cDAQ1Mod1", "cDAQ1Mod1");
+    const auto
+        mod2 = create_device(client, rack.key, "NI 9263", "cDAQ1Mod2", "cDAQ1Mod2");
     const x::json::json j{
         {"state_rate", 25},
         {"channels",
@@ -475,6 +465,58 @@ TEST(WriteTaskConfigTest, testNoDevice) {
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
+}
+
+/// @brief expects a task of two outputs that share their shared channel, "cmd" or
+/// "state", to fail validation at the second output.
+void expect_refuses_shared_channel(const std::string &shared) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_device(client, rack.key, "NI 9263");
+    const auto create_channel = [&](const std::string &name) {
+        return ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name(name),
+            x::telem::FLOAT64_T,
+            true
+        ));
+    };
+    const auto shared_ch = create_channel(shared);
+    const auto output = [&](const int port) {
+        const auto own = create_channel(shared == "cmd" ? "state" : "cmd");
+        const auto &state = shared == "state" ? shared_ch : own;
+        const auto &cmd = shared == "cmd" ? shared_ch : own;
+        return ao_voltage_channel(
+            dev,
+            "voltage" + std::to_string(port),
+            port,
+            5,
+            state.key,
+            cmd.key
+        );
+    };
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels", x::json::json::array({output(0), output(1)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(
+        p.error().message().find("channels.1." + shared + "_channel"),
+        std::string::npos
+    );
+}
+
+/// @brief it should refuse two outputs that take commands from one channel, instead of
+/// dropping one of them.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+    expect_refuses_shared_channel("cmd");
+}
+
+/// @brief it should refuse two outputs that write their state to one channel, instead
+/// of leaving one of them with no state channel.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    expect_refuses_shared_channel("state");
 }
 
 /// @brief it should give a function generator beside a commanded output no command or
@@ -561,27 +603,12 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     // Create a device
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "test_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
+    auto dev = create_device(client, rack.key, "PXI-6255", "dev1", "test_device");
 
     // Create state and command channels
-    auto state_idx_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("state_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto state_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("state_ch"),
-        x::telem::FLOAT64_T,
-        state_idx_ch.key,
-        false
+        x::telem::FLOAT64_T
     ));
     auto cmd_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("cmd_ch"),
@@ -613,9 +640,9 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief runs write tasks on one device whose state channels share an index, each
+/// @brief runs write tasks on one device that write their states to one channel, each
 /// writing to a live Core.
-class SharedIndexWriteTest : public ::testing::Test {
+class SharedChannelWriteTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
     x::breaker::Breaker cancel;
@@ -628,34 +655,16 @@ protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
     synnax::ni::device::Device dev;
-    synnax::channel::Channel state_index;
+    synnax::channel::Channel state;
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->state_index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("state_index"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
+        this->state = create_stored_channel(*this->client, x::telem::FLOAT64_T);
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
-        this->dev = synnax::ni::device::Device{
-            .rack = this->rack.key,
-            .name = "my_device",
-            .resource_name = x::uuid::create().to_string(),
-            .alias = "dev1",
-            .model = "PXI-6255",
-        };
-        ASSERT_NIL(this->client->ni.devices.create(this->dev));
+        this->dev = create_device(this->client, this->rack.key, "PXI-6255");
     }
 
     void create_task(const std::string &name, const int port, Run &run) {
-        const auto state = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("state"),
-            x::telem::FLOAT64_T,
-            this->state_index.key,
-            false
-        ));
         const auto cmd = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("cmd"),
             x::telem::FLOAT64_T,
@@ -668,15 +677,14 @@ protected:
             {"state_rate", 25},
             {"channels",
              x::json::json::array({
-                 {{"type", "ao_voltage"},
-                  {"device", this->dev.key.to_string()},
-                  {"key", "output_key"},
-                  {"port", port},
-                  {"disabled", false},
-                  {"range", {{"lower", 0}, {"upper", 1}}},
-                  {"state_channel", state.key},
-                  {"cmd_channel", cmd.key},
-                  {"custom_scale", {{"type", "none"}}}},
+                 ao_voltage_channel(
+                     this->dev,
+                     "output_key",
+                     port,
+                     1,
+                     this->state.key,
+                     cmd.key
+                 ),
              })}
         };
         auto p = x::json::Parser(j);
@@ -716,9 +724,9 @@ protected:
     }
 };
 
-/// @brief a second task on a running task's state index should fail and name that
+/// @brief a second task on a running task's state channel should fail and name that
 /// task.
-TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
+TEST_F(SharedChannelWriteTest, testSecondTaskFails) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
@@ -743,8 +751,8 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
 }
 
 /// @brief a task should reopen its writer after a stop, and a stopped task should
-/// leave the state index free for another task.
-TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
+/// leave the state channel free for another task.
+TEST_F(SharedChannelWriteTest, testRestartIgnoresReleasedWriter) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
@@ -1450,6 +1458,53 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
 }
 
+/// @brief it should wait once per clocked write when DAQmx flags each wait as late,
+/// since a late wait still returns at the tick that applies the write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsOncePerWrite) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    for (std::size_t i = 1; i <= 3; i++) {
+        auto fr = command(1, static_cast<double>(i));
+        ASSERT_NIL(s.write(fr));
+        ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), i);
+    }
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->wait_call_count.load(), 3);
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx reports as a second
+/// write in one tick after a wait that reported it, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedWriteReportedAsMultipleWritesIsKept) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::MULTIPLE_WRITES_PER_CLOCK, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    auto next = command(1, 2);
+    ASSERT_NIL(s.write(next));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
+}
+
 /// @brief it should write the pending command of a clocked sink before it stops, and
 /// wait for the tick that applies it.
 TEST(WriteTaskSinkTest, testClockedStopWritesPendingCommand) {
@@ -1526,19 +1581,12 @@ using testutil::task_names;
 /// each DAQmx task the values of its outputs.
 TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
-    auto state_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("ni_split_state_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(this->client->channels.create(state_idx));
     std::vector<synnax::channel::Channel> states;
     std::vector<synnax::channel::Channel> cmds;
     for (int i = 0; i < 2; i++) {
         auto state = synnax::channel::Channel{
             .name = make_unique_channel_name("ni_split_state"),
             .data_type = x::telem::FLOAT64_T,
-            .index = state_idx.key,
         };
         ASSERT_NIL(this->client->channels.create(state));
         states.push_back(state);
@@ -1548,17 +1596,14 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     }
     auto channels = x::json::json::array();
     for (int i = 0; i < 2; i++)
-        channels.push_back({
-            {"type", "ao_voltage"},
-            {"key", "ao" + std::to_string(i)},
-            {"port", i},
-            {"disabled", false},
-            {"range", {{"lower", 0}, {"upper", 1}}},
-            {"state_channel", states[i].key},
-            {"cmd_channel", cmds[i].key},
-            {"custom_scale", {{"type", "none"}}},
-            {"device", devices[i].key.to_string()},
-        });
+        channels.push_back(ao_voltage_channel(
+            devices[i],
+            "ao" + std::to_string(i),
+            i,
+            1,
+            states[i].key,
+            cmds[i].key
+        ));
     const x::json::json j{
         {"data_saving_disabled", true},
         {"state_rate", 25},
@@ -1590,33 +1635,23 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
 /// task with one sample clock.
 TEST_F(SplitWriteTest, testClockedWriteRunsOneDAQmxTask) {
     const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
-    auto state_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("ni_clocked_state_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(this->client->channels.create(state_idx));
     auto channels = x::json::json::array();
     for (int i = 0; i < 2; i++) {
         auto state = synnax::channel::Channel{
             .name = make_unique_channel_name("ni_clocked_state"),
             .data_type = x::telem::FLOAT64_T,
-            .index = state_idx.key,
         };
         ASSERT_NIL(this->client->channels.create(state));
         synnax::channel::Channel cmd;
         ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(cmd));
-        channels.push_back({
-            {"type", "ao_voltage"},
-            {"key", "ao" + std::to_string(i)},
-            {"port", i},
-            {"disabled", false},
-            {"range", {{"lower", 0}, {"upper", 1}}},
-            {"state_channel", state.key},
-            {"cmd_channel", cmd.key},
-            {"custom_scale", {{"type", "none"}}},
-            {"device", devices[i].key.to_string()},
-        });
+        channels.push_back(ao_voltage_channel(
+            devices[i],
+            "ao" + std::to_string(i),
+            i,
+            1,
+            state.key,
+            cmd.key
+        ));
     }
     const x::json::json j{
         {"data_saving_disabled", true},

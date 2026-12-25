@@ -249,6 +249,33 @@ Log struct {
 			},
 		)
 
+		It("Should keep a reference of kind use in the export", func() {
+			const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key     uuid @key
+	name    string
+	channel uint32? {
+		@ref kind      use
+		@ref on_delete weak
+	}
+	group   uuid? {
+		@ref kind      place
+		@ref on_delete detach
+	}
+	@go imex
+}
+`
+			req := chainRequest(
+				GinkgoT().TempDir(), live, map[int]string{3: logChain(true)},
+			)
+			resp := MustSucceed(p.Generate(req))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+				ToContain(`env.Encode(v, "group")`).
+				ToBeValidGoSource()
+		})
+
 		It(
 			"Should read the name of an exported union through its Base accessor",
 			func() {
@@ -280,6 +307,36 @@ Log union on type extends Base {
 					ToBeValidGoSource()
 			},
 		)
+
+		It("Should leave the references of an exported union out once", func() {
+			const base = `Base struct {
+	key   uuid @key
+	name  string
+	group uuid? {
+		@ref on_delete detach
+	}
+}
+
+Log union on type extends Base {
+	info {}
+	failure {
+		owner_key uuid? {
+			@ref on_delete cascade
+		}
+	}
+	@go imex
+}
+`
+			req := chainRequest(
+				GinkgoT().TempDir(),
+				"@go output \"core/pkg/service/log\"\n\n"+base,
+				map[int]string{0: base},
+			)
+			resp := MustSucceed(p.Generate(req))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+				ToContain(`env.Encode(v, "group", "owner_key")`).
+				ToBeValidGoSource()
+		})
 
 		It(
 			"Should error when the variants of an exported union share no base",

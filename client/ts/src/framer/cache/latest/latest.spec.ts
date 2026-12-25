@@ -37,14 +37,16 @@ const START = TimeStamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 
 // Wires a latest to the Core as a feed does, counting its reads. Each read waits for
-// onRead and each lookup for onRetrieve, and readOf replaces what a read returns. miss
-// reports frames the Core dropped from the open stream.
+// onRead and each lookup for onRetrieve, and readOf replaces what a read returns. A
+// read holds no time while timed returns false. miss reports frames the Core dropped
+// from the open stream.
 const createLatest = (
   core: SyntheticCore,
   onRead: (key: channel.Key) => void | Promise<void> = () => {},
   readOf: (key: channel.Key, read: MultiSeries) => MultiSeries = (_, read) => read,
   onRetrieve: () => void | Promise<void> = () => {},
   maxRetries = Infinity,
+  timed: () => boolean = () => true,
 ) => {
   const store = new cacheStore.Store({ now: core.now });
   const streamer = new cacheStreamer.Multiplexed({
@@ -73,8 +75,11 @@ const createLatest = (
       for (const key of keys) {
         await onRead(key);
         reads++;
-        const read = readOf(key, core.readLatest([key], count, tr).get(key));
+        const timedRead = await core.readLatestTimed([key], count, tr);
+        const read = readOf(key, timedRead.get(key));
         frame.push(key, ...read.series);
+        // The time of the read's clocks, with none of its series.
+        if (timed()) frame.push(timedRead.filter(() => false));
       }
       return frame;
     },
@@ -137,14 +142,11 @@ describe("Latest", () => {
       const latest = open(100, undefined, core.index.key);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        // The Core streams in a domain apart from the read's, so the first streamed
-        // series stays apart and the next one starts the buffer.
         core.advance(TimeSpan.milliseconds(100));
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => latest.value().series.series.length, POLL).toBe(3);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(110);
         const before = latest.value();
         core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => latest.value().series.length, POLL).toBe(130);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(120);
         const after = latest.value();
         expect(after.series).toBe(before.series);
         expect(after.end?.valueOf()).toBe(
@@ -684,16 +686,24 @@ describe("Latest", () => {
       }
     });
 
-    it("should stream the index of a timed window once an update makes it stream", async () => {
+    it("should time the samples streamed once an update makes a timed window stream", async () => {
       const core = createCore();
       const { open, close } = createLatest(core);
-      const latest = open(17, undefined, core.data[0].key, ENDED);
+      const { key } = core.data[0];
+      const latest = open(17, undefined, key, ENDED);
       try {
         await expect.poll(() => latest.value().time?.length, POLL).toBe(17);
         latest.update(dynamicWindow(TimeSpan.seconds(10)), 17);
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        // The end is just past the newest sample, one period before now.
+        const newest = core.now().sub(Rate.hz(100).period);
+        await expect
+          .poll(() => latest.value().end?.valueOf(), POLL)
+          .toBe(newest.valueOf() + 1n);
+        expect(latest.value().time?.length).toBe(latest.value().series.length);
         latest.update(ENDED, 17);
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
+        await expect.poll(() => core.streams(key), POLL).toBe(false);
       } finally {
         latest.close();
         await close();
@@ -839,19 +849,38 @@ describe("Latest", () => {
       );
     };
 
-    it("should stream the index once time is read, then time each sample", async () => {
+    it("should time each sample from the time its read and stream carry", async () => {
       const core = createCore();
       const { open, close } = createLatest(core);
       const latest = open(100);
       try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        expect(core.streams(core.index.key)).toBe(false);
-        expect(latest.value().time).toBeUndefined();
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
         await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
         core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => latest.value().series.series.length, POLL).toBe(2);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(110);
         await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
+        expect(core.streams(core.index.key)).toBe(false);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+    it("should time a channel on a clock that is not an index", async () => {
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        clockOnly: true,
+      });
+      const { open, close } = createLatest(core);
+      const latest = open(100);
+      try {
+        await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => latest.value().series.length, POLL).toBe(110);
+        await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
+        latest
+          .value()
+          .series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
       } finally {
         latest.close();
         await close();
@@ -925,6 +954,112 @@ describe("Latest", () => {
         await close();
       }
     });
+
+    it.each([
+      ["a higher number", 5n << 32n, 9n << 32n],
+      ["a lower number", 9n << 32n, 5n << 32n],
+    ])("should time the samples of a writer that has %s", async (_, first, second) => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const times = () => Array.from(latest.value().time ?? []);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        expect(times()).toEqual([0, 1].map((i) => stampAt(i).valueOf()));
+        [2, 3].forEach((i) => writeAt(core, second + BigInt(i), i));
+        await expect.poll(() => latest.timeAt(first), POLL).toBeNull();
+        expect(times()).toEqual([2, 3].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    // The Core numbers its writers from the start again after a restart.
+    it("should time a writer that takes the numbers of a dropped one again", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const [first, second] = [5n << 32n, 9n << 32n];
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first + 10n, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        writeAt(core, first, 2);
+        await expect.poll(() => latest.timeAt(first), POLL).toEqual(stampAt(2));
+        const { series, time } = latest.value();
+        expect(series.series.map((s) => s.alignment)).toEqual([second, first]);
+        expect(Array.from(time ?? [])).toEqual([1, 2].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    const [first, second] = [9n << 32n, 10n << 32n];
+    const writes = (domain: bigint, count: number): bigint[] =>
+      Array.from({ length: count }, (_, i) => domain + BigInt(i));
+    it.each([
+      ["that starts again", 100, writes(first, 5), writes(first, 1)],
+      ["that passes its old samples", 100, writes(first, 5), writes(first, 8)],
+      [
+        "beside another one",
+        100,
+        [...writes(first, 3), ...writes(second, 3)],
+        [...writes(first, 2), ...writes(second, 2)],
+      ],
+      [
+        "beside another one that passes its old samples",
+        100,
+        [...writes(first, 3), ...writes(second, 3)],
+        [...writes(first, 2), ...writes(second, 4)],
+      ],
+      ["that drops part of the old samples", 4, writes(first, 4), writes(first, 3)],
+    ])(
+      "should keep the time of each sample over a Core restart: a writer %s",
+      async (_, count, before, after) => {
+        const core = createCore(true);
+        const { open, close } = createLatest(core);
+        const key = core.virtual!.key;
+        const latest = open(count, undefined, key);
+        const times = () => Array.from(latest.value().time ?? []);
+        const all = [...before, ...after].map((_, i) => stampAt(i).valueOf());
+        try {
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          before.forEach((a, i) => writeAt(core, a, i));
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(0, before.length).slice(-count));
+          core.restart();
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          // A reconnect keeps the newest series of a channel that the Core does not
+          // store.
+          await expect.poll(times, POLL).toEqual([all[before.length - 1]]);
+          const kept = before.at(-1)!;
+          expect(latest.timeAt(kept)).toEqual(stampAt(before.length - 1));
+          after.forEach((a, i) => writeAt(core, a, before.length + i));
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(-after.length - 1).slice(-count));
+          // A new sample can have the number of the one it kept, which comes first, so
+          // that the search starts at the kept one.
+          const newest = [...before, ...after].lastIndexOf(kept);
+          expect(latest.timeAt(kept)).toEqual(stampAt(newest));
+          expect(after.map((a) => latest.timeAt(a))).toEqual(
+            after.map((_, i) => stampAt(before.length + i)),
+          );
+        } finally {
+          latest.close();
+          await close();
+        }
+      },
+    );
 
     it("should keep the time of a snapshot the same object", async () => {
       const core = createCore(true);
@@ -1019,29 +1154,12 @@ describe("Latest", () => {
       }
     });
 
-    it("should time samples streamed before the index streams", async () => {
-      const core = createCore();
-      const { open, close } = createLatest(core);
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => latest.value().series.series.length, POLL).toBe(2);
-        expect(core.streams(core.index.key)).toBe(false);
-        await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
     it("should time a channel's samples while another writer writes its index", async () => {
       const core = createCore();
       const { open, close } = createLatest(core);
       const { key: index } = core.index;
       const { key } = core.data[0];
       const latest = open(10, undefined, key);
-      // Past the Core's clock, so a read of the index finds nothing there.
       const start = core.now().add(TimeSpan.hours(1));
       const own = 7n << 32n;
       const other = 8n << 32n;
@@ -1054,17 +1172,18 @@ describe("Latest", () => {
           dataType: DataType.TIMESTAMP,
           alignment,
           timeRange: from.range(from.add(TimeSpan.milliseconds(n))),
+          clock: index,
         });
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        latest.timeAt(0n);
-        await expect.poll(() => core.streams(index), POLL).toBe(true);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
         const written = times(own, start, 2);
         const data = new Series({
           data: new Float32Array(2),
           dataType: DataType.FLOAT32,
           alignment: own,
           timeRange: written.timeRange,
+          clock: index,
         });
         core.stream(new framer.Frame([index, key], [written, data]));
         core.stream(
@@ -1077,7 +1196,6 @@ describe("Latest", () => {
         await close();
       }
     });
-
     it("should forget the stamps of the samples it drops", async () => {
       const core = createCore();
       const { open, close } = createLatest(core);
@@ -1090,83 +1208,6 @@ describe("Latest", () => {
           .poll(() => latest.value().series.series[0].alignment, POLL)
           .not.toBe(alignment);
         expect(latest.timeAt(alignment)).toBeNull();
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should wait to read the index again after a read that does not stamp", async () => {
-      const core = createCore();
-      let short = true;
-      const { open, close, reads } = createLatest(core, undefined, (key, read) =>
-        short && key === core.index.key ? new MultiSeries([]) : read,
-      );
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        const [{ alignment }] = latest.value().series.series;
-        const before = reads();
-        expect(latest.timeAt(alignment)).toBeNull();
-        await expect.poll(reads, POLL).toBe(before + 1);
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(latest.timeAt(alignment)).toBeNull();
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(reads()).toBe(before + 1);
-        short = false;
-        core.advance(TimeSpan.seconds(4), false);
-        expect(latest.timeAt(alignment)).toBeNull();
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(reads()).toBe(before + 1);
-        core.advance(TimeSpan.seconds(1), false);
-        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
-        expect(reads()).toBe(before + 2);
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should read the index for a series at most three times", async () => {
-      const core = createCore();
-      const { open, close, reads } = createLatest(core, undefined, (key, read) =>
-        key === core.index.key ? new MultiSeries([]) : read,
-      );
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        const [{ alignment }] = latest.value().series.series;
-        const before = reads();
-        for (let i = 0; i < 4; i++) {
-          expect(latest.timeAt(alignment)).toBeNull();
-          await sleep.sleep(TimeSpan.milliseconds(20));
-          core.advance(TimeSpan.seconds(5), false);
-        }
-        expect(reads()).toBe(before + 3);
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should stop reading the index once the Core refuses it", async () => {
-      const core = createCore();
-      const { open, close, reads } = createLatest(core, undefined, (key, read) => {
-        if (key === core.index.key) throw new UnsupportedError("index read refused");
-        return read;
-      });
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        const [{ alignment }] = latest.value().series.series;
-        const before = reads();
-        expect(latest.timeAt(alignment)).toBeNull();
-        await expect.poll(reads, POLL).toBe(before + 1);
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        core.advance(TimeSpan.seconds(5), false);
-        expect(latest.timeAt(alignment)).toBeNull();
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(reads()).toBe(before + 1);
       } finally {
         latest.close();
         await close();
@@ -1209,82 +1250,17 @@ describe("Latest", () => {
       }
     });
 
-    it("should read the index with the samples when timeAt comes first", async () => {
+    it("should time the read's samples with no second read", async () => {
       const core = createCore();
-      const indexReads: bigint[] = [];
-      const { open, close } = createLatest(core, (key) => {
-        if (key === core.index.key) indexReads.push(0n);
-      });
+      const { open, close, reads } = createLatest(core);
       const latest = open(100);
       latest.timeAt(0n);
       try {
         await expect.poll(() => latest.value().series.length, POLL).toBe(100);
         expect(timedOf(latest)).not.toContain(null);
-        expect(indexReads).toHaveLength(1);
+        expect(reads()).toBe(1);
       } finally {
         latest.close();
-        await close();
-      }
-    });
-
-    it("should read the samples alone when the Core refuses the index", async () => {
-      const core = createCore();
-      const { open, close } = createLatest(core, (key) => {
-        if (key === core.index.key) throw new UnsupportedError("no access");
-      });
-      const latest = open(100);
-      latest.timeAt(0n);
-      try {
-        await expect.poll(() => latest.value().series.length, POLL).toBe(100);
-        expect(latest.value().status.variant).toBe("success");
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should not read the index with the samples before timeAt", async () => {
-      const core = createCore();
-      const indexReads: bigint[] = [];
-      const { open, close } = createLatest(core, (key) => {
-        if (key === core.index.key) indexReads.push(0n);
-      });
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().series.length, POLL).toBe(100);
-        expect(indexReads).toHaveLength(0);
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should stream the index only once timeAt needs it", async () => {
-      const core = createCore();
-      const { open, close } = createLatest(core);
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        expect(core.streams(core.index.key)).toBe(false);
-        latest.timeAt(0n);
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
-      } finally {
-        latest.close();
-        await close();
-      }
-    });
-
-    it("should release the index's stream on close", async () => {
-      const core = createCore();
-      const { open, close } = createLatest(core);
-      const latest = open(100);
-      try {
-        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        latest.timeAt(0n);
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
-        latest.close();
-        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
-      } finally {
         await close();
       }
     });
@@ -1358,8 +1334,8 @@ describe("Latest", () => {
       }
     });
 
-    // Returns a gate that holds the index reads while closed, and counts them.
-    const createGate = (core: SyntheticCore) => {
+    // Returns a gate that holds the reads while closed, and counts them.
+    const createGate = () => {
       let release: () => void = () => {};
       let held: Promise<void> | null = null;
       const gate = {
@@ -1368,8 +1344,7 @@ describe("Latest", () => {
           held = new Promise((resolve) => (release = resolve));
         },
         open: () => release(),
-        onRead: async (key: channel.Key) => {
-          if (key !== core.index.key) return;
+        onRead: async () => {
           gate.calls++;
           if (held != null) await held;
         },
@@ -1377,69 +1352,390 @@ describe("Latest", () => {
       return gate;
     };
 
-    it("should stamp a live buffer that grows while its index read runs", async () => {
+    it("should time a live buffer as it grows", async () => {
       const core = createCore();
-      const gate = createGate(core);
-      const { open, close } = createLatest(core, gate.onRead);
+      const { open, close } = createLatest(core);
       const latest = open(1_000);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        // The first streamed series stays apart from the read's, and the next one
-        // starts the leading buffer.
         core.advance(TimeSpan.milliseconds(100));
-        core.advance(TimeSpan.milliseconds(100));
-        await expect.poll(() => latest.value().series.series.length, POLL).toBe(3);
-        const leading = latest.value().series.series[2];
-        const { alignment, length } = leading;
-        gate.close();
-        expect(latest.timeAt(alignment)).toBeNull();
-        await expect.poll(() => gate.calls, POLL).toBe(1);
+        await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
+        const leading = latest.value().series.series.at(-1)!;
+        const { length } = leading;
         core.advance(TimeSpan.milliseconds(100));
         await expect.poll(() => leading.length, POLL).toBeGreaterThan(length);
-        gate.open();
-        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
         await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
       } finally {
         latest.close();
         await close();
       }
     });
-
-    it("should read the index once while a read of it runs", async () => {
-      const core = createCore();
-      const gate = createGate(core);
+    it("should time samples with no time range from the stamps of their clock", async () => {
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        dataUntimed: true,
+      });
+      const gate = createGate();
       const { open, close } = createLatest(core, gate.onRead);
+      const latest = open(1_000);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const { calls } = gate;
+        core.advance(TimeSpan.milliseconds(100));
+        await expect
+          .poll(() => latest.value().series.length, POLL)
+          .toBeGreaterThan(1_000);
+        const untimed = latest.value().series.series.at(-1)!;
+        expect(untimed.timeRange.isZero).toBe(true);
+        expect(latest.timeAt(untimed.alignment)).not.toBeNull();
+        expect(gate.calls).toBe(calls);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+    // Returns a Core that streams the data samples in a frame after the frame of their
+    // clock's samples, so the data's frame carries no time.
+    const createApartCore = (dataUntimed = false): SyntheticCore =>
+      new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        dataFramedApart: true,
+        dataUntimed,
+      });
+
+    it("should read the times of samples whose stamps streamed before them", async () => {
+      const core = createApartCore();
+      const { open, close, reads } = createLatest(core);
       const latest = open(100);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        const [{ alignment }] = latest.value().series.series;
-        gate.close();
-        expect(latest.timeAt(alignment)).toBeNull();
-        expect(latest.timeAt(alignment + 1n)).toBeNull();
-        expect(latest.timeAt(alignment)).toBeNull();
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(gate.calls).toBe(1);
-        gate.open();
-        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
-        expect(gate.calls).toBe(1);
+        expect(core.streams(core.index.key)).toBe(false);
+        const before = reads();
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => latest.value().series.length, POLL).toBe(110);
+        await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
+        expect(reads()).toBe(before + 1);
       } finally {
         latest.close();
         await close();
       }
     });
 
-    it("should ignore an index read that lands after close", async () => {
+    describe("stamps that stream after their samples", () => {
+      const LATE = 7n << 32n;
+      const FIRST = START.add(TimeSpan.hours(1));
+
+      // Returns a Core whose clock has no channel, so no request can name it.
+      const createClockCore = (): SyntheticCore =>
+        new SyntheticCore({
+          rate: Rate.hz(100),
+          start: START,
+          now: START.add(TimeSpan.minutes(10)),
+          clockOnly: true,
+        });
+
+      // Returns the four samples from the given one on of a writer ahead of its stamps,
+      // with no time range.
+      const samples = (core: SyntheticCore, from: number = 0): Series =>
+        new Series({
+          data: new Float32Array(4),
+          dataType: DataType.FLOAT32,
+          alignment: LATE + BigInt(from),
+          timeRange: TimeRange.ZERO,
+          clock: core.index.key,
+        });
+
+      // Returns the stamps of the samples [from, to), one millisecond apart.
+      const stamps = (core: SyntheticCore, from: number, to: number): Series => {
+        const start = FIRST.add(TimeSpan.milliseconds(from));
+        return new Series({
+          data: BigInt64Array.from({ length: to - from }, (_, i) =>
+            start.add(TimeSpan.milliseconds(i)).valueOf(),
+          ),
+          dataType: DataType.TIMESTAMP,
+          alignment: LATE + BigInt(from),
+          timeRange: start.spanRange(TimeSpan.milliseconds(to - from)),
+          clock: core.index.key,
+        });
+      };
+
+      const EXPECTED = [0, 1, 2, 3].map((i) =>
+        FIRST.add(TimeSpan.milliseconds(i)).valueOf(),
+      );
+
+      // Each case lists its frames, and each frame the spans of stamps it holds.
+      const CASES: Array<[string, Array<Array<[number, number]>>]> = [
+        ["in one frame", [[[0, 4]]]],
+        ["in two parts", [[[0, 2]], [[2, 4]]]],
+        [
+          "twice in one frame",
+          [
+            [
+              [0, 4],
+              [0, 4],
+            ],
+          ],
+        ],
+        ["twice in two frames", [[[0, 2]], [[0, 2]], [[2, 4]]]],
+        ["with an older one last", [[[0, 2]], [[2, 4]], [[0, 2]]]],
+      ];
+
+      it.each(CASES)(
+        "should time each sample once with stamps %s",
+        async (_, frames) => {
+          const core = createClockCore();
+          let notified = 0;
+          const { open, close, reads } = createLatest(core);
+          const latest = open(10, () => notified++);
+          try {
+            await expect
+              .poll(() => latest.value().status.variant, POLL)
+              .toBe("success");
+            await expect.poll(() => core.streams(core.data[0].key), POLL).toBe(true);
+            core.stream(new framer.Frame(core.data[0].key, samples(core)));
+            await expect.poll(() => latest.value().series.length, POLL).toBe(14);
+            expect(timedOf(latest).slice(-4)).toEqual([null, null, null, null]);
+            const before = { notified, reads: reads() };
+            frames.forEach((spans) =>
+              core.stream(
+                new framer.Frame(
+                  spans.map(() => core.index.key),
+                  spans.map(([from, to]) => stamps(core, from, to)),
+                ),
+              ),
+            );
+            await expect.poll(() => timedOf(latest).slice(-4), POLL).toEqual(EXPECTED);
+            expect(latest.value().series.length).toBe(14);
+            expect(notified).toBeGreaterThan(before.notified);
+            expect(reads()).toBe(before.reads);
+            expect(core.streams(core.index.key)).toBe(false);
+          } finally {
+            latest.close();
+            await close();
+          }
+        },
+      );
+
+      it("should time samples whose stamps come with the next samples", async () => {
+        const core = createClockCore();
+        const { key } = core.data[0];
+        const { open, close, reads } = createLatest(core);
+        const latest = open(10);
+        try {
+          await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          const before = reads();
+          core.stream(new framer.Frame(key, samples(core)));
+          core.stream(
+            new framer.Frame(
+              [key, core.index.key],
+              [samples(core, 4), stamps(core, 0, 4)],
+            ),
+          );
+          await expect
+            .poll(() => timedOf(latest).slice(-8), POLL)
+            .toEqual([...EXPECTED, null, null, null, null]);
+          core.stream(new framer.Frame(core.index.key, stamps(core, 4, 8)));
+          await expect
+            .poll(() => timedOf(latest).slice(-8), POLL)
+            .toEqual(Array.from(stamps(core, 0, 8)));
+          expect(reads()).toBe(before);
+        } finally {
+          latest.close();
+          await close();
+        }
+      });
+    });
+
+    it("should wait to read the time again after a read that does not stamp", async () => {
       const core = createCore();
-      const gate = createGate(core);
-      const { open, close } = createLatest(core, gate.onRead);
+      let timed = false;
+      const { open, close, reads } = createLatest(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        Infinity,
+        () => timed,
+      );
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const [{ alignment }] = latest.value().series.series;
+        const before = reads();
+        expect(latest.timeAt(alignment)).toBeNull();
+        await expect.poll(reads, POLL).toBe(before + 1);
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(latest.timeAt(alignment)).toBeNull();
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(reads()).toBe(before + 1);
+        timed = true;
+        core.advance(TimeSpan.seconds(4), false);
+        expect(latest.timeAt(alignment)).toBeNull();
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(reads()).toBe(before + 1);
+        core.advance(TimeSpan.seconds(1), false);
+        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
+        expect(reads()).toBe(before + 2);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should read the time of a series at most three times", async () => {
+      const core = createCore();
+      const { open, close, reads } = createLatest(
+        core,
+        undefined,
+        undefined,
+        undefined,
+        Infinity,
+        () => false,
+      );
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const [{ alignment }] = latest.value().series.series;
+        const before = reads();
+        for (let i = 0; i < 4; i++) {
+          expect(latest.timeAt(alignment)).toBeNull();
+          await sleep.sleep(TimeSpan.milliseconds(20));
+          core.advance(TimeSpan.seconds(5), false);
+        }
+        expect(reads()).toBe(before + 3);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should stop reading the time once the Core refuses it", async () => {
+      const core = createCore();
+      let refused = false;
+      const { open, close, reads } = createLatest(
+        core,
+        undefined,
+        (_, read) => {
+          if (refused) throw new UnsupportedError("time read refused");
+          return read;
+        },
+        undefined,
+        Infinity,
+        () => false,
+      );
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const [{ alignment }] = latest.value().series.series;
+        const before = reads();
+        refused = true;
+        expect(latest.timeAt(alignment)).toBeNull();
+        await expect.poll(reads, POLL).toBe(before + 1);
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        core.advance(TimeSpan.seconds(5), false);
+        expect(latest.timeAt(alignment)).toBeNull();
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(reads()).toBe(before + 1);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should read the time again after a read fails", async () => {
+      const core = createCore();
+      let failing = false;
+      let timed = false;
+      const { open, close, reads } = createLatest(
+        core,
+        undefined,
+        (_, read) => {
+          if (failing) throw new Error("connection lost");
+          return read;
+        },
+        undefined,
+        Infinity,
+        () => timed,
+      );
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const [{ alignment }] = latest.value().series.series;
+        const before = reads();
+        [failing, timed] = [true, true];
+        expect(latest.timeAt(alignment)).toBeNull();
+        await expect.poll(reads, POLL).toBe(before + 1);
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        failing = false;
+        core.advance(TimeSpan.seconds(5), false);
+        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
+        expect(reads()).toBe(before + 2);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should read the time once while a read of it runs", async () => {
+      const core = createCore();
+      let timed = false;
+      const gate = createGate();
+      const { open, close } = createLatest(
+        core,
+        gate.onRead,
+        undefined,
+        undefined,
+        Infinity,
+        () => timed,
+      );
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const { calls } = gate;
+        const [{ alignment }] = latest.value().series.series;
+        gate.close();
+        timed = true;
+        expect(latest.timeAt(alignment)).toBeNull();
+        expect(latest.timeAt(alignment + 1n)).toBeNull();
+        expect(latest.timeAt(alignment)).toBeNull();
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(gate.calls).toBe(calls + 1);
+        gate.open();
+        await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
+        expect(gate.calls).toBe(calls + 1);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should ignore a time read that lands after close", async () => {
+      const core = createCore();
+      let timed = false;
+      const gate = createGate();
+      const { open, close } = createLatest(
+        core,
+        gate.onRead,
+        undefined,
+        undefined,
+        Infinity,
+        () => timed,
+      );
       let notified = 0;
       const latest = open(100, () => notified++);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const { calls } = gate;
         const [{ alignment }] = latest.value().series.series;
         gate.close();
+        timed = true;
         latest.timeAt(alignment);
-        await expect.poll(() => gate.calls, POLL).toBe(1);
+        await expect.poll(() => gate.calls, POLL).toBe(calls + 1);
         latest.close();
         const before = notified;
         gate.open();
@@ -1451,50 +1747,47 @@ describe("Latest", () => {
       }
     });
 
-    it("should not read the index for samples with no time range", async () => {
-      const core = new SyntheticCore({
-        rate: Rate.hz(100),
-        start: START,
-        now: START.add(TimeSpan.minutes(10)),
-        dataUntimed: true,
-      });
-      const gate = createGate(core);
+    it("should not read the time for samples with no time range", async () => {
+      const core = createApartCore(true);
+      const gate = createGate();
       const { open, close } = createLatest(core, gate.onRead);
       const latest = open(1_000);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        const { calls } = gate;
         core.advance(TimeSpan.milliseconds(100));
         await expect.poll(() => latest.value().series.series.length, POLL).toBe(2);
         const untimed = latest.value().series.series[1];
         expect(untimed.timeRange.isZero).toBe(true);
         expect(latest.timeAt(untimed.alignment)).toBeNull();
         await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(gate.calls).toBe(0);
+        expect(gate.calls).toBe(calls);
       } finally {
         latest.close();
         await close();
       }
     });
 
-    it("should read the index again after a read fails", async () => {
-      const core = createCore();
-      let failing = true;
-      const { open, close, reads } = createLatest(core, undefined, (key, read) => {
-        if (failing && key === core.index.key) throw new Error("connection lost");
-        return read;
-      });
-      const latest = open(100);
+    it("should stamp a live buffer that grows while its time read runs", async () => {
+      const core = createApartCore();
+      const gate = createGate();
+      const { open, close } = createLatest(core, gate.onRead);
+      const latest = open(1_000);
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-        const [{ alignment }] = latest.value().series.series;
-        const before = reads();
+        const { calls } = gate;
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => latest.value().series.length, POLL).toBe(1_010);
+        const leading = latest.value().series.series.at(-1)!;
+        const { alignment, length } = leading;
+        gate.close();
         expect(latest.timeAt(alignment)).toBeNull();
-        await expect.poll(reads, POLL).toBe(before + 1);
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        failing = false;
-        core.advance(TimeSpan.seconds(5), false);
+        await expect.poll(() => gate.calls, POLL).toBe(calls + 1);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => leading.length, POLL).toBeGreaterThan(length);
+        gate.open();
         await expect.poll(() => latest.timeAt(alignment), POLL).not.toBeNull();
-        expect(reads()).toBe(before + 2);
+        await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
       } finally {
         latest.close();
         await close();

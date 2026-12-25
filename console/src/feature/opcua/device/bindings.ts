@@ -29,8 +29,6 @@ export interface WriteBinding {
 
 /** The channels that a server binds to its nodes. */
 export interface Bindings {
-  /** The index channels of the reads. */
-  indexes: channel.Key[];
   reads: ReadBinding[];
   writes: WriteBinding[];
 }
@@ -47,7 +45,6 @@ const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Binding
     ...unresolved.flatMap((b) => (b.kind === "read" ? [b] : [])),
   ];
   return {
-    indexes: [...new Set(allReads.map(({ index }) => index))],
     reads: allReads.map(({ node, field, channel }) => ({ node, field, channel })),
     writes: [
       ...writes,
@@ -122,19 +119,13 @@ export const writeBindings = async (
 ): Promise<void> => {
   const reads = changes(before.reads, after.reads);
   const writes = changes(before.writes, after.writes);
-  const boundReads = reads.bound.map(({ channel }) => channel);
-  const indexes = new Map(
-    (boundReads.length === 0 ? [] : await client.channels.retrieve(boundReads)).map(
-      (ch) => [ch.key, ch.isIndex ? ch.key : ch.index],
-    ),
-  );
   const actions = [
     ...reads.unbound.flatMap((ch) => [remove("reads", ch), remove("unresolved", ch)]),
     ...writes.unbound.flatMap((ch) => [remove("writes", ch), remove("unresolved", ch)]),
     // A bound channel goes first, as a binding that another write stored since before
     // can hold it.
     ...reads.bound.flatMap((b) => {
-      const read = { ...b, key: String(b.channel), index: indexes.get(b.channel) ?? 0 };
+      const read = { ...b, key: String(b.channel) };
       return [
         remove("reads", b.channel),
         remove("unresolved", b.channel),

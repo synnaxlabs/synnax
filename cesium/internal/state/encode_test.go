@@ -210,6 +210,17 @@ var _ = Describe("Kept", func() {
 			[]log.Record{&log.Kept{Segment: 2}, &log.Kept{Segment: 2}},
 			"kept of segment 2, which is no raw clock segment without a Kept mark"),
 	)
+
+	It("Should refuse a Kept of a segment that a part holds", func() {
+		s := MustSucceed(state.Open(
+			encoding(&appended{}, 8),
+			sample(func(d *draft) { d.five[0].Part = 1 }),
+		))
+		Expect(s.Replay(10, []log.Record{&log.Kept{Segment: 2}})).To(SatisfyAll(
+			refused(),
+			MatchError(ContainSubstring("kept of segment 2, which part 1 holds")),
+		))
+	})
 })
 
 var _ = Describe("Replace by progressions", func() {

@@ -119,23 +119,6 @@ type CreateRequest struct {
 	auth.Credentials
 }
 
-// subjectOf returns the user that req names, or the caller, in canonical form.
-func subjectOf(ctx context.Context, req CreateRequest) (resource.ID, error) {
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	if subject.Type != resource.TypeUser {
-		return resource.ID{}, errors.Wrapf(
-			validate.ErrValidation,
-			"a %s has no password",
-			subject.Type,
-		)
-	}
-	key, err := user.KeyFromResourceID(subject)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return user.ResourceID(key), nil
-}
-
 // PrepareCreate hashes the password that Create stores. It returns a validation error
 // when the password method is off or the subject is not a user, and an error wrapping
 // access.ErrDenied when the caller cannot create and update another user.
@@ -146,7 +129,7 @@ func (s *Service) PrepareCreate(
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
 		return password.Hash{}, err
 	}
-	subject, err := subjectOf(ctx, req)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return password.Hash{}, err
 	}
@@ -186,7 +169,7 @@ func (s *Service) Create(
 	req CreateRequest,
 	hash password.Hash,
 ) (struct{}, error) {
-	subject, err := subjectOf(ctx, req)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -249,16 +232,11 @@ func (s *Service) PrepareSet(
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
 		return password.Hash{}, err
 	}
-	caller := apiauth.GetSubject(ctx)
-	subject := lo.Ternary(req.Subject.IsZero(), caller, req.Subject)
-	if subject.Type != resource.TypeUser {
-		return password.Hash{}, errors.Wrapf(
-			validate.ErrValidation,
-			"a %s has no password",
-			subject.Type,
-		)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
+	if err != nil {
+		return password.Hash{}, err
 	}
-	if subject != caller {
+	if caller := apiauth.GetSubject(ctx); subject != caller {
 		// Each hash is slow, so a caller that cannot update the user costs none. The
 		// binder checks delete on the user when Set ends its sessions.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -301,7 +279,10 @@ func (s *Service) Set(
 	req SetRequest,
 	hash password.Hash,
 ) (SetResponse, error) {
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
+	if err != nil {
+		return SetResponse{}, err
+	}
 	var current password.Password
 	if err := s.password.NewRetrieve().
 		Where(password.MatchSubjects(subject)).

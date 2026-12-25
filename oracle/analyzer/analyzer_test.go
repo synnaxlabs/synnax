@@ -99,7 +99,7 @@ var _ = Describe("Analyzer", func() {
 				HaveField("Severity", protocol.DiagnosticSeverityWarning),
 				HaveField("Message", "unresolved type: filter.Key"),
 			)))
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			field := form.Fields[0]
@@ -230,10 +230,10 @@ var _ = Describe("Analyzer", func() {
 			`
 			table, diag := Analyze(source, "test", loader)
 			Expect(diag).To(HaveNoDiagnostics())
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			field := MustBeOk(form.Field("value"))
+			field := MustBeOK(form.Field("value"))
 			Expect(field.Domains["validate"].Expressions).To(HaveExactElements(
 				HaveField("Name", "min"),
 				HaveField("Name", "max"),
@@ -275,7 +275,7 @@ var _ = Describe("Analyzer", func() {
 			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
-			valve := MustBeOk(form.Variant("valve"))
+			valve := MustBeOK(form.Variant("valve"))
 			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
 				HaveField("Name", "output"),
 				HaveField("Name", "name"),
@@ -295,10 +295,10 @@ var _ = Describe("Analyzer", func() {
 				`
 				table, diag := Analyze(source, "test", loader)
 				Expect(diag).To(HaveNoDiagnostics())
-				entry := MustBeOk(table.Get("test.Entry"))
+				entry := MustBeOK(table.Get("test.Entry"))
 				form, ok := entry.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
-				field := MustBeOk(form.Field("items"))
+				field := MustBeOK(form.Field("items"))
 				Expect(validation.Parse(field.Domains["validate"]).Unique).
 					To(HaveExactElements("channel", "key"))
 			},
@@ -649,22 +649,22 @@ Proof union on method Method {
 				node := table.MustGet("v1.Node")
 				form, ok := node.Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
-				valve := MustBeOk(form.Variant("valve"))
+				valve := MustBeOK(form.Variant("valve"))
 				Expect(fieldNames(resolution.UnifiedVariantFields(node, valve, table))).
 					To(Equal([]string{"label", "hidden", "open"}))
-				tank := MustBeOk(form.Variant("tank"))
+				tank := MustBeOK(form.Variant("tank"))
 				Expect(fieldNames(resolution.UnifiedVariantFields(node, tank, table))).
 					To(Equal([]string{"label", "size"}))
 				element, ok := table.MustGet("v1.Element").Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
 				Expect(element.Variants).To(HaveLen(3))
 				Expect(
-					MustBeOk(element.Variant("pipe")).Type.Name,
+					MustBeOK(element.Variant("pipe")).Type.Name,
 				).To(Equal("v0.Labeled"))
 				shape := table.MustGet("v1.Shape")
 				shapeForm, ok := shape.Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
-				circle := MustBeOk(shapeForm.Variant("circle"))
+				circle := MustBeOK(shapeForm.Variant("circle"))
 				Expect(
 					fieldNames(resolution.UnifiedVariantFields(shape, circle, table)),
 				).
@@ -1145,7 +1145,7 @@ Node union on variant {
 			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.Session").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			hash := MustBeOk(form.Field("hash"))
+			hash := MustBeOK(form.Field("hash"))
 			Expect(omit.IsField(hash, "ts")).To(BeTrue())
 			Expect(omit.IsField(hash, "py")).To(BeTrue())
 			Expect(omit.IsField(hash, "go")).To(BeFalse())
@@ -2473,6 +2473,24 @@ Node union on variant {
 					To(Equal("^(?:[a-z]+)?$"))
 			})
 
+			It("Should expand references in action field pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						key uuid @key
+						action Rename {
+							name string { @validate pattern "^{Lower}!$" }
+						}
+					}
+				`, "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(*validation.Parse(
+					findField(form.Actions[0].Fields, "name").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+			})
+
 			It("Should keep repeats, escaped braces, and an escaped final $", func() {
 				table, diag := Analyze(`
 					Cost = string { @validate pattern "^[0-9]+\\$$" }
@@ -2566,9 +2584,9 @@ Node union on variant {
 				}
 			`, "test", loader)
 			Expect(diag).To(HaveNoDiagnostics())
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form := resolution.MustForm[resolution.StructForm](entry)
-			field := MustBeOk(form.Field("value"))
+			field := MustBeOK(form.Field("value"))
 			Expect(validation.NonEmpty(field)).To(BeTrue())
 		})
 
@@ -2649,7 +2667,7 @@ Node union on variant {
 				}
 			`, "test", loader)
 				Expect(diag).To(HaveNoDiagnostics())
-				config := MustBeOk(table.Get("test.Config"))
+				config := MustBeOK(table.Get("test.Config"))
 				Expect(validation.SamplesPerReadOf(config)).To(Equal(
 					&validation.SamplesPerRead{
 						Max:        100,
@@ -2659,7 +2677,7 @@ Node union on variant {
 						Flag:       "disabled",
 					},
 				))
-				other := MustBeOk(table.Get("test.Other"))
+				other := MustBeOK(table.Get("test.Other"))
 				Expect(validation.SamplesPerReadOf(other).Counted).To(BeTrue())
 			},
 		)
@@ -4023,6 +4041,63 @@ Node union on variant {
 	})
 
 	Describe("Error Handling", func() {
+		DescribeTable("Should reject a name that a declaration body repeats",
+			func(source, msg string) {
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag).To(MatchError(ContainSubstring(msg)))
+				Expect(table).To(BeNil())
+			},
+			Entry("a struct field", `
+				Entry struct {
+					value int32
+					value string
+				}
+			`, `struct Entry declares field "value" twice`),
+			Entry("a struct action", `
+				Entry struct {
+					value int32
+					action Set { value int32 }
+					action Set { other int32 }
+				}
+			`, `struct Entry declares action "Set" twice`),
+			Entry("an action field", `
+				Entry struct {
+					value int32
+					action Set {
+						value int32
+						value string
+					}
+				}
+			`, `struct Entry action Set declares field "value" twice`),
+			Entry("a union action", `
+				Shape union on type {
+					circle { radius float64 }
+					action Grow { by float64 }
+					action Grow { to float64 }
+				}
+			`, `union Shape declares action "Grow" twice`),
+			Entry("an inline variant field", `
+				Shape union on type {
+					circle {
+						radius float64
+						radius int32
+					}
+				}
+			`, `union Shape variant "circle" declares field "radius" twice`),
+			Entry("an integer enum member", `
+				State enum {
+					a = 0
+					a = 1
+				}
+			`, `enum State declares member "a" twice`),
+			Entry("a string enum member", `
+				State enum {
+					a = "x"
+					a = "y"
+				}
+			`, `enum State declares member "a" twice`),
+		)
+
 		It("Should report duplicate struct definitions", func() {
 			source := `
 				Range struct {}
@@ -4364,7 +4439,7 @@ Node union on variant {
 				Expect(ok).To(BeTrue())
 				key := findField(form.Fields, "key")
 				Expect(key.Domains).To(HaveKey("doc"))
-				doc := MustBeOk(key.Domains["doc"].Expressions.Find("value"))
+				doc := MustBeOK(key.Domains["doc"].Expressions.Find("value"))
 				Expect(
 					doc.Values[0].StringValue,
 				).To(Equal("is the unique identifier for the resource."))
@@ -4396,7 +4471,7 @@ Node union on variant {
 				form, ok := child.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				key := findField(form.Fields, "key")
-				doc := MustBeOk(key.Domains["doc"].Expressions.Find("value"))
+				doc := MustBeOK(key.Domains["doc"].Expressions.Find("value"))
 				Expect(
 					doc.Values[0].StringValue,
 				).To(Equal("is an optional key; one is assigned if omitted."))
@@ -5354,7 +5429,7 @@ Node union on variant {
 					Expect(action.Alias.Name).To(Equal("test.Set"))
 					Expect(doc.Get(action.Domains)).
 						To(Equal("replaces the value at a path in the cells."))
-					set := MustBeOk(table.Get("test.Set"))
+					set := MustBeOK(table.Get("test.Set"))
 					Expect(doc.Get(set.Domains)).
 						To(Equal("replaces the value at a path."))
 				},
@@ -6265,7 +6340,7 @@ Node union on variant {
 			form, ok := table.MustGet("test.Config").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			for _, name := range []string{"name", "box", "lookup"} {
-				field := MustBeOk(form.Field(name))
+				field := MustBeOK(form.Field(name))
 				Expect(field.Optional).To(BeTrue(), name)
 			}
 		})
@@ -8099,7 +8174,7 @@ var _ = Describe("Analyze", func() {
 	})
 })
 
-var _ = Describe("Integer enum values", func() {
+var _ = Describe("Enum values", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
 	It("Should refuse two members with one value", func() {
@@ -8108,6 +8183,25 @@ var _ = Describe("Integer enum values", func() {
 			"enum Size members one and uno have the same value 1",
 		))
 	})
+
+	DescribeTable("Should refuse two string members with one value",
+		func(source, message string) {
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(MatchError(ContainSubstring(message)))
+			Expect(table).To(BeNil())
+		},
+		Entry("in one enum", `
+			Mode enum {
+				read = "r"
+				view = "r"
+			}
+		`, `enum Mode members read and view have the same value "r"`),
+		Entry("from two extended enums", `
+			Read enum { read = "r" }
+			View enum { view = "r" }
+			Mode enum extends Read, View {}
+		`, `enum Mode members read and view have the same value "r"`),
+	)
 
 	DescribeTable("Should accept values of any width and sign",
 		func(members string) {
@@ -8265,7 +8359,7 @@ var _ = Describe("Union enum discriminator", func() {
 			Expect(ok).To(BeTrue())
 			Expect(form.BorrowsEnum()).To(BeTrue())
 			Expect(form.Enum.Name).To(Equal("payload.Kind"))
-			float := MustBeOk(form.Variant("float"))
+			float := MustBeOK(form.Variant("float"))
 			fields := resolution.UnifiedVariantFields(field, float, table)
 			names := make([]string, len(fields))
 			for i, f := range fields {

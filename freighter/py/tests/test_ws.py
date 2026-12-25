@@ -306,24 +306,19 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
 _BURST = 500
 
 
-@pytest.fixture
-def burst_endpoint(host: str) -> Iterator[URL]:
-    """Returns the URL of a server that sends numbered messages with short gaps."""
+async def _send_burst(ws: AsyncServerConnection) -> None:
+    """Sends numbered messages with short gaps, then a close without an error."""
     codec = JSONCodec()
-
-    def handler(ws: ServerConnection) -> None:
-        for i in range(_BURST + 1):
-            msg = WebsocketMessage[Message](
-                type="open" if i == 0 else "data", payload=Message(id=i, message="")
-            )
-            ws.send(codec.encode(msg))
-            if i % 10 == 0:
-                time.sleep(0.001)
-        for _ in ws:
-            pass
-
-    with serve_in_thread(handler, host) as url:
-        yield url
+    for i in range(_BURST + 1):
+        msg = WebsocketMessage[Message](
+            type="open" if i == 0 else "data", payload=Message(id=i, message="")
+        )
+        await ws.send(codec.encode(msg))
+        if i % 10 == 0:
+            await asyncio.sleep(0.001)
+    close = WebsocketMessage[Message](type="close", payload=Message(id=0, message=""))
+    await ws.send(codec.encode(close))
+    await ws.wait_closed()
 
 
 @pytest.mark.asyncio
@@ -344,25 +339,28 @@ class TestAsyncTimeout:
         await stream.close()
 
     @pytest.mark.parametrize("timeout", [0, 0.0001])
-    async def test_no_loss(self, burst_endpoint: URL, timeout: float) -> None:
+    async def test_no_loss(self, host: str, timeout: float) -> None:
         """Should lose and reorder no message while most receives time out."""
-        stream = await create_async_ws_client(burst_endpoint).stream(
-            "/", Message, Message
-        )
-        ids: list[int] = []
-        timeouts = 0
-        async with asyncio.timeout(30):
-            while len(ids) < _BURST:
+        # The server shares the event loop of the client. Under QEMU, a server
+        # thread gets almost no GIL time while the client polls without a block.
+        async with async_serve(_send_burst, host, 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            client = create_async_ws_client(URL(host=host, port=port))
+            stream = await client.stream("/", Message, Message)
+            ids: list[int] = []
+            timeouts = 0
+            while True:
                 try:
                     msg = await stream.receive(timeout=timeout)
                 except TimeoutError:
                     timeouts += 1
                     continue
+                except freighter.exceptions.EOF:
+                    break
                 assert msg.id is not None
                 ids.append(msg.id)
         assert ids == list(range(1, _BURST + 1))
         assert timeouts > 0
-        await stream.close()
 
 
 class TestParts:

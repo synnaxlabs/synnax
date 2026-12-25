@@ -23,6 +23,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"sync"
 
 	"github.com/synnaxlabs/x/config"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
@@ -88,6 +89,9 @@ type Factory struct {
 	// Loader reads back the certificates and keys the Factory writes.
 	Loader Loader
 	cfg    FactoryConfig
+	// caMu serializes CreateCAPairIfMissing, which the listeners of the Core call at
+	// once.
+	caMu sync.Mutex
 }
 
 // NewFactory creates a new Factory.
@@ -191,8 +195,11 @@ func (f *Factory) readCAKey() (crypto.Signer, error) {
 // CreateCAPairIfMissing creates the CA certificate and its private key if the
 // certificate does not exist. An existing certificate is left untouched, even without
 // its key. When AllowKeyReuse is set, a new certificate is signed with the existing
-// key. Otherwise an existing key is replaced, with a warning.
+// key. Otherwise an existing key is replaced, with a warning. It is safe to call from
+// many goroutines at once.
 func (f *Factory) CreateCAPairIfMissing() error {
+	f.caMu.Lock()
+	defer f.caMu.Unlock()
 	exists, err := f.cfg.FS.Exists(f.cfg.CACertPath)
 	if err != nil || exists {
 		return err
@@ -243,12 +250,12 @@ func (f *Factory) pairExists(certPath, keyPath string) (bool, error) {
 
 // CreateAll creates everything a Core needs to serve securely: the CA pair if it does
 // not exist, and the node pair if CreateNodePairIfStale finds it stale. Callers that do
-// not own the files on disk must not use it.
+// not own the files on disk must not use it. Each error wraps ErrInvalid.
 func (f *Factory) CreateAll() error {
 	if err := f.CreateCAPairIfMissing(); err != nil {
-		return err
+		return errors.Mark(err, ErrInvalid)
 	}
-	return f.CreateNodePairIfStale()
+	return errors.Mark(f.CreateNodePairIfStale(), ErrInvalid)
 }
 
 // CreateNodePairIfStale creates the node certificate and its private key if either does

@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,15 +65,15 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`42`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			constSym := MustSucceed(ctx.Scope.Resolve(ctx, "constant_0"))
 			Expect(constSym.Kind).To(Equal(symbol.KindConstant))
 			Expect(constSym.Type.Kind).To(Equal(types.KindFunction))
-			valueCfg := MustBeOk(constSym.Type.Inputs.Get("value"))
+			valueCfg := MustBeOK(constSym.Type.Inputs.Get("value"))
 			Expect(
 				valueCfg.Type.IsNumeric() || valueCfg.Type.Kind == types.KindVariable,
 			).To(BeTrue())
-			output := MustBeOk(constSym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(constSym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(
 				output.Type.IsNumeric() || output.Type.Kind == types.KindVariable,
 			).To(BeTrue())
@@ -82,11 +83,11 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`3.14`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			constSym := MustSucceed(ctx.Scope.Resolve(ctx, "constant_0"))
 			Expect(constSym.Kind).To(Equal(symbol.KindConstant))
 			Expect(constSym.Type.Kind).To(Equal(types.KindFunction))
-			valueCfg := MustBeOk(constSym.Type.Inputs.Get("value"))
+			valueCfg := MustBeOK(constSym.Type.Inputs.Get("value"))
 			Expect(
 				valueCfg.Type.IsFloat() || valueCfg.Type.Kind == types.KindVariable,
 			).To(BeTrue())
@@ -96,11 +97,11 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`"hello"`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			constSym := MustSucceed(ctx.Scope.Resolve(ctx, "constant_0"))
 			Expect(constSym.Kind).To(Equal(symbol.KindConstant))
 			Expect(constSym.Type.Kind).To(Equal(types.KindFunction))
-			valueCfg := MustBeOk(constSym.Type.Inputs.Get("value"))
+			valueCfg := MustBeOK(constSym.Type.Inputs.Get("value"))
 			Expect(valueCfg.Type).To(Equal(types.String()))
 		})
 
@@ -123,7 +124,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				}
 				flow.AnalyzeSingleExpression(ctx1)
 
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				const0 := MustSucceed(ctx.Scope.Resolve(ctx, "constant_0"))
 				const1 := MustSucceed(ctx.Scope.Resolve(ctx, "constant_1"))
 				Expect(const0.Kind).To(Equal(symbol.KindConstant))
@@ -139,11 +140,11 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`ox_pt_1 > 100`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
 				Expect(fnSym.Type.Kind).To(Equal(types.KindFunction))
-				output := MustBeOk(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
+				output := MustBeOK(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
 				Expect(output.Type).To(Equal(types.Bool()))
 			},
 		)
@@ -152,7 +153,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`ox_pt_1 > 100`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 			Expect(fnSym.Channels.Read).To(HaveLen(1))
 			Expect(fnSym.Channels.Read[12]).To(Equal("ox_pt_1"))
@@ -164,7 +165,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`ox_pt_1 + ox_pt_2`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Channels.Read).To(HaveLen(2))
 				Expect(fnSym.Channels.Read[12]).To(Equal("ox_pt_1"))
@@ -180,10 +181,10 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				)
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
-				output := MustBeOk(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
+				output := MustBeOK(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
 				Expect(output.Type).To(Equal(types.Bool()))
 			},
 		)
@@ -205,7 +206,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			}
 			flow.AnalyzeSingleExpression(ctx1)
 
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fn0 := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 			fn1 := MustSucceed(ctx.Scope.Resolve(ctx, "expression_1"))
 			Expect(fn0.Kind).To(Equal(symbol.KindFunction))
@@ -216,7 +217,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`(ox_pt_1 + ox_pt_2) * 2`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 			Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
 		})
@@ -225,10 +226,10 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`f64(temp_sensor)`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 			Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
-			output := MustBeOk(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(output.Type).To(Equal(types.F64()))
 		})
 	})
@@ -240,7 +241,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`f"static"`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				constSym := MustSucceed(ctx.Scope.Resolve(ctx, "constant_0"))
 				Expect(constSym.Kind).To(Equal(symbol.KindConstant))
 			},
@@ -252,11 +253,11 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`f"v={ox_pt_1}"`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
 				Expect(fnSym.Type.Kind).To(Equal(types.KindFunction))
-				output := MustBeOk(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
+				output := MustBeOK(fnSym.Type.Outputs.Get(ir.DefaultOutputParam))
 				Expect(output.Type).To(Equal(types.String()))
 			},
 		)
@@ -267,7 +268,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`f"v={ox_pt_1}"`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Channels.Read).To(HaveLen(1))
 				Expect(fnSym.Channels.Read[12]).To(Equal("ox_pt_1"))
@@ -278,7 +279,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			expr := MustSucceed(parser.ParseExpression(`f"a={ox_pt_1} b={ox_pt_2}"`))
 			ctx := context.NewRoot(bCtx, expr, root)
 			flow.AnalyzeSingleExpression(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 			Expect(fnSym.Channels.Read).To(HaveLen(2))
 			Expect(fnSym.Channels.Read[12]).To(Equal("ox_pt_1"))
@@ -291,7 +292,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				expr := MustSucceed(parser.ParseExpression(`f"x={42%05d}"`))
 				ctx := context.NewRoot(bCtx, expr, root)
 				flow.AnalyzeSingleExpression(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fnSym := MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				Expect(fnSym.Kind).To(Equal(symbol.KindFunction))
 			},
@@ -316,7 +317,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				}
 				flow.AnalyzeSingleExpression(ctx1)
 
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				MustSucceed(ctx.Scope.Resolve(ctx, "expression_0"))
 				MustSucceed(ctx.Scope.Resolve(ctx, "expression_1"))
 			},
@@ -401,7 +402,7 @@ var _ = Describe("Series expressions in flows", func() {
 				symbol.Symbol{
 					Name: "x",
 					Kind: symbol.KindChannel,
-					Type: types.Chan(types.F64()),
+					Type: types.Chan(types.Bool()),
 					ID:   1,
 				},
 				symbol.Symbol{
@@ -418,7 +419,7 @@ var _ = Describe("Series expressions in flows", func() {
 				},
 			))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var outputs []types.Type
 			for _, sym := range ctx.Scope.Root().Children() {
 				if out, ok := sym.Type.Outputs.Get(ir.DefaultOutputParam); ok &&
@@ -458,7 +459,7 @@ var _ = Describe("Expression type variables", func() {
 				symbol.Symbol{
 					Name: "x",
 					Kind: symbol.KindChannel,
-					Type: types.Chan(types.U8()),
+					Type: types.Chan(types.Bool()),
 					ID:   1,
 				},
 				symbol.Symbol{
@@ -469,7 +470,7 @@ var _ = Describe("Expression type variables", func() {
 				},
 			))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var literals []types.Type
 			for node, t := range ctx.TypeMap {
 				if lit, ok := node.(parser.ILiteralContext); ok &&
@@ -532,8 +533,8 @@ var _ = Describe("LiftVarReads", func() {
 			Type: types.I32(), Reassigned: true,
 		})
 		ctx := lift(bCtx, "x + 1")
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-		Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 		child := fn.FindChild("x")
 		Expect(child).ToNot(BeNil())
 		Expect(child.Kind).To(Equal(symbol.KindInput))
@@ -555,16 +556,16 @@ var _ = Describe("LiftVarReads", func() {
 		It("Should lift a value parameter as an input param", func(bCtx SpecContext) {
 			addParam(bCtx, types.F64())
 			ctx := lift(bCtx, "x + 1.0")
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.F64()))
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.F64()))
 			Expect(fn.FindChild("x").Internal).To(BeTrue())
 		})
 
 		It("Should lift a channel parameter as a channel", func(bCtx SpecContext) {
 			addParam(bCtx, types.Chan(types.F64()))
 			ctx := lift(bCtx, "x + 1.0")
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).
 				To(Equal(types.Chan(types.F64())))
 		})
 	})
@@ -583,8 +584,8 @@ var _ = Describe("LiftVarReads", func() {
 			Name: "x", Kind: symbol.KindVariable, Type: types.I32(),
 		})
 		ctx := lift(bCtx, "x + 1")
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-		Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 	})
 
 	It(
@@ -595,7 +596,7 @@ var _ = Describe("LiftVarReads", func() {
 				Type: types.ReadChan(types.F32()),
 			})
 			lift(bCtx, "r * 2.0")
-			Expect(MustBeOk(fn.Type.Inputs.Get("r")).Type).To(Equal(types.F32()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("r")).Type).To(Equal(types.F32()))
 		},
 	)
 
@@ -607,7 +608,7 @@ var _ = Describe("LiftVarReads", func() {
 				Type: rwChan(types.F32()), SourceID: &src, Reassigned: true,
 			})
 			lift(bCtx, "c + 1.0")
-			Expect(MustBeOk(fn.Type.Inputs.Get("c")).Type).To(Equal(types.F32()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("c")).Type).To(Equal(types.F32()))
 		},
 	)
 
@@ -626,7 +627,7 @@ var _ = Describe("LiftVarReads", func() {
 		"Should skip an unresolvable identifier without diagnostics",
 		func(bCtx SpecContext) {
 			ctx := lift(bCtx, "ghost + 1")
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(fn.Type.Inputs).To(BeEmpty())
 		},
 	)
@@ -657,7 +658,7 @@ var _ = Describe("LiftVarReads", func() {
 			Type: types.I64(), Reassigned: true,
 		})
 		lift(bCtx, "s + 1")
-		Expect(MustBeOk(fn.Type.Inputs.Get("s")).Type).To(Equal(types.I64()))
+		Expect(MustBeOK(fn.Type.Inputs.Get("s")).Type).To(Equal(types.I64()))
 	})
 
 	It(
@@ -710,8 +711,8 @@ var _ = Describe("LiftVarReads in a format string", func() {
 		"Should lift a reassigned variable read in a placeholder",
 		func(bCtx SpecContext) {
 			ctx := liftFmt(bCtx, `f"value: {x}"`)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 		},
 	)
 
@@ -722,17 +723,17 @@ var _ = Describe("LiftVarReads in a format string", func() {
 
 	It("Should lift variables inside a placeholder expression", func(bCtx SpecContext) {
 		liftFmt(bCtx, `f"{x + 1}"`)
-		Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+		Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 	})
 
 	It("Should lift a placeholder that carries a format spec", func(bCtx SpecContext) {
 		liftFmt(bCtx, `f"{y:.2f}"`)
-		Expect(MustBeOk(fn.Type.Inputs.Get("y")).Type).To(Equal(types.F64()))
+		Expect(MustBeOK(fn.Type.Inputs.Get("y")).Type).To(Equal(types.F64()))
 	})
 
 	It("Should lift from a raw-format string", func(bCtx SpecContext) {
 		liftFmt(bCtx, `rf"path: {x}"`)
-		Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+		Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 	})
 
 	It("Should be a no-op for a plain string literal", func(bCtx SpecContext) {
@@ -747,13 +748,13 @@ var _ = Describe("LiftVarReads in a format string", func() {
 
 	It("Should be a no-op for a malformed format body", func(bCtx SpecContext) {
 		ctx := liftFmt(bCtx, `f"{x oops"`)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(fn.Type.Inputs).To(BeEmpty())
 	})
 
 	It("Should skip an empty placeholder without panicking", func(bCtx SpecContext) {
 		ctx := liftFmt(bCtx, `f"{}"`)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(fn.Type.Inputs).To(BeEmpty())
 	})
 
@@ -761,7 +762,7 @@ var _ = Describe("LiftVarReads in a format string", func() {
 		"Should lift from a format string inside a larger expression",
 		func(bCtx SpecContext) {
 			liftFmt(bCtx, `f"{x}" + "!"`)
-			Expect(MustBeOk(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("x")).Type).To(Equal(types.I32()))
 		},
 	)
 
@@ -769,10 +770,10 @@ var _ = Describe("LiftVarReads in a format string", func() {
 		"Should skip an unparseable placeholder without diagnostics",
 		func(bCtx SpecContext) {
 			ctx := liftFmt(bCtx, `f"{x +} {y}"`)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			_, ok := fn.Type.Inputs.Get("x")
 			Expect(ok).To(BeFalse())
-			Expect(MustBeOk(fn.Type.Inputs.Get("y")).Type).To(Equal(types.F64()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("y")).Type).To(Equal(types.F64()))
 		},
 	)
 })
@@ -797,7 +798,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 		}
 		ctx := context.NewRoot(bCtx, args[2].Expr, root)
 		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		var synths []*symbol.Symbol
 		for _, c := range root.Children() {
 			if c.Name != "one" &&
@@ -827,7 +828,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 		}
 		ctx := context.NewRoot(bCtx, args[0].Expr, root)
 		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		for _, arg := range args {
 			Expect(root.GetChildByParserRule(arg.Expr)).Error().
 				To(MatchError("could not find symbol matching parser rule"))
@@ -849,10 +850,10 @@ var _ = Describe("BindOutput", func() {
 		ctx := context.NewRoot(bCtx, expr, root)
 		flow.AnalyzeSingleExpression(ctx)
 		flow.BindOutput(ctx, expr, types.F32())
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(ctx.Constraints.Unify()).To(Succeed())
 		synth := MustSucceed(root.GetChildByParserRule(expr))
-		out := MustBeOk(synth.Type.Outputs.Get(ir.DefaultOutputParam))
+		out := MustBeOK(synth.Type.Outputs.Get(ir.DefaultOutputParam))
 		Expect(ctx.Constraints.ApplySubstitutions(out.Type)).To(Equal(types.F32()))
 	})
 
@@ -874,7 +875,7 @@ var _ = Describe("BindOutput", func() {
 			}
 			before := len(ctx.Constraints.Constraints)
 			flow.BindOutput(ctx, expr, types.F32())
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Constraints.Constraints).To(HaveLen(before))
 		},
 		Entry("with no registered node", "1.5 * 2.0", false),
