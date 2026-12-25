@@ -44,9 +44,15 @@ func (e *engine) beginDelete(
 			return d, nil
 		}
 		// The samples can change once the claim goes, so the claim of the earlier ends
-		// gets the same check.
+		// gets the same check. A key that ends at the newest sample of its writer keeps
+		// that end, so the ends do not move with the writer.
 		if err = d.Release(); err != nil {
 			return nil, err
+		}
+		for _, key := range keys {
+			if end := d.EndOf(key); end < tr.End {
+				ends[key] = end
+			}
 		}
 		maps.Copy(ends, earlier)
 		keys = lo.Reject(keys, func(key ChannelKey, _ int) bool {
@@ -57,8 +63,7 @@ func (e *engine) beginDelete(
 }
 
 // keepKeyframes returns an earlier end for the range of each key of d that would take
-// the keyframe of a sample that it leaves. The clock of that sample gets the same end,
-// since the samples from there on need their stamps.
+// the keyframe of a sample that it leaves.
 func (e *engine) keepKeyframes(
 	rd *segment.Reader,
 	d *state.Delete,
@@ -78,13 +83,8 @@ func (e *engine) keepKeyframes(
 		if err != nil {
 			return nil, channel.Wrap(ends.Key, err)
 		}
-		if !ok {
-			continue
-		}
-		earlier[ends.Key] = end
-		clock := ends.Next.Segment.Clock
-		if was, ok := earlier[clock]; end < d.EndOf(clock) && (!ok || end < was) {
-			earlier[clock] = end
+		if ok {
+			earlier[ends.Key] = end
 		}
 	}
 	return earlier, nil

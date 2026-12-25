@@ -12,6 +12,8 @@ package state
 import (
 	"cmp"
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -21,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // checkTombstones checks ts, Tombstones of one key in an entry, against the durable
@@ -653,33 +656,92 @@ func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool 
 	return true
 }
 
-// pending returns the writer of the first visible pointer of c that reaches the range
-// from start to last with samples that the durable view does not hold, and the span of
-// those samples. It returns false when the durable view holds every sample of c in the
-// range. A writer moves its claim to its new stretch before the old one is durable, so
-// its claim does not cover them.
-func (s *State) pending(
-	c *keyEntry,
-	start, last telem.TimeStamp,
-) (*Writer, span, bool) {
-	for _, seg := range c.segs {
-		dur := seg.dur.pointers
-		for i, p := range seg.vis.Pointers.All() {
-			first := p.First
-			if i < dur.Len() {
-				d := dur.At(i)
-				if d.Last >= p.Last {
-					continue
+// unsaved yields the span of the samples that the durable view of c does not hold, and
+// the writer that holds their segment or nil, by visible pointer, for each pointer that
+// ends at or after start. A writer moves its claim to its new stretch before the old
+// one is durable, so its claim does not cover them.
+func (c *keyEntry) unsaved(start telem.TimeStamp) iter.Seq2[*Writer, span] {
+	return func(yield func(*Writer, span) bool) {
+		for _, seg := range c.segs {
+			dur := seg.dur.pointers
+			for i, p := range seg.vis.Pointers.All() {
+				sp := span{first: p.First, last: p.Last}
+				if i < dur.Len() {
+					sp.first = dur.At(i).Last + 1
 				}
-				first = d.Last + 1
+				if sp.first <= sp.last && sp.last >= start && !yield(seg.holder, sp) {
+					return
+				}
 			}
-			if first > last || p.Last < start {
-				continue
-			}
-			return seg.holder, span{first: first, last: p.Last}, true
 		}
 	}
-	return nil, span{}, false
+}
+
+// tip returns the last stamp of the pointer of c that the writer of cl can go on with:
+// the one that it stored last, or else the last one that starts before cl. It returns
+// telem.TimeStampMin when it finds none. The records of pre stand for the segments that
+// a part holds.
+func (c *keyEntry) tip(cl *claim, pre *Preload) telem.TimeStamp {
+	if p, ok := cl.w.lastOf(c.key); ok && p.Last >= cl.start {
+		return p.Last
+	}
+	tip := telem.TimeStampMin
+	for seg := range c.stored(pre) {
+		for _, p := range seg.Pointers.All() {
+			if p.First < cl.start {
+				tip = max(tip, p.Last)
+			}
+		}
+	}
+	return tip
+}
+
+// keepLive returns the end of the range that a delete of c from start to end can take
+// while live writers record c: at most the newest durable sample that one of them can
+// go on with, and before every sample that is not durable. It returns start when the
+// delete can take nothing. newer is the first stamp in the range after the samples of a
+// live writer that lie in it, or telem.TimeStampMax when there is none.
+func (c *keyEntry) keepLive(
+	pre *Preload,
+	start, end telem.TimeStamp,
+) (kept, newer telem.TimeStamp) {
+	kept, newer = end, telem.TimeStampMax
+	records := false
+	for _, cl := range c.claims {
+		if !cl.live() || cl.pinned || !cl.reaches(start, end-1) {
+			continue
+		}
+		tip := c.tip(cl, pre)
+		if tip < start {
+			continue
+		}
+		records, kept = true, min(kept, tip)
+		for seg := range c.stored(pre) {
+			for _, p := range seg.Pointers.All() {
+				if p.First > tip && p.First < end {
+					newer = min(newer, p.First)
+				}
+			}
+		}
+	}
+	first := telem.TimeStampMax
+	for _, sp := range c.unsaved(start) {
+		if records || sp.first < end {
+			first = min(first, sp.first)
+		}
+	}
+	if first == telem.TimeStampMax {
+		return kept, newer
+	}
+	saved := start
+	for _, ptrs := range c.stored(pre) {
+		for _, p := range ptrs.All() {
+			if p.Last < first {
+				saved = max(saved, p.Last)
+			}
+		}
+	}
+	return min(kept, saved), newer
 }
 
 // addStamps sets the Stamps of e, when e is not nil. It takes the records of the clock
@@ -779,6 +841,7 @@ func (r *beginDeleteRequest) run(s *State) {
 		return
 	}
 	last := r.end - 1
+	r.d.ends = maps.Clone(r.ends)
 	entries := make([]*keyEntry, 0, len(keys))
 	pres := make([]*Preload, 0, len(keys))
 	users := map[uint32][]Segment{}
@@ -790,9 +853,18 @@ func (r *beginDeleteRequest) run(s *State) {
 		if r.refuse(s, key, ch) {
 			return
 		}
-		pl, _ := r.d.pre.of(ch, r.start, last)
+		pl, loaded := r.d.pre.of(ch, r.start, last)
+		if loaded && r.keepsLive() {
+			if err := r.d.keepLive(ch, pl, r.start); err != nil {
+				r.d.done <- err
+				return
+			}
+		}
 		entries, pres = append(entries, ch), append(pres, pl)
 		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
+	}
+	if r.keepsLive() {
+		entries, pres = r.leave(s, entries, pres, users)
 	}
 	clocks, pres := r.clockEntries(s, pres, users, last)
 	if r.released = r.waitFor(s, entries, clocks, users); r.released != nil {
@@ -854,9 +926,17 @@ func (r *beginDeleteRequest) claim(
 	r.d.Ends, r.d.Free, r.d.claimed = ends, free, entries
 }
 
+// keepsLive reports whether the delete goes around the live writers of its keys. A
+// repair of a writer and the cuts of a check take their exact range, since a shorter
+// one leaves damaged samples.
+func (r *beginDeleteRequest) keepsLive() bool {
+	return r.own == nil && !r.d.c.cuts && !r.d.whole
+}
+
 // refuse answers the begin and returns true when the claim of another writer or delete,
 // or samples of another writer that are not durable, block the delete of key, whose
-// entry is ch. A claim that cuts makes the begin wait for its release.
+// entry is ch. A claim that cuts makes the begin wait for its release. A delete that
+// keepsLive skips the claims and the samples of live writers.
 func (r *beginDeleteRequest) refuse(s *State, key uint32, ch *keyEntry) bool {
 	own := r.d.claimOf(key)
 	tr := telem.TimeRange{Start: r.start, End: r.d.EndOf(key)}
@@ -864,7 +944,7 @@ func (r *beginDeleteRequest) refuse(s *State, key uint32, ch *keyEntry) bool {
 		if cl.w != nil && cl.w == r.own {
 			continue
 		}
-		if !cl.blocks(own) {
+		if !cl.blocks(own) || r.keepsLive() && cl.live() {
 			continue
 		}
 		if cl.cuts {
@@ -883,26 +963,75 @@ func (r *beginDeleteRequest) refuse(s *State, key uint32, ch *keyEntry) bool {
 		)
 		return true
 	}
-	w, sp, ok := s.pending(ch, tr.Start, tr.End-1)
-	if !ok {
-		return false
-	}
-	r.d.done <- errors.Wrapf(
-		heldBy(
-			w,
+	for w, sp := range ch.unsaved(tr.Start) {
+		if sp.first >= tr.End || r.keepsLive() && (w == nil || !w.cfg.Bounded) {
+			continue
+		}
+		r.d.done <- errors.Wrapf(
+			heldBy(w, key, claimed(sp.first, sp.last), tr, false),
+			"delete of key %d from %d to %d reaches samples of another writer that "+
+				"are not durable, from %d",
 			key,
-			claimed(sp.first, sp.last),
-			tr,
-			false,
-		),
-		"delete of key %d from %d to %d reaches samples of another writer that "+
-			"are not durable, from %d",
-		key,
-		tr.Start,
-		tr.End,
-		sp.first,
+			tr.Start,
+			tr.End,
+			sp.first,
+		)
+		return true
+	}
+	return false
+}
+
+// leave ends the range of each key of entries that is a clock where the stamps start
+// that the delete leaves in use, and drops each key with nothing left to delete from
+// entries and from pres, its preload.
+func (r *beginDeleteRequest) leave(
+	s *State,
+	entries []*keyEntry,
+	pres []*Preload,
+	users map[uint32][]Segment,
+) ([]*keyEntry, []*Preload) {
+	// A key can time the old samples of another and have a clock of its own, so an
+	// earlier end of one can move that of the next.
+	for moved := true; moved; {
+		moved = false
+		for _, ch := range entries {
+			if end := r.stampsFrom(s, ch, users); end < r.d.EndOf(ch.key) {
+				r.d.endAt(ch.key, end)
+				moved = true
+			}
+		}
+	}
+	var (
+		left  = make([]*keyEntry, 0, len(entries))
+		loads = make([]*Preload, 0, len(pres))
 	)
-	return true
+	for i, ch := range entries {
+		if r.d.EndOf(ch.key) > r.start {
+			left, loads = append(left, ch), append(loads, pres[i])
+		}
+	}
+	return left, loads
+}
+
+// stampsFrom returns the first stamp of the clock ch, from the start of the delete on,
+// that a live writer needs: one that writesFrom names, or that of a sample which the
+// delete leaves in a key whose range ends early.
+func (r *beginDeleteRequest) stampsFrom(
+	s *State,
+	ch *keyEntry,
+	users map[uint32][]Segment,
+) telem.TimeStamp {
+	from := ch.writesFrom()
+	for key, ptrs := range s.usersOf(ch, users) {
+		end, early := r.d.ends[key]
+		if !early {
+			continue
+		}
+		if p, ok := ptrs.Next(end); ok {
+			from = min(from, max(p.First, end))
+		}
+	}
+	return max(from, r.start)
 }
 
 // clockEntries returns the entries of the clocks of the delete that it must check up
@@ -983,7 +1112,7 @@ func (r *beginDeleteRequest) bounds(
 		}
 	}
 	for i, ch := range clocks {
-		parts := s.freeParts(ch, r.d, users, r.start, last)
+		parts := s.freeParts(ch, r.d, users, pres[len(entries)+i], r.start, last)
 		for _, sp := range slices.Backward(parts) {
 			e, ok := ch.ends(sp.first, sp.last+1, pres[len(entries)+i])
 			if !ok {
@@ -1033,29 +1162,77 @@ func (s *State) usesClock(
 	return false
 }
 
+// writesFrom returns the first stamp of the clock c that a live writer can still store
+// samples against without storing the stamp too, or telem.TimeStampMax when there is
+// none. A writer that pins the clock can commit against each stamp from its pin on. A
+// writer of the clock can commit the samples that it withheld from its last commit.
+func (c *keyEntry) writesFrom() telem.TimeStamp {
+	from := telem.TimeStampMax
+	for _, cl := range c.claims {
+		switch {
+		case !cl.live() || cl.idle:
+		case cl.pinned:
+			from = min(from, cl.start)
+		case cl.w.cfg.Clock == c.key:
+			from = min(from, cl.w.withheldFrom())
+		}
+	}
+	return from
+}
+
+// usersOf yields each key other than ch with a segment on clock ch, once with each view
+// of each such segment in memory, and with each such record of users, the records in
+// parts of the begin.
+func (s *State) usersOf(
+	ch *keyEntry,
+	users map[uint32][]Segment,
+) iter.Seq2[uint32, Pointers] {
+	return func(yield func(uint32, Pointers) bool) {
+		for seg := range s.core.clocks[ch.key] {
+			if seg.key != ch.key && (!yield(seg.key, seg.vis.Pointers) ||
+				!yield(seg.key, seg.dur.pointers)) {
+				return
+			}
+		}
+		for key, records := range users {
+			for _, seg := range records {
+				if seg.Clock == ch.key && !yield(key, seg.Pointers) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // freeParts returns, in rising order, the spans from start to last of the stamps of
-// clock ch that no key uses once d applies. A pointer of a key outside d in memory or
+// clock ch that nothing uses once d applies. A pointer of a key outside d in memory or
 // in users, the records in parts of the begin, uses its stamps, and one of a key of d
-// uses those from the end of its range on. So does the reach of each writer claim of ch
-// that is not idle. A pin reaches each stamp from its start on, since its writer can
-// commit against each one.
+// uses those from the end of its range on. A bounded claim of ch uses the stamps that
+// it
+// reaches, and a pin every one from its start on. A live writer of ch uses the stamps
+// that keepLive leaves, and every one from writesFrom on. The records of pre stand for
+// the segments of ch that a part holds.
 func (s *State) freeParts(
 	ch *keyEntry,
 	d *Delete,
 	users map[uint32][]Segment,
+	pre *Preload,
 	start, last telem.TimeStamp,
 ) []span {
-	var used []span
+	kept, _ := ch.keepLive(pre, start, last+1)
+	used := []span{{first: min(kept, ch.writesFrom()), last: telem.TimeStampMax}}
 	for _, cl := range ch.claims {
-		switch {
-		case cl.w == nil || cl.idle:
-		case cl.pinned:
-			used = append(used, span{first: cl.start, last: telem.TimeStampMax})
-		default:
-			used = append(used, span{first: cl.start, last: cl.end})
+		if cl.w == nil || cl.idle ||
+			cl.live() && (cl.pinned || ch.tip(cl, pre) >= start) {
+			continue
 		}
+		sp := span{first: cl.start, last: cl.end}
+		if cl.pinned {
+			sp.last = telem.TimeStampMax
+		}
+		used = append(used, sp)
 	}
-	addPointers := func(key uint32, ptrs Pointers) {
+	for key, ptrs := range s.usersOf(ch, users) {
 		from := telem.TimeStampMin
 		if d.keys.Contains(key) {
 			from = d.EndOf(key)
@@ -1063,19 +1240,6 @@ func (s *State) freeParts(
 		for _, p := range ptrs.All() {
 			if p.Last >= from {
 				used = append(used, span{first: max(p.First, from), last: p.Last})
-			}
-		}
-	}
-	for seg := range s.core.clocks[ch.key] {
-		if seg.key != ch.key {
-			addPointers(seg.key, seg.vis.Pointers)
-			addPointers(seg.key, seg.dur.pointers)
-		}
-	}
-	for key, records := range users {
-		for _, seg := range records {
-			if seg.Clock == ch.key {
-				addPointers(key, seg.Pointers)
 			}
 		}
 	}
@@ -1427,6 +1591,38 @@ func (d *Delete) EndOf(key uint32) telem.TimeStamp {
 		return end
 	}
 	return d.end
+}
+
+// endAt ends the range of d for key at end when it runs past end.
+func (d *Delete) endAt(key uint32, end telem.TimeStamp) {
+	if end >= d.EndOf(key) {
+		return
+	}
+	if d.ends == nil {
+		d.ends = map[uint32]telem.TimeStamp{}
+	}
+	d.ends[key] = end
+}
+
+// keepLive ends the range of d, which starts at start, for the key of ch where
+// keyEntry.keepLive says. It returns an error that wraps validate.ErrValidation when
+// the range covers both samples of a live writer and newer ones.
+func (d *Delete) keepLive(ch *keyEntry, pre *Preload, start telem.TimeStamp) error {
+	end := d.EndOf(ch.key)
+	kept, newer := ch.keepLive(pre, start, end)
+	if newer != telem.TimeStampMax {
+		return channel.Wrap(ch.key, errors.Wrapf(
+			validate.ErrValidation,
+			"cannot delete %v in one call while a writer records the channel, because "+
+				"the channel also holds newer data from %v. Delete the time before "+
+				"%v, then the time from there on",
+			telem.TimeRange{Start: start, End: end},
+			newer,
+			newer,
+		))
+	}
+	d.endAt(ch.key, kept)
+	return nil
 }
 
 // claimOf returns the claim of d for key, one of its keys.

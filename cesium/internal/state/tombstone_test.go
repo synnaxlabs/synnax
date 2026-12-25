@@ -865,19 +865,20 @@ var _ = Describe("Tombstone", func() {
 		Expect(d.Release()).To(Succeed())
 	})
 
-	It("Should refuse a delete that reaches the claim of a writer or another delete, "+
-		"and claim none of its keys", func() {
+	It("Should refuse a delete that reaches the claim of a bounded writer or another "+
+		"delete, and claim none of its keys", func() {
 		run(s)
 		MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-			Clock: 5,
-			Start: 40,
+			Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock:   5,
+			Start:   40,
+			Bounded: true,
 		}))
 		Expect(s.BeginDelete([]uint32{6}, s.Drops(), 35, 45)).Error().To(SatisfyAll(
 			held(
 				6,
-				telem.TimeRange{Start: 40, End: telem.TimeStampMax},
-				telem.TimeRange{Start: 40, End: 45},
+				telem.TimeRange{Start: 40, End: 41},
+				telem.TimeRange{Start: 40, End: 41},
 				false,
 				BeNil(),
 			),
@@ -902,32 +903,41 @@ var _ = Describe("Tombstone", func() {
 			To(Succeed())
 	})
 
-	It("Should refuse a delete that reaches samples of an earlier stretch of a writer "+
-		"that are not durable", func() {
-		a := &appended{}
-		h := head(5, 3)
-		s := MustSucceed(state.Open(config(a), h))
-		a.s, a.seq = s, h.Sequence
-		run(s)
-		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
-			Clock: 5,
-			Start: 1000,
-		}))
-		id := MustSucceed(w.NewSegment(5))
-		first := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(nil, commit(1, first, 0, 1000, 1000, slot(id, 8)))).Error().
-			To(Succeed())
-		second := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(nil, commit(1, second, 0, 2000, 2000, slot(id, 16)))).Error().
-			To(Succeed())
-		Expect(s.BeginDelete([]uint32{5}, s.Drops(), 1000, 1500)).Error().To(MatchError(
-			ContainSubstring(
-				"reaches samples of another writer that are not durable, " +
-					"from 1000",
-			),
-		))
-	})
+	It(
+		"Should refuse a delete that reaches samples of an earlier stretch of a bounded "+
+			"writer that are not durable",
+		func() {
+			a := &appended{}
+			h := head(5, 3)
+			s := MustSucceed(state.Open(config(a), h))
+			a.s, a.seq = s, h.Sequence
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:    []state.WriterKey{{Key: 5, DataType: 4}},
+				Clock:   5,
+				Start:   1000,
+				Bounded: true,
+			}))
+			id := MustSucceed(w.NewSegment(5))
+			first := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(1, first, 0, 1000, 1000, slot(id, 8)))).Error().
+				To(Succeed())
+			second := MustSucceed(w.NewAlignment())
+			Expect(
+				w.Commit(nil, commit(1, second, 0, 2000, 2000, slot(id, 16))),
+			).Error().
+				To(Succeed())
+			Expect(
+				s.BeginDelete([]uint32{5}, s.Drops(), 1000, 1500),
+			).Error().
+				To(MatchError(
+					ContainSubstring(
+						"reaches samples of another writer that are not durable, " +
+							"from 1000",
+					),
+				))
+		},
+	)
 
 	It("Should let a writer delete over its own claim, and refuse it over the claim "+
 		"of another writer or a delete", func() {
@@ -1086,7 +1096,7 @@ var _ = Describe("Tombstone", func() {
 	})
 
 	It(
-		"Should refuse a commit that reaches a delete in flight, until its release",
+		"Should keep a commit that reaches a delete in flight waiting until its release",
 		func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), sample()))
@@ -1102,17 +1112,14 @@ var _ = Describe("Tombstone", func() {
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			// The writer writes against the stamp of clock 5 at 40.
 			backfill := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(nil, backfill)).Error().To(SatisfyAll(
-				held(
-					6,
-					telem.TimeRange{Start: 35, End: 45},
-					telem.TimeRange{Start: 40, End: 41},
-					true,
-				),
-				MatchError(ContainSubstring("reaches the claim of a delete from 35")),
-			))
+			committed := make(chan error, 1)
+			go func() {
+				_, err := w.Commit(nil, backfill)
+				committed <- err
+			}()
+			Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
-			Expect(w.Commit(nil, backfill)).Error().To(Succeed())
+			Eventually(committed).Should(Receive(BeNil()))
 		},
 	)
 
@@ -1447,10 +1454,7 @@ var _ = Describe("Tombstone", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(begun)
-				Expect(s.BeginDelete([]uint32{6}, s.Drops(), 25, 35)).Error().
-					To(MatchError(
-						ContainSubstring("reaches the claim of another writer from 31"),
-					))
+				expectEnd(s, 6, telem.TimeRange{Start: 25, End: 35}, 30)
 			}()
 			Consistently(begun).
 				WithTimeout(100 * time.Millisecond).

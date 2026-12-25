@@ -124,6 +124,9 @@ type claim struct {
 	released chan struct{}
 }
 
+// live reports whether c is the claim or the pin of a writer that is not bounded.
+func (c *claim) live() bool { return c.w != nil && !c.bounded }
+
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return !c.idle && first <= c.end && last >= c.start
 }
@@ -187,6 +190,8 @@ type Writer struct {
 	// last holds the last pointer of the segment of each key that w claims and sealed
 	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
+	// withheld holds the keys that the last commit of w withheld.
+	withheld []uint32
 	// sealing holds each segment that w sealed in view and whose Seal may not be
 	// durable yet, in the order of the seals. A take back takes them back too.
 	sealing []*segEntry
@@ -204,6 +209,36 @@ type Writer struct {
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
+}
+
+// lastOf returns the pointer that w stored last for key: the last one in the segment
+// that it holds, or in the one that it sealed last when it stored none since.
+func (w *Writer) lastOf(key uint32) (Pointer, bool) {
+	if seg, ok := w.held[key]; ok {
+		if p, some := seg.vis.Pointers.Last(); some {
+			return p, true
+		}
+	}
+	p, ok := w.last[key]
+	return p, ok
+}
+
+// withheldFrom returns the first stamp that a sample which the last commit of w
+// withheld can have, or telem.TimeStampMax when it withheld none.
+func (w *Writer) withheldFrom() telem.TimeStamp {
+	from := telem.TimeStampMax
+	for _, key := range w.withheld {
+		c, ok := w.claims[key]
+		if !ok {
+			continue
+		}
+		start := c.start
+		if p, some := w.lastOf(key); some {
+			start = max(start, p.Last+1)
+		}
+		from = min(from, start)
+	}
+	return from
 }
 
 // call queues r for the owner and waits for its error.
@@ -930,10 +965,10 @@ func (r *commitRequest) run(s *State) {
 // time. After the first commit of w, commit each stretch that w took before w takes the
 // next. Commit returns an error that wraps validate.ErrValidation when a record
 // overlaps stored data of a key, a claim.HeldError of the key, which also wraps
-// validate.ErrValidation, when a record reaches the claim of another writer or a
-// delete, or when the stamps that it needs of the clock reach the claim of a delete,
-// and another error when a record breaks a value rule. When a record reaches the claim
-// of a BeginCuts, it waits until that delete ends and tries again.
+// validate.ErrValidation, when a record reaches the claim of another writer, and
+// another error when a record breaks a value rule. When a record, or a stamp of the
+// clock that it needs, reaches the claim of a delete, Commit waits until that delete
+// ends and tries again.
 //
 // Commit returns the channels that may already hold a sample after each record, in
 // commit and slot order. Later samples of this call do not count. The result is valid
@@ -954,12 +989,12 @@ func (w *Writer) Commit(
 		if err == nil {
 			return w.commit.backfills, nil
 		}
-		cut, ok := errors.AsType[cutError](err)
+		deleting, ok := errors.AsType[deletingError](err)
 		if !ok {
 			return nil, err
 		}
 		select {
-		case <-cut.released:
+		case <-deleting.released:
 		case <-w.s.exit:
 		}
 	}
@@ -991,12 +1026,12 @@ func (w *Writer) enters(number uint32, first telem.TimeStamp) bool {
 	}
 }
 
-// cutError is the answer to a commit that reaches a claim of BeginCuts, which closes
-// released when it ends.
-type cutError struct{ released <-chan struct{} }
+// deletingError is the answer to a commit that reaches the claim of a delete, which
+// closes released when it ends.
+type deletingError struct{ released <-chan struct{} }
 
 // Error implements error.
-func (cutError) Error() string { return "commit reaches a cut in flight" }
+func (deletingError) Error() string { return "commit reaches a delete in flight" }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
 // changed is true once a record grows it.
@@ -1074,22 +1109,26 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if _, written := w.types[clock]; written {
 		return nil
 	}
-	if err := s.core.channels[clock].checkDeleteClaims(c, last); err != nil {
+	if err := s.core.channels[clock].checkDeleteClaims(
+		telem.TimeStamp(c.First),
+		last,
+	); err != nil {
 		return err
 	}
 	return s.checkStamps(w, c)
 }
 
 // checkClaims refuses a commit of w to c from first to last when it reaches the claim
-// of another writer or a delete. The claim of an open writer names its holder, so it
-// comes before the stored data that the writer committed.
+// of another writer, and returns a deletingError when it reaches that of a delete. The
+// claim of an open writer names its holder, so it comes before the stored data that the
+// writer committed.
 func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
 	for _, o := range c.claims {
 		if o.w == w || o.pinned || !o.reaches(first, last) {
 			continue
 		}
-		if o.cuts {
-			return cutError{released: o.released}
+		if o.w == nil {
+			return deletingError{released: o.released}
 		}
 		return errors.Wrapf(
 			o.held(c.key, claimed(first, last), true),
@@ -1104,28 +1143,15 @@ func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
 	return nil
 }
 
-// checkDeleteClaims refuses cm, a commit against the stamps of the clock c that end at
-// last, when it reaches the claim of a delete. The pin of the clock keeps a delete
-// from the stamps of the commit only when it reaches them before the delete claims
-// them.
-func (c *keyEntry) checkDeleteClaims(cm *log.Commit, last telem.TimeStamp) error {
-	first := telem.TimeStamp(cm.First)
+// checkDeleteClaims returns a deletingError when a commit against the stamps of the
+// clock c from first to last reaches the claim of a delete. The pin of the clock keeps
+// a delete from the stamps of the commit only when it reaches them before the delete
+// claims them.
+func (c *keyEntry) checkDeleteClaims(first, last telem.TimeStamp) error {
 	for _, o := range c.claims {
-		if o.w != nil || !o.reaches(first, last) {
-			continue
+		if o.w == nil && o.reaches(first, last) {
+			return deletingError{released: o.released}
 		}
-		if o.cuts {
-			return cutError{released: o.released}
-		}
-		return errors.Wrapf(
-			o.held(c.key, claimed(first, last), true),
-			"commit against the stamps of clock %d from %d to %d reaches the "+
-				"claim of a delete from %d",
-			c.key,
-			cm.First,
-			last,
-			o.start,
-		)
 	}
 	return nil
 }
@@ -1220,6 +1246,7 @@ func (s *State) commitVisible(r *commitRequest) error {
 		}
 	}
 	w.withhold(r.withheld)
+	w.withheld = append(w.withheld[:0], r.withheld...)
 	for _, cl := range w.claims {
 		switch {
 		case cl.pinned || cl.withheld:

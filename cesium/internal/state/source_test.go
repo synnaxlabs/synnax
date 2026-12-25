@@ -150,15 +150,9 @@ var _ = Describe("Source", func() {
 	Describe("MoveClock", func() {
 		// pinned matches the refusal of a delete of key from 300 to 320 that a pin
 		// from start reaches.
-		pinned := func(key uint32, start telem.TimeStamp) types.GomegaMatcher {
-			return held(
-				key,
-				telem.TimeRange{Start: start, End: telem.TimeStampMax},
-				telem.TimeRange{Start: 300, End: 320},
-				false,
-				BeNil(),
-			)
-		}
+		// first and second hold stamps of clock 5 and clock 9.
+		first := telem.TimeRange{Start: 100, End: 120}
+		second := telem.TimeRange{Start: 300, End: 320}
 		var nextID uint64
 		BeforeEach(func() {
 			var stamps *log.Commit
@@ -168,21 +162,12 @@ var _ = Describe("Source", func() {
 
 		It("Should pin the new clock from first, and release the pin of the old clock",
 			func(ctx SpecContext) {
-				Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(held(
-					5,
-					telem.TimeRange{Start: 100, End: telem.TimeStampMax},
-					telem.TimeRange{Start: 100, End: 120},
-					false,
-					BeNil(),
-				))
+				expectEnd(s, 5, first, first.Start)
 				Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
-				d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
-				Expect(d.Release()).To(Succeed())
-				Expect(s.BeginDelete([]uint32{9}, s.Drops(), 300, 320)).Error().
-					To(pinned(9, 200))
+				expectEnd(s, 5, first, first.End)
+				expectEnd(s, 9, second, second.Start)
 				Expect(data.Close()).To(Succeed())
-				d = MustSucceed(s.BeginDelete([]uint32{9}, s.Drops(), 300, 320))
-				Expect(d.Release()).To(Succeed())
+				expectEnd(s, 9, second, second.End)
 			})
 
 		It("Should release the open segments of the writer, and start the next "+
@@ -238,13 +223,7 @@ var _ = Describe("Source", func() {
 		) {
 			w := setup()
 			Expect(w.MoveClock(ctx, 9, 200)).To(refusal)
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(held(
-				5,
-				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
-				telem.TimeRange{Start: 100, End: 120},
-				false,
-				BeNil(),
-			))
+			expectEnd(s, 5, first, first.Start)
 		},
 			Entry("of a writer of its clock", func() *state.Writer {
 				return open(clockWriter(200, false, 5))
@@ -271,8 +250,7 @@ var _ = Describe("Source", func() {
 			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
 			Eventually(moved).Should(Receive(BeNil()))
-			Expect(s.BeginDelete([]uint32{9}, s.Drops(), 300, 320)).Error().
-				To(pinned(9, 200))
+			expectEnd(s, 9, second, second.Start)
 		})
 
 		It("Should return the error of ctx when it ends during the wait for a delete",

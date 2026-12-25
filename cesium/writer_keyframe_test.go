@@ -1213,14 +1213,13 @@ var _ = Describe("Video files", func() {
 				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
 			})
 
-			It("Should delete nothing when a writer holds the time of one", func(
+			It("Should keep the group of the newest frame of an open writer", func(
 				ctx SpecContext,
 			) {
 				w := openWriter(ctx, db, 60, idx, video)
-				Expect(remove(ctx, db, 3, 90, sensor, video)).
-					To(MatchError(claim.ErrHeld))
-				Expect(values(ctx, sensor)).To(Equal(numbers(0, 0)))
-				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(remove(ctx, db, 3, 90, sensor, video)).To(Succeed())
+				Expect(values(ctx, sensor)).To(Equal(numbers(3, 60)))
+				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 50)))
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 		})

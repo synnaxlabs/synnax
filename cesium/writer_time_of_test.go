@@ -1264,20 +1264,26 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0].Alignment).To(Equal(first))
 	})
 
-	It("Should refuse a delete of the range of the clock of the source while the "+
-		"writer is open", func(ctx SpecContext) {
+	It("Should keep the stamps of the clock of the source from its start on in a "+
+		"delete", func(ctx SpecContext) {
 		writeSource(ctx, 10, 11, 12)
 		w := openTimeOf(ctx, 10, a)
 		MustSucceed2(
 			w.Write(ctx, values(w, []cesium.ChannelKey{a}, at(10, 11), 1, 2), nil),
 		)
 		MustSucceed2(w.Commit(ctx, nil))
-		tr := sec(10).Range(sec(12))
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr)).
-			To(matchHeld(idx, tr))
+		Expect(w.Sync(ctx)).To(Succeed())
+		tr, all := sec(10).Range(sec(13)), []cesium.ChannelKey{idx, src, a}
+		Expect(db.DeleteTimeRange(ctx, all, nil, tr)).To(Succeed())
+		Expect(read(ctx, idx)).To(HaveExactElements(
+			MatchSeriesDataV(sec(10), sec(11), sec(12)),
+		))
+		Expect(read(ctx, src)).To(BeEmpty())
+		Expect(read(ctx, a)).To(HaveExactElements(MatchSeriesDataV[int64](2)))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, src, a}, nil, tr)).
-			To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, all, nil, tr)).To(Succeed())
+		Expect(read(ctx, idx)).To(BeEmpty())
+		Expect(read(ctx, a)).To(BeEmpty())
 	})
 
 	It("Should refuse a write after a delete of the source, and store the samples "+
