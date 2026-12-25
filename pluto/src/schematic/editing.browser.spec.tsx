@@ -6597,6 +6597,19 @@ describe("Schematic editing", () => {
         expect(boxIn("a", FLOATING)).toEqual(still);
       });
 
+      it("should hold an icon still when a readout grows after a selection", async () => {
+        const { readout } = await setupBeside();
+        const still = boxIn("a", FLOATING);
+        await tap(center(query('.react-flow__node[data-id="a"]')));
+        await waitFor(() =>
+          expect(query('.react-flow__node.selected[data-id="a"]')).toBeTruthy(),
+        );
+        await settle();
+        await widen("r", 110);
+        expect(box.areaIsZero(box.intersection(readout(), still))).toBe(false);
+        expect(boxIn("a", FLOATING)).toEqual(still);
+      });
+
       it("should move an icon out of the way of a symbol that a person widens", async () => {
         const { key, readout } = await setupBeside();
         const before = boxIn("a", FLOATING);

@@ -305,12 +305,15 @@ const FRAME_BUDGET = 4_000;
 /** DRAFT_TARGET is the key of the body at the free end of a line a person draws. */
 const DRAFT_TARGET = "pluto-lines-draft-target";
 
-/** useControlPlacement keeps the control icons clear of what the diagram draws. */
+/**
+ * useControlPlacement keeps the control icons clear of what the diagram draws. An item
+ * of edits changes only when a person edits the diagram.
+ */
 const useControlPlacement = (
   lines: Edge.Lines.Store,
   keepouts: Keepout.Store,
-  edgesRef: RefObject<schematic.Edge[]>,
   configsRef: RefObject<ReadonlyMap<string, unknown>>,
+  editsRef: RefObject<readonly unknown[]>,
 ): void => {
   const { nodesStore } = useReactFlowStoreApi();
   usePlacement({
@@ -336,7 +339,7 @@ const useControlPlacement = (
       const drawn = lines.get();
       return {
         bodies,
-        drawing: [edgesRef.current, configsRef.current, keepouts.refits()],
+        drawing: [...editsRef.current, keepouts.refits()],
         lines: {
           texts: drawn.flatMap(({ labels }) => labels.map(Edge.Lines.areaOf)),
           shapes: drawn.flatMap(({ points, width }) => rect.ofLine(points, width)),
@@ -377,7 +380,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const snapRef = useSyncedRef(useSnapContext());
   usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef, snapRef);
-  useControlPlacement(lines, keepouts, fullRef, nodeConfigsRef);
+  const editsRef = useSyncedRef([edges, configs, nodeConfigs]);
+  useControlPlacement(lines, keepouts, nodeConfigsRef, editsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
