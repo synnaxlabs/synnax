@@ -856,7 +856,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Stops).To(BeEmpty())
 		Expect(res.Reads).To(HaveLen(1))
 		Expect(res.Limits).To(ConsistOf(retired.Limit{
-			Line: 3, Column: 14, User: daq.Users[0], Level: 50,
+			Line: 4, Column: 14, User: daq.Users[0], Level: 50,
 		}))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})
@@ -1027,8 +1027,10 @@ var _ = Describe("Convert", func() {
 			"import time\n\nstamp_in -> daq_time\ntrig -> ai_0\n" +
 				"time.of('rig.ai 1') -> feed_time",
 		))
-		Expect(res.Stops).To(HaveLen(1))
-		Expect(res.Reads).To(HaveLen(1))
+		Expect(res.Stops).To(ConsistOf(HaveField("Line", 3)))
+		Expect(res.Reads).To(ConsistOf(HaveField("Line", 5)))
+		Expect(retired.Description(res)).
+			To(HavePrefix("`daq_time` is gone. Remove line 3, which writes it."))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).
 			To(MatchError(ContainSubstring("daq_time")))
 	})

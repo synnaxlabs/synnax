@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -483,6 +484,7 @@ func (c converter) convert(
 	res *Result,
 ) (string, error) {
 	conv := conversion{source: s, plans: plans, levels: levels, res: res}
+	n := countsOf(res)
 	if err := conv.names(ctx, c.names); err != nil {
 		return "", err
 	}
@@ -512,7 +514,9 @@ func (c converter) convert(
 			conv.stop(ch.site, ch.plan, nil)
 		}
 	}
-	return s.apply(kept), nil
+	out, edits, head := s.rewrite(kept)
+	s.move(res, n, out, edits, head)
+	return out, nil
 }
 
 // names changes the uses that take another name or time.of. It leaves the levels, which
@@ -741,21 +745,93 @@ func (s *source) removal(start, end int) text.Edit {
 
 // apply returns the text of s with changes, and the import that they need.
 func (s *source) apply(changes []change) string {
-	edits := make([]text.Edit, 0, len(changes)+1)
+	out, _, _ := s.rewrite(changes)
+	return out
+}
+
+// rewrite returns the text of s with changes, the edits of changes, and the import at
+// the top of the text, or "" with none.
+func (s *source) rewrite(
+	changes []change,
+) (out string, edits []text.Edit, head string) {
+	edits = make([]text.Edit, 0, len(changes))
 	calls := false
 	for _, ch := range changes {
 		edits = append(edits, ch.edits...)
 		calls = calls || ch.reads && ch.site.role == roleRead
 	}
-	out := text.Rewrite(s.src.Text, edits)
+	out = text.Rewrite(s.src.Text, edits)
 	if s.time != "" || !calls {
-		return out
+		return out, edits, ""
 	}
-	head := "import " + timeModule + "\n"
+	head = "import " + timeModule + "\n"
 	if !strings.HasPrefix(out, "import") {
 		head += "\n"
 	}
-	return head + out
+	return head + out, edits, head
+}
+
+// move puts each site of the results from index n on, which are places in the text of
+// s, at their places in out, the text of s with edits and head at its top.
+func (s *source) move(
+	res *Result,
+	n counts,
+	out string,
+	edits []text.Edit,
+	head string,
+) {
+	starts := lineStarts(s.runes)
+	outRunes := []rune(out)
+	outStarts := lineStarts(outRunes)
+	at := func(site *Site) {
+		if site.Line < 1 || site.Line > len(starts) {
+			return
+		}
+		old := starts[site.Line-1] + site.Column
+		moved := old + utf8.RuneCountInString(head)
+		for _, e := range edits {
+			if e.End <= old && e.Start < old {
+				moved += utf8.RuneCountInString(e.Text) - (e.End - e.Start)
+			}
+		}
+		line, _ := slices.BinarySearch(outStarts, moved+1)
+		site.Line, site.Column = line, moved-outStarts[line-1]
+	}
+	for i := n.reads; i < len(res.Reads); i++ {
+		at(&res.Reads[i].Site)
+	}
+	for i := n.stops; i < len(res.Stops); i++ {
+		at(&res.Stops[i].Site)
+	}
+	for i := n.stays; i < len(res.Stays); i++ {
+		at(&res.Stays[i].Site)
+	}
+	for i := n.limits; i < len(res.Limits); i++ {
+		at(&res.Limits[i].Site)
+	}
+}
+
+// counts are the numbers of the sites of a result.
+type counts struct{ reads, stops, stays, limits int }
+
+func countsOf(res *Result) counts {
+	return counts{
+		reads:  len(res.Reads),
+		stops:  len(res.Stops),
+		stays:  len(res.Stays),
+		limits: len(res.Limits),
+	}
+}
+
+// lineStarts returns the offset of the first rune of each line of runes.
+func lineStarts(runes []rune) []int {
+	starts := []int{0}
+	for i, r := range runes {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
 }
 
 // good reports which of changes keep the text of s free of new errors. It analyzes the

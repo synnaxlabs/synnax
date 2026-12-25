@@ -98,7 +98,7 @@ type Facts struct {
 	Ambient []*symbol.Symbol
 }
 
-// Site is a place in a program.
+// Site is a place in the converted program.
 type Site struct {
 	// Source is the index of the text in Program.Sources, or -1 for a graph node.
 	Source int
