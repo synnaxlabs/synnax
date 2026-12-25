@@ -107,19 +107,19 @@ var _ = Describe("Pointers", func() {
 	})
 
 	Describe("Joined", func() {
-		// on returns the pointer of n samples and n bytes at offset off, with a stamp
+		// on returns the pointer of ten samples and bytes at offset off, with a stamp
 		// from off on for each sample.
-		on := func(domain, index, off, n uint32) state.Pointer {
-			return pointer(domain, index, int64(off), int64(off+n-1), off, n, n)
+		on := func(domain, index, off uint32) state.Pointer {
+			return pointer(domain, index, int64(off), int64(off+9), off, 10, 10)
 		}
 		var (
-			first  = on(1, 0, 0, 10)
-			second = on(1, 10, 10, 10)
+			first  = on(1, 0, 0)
+			second = on(1, 10, 10)
 			// A stretch of the clock starts after second.
-			third = on(2, 0, 20, 10)
+			third = on(2, 0, 20)
 			// Ten bytes and samples between third and gapped went away.
-			gapped = on(2, 20, 40, 10)
-			last   = on(2, 30, 50, 10)
+			gapped = on(2, 20, 40)
+			last   = on(2, 30, 50)
 			// A backfill starts a stretch after last in the stream.
 			early = pointer(3, 0, -10, -1, 60, 10, 10)
 			ps    = state.NewPointers(first, second, third, gapped, last, early)

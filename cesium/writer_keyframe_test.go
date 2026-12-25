@@ -24,6 +24,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -1093,11 +1094,10 @@ var _ = Describe("Video files", func() {
 			// numbers returns the numbers below 60 with those from first to before end
 			// left out.
 			numbers := func(first, end int) []int64 {
-				var out []int64
-				for _, f := range without(recording(0, 60, 10), first, end) {
-					out = append(out, int64(f.n))
-				}
-				return out
+				frames := without(recording(0, 60, 10), first, end)
+				return lo.Map(frames, func(f videoFrame, _ int) int64 {
+					return int64(f.n)
+				})
 			}
 
 			It("Should end the delete of each channel at its own keyframe", func(
