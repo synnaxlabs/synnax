@@ -72,7 +72,7 @@ const buttonNames = (): string[] =>
     .map(({ textContent }) => textContent.trim())
     .filter((name) => name.length > 0);
 
-const MORE = "More ways to update";
+const MORE = "More";
 
 describe("Window", () => {
   describe("state", () => {
@@ -102,7 +102,7 @@ describe("Window", () => {
       ["failed", true],
       ["unknown", false],
     ])("should offer more ways to update when it is %s: %s", (condition, offers) => {
-      renderWindow(pretendSnapshot(condition));
+      renderWindow(pretendSnapshot(condition), "windows");
       expect(screen.queryByRole("button", { name: MORE }) != null).toBe(offers);
     });
 
@@ -263,6 +263,75 @@ describe("Window", () => {
       fireEvent.click(button(/^Use port 9090/));
       expect(change).not.toHaveBeenCalled();
     });
+  });
+
+  describe("first setup", () => {
+    const left = pretendSnapshot("running", {
+      state: { activities: [], setup: { username: "synnax" } },
+    });
+
+    it("should ask for a password, and offer nothing else to do first", () => {
+      renderWindow(left);
+      expect(buttonNames()).toEqual(["Finish setup"]);
+      expect(screen.getByText("synnax")).toBeTruthy();
+      expect(screen.queryByText("Nothing recording")).toBeNull();
+    });
+
+    it("should first help with a port that another program holds", () => {
+      const { setCore } = renderWindow(
+        pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),
+      );
+      expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
+      expect(buttonNames()).toEqual(["Use another port", "Try again"]);
+      expect(screen.queryByLabelText("New password")).toBeNull();
+      setCore(left);
+      expect(screen.getByLabelText("New password")).toBeTruthy();
+    });
+
+    it("should send the password beside the change", () => {
+      const { change } = renderWindow(left);
+      fireEvent.click(button(/^Finish setup/));
+      expect(change).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText("New password"), {
+        target: { value: " a secret " },
+      });
+      fireEvent.click(button(/^Finish setup/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, " a secret ");
+    });
+
+    it("should keep the password after a failure, and drop it once it is set", () => {
+      const { setCore } = renderWindow(left);
+      const field = (): HTMLElement | null => screen.queryByLabelText("New password");
+      fireEvent.change(screen.getByLabelText("New password"), {
+        target: { value: "secret" },
+      });
+      const request = { change: { type: "setup" } } as const;
+      setCore({ ...left, request });
+      expect(field()).toHaveProperty("disabled", true);
+      setCore({ ...left, request: { ...request, error: "raw" } });
+      expect(screen.getByText("Failed to set the password")).toBeTruthy();
+      expect(field()).toHaveProperty("value", "secret");
+      setCore(pretendSnapshot());
+      expect(field()).toBeNull();
+      setCore(left);
+      expect(field()).toHaveProperty("value", "");
+    });
+  });
+
+  describe("uninstall", () => {
+    it.each<Core.Condition>(["running", "held", "stopped", "crashed", "failed"])(
+      "should ask first, and say that the data stays, when it is %s",
+      (condition) => {
+        const { ask, change } = renderWindow(pretendSnapshot(condition));
+        ask("uninstall");
+        expect(
+          screen.getByText(/data, settings, and logs stay on this Mac/),
+        ).toBeTruthy();
+        expect(change).not.toHaveBeenCalled();
+        fireEvent.click(button(/^Uninstall/));
+        expect(change).toHaveBeenCalledExactlyOnceWith({ type: "uninstall" });
+      },
+    );
   });
 
   describe("updates", () => {

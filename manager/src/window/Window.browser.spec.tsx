@@ -11,7 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
@@ -156,7 +156,7 @@ describe("Window", () => {
     ] as const)("should pick %s, then close", async (name, action) => {
       const act = vi.fn();
       const { getByRole } = await renderWindow(pretendSnapshot(), { [action]: act });
-      await getByRole("button", { name: "More ways to update" }).click();
+      await getByRole("button", { name: "More" }).click();
       const item = getByRole("menuitem", { name });
       expect(isInView(item.element())).toBe(true);
       await item.click();
@@ -168,10 +168,109 @@ describe("Window", () => {
       const { getByRole } = await renderWindow(
         pretendSnapshot("running", { snapshot: { check: "checking" } }),
       );
-      await getByRole("button", { name: "More ways to update" }).click();
+      await getByRole("button", { name: "More" }).click();
       await expect
         .element(getByRole("menuitem", { name: "Check for updates" }))
         .toBeDisabled();
+    });
+  });
+
+  describe("uninstall", () => {
+    const openMenu = async (
+      condition: Core.Condition,
+      platform: Native.Bridge["platform"],
+    ): Promise<string[]> => {
+      const { getByRole } = await renderWindow(pretendSnapshot(condition), {
+        platform,
+      });
+      await getByRole("button", { name: "More" }).click();
+      const items = getByRole("menuitem");
+      await expect.element(items.first()).toBeVisible();
+      return items.elements().map((el) => el.textContent.trim());
+    };
+
+    it("should be the last item of the menu", async () => {
+      expect(await openMenu("running", "macos")).toEqual([
+        "Check for updates",
+        "Update from a file…",
+        "Uninstall the Core…",
+      ]);
+    });
+
+    it("should be all of the menu for a Core that cannot update", async () => {
+      expect(await openMenu("held", "macos")).toEqual(["Uninstall the Core…"]);
+    });
+
+    it("should leave it to the settings of Windows", async () => {
+      expect(await openMenu("running", "windows")).toEqual([
+        "Check for updates",
+        "Update from a file…",
+      ]);
+    });
+
+    it("should ask before it uninstalls", async () => {
+      const change = vi.fn();
+      const { getByRole } = await renderWindow(pretendSnapshot("stopped"), { change });
+      await getByRole("button", { name: "More" }).click();
+      await getByRole("menuitem", { name: "Uninstall the Core…" }).click();
+      await expect
+        .element(getByRole("heading", { name: "Uninstall the Core?" }))
+        .toBeInTheDocument();
+      expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("first setup", () => {
+    const setupLeft = { activities: [], setup: { username: "synnax" } };
+
+    it("should show in full, with no scroll", async () => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", {
+          state: setupLeft,
+          snapshot: { fileVault: true },
+        }),
+      );
+      const finish = getByRole("button", { name: /^Finish setup/ }).element();
+      expect(isInView(finish)).toBe(true);
+      expect(measureOverflow(getGroups(container))).toBe(0);
+    });
+
+    it("should keep the field, the button, and an error in view", async () => {
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
+        pretendSnapshot("running", {
+          state: setupLeft,
+          snapshot: {
+            fileVault: true,
+            request: { change: { type: "setup" }, error: UPDATE_ERROR },
+          },
+        }),
+      );
+      const field = getByLabelText("New password").element();
+      const finish = getByRole("button", { name: /^Finish setup/ }).element();
+      const error = getByText(/^The new Core did not start/).element();
+      for (const el of [field, finish, error]) expect(isInView(el)).toBe(true);
+    });
+
+    it("should send the password with Enter, hidden until the person shows it", async () => {
+      const change = vi.fn();
+      const { getByRole, getByLabelText } = await renderWindow(
+        pretendSnapshot("running", { state: setupLeft }),
+        { change },
+      );
+      const field = getByLabelText("New password");
+      await expect.element(field).toHaveFocus();
+      // Enter in an empty field sends nothing.
+      await userEvent.keyboard("{Enter}");
+      expect(change).not.toHaveBeenCalled();
+      await userEvent.keyboard("a secret");
+      await expect.element(field).toHaveAttribute("type", "password");
+      await getByRole("button", { name: "Show password" }).click();
+      await expect.element(field).toHaveAttribute("type", "text");
+      await expect.element(field).toHaveValue("a secret");
+      expect(change).not.toHaveBeenCalled();
+      await field.click();
+      await userEvent.keyboard("{Enter}");
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, "a secret");
     });
   });
 

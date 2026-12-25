@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -22,6 +23,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/pkg/manager"
+	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,6 +55,30 @@ func readContract() contract {
 		&contracts,
 	)).To(Succeed())
 	return contracts.MacOS
+}
+
+// bundle is the folder of the management tool.
+const bundle = "Synnax Core.app"
+
+// newTool returns the management tool of a computer whose files are in root. The tool
+// refuses each call while root holds the file "refuse".
+func newTool(root string, host macos.Host) manager.Tool {
+	GinkgoHelper()
+	return manager.Tool{
+		FS: testutil.PackTool("0.64.0", fmt.Appendf(nil, `#!/bin/sh
+if [ -e '%s/refuse' ]; then echo no rights; exit 1; fi
+`, root)),
+		Dir:     filepath.Join(root, "Applications"),
+		Staging: filepath.Join(host.Dir(), "manager"),
+	}
+}
+
+// held returns a function that keeps the file or folder at path in its place until the
+// function that it returns.
+func held(path func() string) func(SpecContext) (func(), context.Context) {
+	return func(ctx SpecContext) (func(), context.Context) {
+		return Hold(path()), ctx
+	}
 }
 
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
@@ -103,6 +132,16 @@ func newLaunchctl() launchctl {
 }
 
 func (l launchctl) path() string { return filepath.Join(l.dir, "launchctl") }
+
+// loaded returns the path of the file that says that launchd has the job with label.
+func (l launchctl) loaded(label string) string {
+	return filepath.Join(l.dir, label+".loaded")
+}
+
+// disabled returns the path of the file that says that the job with label is off.
+func (l launchctl) disabled(label string) string {
+	return filepath.Join(l.dir, label+".disabled")
+}
 
 // set makes the file name, which changes what the fake does.
 func (l launchctl) set(name string) {

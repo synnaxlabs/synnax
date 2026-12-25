@@ -195,6 +195,11 @@ func (r *Reporter) GoBack(to *GoBack) {
 	r.update(func(s *State) { s.GoBack = to })
 }
 
+// Setup reports the first setup that is left, or that nothing is left when left is nil.
+func (r *Reporter) Setup(left *Setup) {
+	r.update(func(s *State) { s.Setup = left })
+}
+
 // Stopping reports that the Core stops.
 func (r *Reporter) Stopping() {
 	r.update(func(s *State) { s.Phase = PhaseStopping })
