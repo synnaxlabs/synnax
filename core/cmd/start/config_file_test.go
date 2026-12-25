@@ -42,6 +42,12 @@ var _ = Describe("ReadConfigFile", func() {
 		Expect(v.GetString("listen")).To(Equal("localhost:9091"))
 	})
 
+	It("Should read a file that starts with a byte order mark", func() {
+		put("\ufefflisten: localhost:9091\n")
+		Expect(start.ReadConfigFile(v)).To(Succeed())
+		Expect(v.GetString("listen")).To(Equal("localhost:9091"))
+	})
+
 	It("Should return the error of a file that does not exist", func() {
 		Expect(start.ReadConfigFile(v)).To(MatchError(fs.ErrNotExist))
 	})

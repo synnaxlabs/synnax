@@ -262,6 +262,13 @@ oidc-providers:
 			Entry("an object where a public key has text", "data: {token: "+secret+"}"),
 			Entry("a value in a comment too", "password: "+secret+"\n# was "+secret),
 			Entry("a value that an alias repeats", "password: &p "+secret+"\ndata: *p"),
+			// Windows PowerShell writes both forms.
+			Entry("a value after a byte order mark", "\ufeffpassword: "+secret),
+			Entry(
+				"a value in UTF-16",
+				"\xff\xfe"+strings.Join(strings.Split("password: "+secret, ""), "\x00")+
+					"\x00",
+			),
 		)
 
 		It("Should remove the comments", func() {
