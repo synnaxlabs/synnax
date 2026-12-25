@@ -129,12 +129,9 @@ func planFile(
 	f File,
 	chosen *impact.Picks,
 ) (filePlan, error) {
-	var env imex.Envelope
-	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
-		return filePlan{}, validate.PathedError(
-			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
-			"file",
-		)
+	env, err := decodeText(f)
+	if err != nil {
+		return filePlan{}, err
 	}
 	required, err := registry.RequiresLinks(env)
 	if err != nil {
@@ -182,16 +179,33 @@ func planFile(
 		return filePlan{}, err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
-	p.plan.Token = impact.Token(
+	p.plan.Token = tokenOf(f, p.plan)
+	return p, nil
+}
+
+// decodeText returns the envelope of the text of f.
+func decodeText(f File) (imex.Envelope, error) {
+	var env imex.Envelope
+	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
+		return imex.Envelope{}, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
+			"file",
+		)
+	}
+	return env, nil
+}
+
+// tokenOf returns the token of plan, a plan of the import of f.
+func tokenOf(f File, plan impact.Plan) string {
+	return impact.Token(
 		importChange,
 		nil,
-		p.plan,
+		plan,
 		f.Text,
 		f.Options.Filename,
 		f.Options.Parent.String(),
 		groupText(f),
 	)
-	return p, nil
 }
 
 // offered returns the entries that offer a choice. The entry of a key of no channel
