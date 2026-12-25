@@ -44,6 +44,11 @@ ignoreRegExpList:
   - '(?<=["''`])[A-Za-z0-9+/]{8,}={1,2}(?=["''`])'
   # Data URIs, such as inline SVG backgrounds.
   - "data:[\\w/+.-]+[;,][^\\s\"')]*"
+  # Percent escapes, such as the %3C of an inline SVG. A plain pattern ignores case, so
+  # it would also match Go verbs, such as %d.
+  - "/%[0-9A-F]{2}/g"
+  # Vercel project keys.
+  - "prj_[A-Za-z0-9]+"
   # GitHub advisory keys.
   - "GHSA(-[a-z0-9]{4}){3}"
   # Compiler warning flags, such as -Wmaybe-uninitialized.
