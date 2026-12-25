@@ -9,7 +9,7 @@
 
 //! Watches the Core, and tells the icon and the pages about each change.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::release::{self, Version};
-use crate::service::{self, Refusal};
+use crate::service::{self, Input, Refusal};
 use crate::snapshot::{
     Address, Change, Check, Condition, Files, Observation, Report, Request, Service, Snapshot,
     UpdateFile, judge,
@@ -34,8 +34,8 @@ const BUSY_INTERVAL: Duration = Duration::from_millis(400);
 const RELEASE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// The time between two looks after one with no answer. A computer can have no internet.
 const RELEASE_RETRY: Duration = Duration::from_secs(60 * 60);
-/// How long the Core can take to write its first state after the system started it.
-const START_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the Core can take to write its state after a change.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Returns the folder with the state of a pretend Core, which a developer can give a
 /// debug build.
@@ -51,7 +51,7 @@ struct Source {
     /// The folder with its state.
     dir: PathBuf,
     observe: fn(Option<&Report>) -> Result<Observation, String>,
-    change: fn(Change, bool, Option<&Path>) -> Result<(), Refusal>,
+    change: fn(Change, bool, Input) -> Result<(), Refusal>,
 }
 
 impl Source {
@@ -251,10 +251,16 @@ impl Watcher {
         self.inner().snapshot.clone()
     }
 
-    /// Returns the address of the Console that the Core serves, for this computer.
-    pub fn console(&self) -> Option<String> {
-        let inner = self.inner();
-        inner.report.as_ref()?.addresses.first().map(console_url)
+    /// Opens the Console that the Core serves in the browser of the user.
+    pub fn open_console(&self) -> Result<(), String> {
+        let url = self
+            .inner()
+            .report
+            .as_ref()
+            .and_then(|report| report.addresses.first())
+            .map(console_url)
+            .ok_or("the Core serves no address")?;
+        service::open_url(&url).map_err(|e| e.to_string())
     }
 
     /// Reads the state of the Core now.
@@ -290,8 +296,9 @@ impl Watcher {
         self.check();
     }
 
-    /// Asks the system for the change, unless it works on another one.
-    pub fn change(&self, app: &AppHandle, change: Change) {
+    /// Asks the system for the change, unless it works on another one. `password` is for
+    /// a setup, and goes nowhere else.
+    pub fn change(&self, app: &AppHandle, change: Change, password: Option<String>) {
         let Some(before) = self.begin(change) else {
             return;
         };
@@ -299,12 +306,32 @@ impl Watcher {
         let app = app.clone();
         let make = self.source.change;
         thread::spawn(move || {
-            let result = make(change, before.held, before.file.as_deref());
+            let input = Input {
+                file: before.file,
+                password,
+            };
+            let result = make(change, before.held, input);
             let watcher = app.state::<Self>();
-            if result.is_ok() && change == Change::Start {
-                watcher.wait_for_start(before.process);
+            let done = result.is_ok();
+            match change {
+                Change::Start if done => {
+                    watcher.wait_for(|inner| inner.process() != before.process);
+                }
+                Change::Setup if done => {
+                    watcher.wait_for(|inner| !inner.snapshot.is_setup_left());
+                }
+                // The files of this tool are gone.
+                #[cfg(target_os = "macos")]
+                Change::Uninstall if done => return app.exit(0),
+                _ => {}
             }
             watcher.finish(change, before.failure, result);
+            if done
+                && change == Change::Setup
+                && let Err(e) = watcher.open_console()
+            {
+                eprintln!("failed to open the Console: {e}");
+            }
         });
     }
 
@@ -322,20 +349,20 @@ impl Watcher {
         });
         Some(Before {
             held: inner.held,
-            process: inner.report.as_ref().map(|report| report.process),
+            process: inner.process(),
             file: inner.file.clone(),
             failure: inner.failure,
         })
     }
 
-    /// Waits until a process other than `before` writes the state of the Core. The
-    /// system answers at the launch of the Core, before that.
-    fn wait_for_start(&self, before: Option<u32>) {
-        let deadline = Instant::now() + START_TIMEOUT;
+    /// Waits until the Core writes a state that shows the change, as `shows` tells. The
+    /// system answers before that.
+    fn wait_for(&self, shows: impl Fn(&Inner) -> bool) {
+        let deadline = Instant::now() + WRITE_TIMEOUT;
         while Instant::now() < deadline {
             thread::sleep(Duration::from_millis(100));
             self.read();
-            if self.inner().report.as_ref().map(|report| report.process) != before {
+            if shows(&self.inner()) {
                 return;
             }
         }
@@ -365,6 +392,11 @@ impl Watcher {
 }
 
 impl Inner {
+    /// Returns the process that wrote the state of the Core last.
+    fn process(&self) -> Option<u32> {
+        self.report.as_ref().map(|report| report.process)
+    }
+
     /// Puts what the pages show of the last update in the snapshot, and returns whether
     /// the update changes the Core now. `live` tells whether its updater lives, and
     /// `running` is the version of the Core that runs, if one does.
@@ -674,10 +706,10 @@ mod tests {
                 thread::sleep(Duration::from_millis(300));
                 core.write("running", 413);
             });
-            core.0.wait_for_start(Some(412));
+            core.0.wait_for(|inner| inner.process() != Some(412));
         });
         assert_eq!(core.0.snapshot().condition, Condition::Running);
-        assert_eq!(core.0.inner().report.as_ref().unwrap().process, 413);
+        assert_eq!(core.0.inner().process(), Some(413));
     }
 
     #[test]
@@ -742,7 +774,8 @@ mod tests {
         assert_eq!(source.dir, PathBuf::from("pretend"));
         for change in changes() {
             for held in [false, true] {
-                let Err(Refusal::Failed(reason)) = (source.change)(change, held, None) else {
+                let Err(Refusal::Failed(reason)) = (source.change)(change, held, Input::default())
+                else {
                     panic!("{change:?} is refused");
                 };
                 assert_eq!(reason, "this Core is a pretend one");

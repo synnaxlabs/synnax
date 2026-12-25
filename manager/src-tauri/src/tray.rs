@@ -37,6 +37,7 @@ impl Frame {
     /// Returns the frame of the snapshot at the given step of a motion.
     fn of(snapshot: &Snapshot, step: u8) -> Self {
         match snapshot.condition {
+            Condition::Running if snapshot.is_setup_left() => Self::Problem,
             Condition::Running if snapshot.latest.is_some() => Self::Update,
             Condition::Running => Self::Plain,
             Condition::Starting | Condition::Stopping | Condition::Updating => Self::Busy(step % 3),
@@ -108,6 +109,9 @@ fn title(condition: Condition) -> &'static str {
 
 fn tooltip(snapshot: &Snapshot) -> String {
     let title = title(snapshot.condition);
+    if snapshot.is_setup_left() {
+        return format!("Synnax Core: {title}, and one step of the setup is left");
+    }
     match snapshot.latest {
         Some(version) if snapshot.condition == Condition::Running => {
             format!("Synnax Core: {title}, and version {version} is out")
@@ -218,6 +222,25 @@ mod tests {
             let snapshot = Snapshot::new(condition);
             assert_eq!(Frame::of(&snapshot, 0) != Frame::of(&snapshot, 1), moves);
         }
+    }
+
+    #[test]
+    fn shows_the_setup_that_is_left_until_it_is_done() {
+        let mut snapshot = Snapshot::new(Condition::Running);
+        snapshot.latest = "0.64.0".parse().ok();
+        snapshot.state = Some(serde_json::json!({ "setup": { "username": "synnax" } }));
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
+        assert_eq!(
+            tooltip(&snapshot),
+            "Synnax Core: Running, and one step of the setup is left"
+        );
+        // A Core that does not serve cannot take a password.
+        snapshot.condition = Condition::Held;
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Stopped);
+        assert_eq!(tooltip(&snapshot), "Synnax Core: Stopped");
+        snapshot.condition = Condition::Running;
+        snapshot.state = Some(serde_json::json!({}));
+        assert_eq!(Frame::of(&snapshot, 0), Frame::Update);
     }
 
     #[test]

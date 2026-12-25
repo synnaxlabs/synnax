@@ -204,8 +204,13 @@ func (s *Server) start() (err error) {
 	s.initBranches()
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
-	for _, l := range s.Listeners {
-		bound, err := listen(sCtx, s.Listen, l)
+	taken, err := findTaken(sCtx, s.Listeners...)
+	if err != nil {
+		cancel()
+		return err
+	}
+	for i, l := range s.Listeners {
+		bound, err := listen(sCtx, s.Listen, l, taken[i])
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.

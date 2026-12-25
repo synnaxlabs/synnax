@@ -171,6 +171,7 @@ jobs:
       lint_inputs_moved_go: ${{ steps.lint.outputs.go }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
+      macos_installer: ${{ steps.filter.outputs.macos_installer }}
       manager: ${{ steps.filter.outputs.manager }}
       manager_shell: ${{ steps.filter.outputs.manager_shell }}
       openssl_fips: ${{ steps.filter.outputs.openssl_fips }}
@@ -1950,6 +1951,14 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  macos-installer:
+    name: macOS installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.macos_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
+    uses: ./.github/workflows/test.macos-installer.yaml
+
   windows-installer:
     name: Windows installer
     needs: changes
@@ -2214,6 +2223,7 @@ jobs:
       - knip
       - lint-integration
       - lyra
+      - macos-installer
       - manager
       - manager-shell
       - openssl-fips
