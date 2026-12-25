@@ -108,7 +108,7 @@ var _ = Describe("ServiceConfig", func() {
 var _ = Describe("Service", func() {
 	const (
 		username = "synnax"
-		made     = "MADEBYTHECORE"
+		made     = "MADE-BY-THE-CORE"
 	)
 	var (
 		disk      *slowDB
