@@ -151,19 +151,20 @@ var _ = Describe("Listener", func() {
 			if external == "" {
 				Skip("no non-loopback IPv4 interface")
 			}
-			held := DeferClose(MustSucceed(net.Listen("tcp", external+":0")))
-			addr, ok := held.Addr().(*net.TCPAddr)
+			free := MustSucceed(net.Listen("tcp", external+":0"))
+			addr, ok := free.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
+			Expect(free.Close()).To(Succeed())
 			listener := server.Listener{
 				Address: xnet.Address{Host: external, Port: new(uint16(addr.Port))},
 			}
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			DeferClose(MustSucceed(net.Listen("tcp", addr.String())))
 			inUse := MustBeOK(
 				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 			)
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
-			Expect(held.Close()).To(Succeed())
-			Expect(listener.CheckPort(ctx)).To(Succeed())
 		},
 	)
 
