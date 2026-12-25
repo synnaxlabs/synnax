@@ -451,6 +451,23 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(holder, POLL).toBeNull();
   });
 
+  // A button whose channel changes during a hold releases the channel it gave up.
+  it("should send a command given after its sink is cleaned up", async () => {
+    const ch = await createStored();
+    const { controller, holder } = await setup([ch.key]);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: ch.key }),
+    );
+    assert(command != null);
+    controller.acquire();
+    await expect.poll(holder, POLL).toEqual(CONTROLLER_NAME);
+    command.cleanup();
+    command.set(0);
+    await expect
+      .poll(async () => Array.from(await client.read(TimeRange.MAX, ch.key)), POLL)
+      .toEqual([0]);
+  });
+
   it("should need control of only the channel a sink writes", async () => {
     const ch = await createStored();
     const { controller } = await setup([ch.key]);
