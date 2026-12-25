@@ -28,7 +28,6 @@ import (
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
-	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -454,7 +453,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	})
 
 	Describe("Places", func() {
-		right := v14.PlacedItem{Item: v14.ItemKindLabel, Side: spatial.LocationRight}
+		label := v14.PlacedItem{Item: v14.ItemKindLabel, Side: right}
 		// moved returns the actuator of key and overrides with its label on the right
 		// and its control state on the left.
 		moved := func(
@@ -462,14 +461,10 @@ var _ = Describe("ImportCustomNodes", func() {
 			overrides []symbolv4.State,
 		) v13.CustomActuatorNodeConfig {
 			cfg := actuator(key, overrides)
-			cfg.Label.Orientation = spatial.LocationRight
-			cfg.Control.Orientation = spatial.LocationLeft
+			cfg.Label.Orientation, cfg.Control.Orientation = right, left
 			return cfg
 		}
-		both := []v14.PlacedItem{
-			right,
-			{Item: v14.ItemKindControl, Side: spatial.LocationLeft},
-		}
+		both := []v14.PlacedItem{label, {Item: v14.ItemKindControl, Side: left}}
 
 		It("Should keep the sides that a person moved on a custom actuator",
 			func(ctx SpecContext) {
@@ -483,10 +478,10 @@ var _ = Describe("ImportCustomNodes", func() {
 					SpecKey: src.Key.String(),
 				})
 				static.StateOverrides = newFill()
-				static.Label.Orientation = spatial.LocationRight
+				static.Label.Orientation = right
 				nodes := importNodes(ctx, static, moved(src.Key, newFill()))
 				Expect(created).ToNot(BeEmpty())
-				Expect(nodes[0].Places.Items).To(Equal([]v14.PlacedItem{right}))
+				Expect(nodes[0].Places.Items).To(Equal([]v14.PlacedItem{label}))
 				Expect(nodes[1].Places.Items).To(Equal(both))
 			})
 
