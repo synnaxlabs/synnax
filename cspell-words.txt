@@ -73,6 +73,7 @@ arctypes
 arcversions
 argjson
 armhf
+arraydimensions
 asname
 assetsv
 asyncua
@@ -225,6 +226,7 @@ devicev
 deviceversions
 dewesoft
 diffable
+differencer
 distchannel
 distframer
 distincts
@@ -264,6 +266,7 @@ ethercat
 ethercatmaster
 ethercatslave
 excit
+expandednodeid
 failf
 fanout
 fasthttp
@@ -349,11 +352,14 @@ größe
 gstruct
 handleid
 handlepos
+hascomponent
 hasdc
 headerless
 healthpb
 hectosecond
 hectoseconds
+hierarchicalreferences
+historizing
 historyless
 hitl
 hklm
@@ -465,6 +471,7 @@ microfortnights
 milliday
 millidays
 millihertz
+minimumsamplinginterval
 minisign
 mjson
 mldsa
@@ -541,9 +548,11 @@ opcua
 opcuaserver
 opcuatls
 opcuav
+operationlimits
 opfs
 oracleparser
 orientable
+overlayable
 owrite
 paho
 panelversions
@@ -652,6 +661,7 @@ rtsps
 runsv
 rustls
 rvdt
+rvid
 safed
 safing
 samber
@@ -671,6 +681,7 @@ sedosaur
 seldon
 selectables
 selsrc
+servercapabilities
 serverpb
 servicecolor
 setpoints
@@ -776,6 +787,7 @@ thrmstr
 timegroup
 timespan
 timestamppb
+timestampstoreturn
 timetestutil
 tlsoverlay
 tobytes
@@ -892,6 +904,7 @@ xconfig
 xcontrol
 xcrun
 xdiagnostics
+xerror
 xerrors
 xhttp
 xjson
