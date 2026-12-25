@@ -507,8 +507,9 @@ func (u *uploader) finish(
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
 		s.Description = uploadProgress(s.Details)
+		// A warning marks a pending upload that retries, so an upload that ends
+		// without some channels must not be one.
 		if dropped := up.dropped(); len(dropped) > 0 {
-			s.Variant = status.VariantWarning
 			s.Message = "Uploaded to Sift without some channels"
 			s.Description += " " + leftOut(dropped)
 		}
