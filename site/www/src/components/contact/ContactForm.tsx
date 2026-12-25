@@ -24,7 +24,7 @@ const path = deep.path<z.infer<typeof formSchema>>();
 const formSchema = z.object({
   name: z.string().min(1, "Please enter your name"),
   email: z.email("Please enter a valid email"),
-  phone: z.string(),
+  phone: z.string().min(1, "Please enter a phone number"),
   message: z
     .string()
     .min(1, "Please enter a message")
@@ -50,7 +50,7 @@ export const ContactForm = (): ReactElement => {
       const data = new FormData();
       data.append("name", value.name);
       data.append("email", value.email);
-      if (value.phone !== "") data.append("phone", value.phone);
+      data.append("phone", value.phone);
       data.append("message", value.message);
       setFailed(false);
       setLoading(true);
@@ -98,6 +98,17 @@ export const ContactForm = (): ReactElement => {
               )}
             </Form.Field>
           </div>
+          <Form.Field path={path.phone} label="Phone" align="stretch">
+            {(p) => (
+              <Input.Text
+                {...p}
+                size="medium"
+                placeholder="555-555-5555"
+                autoComplete="tel"
+                inputMode="tel"
+              />
+            )}
+          </Form.Field>
           <Form.Field
             path={path.message}
             label="What are you building, and how can we help?"
@@ -109,17 +120,6 @@ export const ContactForm = (): ReactElement => {
                 area
                 autoCapitalize="sentences"
                 className="contact-message-input"
-              />
-            )}
-          </Form.Field>
-          <Form.Field path={path.phone} label="Phone (optional)" align="stretch">
-            {(p) => (
-              <Input.Text
-                {...p}
-                size="medium"
-                placeholder="555-555-5555"
-                autoComplete="tel"
-                inputMode="tel"
               />
             )}
           </Form.Field>

@@ -39,7 +39,7 @@ const fill = (values: Partial<typeof FIELDS> = FIELDS): void => {
   const inputs: Record<keyof typeof FIELDS, HTMLElement> = {
     name: screen.getByLabelText("Name"),
     email: screen.getByLabelText("Email"),
-    phone: screen.getByLabelText("Phone (optional)"),
+    phone: screen.getByLabelText("Phone"),
     message: screen.getByLabelText("What are you building, and how can we help?"),
   };
   for (const [key, value] of Object.entries(values))
@@ -67,6 +67,7 @@ describe("ContactForm", () => {
       for (const message of [
         "Please enter your name",
         "Please enter a valid email",
+        "Please enter a phone number",
         "Please enter a message",
       ])
         expect(screen.getByText(message)).toBeTruthy();
@@ -101,16 +102,6 @@ describe("ContactForm", () => {
       expect(init.method).toBe("POST");
       expect(init.headers).toEqual({ Accept: "application/json" });
       expect(Object.fromEntries(init.body as FormData)).toEqual(FIELDS);
-    });
-
-    it("should send without a phone number", async () => {
-      const { fetch } = setup();
-      const { phone: _, ...required } = FIELDS;
-      fill(required);
-      await send();
-      expect(fetch).toHaveBeenCalledOnce();
-      const body = fetch.mock.calls[0][1].body as FormData;
-      expect(Object.fromEntries(body)).toEqual(required);
     });
 
     it("should disable the button while the request is in flight", async () => {
