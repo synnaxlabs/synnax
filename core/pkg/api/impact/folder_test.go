@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,6 +39,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
+		r     = &records{}
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 		// answer plans with the route's own response.
@@ -58,6 +58,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
+		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -99,16 +100,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		})).To(Succeed())
 		return ch
 	}
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	deleteGroups := func(keys ...group.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.DeleteGroupsChange{Groups: keys}}
 	}
