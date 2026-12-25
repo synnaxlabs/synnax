@@ -55,18 +55,21 @@ const (
 
 var errNotWaiting = errors.Wrap(query.ErrNotFound, "no update waits")
 
-// Update starts the update of the Core to a version, and returns once update.json shows
-// it. With whenIdle, the update waits until nothing records. encrypted is whether the
-// connection of the client that asks is encrypted up to this Core.
+// UpdateOptions are the options of an update that a client asks for.
+type UpdateOptions struct {
+	// WhenIdle is whether the update waits until nothing records.
+	WhenIdle bool
+	// Encrypted is whether the connection of the client is encrypted up to this Core.
+	Encrypted bool
+}
+
+// Update starts the update of the Core to a version, such as 0.64.0, and returns once
+// update.json shows it.
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
 // its own, while another update goes on or waits, and under a hold.
-func (s *Service) Update(
-	ctx context.Context,
-	to string,
-	whenIdle, encrypted bool,
-) error {
-	release, err := s.acquire(encrypted)
+func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
+	release, err := s.acquire(opts.Encrypted)
 	if err != nil {
 		return err
 	}
@@ -75,7 +78,7 @@ func (s *Service) Update(
 		return err
 	}
 	return s.startUpdater(ctx, s.checkFree, func() (uint32, error) {
-		return s.cfg.Updater.Update(to, whenIdle)
+		return s.cfg.Updater.Update(to, opts.WhenIdle)
 	})
 }
 

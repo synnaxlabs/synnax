@@ -191,7 +191,10 @@ func (s *Service) Restart(
 func (s *Service) Update(ctx context.Context, req UpdateRequest) (struct{}, error) {
 	err := s.enforceService(ctx)
 	if err == nil {
-		err = s.internal.Update(ctx, req.Version, req.WhenIdle, isEncrypted(ctx))
+		err = s.internal.Update(ctx, req.Version, installation.UpdateOptions{
+			WhenIdle:  req.WhenIdle,
+			Encrypted: isEncrypted(ctx),
+		})
 	}
 	s.logUpdate(
 		ctx,

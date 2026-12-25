@@ -121,7 +121,9 @@ var _ = Describe("Update", func() {
 	// without TLS.
 	type request = func(ctx context.Context, encrypted bool) error
 	update := func(ctx context.Context, encrypted bool) error {
-		return s.Update(ctx, "0.64.0", false, encrypted)
+		return s.Update(ctx, "0.64.0", installation.UpdateOptions{
+			Encrypted: encrypted,
+		})
 	}
 	resume := func(ctx context.Context, encrypted bool) error {
 		return s.ResumeUpdate(ctx, encrypted)
@@ -140,7 +142,10 @@ var _ = Describe("Update", func() {
 		},
 		Entry("an update", false, update, "update 0.64.0"),
 		Entry("an update that waits", false, func(ctx context.Context, _ bool) error {
-			return s.Update(ctx, "0.64.0-rc.1", true, true)
+			return s.Update(ctx, "0.64.0-rc.1", installation.UpdateOptions{
+				WhenIdle:  true,
+				Encrypted: true,
+			})
 		}, "update 0.64.0-rc.1 when idle"),
 		Entry("the update that waits, now", true, resume, "resume"),
 		Entry("the end of a wait", true, cancel, "cancel"),
@@ -214,7 +219,10 @@ var _ = Describe("Update", func() {
 	DescribeTable("Should refuse a version, and not repeat a wrong one",
 		func(ctx SpecContext, version, message string) {
 			for _, whenIdle := range []bool{false, true} {
-				err := s.Update(ctx, version, whenIdle, true)
+				err := s.Update(ctx, version, installation.UpdateOptions{
+					WhenIdle:  whenIdle,
+					Encrypted: true,
+				})
 				Expect(err).To(MatchError(ContainSubstring(message)))
 				Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
 			}
@@ -253,7 +261,10 @@ var _ = Describe("Update", func() {
 
 		It("Should refuse a new one while one waits", func(ctx SpecContext) {
 			before := show(installation.UpdatePhaseWaiting, "0.64.0")
-			Expect(s.Update(ctx, "0.65.0", true, true)).To(MatchError(
+			Expect(s.Update(ctx, "0.65.0", installation.UpdateOptions{
+				WhenIdle:  true,
+				Encrypted: true,
+			})).To(MatchError(
 				HavePrefix("the update to Core 0.64.0 waits until nothing records"),
 			))
 			Expect(calls).To(BeEmpty())
