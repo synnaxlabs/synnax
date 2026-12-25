@@ -10,7 +10,9 @@
 package update_test
 
 import (
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"strings"
 
@@ -20,10 +22,11 @@ import (
 )
 
 // connect makes the pipe of the management tool. It returns the end of the tool, an
-// empty standard input for the command, and the ID for the flag.
+// empty standard input for the command, and the ID for the flag. Each pipe has its own
+// ID, because the specs execute in parallel.
 func connect() (tool, stdin io.Reader, id string) {
 	GinkgoHelper()
-	id = "fedcba98765432100123456789abcdef"
+	id = fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
 	handle := MustSucceed(windows.CreateNamedPipe(
 		MustSucceed(windows.UTF16PtrFromString(`\\.\pipe\synnax-core-`+id)),
 		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,

@@ -13,7 +13,9 @@ package answer_test
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"runtime"
 
@@ -27,19 +29,19 @@ import (
 )
 
 var _ = Describe("Conn", func() {
-	const id = "0123456789abcdef0123456789abcdef"
-
-	// listen makes the pipe of the tool, which the command can open for access.
-	listen := func(access uint32) (windows.Handle, *os.File) {
+	// listen makes the pipe of the tool, which the command can open for access. Each
+	// pipe has its own ID, because the specs execute in parallel.
+	listen := func(access uint32) (id string, handle windows.Handle, pipe *os.File) {
 		GinkgoHelper()
+		id = fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
 		path := MustSucceed(windows.UTF16PtrFromString(`\\.\pipe\synnax-core-` + id))
-		handle := MustSucceed(windows.CreateNamedPipe(
+		handle = MustSucceed(windows.CreateNamedPipe(
 			path,
 			access|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
 			windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS,
 			1, 0, 4096, 0, nil,
 		))
-		return handle, DeferClose(os.NewFile(uintptr(handle), id))
+		return id, handle, DeferClose(os.NewFile(uintptr(handle), id))
 	}
 	// expectNoRights checks that the tool cannot act as the user of the command.
 	expectNoRights := func(handle windows.Handle) {
@@ -64,7 +66,7 @@ var _ = Describe("Conn", func() {
 
 	It("Should write the answer to a pipe that only reads, and give it no rights",
 		func() {
-			handle, pipe := listen(windows.PIPE_ACCESS_INBOUND)
+			id, handle, pipe := listen(windows.PIPE_ACCESS_INBOUND)
 			conn := MustSucceed(answer.Open(id, nil))
 			Expect(conn.Answer(errors.New("no license"))).To(Succeed())
 			Expect(answer.Read(pipe)).To(MatchError("no license"))
@@ -73,7 +75,7 @@ var _ = Describe("Conn", func() {
 
 	It("Should read a file, then write the answer, and give the pipe no rights",
 		func() {
-			handle, pipe := listen(windows.PIPE_ACCESS_DUPLEX)
+			id, handle, pipe := listen(windows.PIPE_ACCESS_DUPLEX)
 			conn := MustSucceed(answer.Open(id, nil))
 			sent := make(chan error, 1)
 			go func() {
@@ -98,7 +100,7 @@ var _ = Describe("Conn", func() {
 		})
 
 	It("Should fail when the tool closes the pipe before the end of the file", func() {
-		handle, _ := listen(windows.PIPE_ACCESS_DUPLEX)
+		id, handle, _ := listen(windows.PIPE_ACCESS_DUPLEX)
 		conn := MustSucceed(answer.Open(id, nil))
 		disconnected := make(chan error, 1)
 		go func() {
@@ -114,6 +116,7 @@ var _ = Describe("Conn", func() {
 		Expect(conn.Answer(err)).To(MatchError(windows.ERROR_PIPE_NOT_CONNECTED))
 	})
 
+	const id = "0123456789abcdef0123456789abcdef"
 	DescribeTable("Should open nothing for an ID that can name another file",
 		func(id string) {
 			Expect(answer.Open(id, nil)).Error().To(MatchError(func(err error) bool {
