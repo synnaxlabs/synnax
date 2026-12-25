@@ -198,13 +198,6 @@ build:tsan --test_timeout=120,600,1800,3600
 test:tsan-no-aslr --config=tsan
 test:tsan-no-aslr --run_under="setarch -R"
 
-# ===== Coverage =====
-#
-# Under coverage, GCC writes a .gcno file for every compile, but Bazel declares it only
-# for instrumented targets. A local compile of a target outside the filter then fails
-# when an earlier run left a read-only .gcno at that path. The sandbox drops the file.
-coverage:linux --strategy=CppCompile=sandboxed
-
 # ===== Linking =====
 #
 # gold fails with an internal error (set_xindex) on the section count of the LTO Driver,
