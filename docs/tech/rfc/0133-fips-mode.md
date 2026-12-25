@@ -200,7 +200,7 @@ requires `openssl fipsinstall` on each computer, which checks the module and wri
 Users download one file for the Driver, so the Driver holds both the module and the
 setup command, and no setup tool ships as a file. The setup command is OpenSSL's own
 code for `openssl fipsinstall`, unchanged and linked into the Driver as the hidden
-command `driver openssl fipsinstall`. It adds about 0.2 MB. It always ends its process,
+command `driver openssl fipsinstall`. It adds about 0.1 MB. It always ends its process,
 so the Driver runs it as a second process, with absolute paths and with `OPENSSL_CONF`
 set to an empty file.
 
