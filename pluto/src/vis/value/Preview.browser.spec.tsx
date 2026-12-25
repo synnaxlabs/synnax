@@ -10,18 +10,19 @@
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Rate, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { Canvas } from "@/vis/canvas";
 import { canvas } from "@/vis/canvas/aether";
+import { latestSample } from "@/vis/latestSample/aether";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-const SIZE = { width: 400, height: 144 };
+const SIZE = { width: 400, height: 200 };
 // The lines draw under the number.
-const NUMBER_HEIGHT = 40;
+const NUMBER_HEIGHT = 48;
 
 interface SetupParams {
   /** The span of samples written before now. */
@@ -30,17 +31,10 @@ interface SetupParams {
   stopped?: TimeSpan;
   /** Turns every sample into NaN. */
   nan?: boolean;
-  /** The height of the parent. */
-  height?: number;
 }
 
 // Renders the preview of a channel on a canvas with no WebGL.
-const setup = async ({
-  written,
-  stopped,
-  nan = false,
-  height = SIZE.height,
-}: SetupParams) => {
+const setup = async ({ written, stopped, nan = false }: SetupParams) => {
   const now = TimeStamp.now();
   const start = now.sub(written);
   const end = stopped == null ? undefined : now.sub(stopped);
@@ -49,30 +43,44 @@ const setup = async ({
   if (nan) core.rewrite(key, TimeRange.MAX, NaN);
   const Wrapper = createSynnaxWrapper({
     client: null,
-    additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
+    additionalRegistry: {
+      ...canvas.REGISTRY,
+      ...latestSample.REGISTRY,
+      ...value.REGISTRY,
+    },
     telemFactories: [telemTest.createRemoteFactory(core)],
   });
   const screen = await renderThemed(
     <Wrapper>
-      <div data-testid="parent" style={{ ...SIZE, height }}>
+      <div data-testid="parent" style={SIZE}>
         <Canvas.Canvas webgl={false} style={{ width: "100%", height: "100%" }}>
           <Value.Preview channel={key} />
         </Canvas.Canvas>
       </div>
     </Wrapper>,
   );
-  return { core, screen, key };
+  // The feed closes when the test finishes. Hooks run last to first, so the preview is
+  // gone by then and opens no subscription on a closed feed.
+  onTestFinished(async () => await screen.unmount());
+  const parent = screen.getByTestId("parent").element();
+  return { core, screen, key, parent };
 };
 
-// The colors of the opaque pixels that the preview drew between two heights.
-const drawnBetween = (top: number, bottom: number): number[][] => {
+type Screen = Awaited<ReturnType<typeof setup>>["screen"];
+
+const rectOf = (screen: Screen, text: string): DOMRect =>
+  screen.getByText(text, { exact: true }).element().getBoundingClientRect();
+
+// The colors of the opaque pixels that the preview drew between two heights, left of
+// right.
+const drawnBetween = (top: number, bottom: number, right = SIZE.width): number[][] => {
   const source = document.querySelector<HTMLCanvasElement>(".pluto-canvas--upper2d");
   if (source == null) throw new Error("the preview has no canvas");
   const { width, height } = SIZE;
   const ctx = new OffscreenCanvas(width, height).getContext("2d");
   if (ctx == null) throw new Error("no 2D context");
   ctx.drawImage(source, 0, 0, width, height);
-  const { data } = ctx.getImageData(0, top, width, bottom - top);
+  const { data } = ctx.getImageData(0, top, right, bottom - top);
   const colors: number[][] = [];
   for (let i = 0; i < data.length; i += 4)
     if (data[i + 3] > 200) colors.push([...data.slice(i, i + 3)]);
@@ -82,16 +90,49 @@ const drawnBetween = (top: number, bottom: number): number[][] => {
 const isGray = (rgb: number[]): boolean => Math.max(...rgb) - Math.min(...rgb) < 40;
 
 describe("Value.Preview", () => {
-  it("should draw the number over a line, and name the time that the line covers", async () => {
+  it("should draw the number over a line that starts at its left edge", async () => {
     const { screen } = await setup({ written: TimeSpan.minutes(5) });
-    await expect.element(screen.getByText("Last 2 min of data")).toBeInTheDocument();
     await vi.waitFor(() => {
       const number = drawnBetween(0, NUMBER_HEIGHT);
       expect(number.length).toBeGreaterThan(0);
       expect(number.every(isGray)).toBe(true);
-      expect(drawnBetween(NUMBER_HEIGHT, SIZE.height).length).toBeGreaterThan(0);
+      const line = drawnBetween(NUMBER_HEIGHT, SIZE.height, 4);
+      expect(line.some((c) => !isGray(c))).toBe(true);
     });
     expect(screen.getByText("No data yet").query()).toBeNull();
+  });
+
+  it("should call a channel that still writes live, and name the ends of the line", async () => {
+    const { screen, parent } = await setup({ written: TimeSpan.minutes(5) });
+    const shown = new Set<string>();
+    const observer = new MutationObserver(() => shown.add(parent.textContent));
+    observer.observe(parent, { childList: true, characterData: true, subtree: true });
+    await expect.element(screen.getByText("Live")).toBeInTheDocument();
+    await expect.element(screen.getByText("2 min ago")).toBeInTheDocument();
+    await expect.element(screen.getByText("Now", { exact: true })).toBeInTheDocument();
+    observer.disconnect();
+    expect([...shown].some((text) => text.includes("Last sample"))).toBe(false);
+  });
+
+  it("should say when a stopped channel wrote its last sample", async () => {
+    const { core, screen } = await setup({
+      written: TimeSpan.minutes(30),
+      stopped: TimeSpan.minutes(10),
+    });
+    await expect
+      .element(screen.getByText(/Last sample\s*10min\s*ago/))
+      .toBeInTheDocument();
+    const last = core.now().sub(TimeSpan.minutes(10));
+    const clock = /^\d{2}:\d{2}:\d{2}$/;
+    const times = document.querySelector(".pluto-value-preview__times");
+    const [start, end] = Array.from(times?.children ?? []).map((c) => c.textContent);
+    expect(start).toMatch(clock);
+    expect(end).toMatch(clock);
+    const within = [0, 1].map((s) =>
+      last.sub(TimeSpan.seconds(s)).toString("time", "local"),
+    );
+    expect(within).toContain(end);
+    expect(screen.getByText("Live").query()).toBeNull();
   });
 
   it("should draw the number in the warning color when the channel stopped", async () => {
@@ -104,42 +145,40 @@ describe("Value.Preview", () => {
   });
 
   it("should say so when the channel has no samples, until one arrives", async () => {
-    const { core, screen, key } = await setup({ written: TimeSpan.ZERO });
+    const { core, screen, key, parent } = await setup({ written: TimeSpan.ZERO });
     await expect.element(screen.getByText("No data yet")).toBeInTheDocument();
+    expect(parent.textContent).toBe("No data yet");
     await vi.waitFor(() => expect(core.streams(key)).toBe(true));
-    const parent = screen.getByTestId("parent").element();
-    const labels = new Set<string>();
-    const observer = new MutationObserver(() => labels.add(parent.textContent));
-    observer.observe(parent, { childList: true, characterData: true, subtree: true });
     core.advance(TimeSpan.seconds(1));
-    await expect.element(screen.getByText("Last 2 min of data")).toBeInTheDocument();
-    observer.disconnect();
-    expect([...labels]).toEqual(["Last 2 min of data"]);
-  });
-
-  it("should not call a channel that writes only NaN empty", async () => {
-    const { screen } = await setup({ written: TimeSpan.minutes(5), nan: true });
-    await expect
-      .element(screen.getByText("Only NaN in the last 2 min of data"))
-      .toBeInTheDocument();
+    await expect.element(screen.getByText("Live")).toBeInTheDocument();
     expect(screen.getByText("No data yet").query()).toBeNull();
   });
 
-  it("should give the room of its label to the line beside a number", async () => {
-    const { screen } = await setup({ written: TimeSpan.minutes(5), height: 40 });
-    const label = screen.getByText("Last 2 min of data");
-    await expect.element(label).toBeInTheDocument();
-    await expect.element(label).not.toBeVisible();
+  it("should not call a channel that writes only NaN empty", async () => {
+    const { screen, parent } = await setup({
+      written: TimeSpan.minutes(5),
+      nan: true,
+    });
+    const label = "Only NaN in the last 2 min of data";
+    await expect.element(screen.getByText(label)).toBeInTheDocument();
+    expect(parent.textContent).toBe(label);
   });
 
-  it("should keep its label inside its parent, at the far side from the number", async () => {
-    const { screen } = await setup({ written: TimeSpan.minutes(5) });
-    const label = screen.getByText("Last 2 min of data");
-    await expect.element(label).toBeInTheDocument();
-    const { left, right, top } = label.element().getBoundingClientRect();
-    const parent = screen.getByTestId("parent").element().getBoundingClientRect();
-    expect(left).toBeGreaterThan(parent.left + SIZE.width / 2);
-    expect(right).toBeLessThan(parent.right);
-    expect(top).toBeGreaterThan(parent.top);
+  it("should end the times of the line where the line does", async () => {
+    const { screen, parent } = await setup({ written: TimeSpan.minutes(5) });
+    await expect.element(screen.getByText("Live")).toBeInTheDocument();
+    const outer = parent.getBoundingClientRect();
+    const live = document
+      .querySelector(".pluto-value-preview__freshness")!
+      .getBoundingClientRect();
+    // The marks of the line keep the last time off the side of the text.
+    await vi.waitFor(() =>
+      expect(rectOf(screen, "Now").right).toBeLessThan(live.right - 10),
+    );
+    expect(rectOf(screen, "2 min ago").left - outer.left).toBeCloseTo(
+      outer.right - live.right,
+    );
+    expect(live.top).toBeGreaterThan(outer.top);
+    expect(rectOf(screen, "Now").bottom).toBeLessThan(outer.bottom);
   });
 });
