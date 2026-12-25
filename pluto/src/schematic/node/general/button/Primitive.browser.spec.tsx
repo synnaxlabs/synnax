@@ -68,9 +68,11 @@ describe("button symbol text", () => {
 });
 
 describe("button symbol text color", () => {
-  // The first red is a little darker than the lightness where black takes over.
+  // Black takes over at a lightness of 0.6. The first red is at 0.595, and the teal is
+  // less than 1e-6 under it.
   it.each([
     ["#d6453d", "oklch(1 0 0)"],
+    ["#01948a", "oklch(1 0 0)"],
     ["#db4840", "oklch(0 0 0)"],
   ])("should draw on %s in black or white, never in a gray", async (fill, text) => {
     const el = await renderButton({ text: "Stop" }, "", fill);

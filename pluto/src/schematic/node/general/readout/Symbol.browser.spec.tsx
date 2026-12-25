@@ -528,6 +528,16 @@ describe("Readout", () => {
       await expectShown(s, { name: "Open" });
     });
 
+    it("should keep the text color of a number that matches no entry", async () => {
+      const { l0, l11 } = THEME.colors.gray;
+      const s = await named(7, {
+        textColor: { type: "fixed", value: l0 },
+        fillColor: { type: "fixed", value: l11 },
+      });
+      await expectShown(s, { number: "7.00", unknown: true });
+      expect(s.numberColor()).toEqual(l0);
+    });
+
     it("should draw a number that matches no entry in the middle", async () => {
       const s = await named(7, { inlineSize: 200 });
       await expectShown(s, { number: "7.00", unknown: true });

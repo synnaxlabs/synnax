@@ -585,6 +585,8 @@ describe("value/aether/Value", () => {
       ["keep a color that reads on the fill", l0, l11, l0],
       ["swap a color that only reads on the background", l11, l11, l0],
       ["read a clear fill as the background", l0, color.setOpacity(l11, 0.02), l11],
+      ["swap a color the theme hides", l0, color.setOpacity(l11, 0.3), l11],
+      ["keep the theme's gray on any fill with no color", undefined, l11, l11],
     ])("should %s", (_, textColor, fill, expected) => {
       const { recorder, draw } = setup({
         value: "1",

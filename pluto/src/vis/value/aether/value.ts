@@ -293,10 +293,16 @@ export class Value
 
   private getTextColor(): color.Color {
     const { l0, l11 } = this.internal.theme.colors.gray;
-    const { stale, stalenessColor, fill, color: c = l11 } = this.state;
+    const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
     if (stale && stalenessColor != null) return stalenessColor;
-    const background = fill == null ? l0 : color.over(fill, l0, color.opacity(fill));
-    if (color.contrast(background, c) >= MIN_LEGIBLE_CONTRAST) return c;
+    if (c == null) return l11;
+    const opacity = color.opacity(fill);
+    const background = color.over(fill, l0, opacity);
+    const reads = (on: color.Color): boolean =>
+      color.contrast(on, c) >= MIN_LEGIBLE_CONTRAST;
+    // The theme shows through a fill that is not opaque, so a color picked in one theme
+    // can fade in the other.
+    if (reads(background) && (opacity === 1 || reads(l0))) return c;
     return color.pickByContrast(background, l11, l0);
   }
 

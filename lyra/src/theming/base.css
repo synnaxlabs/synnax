@@ -270,7 +270,7 @@ th,
        that gets a gray. Pinned fully opaque so transparent symbols still get legible text
        and pills. */
     --pluto-symbol-contrast: oklch(
-        from var(--pluto-symbol-display) clamp(0, (0.6 - l) * 1e6, 1) 0 0deg / 100%
+        from var(--pluto-symbol-display) clamp(0, (0.6 - l) * 1e9, 1) 0 0deg / 100%
     );
 
     /* Inherited, so descendants pick up the display color per shape. */

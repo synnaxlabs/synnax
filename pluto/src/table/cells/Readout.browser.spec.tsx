@@ -152,6 +152,7 @@ describe("Cell.Readout kinds", () => {
   // canvas, and name returns what the page shows.
   const setup = async (config: Partial<table.ReadoutCellConfig>, cell = CELL) => {
     let number = (): string | undefined => undefined;
+    let numberColor = (): color.Color | undefined => undefined;
     let drawn = (): box.Box | undefined => undefined;
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
@@ -159,6 +160,7 @@ describe("Cell.Readout kinds", () => {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         number = () => this.layout(LAYOUT)?.text;
+        numberColor = () => this.layout(LAYOUT)?.color;
         drawn = () => this.layout(LAYOUT)?.box;
       }
       override afterDelete(): void {
@@ -224,6 +226,7 @@ describe("Cell.Readout kinds", () => {
         textSources.get(channel)?.setValue(sample);
       },
       number: () => number(),
+      numberColor: () => numberColor(),
       drawn: () => box.translate(drawn() ?? box.ZERO, box.topLeft(find("td"))),
       text: () => text(),
       textColor: () => textColor(),
@@ -344,6 +347,19 @@ describe("Cell.Readout kinds", () => {
       expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
       await s.send(1);
       await expectShown(s, { page: "Open" });
+    });
+
+    it("should keep the text color of a number that has no name", async () => {
+      const white = color.construct("#ffffff");
+      const s = await setup({
+        channel: await createChannel(DataType.UINT8),
+        enumeration: await createNames(createEntry("Open", 1)),
+        textColor: { type: "fixed", value: white },
+        fillColor: { type: "fixed", value: color.construct("#003366") },
+      });
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.numberColor()).toEqual(white);
     });
 
     it("should show no units, redline, or sparkline", async () => {
