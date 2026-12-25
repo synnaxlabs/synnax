@@ -73,10 +73,9 @@ func (s *Service) Dependents(
 }
 
 // affected returns a range that holds every output of c that changes when a channel
-// that
-// c reads or resets on changes over tr. It is all time unless c is known to use only
-// samples near each output: one channel, no stateful variable, and only windows with a
-// duration.
+// that c reads or resets on changes over tr. It is all time unless c is known to use
+// only samples near each output: it reads one channel, has no stateful variable, and
+// each of its operations has a window with a duration.
 func affected(c Calculation, tr telem.TimeRange) telem.TimeRange {
 	// A second channel holds its last sample until its next one, however late that is.
 	if len(set.New(c.Reads...)) > 1 || strings.Contains(c.Expression, "$=") {

@@ -235,9 +235,8 @@ type coalescer struct {
 		calculated set.Set[channel.Key]
 		sync.Mutex
 	}
-	// Only run uses the fields below. changed holds the changes to stored channels
-	// whose
-	// dependents are not found yet.
+	// changed holds the changes to stored channels whose dependents are not found yet.
+	// Only run uses it, waiting, and due.
 	changed map[channel.Key]telem.TimeRange
 	// waiting holds the changes to dependents that must still publish.
 	waiting map[channel.Key]telem.TimeRange
@@ -330,8 +329,7 @@ func (c *coalescer) wait(ctx context.Context) bool {
 
 // flush publishes the changes recorded since the last flush, sorted by channel, and the
 // changes to dependents that are due, or all of them when it is the last flush. When it
-// fails to find dependents, it leaves the changes that they come from for the next
-// flush.
+// fails to find dependents, it keeps the changes they come from for the next flush.
 func (c *coalescer) flush(ctx context.Context, last bool) {
 	ranges, calculated := c.take()
 	for key, tr := range ranges {
