@@ -18,7 +18,8 @@ const NAMESPACE = "spBv1.0/";
 /**
  * The channels that a broker binds, in the shape that the task forms plan with: reads
  * by the key of a topic and message, or of a tag, then by pointer; and command channels
- * by the key of a topic and field, or of a tag.
+ * by the key of a topic and field, or of a tag. The whole message of a topic has the key
+ * of an empty field.
  */
 export interface StoredProperties {
   read: Record<string, Task.ReadChannelProps>;
@@ -39,9 +40,7 @@ const plainKey = (topic: string, key: string): string => `${topic}#${key}`;
 /** @returns the topic and key of a plain key, or null when key is not one. */
 const parsePlain = (key: string): [string, string] | null => {
   const at = key.lastIndexOf("#");
-  return at <= 0 || at === key.length - 1
-    ? null
-    : [key.slice(0, at), key.slice(at + 1)];
+  return at <= 0 ? null : [key.slice(0, at), key.slice(at + 1)];
 };
 
 interface ParsedTag {
@@ -96,7 +95,9 @@ const storedOf = ({
   const write: Record<string, channel.Key> = {};
   for (const w of writes) {
     const key =
-      w.type === "plain" ? plainKey(w.topic, w.field) : sparkplugPropertiesKey(w);
+      w.type === "sparkplug"
+        ? sparkplugPropertiesKey(w)
+        : plainKey(w.topic, w.type === "plain" ? w.field : "");
     write[key] ??= w.channel;
   }
   const edge: Record<string, channel.Key> = {};
@@ -145,6 +146,8 @@ export const bindingsOf = ({
     if (ch === 0) continue;
     const parsed = parseKey(key);
     if (parsed?.type === "sparkplug") writes.push({ ...parsed, channel: ch });
+    else if (parsed?.key === "")
+      writes.push({ type: "message", topic: parsed.topic, channel: ch });
     else if (parsed != null)
       writes.push({
         type: "plain",

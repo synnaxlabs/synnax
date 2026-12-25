@@ -541,11 +541,16 @@ var _ = Describe("DeviceMigration", func() {
 				},
 			}}
 		}
-		storeRead := func(ctx SpecContext, owner *broker.Key, entries ...mqtt.ReadEntry) {
+		storeRead := func(
+			ctx SpecContext,
+			owner *broker.Key,
+			entries ...mqtt.ReadEntry,
+		) uuid.UUID {
 			GinkgoHelper()
 			cfg := mqtt.ReadConfig{Key: uuid.New(), Device: owner, Entries: entries}
 			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.ReadConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
+			return cfg.Key
 		}
 
 		It("Should copy the bound fields of read, write, and edge tasks", func(
@@ -635,18 +640,16 @@ var _ = Describe("DeviceMigration", func() {
 			}))
 		})
 
-		It("Should refuse deleting a channel that a moved broker binds", func(
-			ctx SpecContext,
-		) {
-			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+		It("Should name the task in the refusal to delete a channel that both a task "+
+			"and its moved broker bind", func(ctx SpecContext) {
+			task := storeRead(ctx, &key, plainEntry("plant/a", data[0]))
 			run(ctx)
-			b := MustSucceed(retrieve(ctx, dev))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Delete(ctx, data[0].Key(), false)
 			})).To(MatchError(gorp.RestrictError{
 				Target:    gorp.NewTarget("channel", data[0].Key()),
-				Holder:    gorp.NewTarget("mqtt_broker", b.Key),
-				Reference: "reads.channel",
+				Holder:    gorp.NewTarget("mqtt_read_config", task),
+				Reference: "entries.messages.bindings.channel",
 			}))
 		})
 
@@ -769,6 +772,57 @@ var _ = Describe("DeviceMigration", func() {
 			b := MustSucceed(retrieve(ctx, dev))
 			Expect(b.Writes).To(BeEmpty())
 			Expect(b.Reads).To(BeEmpty())
+		})
+
+		It("Should bind each command channel that the device stores and no target has "+
+			"to the whole message of its topic", func(ctx SpecContext) {
+			off := createVirtual(ctx, telem.Float64T)
+			dev.Properties = map[string]any{"write": map[string]any{
+				"plant/setPoint": virtual.Key(),
+				"plant/cmd":      cmd.Key(),
+				"plant/off":      off.Key(),
+				"plant/gone":     999999,
+				"plant/+":        data[0].Key(),
+				"spBv1.0/g/n//w": data[1].Key(),
+			}}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			target := func(topic string, ch channel.Channel) mqtt.PlainWriteTarget {
+				return mqtt.PlainWriteTarget{
+					Topic: topic,
+					ICD:   ic.Key,
+					Message: icd.WriteMessage{
+						Message: m.Key,
+						Bindings: []icd.WriteBinding{{
+							Variant: icd.ChannelWriteBinding{
+								WriteBaseBinding: icd.WriteBaseBinding{
+									Field: fieldKey(m, 0),
+								},
+								Channel: ch.Key(),
+							},
+						}},
+					},
+				}
+			}
+			disabled := target("plant/off", off)
+			disabled.Disabled = true
+			storeWrite(
+				ctx,
+				mqtt.WriteTarget{Variant: target("plant/cmd", cmd)},
+				mqtt.WriteTarget{Variant: disabled},
+			)
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Writes).To(HaveExactElements(
+				broker.Write{Variant: broker.PlainWrite{
+					Topic:   "plant/cmd",
+					Field:   fieldKey(m, 0),
+					Channel: cmd.Key(),
+				}},
+				broker.Write{Variant: broker.MessageWrite{
+					Topic:   "plant/setPoint",
+					Channel: virtual.Key(),
+				}},
+			))
 		})
 
 		DescribeTable("Should give the broker the channels that the device stores",

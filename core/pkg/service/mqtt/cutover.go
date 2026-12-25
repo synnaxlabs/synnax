@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -57,6 +58,9 @@ type legacyProperties struct {
 	KeepAlive           *int            `json:"keep_alive"`
 	Secure              bool            `json:"secure"`
 	VerificationSkipped bool            `json:"verification_skipped"`
+	// Write holds the command channel of each topic and of each Sparkplug B tag, whose
+	// key is its path in the Sparkplug B namespace.
+	Write map[string]channel.Key `json:"write"`
 }
 
 // parseLegacy decodes and checks the properties of d. The error wraps
@@ -243,7 +247,7 @@ func (m *move) run(ctx context.Context) error {
 		return m.dropDevice(ctx, err)
 	}
 	next := m.newBroker(key, p)
-	b, err := m.bindingsOf(ctx, key)
+	b, err := m.bindingsOf(ctx, key, p.Write)
 	if err != nil {
 		return err
 	}

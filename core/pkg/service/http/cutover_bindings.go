@@ -41,9 +41,12 @@ type binding struct {
 	channel channel.Key
 	field   *icd.FieldKey
 	write   bool
-	// stored is true for a read from the properties of the device, and for the request
-	// of a read endpoint, which has no channel. Neither is a binding of a task.
+	// stored is true for a read, or a write of a whole message, from the properties of
+	// the device, and for the request of a read endpoint, which has no channel. None is
+	// a binding of a task.
 	stored bool
+	// off is true for a write of a disabled endpoint, which the server does not get.
+	off bool
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
@@ -141,10 +144,10 @@ func readBindings(
 	return out
 }
 
-// writeBindings returns a binding for each command channel of ep when it is enabled,
-// each with the request of ep in icds.
+// writeBindings returns a binding for each command channel of ep, each with the request
+// of ep in icds.
 func writeBindings(ep WriteEndpoint, icds map[icd.Key]icd.ICD) []binding {
-	if ep.Disabled || ep.ICD == nil || ep.Message == nil {
+	if ep.ICD == nil || ep.Message == nil {
 		return nil
 	}
 	r, ok := requestOf(icds[*ep.ICD], ep.Message.Message, ep.Message.Bindings)
@@ -164,6 +167,7 @@ func writeBindings(ep WriteEndpoint, icds map[icd.Key]icd.ICD) []binding {
 			channel: cb.Channel,
 			field:   new(cb.Field),
 			write:   true,
+			off:     ep.Disabled,
 		})
 	}
 	return out
@@ -223,9 +227,9 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 // bind adds the bindings of the tasks of the server stored under key to that server. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses. The first two drop with no warning
-// for a stored read, and so does one of a request and pointer that another read has.
+// for a stored binding, and so does one of the place of another binding.
 func (m *move) bind(ctx context.Context, key server.Key) error {
-	bindings := m.bindings[key]
+	bindings := lo.Reject(m.bindings[key], func(b binding, _ int) bool { return b.off })
 	existing, err := m.existing(ctx, bindings)
 	if err != nil {
 		return err
@@ -408,7 +412,8 @@ func (m *move) storedReads(
 
 // legacyWrites returns a write binding for each command channel of p that no binding
 // in bound writes, with the parameters of query in its request. A legacy key has the
-// form "METHOD /path#field".
+// form "METHOD /path#field". A v0.62.1 Console stored only the path, and sent a POST
+// unless a person chose another method.
 func (m *move) legacyWrites(
 	p legacyProperties,
 	bound []binding,
@@ -428,8 +433,19 @@ func (m *move) legacyWrites(
 			continue
 		}
 		method, rest, ok := strings.Cut(k, " ")
+		if !ok {
+			out = append(out, binding{
+				method:  xhttp.MethodPost,
+				path:    legacyKey(k),
+				query:   lo.UniqBy(query, parameterOf),
+				channel: ch,
+				write:   true,
+				stored:  true,
+			})
+			continue
+		}
 		i := strings.LastIndex(rest, "#")
-		if !ok || i < 0 {
+		if i < 0 {
 			m.warn("dropped a command channel of an HTTP device with an invalid key")
 			continue
 		}

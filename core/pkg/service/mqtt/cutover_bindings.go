@@ -19,7 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
@@ -37,6 +39,8 @@ type bindings struct {
 	reads  []broker.Read
 	writes []broker.Write
 	edge   []broker.EdgeCommand
+	// off holds the command channels of the disabled plain targets of the write tasks.
+	off []channel.Key
 	// messages holds the messages that the entries of the read tasks name, by topic.
 	messages map[string][]icd.ReadMessage
 }
@@ -92,6 +96,13 @@ func (s *Service) taskBindings(
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
 			b.writes = append(b.writes, configWrites(*cfg)...)
+			for _, t := range cfg.Targets {
+				if p, ok := t.Variant.(PlainWriteTarget); ok && p.Disabled {
+					for _, cb := range write.ChannelBindings(p.Message) {
+						b.off = append(b.off, cb.Channel)
+					}
+				}
+			}
 		}
 	}
 	edges, err := retrieveAll[*EdgeConfig](ctx, tx)
@@ -306,18 +317,42 @@ func (m *move) storedReads(messages map[string][]icd.ReadMessage) []broker.Read 
 	return out
 }
 
+// storedWrites returns a write of the whole message for each topic of stored whose
+// command channel no target of b has, in topic order. A person removed the target of
+// such a topic, or its task.
+func storedWrites(stored map[string]channel.Key, b bindings) []broker.Write {
+	held := set.New(b.off...)
+	for _, w := range b.writes {
+		held.Add(writeChannel(w))
+	}
+	var out []broker.Write
+	for _, topic := range slices.Sorted(maps.Keys(stored)) {
+		ch := stored[topic]
+		if !held.Contains(ch) && !strings.HasPrefix(topic, sparkplug.Namespace+"/") {
+			w := broker.MessageWrite{Topic: topic, Channel: ch}
+			out = append(out, broker.Write{Variant: w})
+		}
+	}
+	return out
+}
+
 // bindingsOf returns the bindings of the tasks of the legacy device of m, then the
-// reads that its properties store, that the broker can hold. It drops, with a warning,
-// a binding of a missing channel, a read of a channel that another read has, a repeat
-// of another binding, and an invalid binding. The first three drop with no warning for
-// a stored read.
-func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error) {
+// reads that its properties store and the storedWrites of write, that the broker can
+// hold. It drops, with a warning, a binding of a missing channel, a read of a channel
+// that another read has, a repeat of another binding, and an invalid binding. The first
+// three drop with no warning for a stored read.
+func (m *move) bindingsOf(
+	ctx context.Context,
+	key broker.Key,
+	write map[string]channel.Key,
+) (bindings, error) {
 	var b bindings
 	if t := m.bindings[key]; t != nil {
 		b = *t
 	}
 	tasks := len(b.reads)
 	b.reads = slices.Concat(b.reads, m.storedReads(b.messages))
+	b.writes = slices.Concat(b.writes, storedWrites(write, b))
 	found, err := m.existing(ctx, &b)
 	if err != nil {
 		return bindings{}, err

@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -35,6 +36,7 @@ const BINDINGS = {
   ],
   writes: [
     { type: "plain" as const, topic: "plant/set", field: "f1", channel: 31 },
+    { type: "message" as const, topic: "plant/set", channel: 33 },
     {
       type: "sparkplug" as const,
       group: "plant",
@@ -58,7 +60,11 @@ describe("MQTT.Task stored bindings", () => {
         "plant/a#b#m1": { channels: { "/temp": 11 } },
         "spBv1.0/plant/line1//zone 1/temp": { channels: { "": 21 } },
       },
-      write: { "plant/set#f1": 31, "spBv1.0/plant/line1/ovenA/setpoint": 32 },
+      write: {
+        "plant/set#f1": 31,
+        "plant/set#": 33,
+        "spBv1.0/plant/line1/ovenA/setpoint": 32,
+      },
       edge: { "spBv1.0/plant/line1//mode": 41 },
     });
   });
@@ -137,6 +143,48 @@ describe("MQTT.Task.saveStored", () => {
     const broker = await createTypedBroker(client, rack.key, { reads });
     return { broker, reads, message };
   };
+
+  it("should keep the channel of a whole message until a field takes it", async () => {
+    const [whole, cmd] = await client.channels.create(
+      ["whole", "cmd"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "float64",
+        virtual: true,
+      })),
+    );
+    const rack = await createRack(client);
+    const kept = { type: "message" as const, topic: "plant/set", channel: whole.key };
+    const { key } = await createTypedBroker(client, rack.key, { writes: [kept] });
+    /** Deploys a task that changes the command channels of the broker. */
+    const deploy = async (change: (write: Record<string, channel.Key>) => void) => {
+      const stored = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key }),
+      );
+      const before = deep.copy(stored.properties);
+      change(stored.properties.write);
+      await MQTT.Task.saveStored(client, stored, before);
+      return (await client.mqtt.brokers.retrieve({ key })).writes;
+    };
+    const [other, field] = [uuid.create(), uuid.create()];
+    const plain = {
+      type: "plain" as const,
+      topic: "plant/other",
+      field: other,
+      channel: cmd.key,
+    };
+    const writes = await deploy((write) => {
+      write[`plant/other#${other}`] = cmd.key;
+    });
+    expect(writes).toEqual([kept, plain]);
+    const taken = await deploy((write) => {
+      delete write["plant/set#"];
+      write[`plant/set#${field}`] = whole.key;
+    });
+    expect(taken).toEqual([
+      plain,
+      { type: "plain", topic: "plant/set", field, channel: whole.key },
+    ]);
+  });
 
   it("should keep the reads of a message that a deploy leaves alone", async () => {
     const { broker, reads, message } = await createTwoFieldBroker();

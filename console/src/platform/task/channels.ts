@@ -398,6 +398,12 @@ export interface CommandChannelSpec {
    * target keeps it.
    */
   former?: channel.Key[];
+  /**
+   * The key in the write properties of a channel that sets the whole message, when it is
+   * free and no other field of the message has a channel. The target takes that channel,
+   * under any name, when it suits, and the entry of the key goes.
+   */
+  wholeKey?: string;
 }
 
 /**
@@ -411,7 +417,14 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  {
+    propertiesKey,
+    channel: current,
+    name,
+    dataTypes,
+    former = [],
+    wholeKey = "",
+  }: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
   const suits = (ch: channel.Channel) =>
@@ -421,11 +434,14 @@ const planCommandChannel = (
   const formers = former
     .filter((key) => !kept.has(key))
     .map((key) => planner.retrieve(key));
+  const whole = planner.retrieve(write[wholeKey]);
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
   const reused = formers.find((c) => c?.name === name && suits(c));
   if (reused != null) return { keeps: reused.key };
+  if (whole != null && !kept.has(whole.key) && suits(whole))
+    return { keeps: whole.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -471,6 +487,7 @@ const configure = async (
     planCommandChannel(planner, write, spec, kept),
   );
   if ("keeps" in plan) {
+    if (write[spec.wholeKey ?? ""] === plan.keeps) delete write[spec.wholeKey ?? ""];
     write[spec.propertiesKey] = plan.keeps;
     return plan.keeps;
   }
