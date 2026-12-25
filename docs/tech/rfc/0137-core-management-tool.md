@@ -437,11 +437,16 @@ restarts the Core.
 
 - **Reach**: A new install listens on loopback only, with the `loopback` key that
   Desktop uses. The switch "Let other computers connect" removes the key, and on Windows
-  adds firewall rules for the port, which a person makes by hand today. The rules let in
-  any address on private and domain networks, and only the local subnet on public ones:
-  Windows calls a network that it cannot identify public, and a hardware network with no
-  gateway often is. An existing install already listens beyond loopback, so the window
-  shows the switch on, and offers the rules when they are missing.
+  adds firewall rules, which a person makes by hand today. The rules name the program of
+  the service, not its port: a rule for a port opens it for each program, and goes stale
+  when the port changes. They let in any address on private and domain networks, and
+  only the local subnet on public ones: Windows calls a network that it cannot identify
+  public, and a hardware network with no gateway often is. The rules have fixed names,
+  so the Core never changes a rule that a person made. An existing install already
+  listens beyond loopback, so the window shows the switch on, and offers the rules when
+  they are missing.
+- **License**: A Desktop license works only on a Core that listens on loopback, so the
+  question of the switch says that other computers need an Enterprise license.
 - **Trust in the Console**: The desktop Console cannot connect to a Core with its own
   certificate until a person installs `ca.crt` in the operating system. Instead, the
   Console shows a short code of that CA and asks the person to compare it with the code

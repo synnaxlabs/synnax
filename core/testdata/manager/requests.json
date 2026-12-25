@@ -21,6 +21,10 @@
   },
   "windows": {
     "pipe": "\\\\.\\pipe\\synnax-core-",
+    "firewall_rules": [
+      "Synnax Core (private and domain networks)",
+      "Synnax Core (public networks, same subnet)"
+    ],
     "commands": [
       "service start",
       "service stop --hold",
