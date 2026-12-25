@@ -23,8 +23,8 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import { WSIteratorCodec } from "@/framer/codec";
+import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
+import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
 import { IteratorCommand, IteratorResponseVariant } from "@/framer/types.gen";
@@ -39,6 +39,7 @@ export const iteratorReqZ = z.object({
   stamp: TimeStamp.z.optional(),
   keys: channel.keyZ.array().optional(),
   chunkSize: z.number().optional(),
+  contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
 });
 
@@ -84,6 +85,10 @@ export class Iterator {
 
   private readonly stream: StreamProxy<typeof iteratorReqZ, typeof iteratorResZ>;
   private readonly adapter: ReadAdapter;
+  /**
+   * The frame that the last call read. The alignments of a calculated channel compare
+   * only inside one frame.
+   */
   value: Frame;
 
   private constructor(
@@ -111,7 +116,7 @@ export class Iterator {
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
     const adapter = await ReadAdapter.open(retrieveChannels, channels);
-    client = client.withCodec(new WSIteratorCodec(adapter.codec));
+    client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
     await iter.execute({
@@ -119,6 +124,7 @@ export class Iterator {
       keys: Array.from(adapter.keys),
       bounds: new TimeRange(tr),
       chunkSize: cfg.chunkSize,
+      contiguous: true,
       reduction: cfg.reduction,
     });
     return iter;
@@ -239,10 +245,10 @@ export class Iterator {
       const res = await this.stream.receive();
       if (res.variant === IteratorResponseVariant.Ack) return res.ack;
       if (res.frame == null) continue;
-      const { keys, series } = res.frame;
-      this.value.push(
-        this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload))),
-      );
+      const { keys } = res.frame;
+      const series = res.frame.series.map(seriesFromPayload);
+      scopeAlignments(series);
+      this.value.push(this.adapter.adapt(new Frame(keys, series)));
     }
   }
 }

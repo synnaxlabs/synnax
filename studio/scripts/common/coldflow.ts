@@ -152,9 +152,9 @@ export const startSequence = async (
 ): Promise<void> => {
   const writer = await client.openWriter({
     start: TimeStamp.now(),
-    channels: ["start_sim_cmd_time", "start_sim_cmd"],
+    channels: ["start_sim_cmd"],
   });
-  await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
+  await writer.write({ time: TimeStamp.now(), start_sim_cmd: 1 });
   await writer.close();
   await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
 };
@@ -165,8 +165,10 @@ const changes = async (
   tr: TimeRange,
   valve: string,
 ): Promise<TimeStamp[]> => {
-  const times = Array.from(await client.read(tr, "daq_time"));
-  const states = Array.from(await client.read(tr, `${valve}_state`));
+  const name = `${valve}_state`;
+  const frame = await client.read(tr, [name]);
+  const times = Array.from(frame.time(name));
+  const states = Array.from(frame.get(name));
   return states.flatMap((s, i) =>
     i > 0 && s !== states[i - 1] ? [new TimeStamp(times[i] as bigint)] : [],
   );
@@ -274,10 +276,7 @@ export const openOperator = async (session: capture.CaptureSession): Promise<voi
 /** fitOperator fits the Operator schematic to its leaf once. */
 export const fitOperator = async (session: capture.CaptureSession): Promise<void> => {
   const diagram = session.page.locator(".pluto-diagram:visible").first();
-  const expand = capture.control(diagram, "expand");
-  // Each click also toggles fit on resize, so a second click turns it back off.
-  await expand.click();
-  await expand.click();
+  await capture.control(diagram, "expand").click();
   await session.settle(300);
 };
 

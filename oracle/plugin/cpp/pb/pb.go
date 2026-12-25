@@ -953,6 +953,15 @@ func (p *Plugin) generatePrimitiveConversion(
 		data.AddInternal("x/cpp/json/json.h")
 		return anyConversion(cppFieldName, pbAccessorName, isOptional)
 	default:
+		if narrow := narrowType(primitive); narrow != "" {
+			return narrowConversion(
+				narrow,
+				cppFieldName,
+				pbAccessorName,
+				pbSetter,
+				isOptional,
+			)
+		}
 		return plainConversion(
 			primitive,
 			cppFieldName,
@@ -1014,6 +1023,39 @@ func plainConversion(
 	}
 	return fmt.Sprintf("%s(this->%s)", pbSetter, cppFieldName),
 		fmt.Sprintf("cpp.%s = pb.%s();", cppFieldName, pbAccessorName)
+}
+
+// narrowType returns the C++ type of an integer primitive that proto holds in a wider
+// integer, or "" for any other primitive.
+func narrowType(primitive string) string {
+	switch primitive {
+	case "int8", "int16", "uint8", "uint12", "uint16":
+		return primitiveMapper.Map(primitive).TargetType
+	}
+	return ""
+}
+
+// narrowConversion converts an integer that proto holds in a wider integer. The
+// backward conversion returns an error for a value that does not fit in narrow.
+func narrowConversion(
+	narrow, cppFieldName, pbAccessorName, pbSetter string,
+	isOptional bool,
+) (forward, backward string) {
+	backward = fmt.Sprintf(`{
+        auto [v, err] = x::pb::narrow<%s>(pb.%s());
+        if (err) return {{}, err};
+        cpp.%s = v;
+    }`, narrow, pbAccessorName, cppFieldName)
+	if isOptional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) %s(*this->%s)",
+			cppFieldName,
+			pbSetter,
+			cppFieldName,
+		)
+		return forward, fmt.Sprintf("if (pb.has_%s()) %s", pbAccessorName, backward)
+	}
+	return fmt.Sprintf("%s(this->%s)", pbSetter, cppFieldName), backward
 }
 
 func uuidConversion(
@@ -1698,7 +1740,7 @@ func (p *Plugin) elementConversion(
 	}
 	resolved, _, ok := resolution.Dealias(elemType, data.table)
 	if !ok {
-		return nil, nil, false
+		return narrowElementConversion(elemType, data)
 	}
 	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
 		omit.IsSkipped(resolved, "cpp") {
@@ -1712,13 +1754,33 @@ func (p *Plugin) elementConversion(
 		return toPB, fromPB, true
 	}
 	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
-		return nil, nil, false
+		return narrowElementConversion(elemType, data)
 	}
 	if resolution.DropsUnknown(resolved) {
 		toPB, fromPB = dropUnknownElementConversion(resolved, data)
 		return toPB, fromPB, true
 	}
 	toPB, fromPB = enumElementConversion(resolved, data)
+	return toPB, fromPB, true
+}
+
+// narrowElementConversion returns the per-item statements that translate an integer
+// element that proto holds in a wider integer. The backward statement returns an error
+// for an element that does not fit.
+func narrowElementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
+	narrow := narrowType(key.ResolvePrimitive(elemType, data.table))
+	if narrow == "" {
+		return nil, nil, false
+	}
+	toPB = func(add string) string { return add + "(item);" }
+	fromPB = func(dst string) string {
+		return fmt.Sprintf(`auto [v, err] = x::pb::narrow<%s>(item);
+            if (err) return {{}, err};
+            %spush_back(v);`, narrow, dst)
+	}
 	return toPB, fromPB, true
 }
 
@@ -1852,15 +1914,10 @@ func (p *Plugin) checkMapKeys(
 	if key.ResolvePrimitive(keyRef, data.table) == "uuid" {
 		return parseMapKey(backward)
 	}
-	if _, ref, ok := resolution.Dealias(keyRef, data.table); ok {
-		keyRef = ref
+	if narrow := narrowType(key.ResolvePrimitive(keyRef, data.table)); narrow != "" {
+		return narrowMapKey(backward, narrow)
 	}
-	switch keyRef.Name {
-	case "int8", "int16", "uint8", "uint16":
-	default:
-		return backward
-	}
-	return narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
+	return backward
 }
 
 // narrowMapKey rewrites a map's backward loop so that it narrows each protobuf key to
@@ -1940,18 +1997,7 @@ func (p *Plugin) generateMapLoops(
 
 	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
-		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
-        auto [pb_v, err] = %s_to_proto(v);
-        if (err) return {{}, err};
-        (*pb.mutable_%s())[k] = pb_v;
-    }`, src, name, accessorName)
-		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
-        auto [cpp_v, err] = %s_from_proto(v);
-        if (err) return {{}, err};
-        %s[k] = cpp_v;
-    }`, accessorName, name, dst)
-		return forward, backward
+		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
 	}
 	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
 		return uuidMapLoops(src, dst, accessorName)
@@ -1973,11 +2019,45 @@ func (p *Plugin) generateMapLoops(
 		}
 	}
 
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	return primitiveMapLoops(src, dst, accessorName, primitive)
+}
+
+// instanceMapLoops translates a map whose values are the generic instance name.
+func instanceMapLoops(
+	src, dst, accessorName, name string,
+) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_proto(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, name, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_proto(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
+	return forward, backward
+}
+
+// primitiveMapLoops translates a map whose values are primitive. A value that proto
+// holds in a wider type is narrowed.
+func primitiveMapLoops(
+	src, dst, accessorName, primitive string,
+) (forward, backward string) {
 	forward = fmt.Sprintf(
 		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
 		src,
 		accessorName,
 	)
+	if narrow := narrowType(primitive); narrow != "" {
+		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = x::pb::narrow<%s>(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, narrow, dst)
+		return forward, backward
+	}
 	backward = fmt.Sprintf(
 		"for (const auto& [k, v] : pb.%s()) %s[k] = v;",
 		accessorName,
@@ -2145,6 +2225,16 @@ func (p *Plugin) generateNestedArrayConversion(
     }`, src, pbAccessorName)
 		backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s())
         %spush_back({wrapper.values().begin(), wrapper.values().end()});`, pbAccessorName, dst)
+		if narrow := nestedNarrowType(typeRef, data.table); narrow != "" {
+			backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s()) {
+        auto& inner = %semplace_back();
+        for (const auto& v : wrapper.values()) {
+            auto [n, err] = x::pb::narrow<%s>(v);
+            if (err) return {{}, err};
+            inner.push_back(n);
+        }
+    }`, pbAccessorName, dst, narrow)
+		}
 	}
 	if !isOptional {
 		return forward, backward
@@ -2159,6 +2249,20 @@ func (p *Plugin) generateNestedArrayConversion(
         %s
     }`, pbAccessorName, cppFieldName, backward)
 	return forward, backward
+}
+
+// nestedNarrowType returns the C++ type of the inner element of the nested array
+// typeRef when proto holds that element in a wider integer, and "" otherwise.
+func nestedNarrowType(typeRef resolution.TypeRef, table *resolution.Table) string {
+	elemType, ok := arrays.ElementType(typeRef, table)
+	if !ok {
+		return ""
+	}
+	innerElem, ok := arrays.ElementType(elemType, table)
+	if !ok {
+		return ""
+	}
+	return narrowType(key.ResolvePrimitive(innerElem, table))
 }
 
 // structNestedArrayConversion translates an array of arrays of structs (e.g., Member
@@ -2276,6 +2380,7 @@ func (p *Plugin) processArrayWrapperForTranslation(
 		PBNamespace:         pbNamespace,
 		ElementType:         elemCppType,
 		ElementNeedsConvert: elementNeedsConvert,
+		ElementNarrowType:   narrowType(key.ResolvePrimitive(elemType, data.table)),
 	}
 }
 
@@ -2380,6 +2485,9 @@ type arrayWrapperTranslatorData struct {
 	PBNamespace         string
 	ElementType         string
 	ElementNeedsConvert bool
+	// ElementNarrowType is the C++ type of an integer element that proto holds in a
+	// wider integer, or "" for any other element.
+	ElementNarrowType string
 }
 
 type translatorData struct {

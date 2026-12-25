@@ -179,7 +179,7 @@ func NewService(ctx context.Context, configs ...ServiceConfig) (*Service, error)
 		return nil, err
 	}
 	s := &Service{Roles: cfg.Roles, cfg: cfg}
-	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       "RBAC",
@@ -221,25 +221,14 @@ func (s *Service) roleOf(
 ) (role.Key, error) {
 	switch subject.Type {
 	case resource.TypeUser:
-		key, err := user.KeyFromResourceID(subject)
-		if err != nil {
-			return uuid.Nil(), err
-		}
-		var u user.User
-		if err = s.cfg.User.NewRetrieve().
-			Where(user.MatchKeys(key)).
-			Entry(&u).
-			Exec(ctx, snap); err != nil {
-			return uuid.Nil(), err
-		}
-		return u.Role, nil
+		return s.userRole(ctx, snap, subject)
 	case resource.TypeRack:
 		key, err := rack.KeyFromResourceID(subject)
 		if err != nil {
 			return uuid.Nil(), err
 		}
 		var r rack.Rack
-		if err = s.cfg.Rack.NewRetrieve().
+		if err := s.cfg.Rack.NewRetrieve().
 			Where(rack.MatchKeys(key)).
 			Entry(&r).
 			Exec(ctx, snap); err != nil {
@@ -278,6 +267,25 @@ func (s *Service) roleOf(
 	}
 }
 
+func (s *Service) userRole(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+) (role.Key, error) {
+	key, err := user.KeyFromResourceID(subject)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	var u user.User
+	if err := s.cfg.User.NewRetrieve().
+		Where(user.MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, snap); err != nil {
+		return uuid.Nil(), err
+	}
+	return u.Role, nil
+}
+
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read
 // the roles of each subject through [Service.RolesOf].
 func (s *Service) NewPolicyRetrieve() policy.Retrieve {
@@ -305,6 +313,33 @@ func (e *Enforcer) Policies(
 		return nil, err
 	}
 	return policies, nil
+}
+
+// Rights are what a subject can do, by the policies that it held when Rights was read.
+type Rights struct {
+	subject  resource.ID
+	policies []policy.Policy
+}
+
+// Allows reports whether the subject can do action to the record with id, as Enforce
+// decides it.
+func (r Rights) Allows(action access.Action, id resource.ID) bool {
+	return Allows(r.subject, r.policies, action)(id)
+}
+
+// Allowed returns a function that reports whether the subject can do action to a
+// record. Use it to check many records.
+func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
+	return Allows(r.subject, r.policies, action)
+}
+
+// Rights returns the rights of subject. It reads the policies once.
+func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, error) {
+	policies, err := e.Policies(ctx, subject)
+	if err != nil {
+		return Rights{}, err
+	}
+	return Rights{subject: subject, policies: policies}, nil
 }
 
 // Enforcer decides access from the policies of a subject's role. A subject can always

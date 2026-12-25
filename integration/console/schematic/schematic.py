@@ -412,12 +412,8 @@ class Schematic(ConsolePage):
         :returns: List of writer names currently shown in the legend. Returns empty list
             if legend is not visible.
         """
-        legend = self.page.locator(".pluto-legend")
-        if legend.count() == 0 or not legend.is_visible():
-            return []
-
-        entries = legend.locator(".pluto-legend-entry")
-        return [entry.inner_text().strip() for entry in entries.all()]
+        names = self.page.locator(".pluto-control-legend__name")
+        return [name.inner_text().split("\n")[0].strip() for name in names.all()]
 
     def align(
         self,
@@ -721,7 +717,8 @@ class Schematic(ConsolePage):
     def has_control_toggle(self) -> bool:
         """Report whether the control acquisition toggle is offered.
 
-        The toggle is gated on framer create, so a user without it never sees one.
+        The toggle is gated on framer create, so a user without it never sees one. It
+        also needs a symbol with a command channel.
 
         :returns: True when the toggle is present in either state.
         """
@@ -736,13 +733,15 @@ class Schematic(ConsolePage):
 
     def acquire_control(self) -> None:
         """Acquire control of the schematic if not already acquired."""
-        acquire = self.page.get_by_role("button", name="Acquire control", exact=True)
-        if acquire.count() > 0:
-            acquire.click()
-            self.page.get_by_role(
-                "button", name="Release control", exact=True
-            ).wait_for(state="visible", timeout=2000)
-            sy.sleep(0.1)  # Wait for Core update
+        if self.get_control_status():
+            return
+        # The button shows only once the Console knows the command channels, so the
+        # click waits for it.
+        self.page.get_by_role("button", name="Acquire control", exact=True).click()
+        self.page.get_by_role("button", name="Release control", exact=True).wait_for(
+            state="visible", timeout=2000
+        )
+        sy.sleep(0.1)  # Wait for Core update
 
     def release_control(self) -> None:
         """Release control of the schematic if currently acquired."""
@@ -755,15 +754,8 @@ class Schematic(ConsolePage):
             sy.sleep(0.1)  # Wait for Core update
 
     def fit_view(self) -> None:
-        """Fit the schematic view to its contents. The button also toggles fit view on
-        resize, so a second click restores that setting."""
-        fit = self.page.get_by_role("button", name="Fit view to contents", exact=True)
-        pressed = fit.get_attribute("aria-pressed")
-        flipped = "false" if pressed == "true" else "true"
-        fit.click()
-        expect(fit).to_have_attribute("aria-pressed", flipped)
-        fit.click()
-        expect(fit).to_have_attribute("aria-pressed", pressed or "false")
+        """Fit the schematic view to its contents."""
+        self.page.get_by_role("button", name="Fit view to contents", exact=True).click()
 
     def get_edit_status(self) -> bool:
         """Get whether edit is currently enabled for this schematic."""

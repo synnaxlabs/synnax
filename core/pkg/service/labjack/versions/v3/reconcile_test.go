@@ -76,8 +76,7 @@ var _ = Describe("ReadReconcileMigration", func() {
 var _ = Describe("PairOf", func() {
 	DescribeTable("Should return the differential pair of a port",
 		func(port string, pair uint16) {
-			got, ok := v3.PairOf(port)
-			Expect(ok).To(BeTrue())
+			got := MustBeOK(v3.PairOf(port))
 			Expect(got).To(Equal(pair))
 		},
 		Entry("an even base port", "AIN2", uint16(3)),

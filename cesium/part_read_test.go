@@ -116,7 +116,7 @@ var _ = Describe("Part reads", func() {
 	checkFailure := func(err error) {
 		GinkgoHelper()
 		Expect(err).To(MatchError(place.ErrCorrupt))
-		Expect(MustBeOk(errors.AsType[cesium.ChannelError](err)).Key).
+		Expect(MustBeOK(errors.AsType[cesium.ChannelError](err)).Key).
 			To(Equal(cesium.ChannelKey(1)))
 		Expect(strings.Count(err.Error(), "channel <1>")).To(Equal(1))
 	}
@@ -545,9 +545,7 @@ var _ = Describe("Part keep", func() {
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return gate.Exists("0000000000000004.head")
-			}).Should(BeTrue())
+			taken.await(4)
 			chs = append(chs, testutil.Channel{
 				Key:      3,
 				IsIndex:  true,
@@ -558,9 +556,7 @@ var _ = Describe("Part keep", func() {
 				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return gate.Exists("0000000000000005.head")
-			}).Should(BeTrue())
+			taken.await(5)
 			Expect(gate.Exists("0000000000000002.part")).To(BeTrue())
 			Expect(gate.Exists(part)).To(BeTrue())
 			release()
@@ -624,9 +620,7 @@ var _ = Describe("Part keep", func() {
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
 		Expect(mem.Exists(part)).To(BeTrue())
 		chs = append(chs, testutil.Channel{
@@ -639,9 +633,7 @@ var _ = Describe("Part keep", func() {
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000005.head")
-		}).Should(BeTrue())
+		taken.await(5)
 		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))
@@ -706,9 +698,7 @@ var _ = Describe("Part keep", func() {
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
 		chs = append(chs, testutil.Channel{
 			Key:      3,
@@ -720,9 +710,7 @@ var _ = Describe("Part keep", func() {
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000005.head")
-		}).Should(BeTrue())
+		taken.await(5)
 		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
 		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
 		second := iter.Value().Get(2).Series
@@ -834,9 +822,7 @@ var _ = Describe("Deletes over parts", func() {
 	It("Should read and size what a delete in parts leaves across the switch that "+
 		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Eventually(read).WithContext(ctx).Should(Equal(want))
 		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
 		reopen(ctx)
@@ -991,11 +977,10 @@ var _ = Describe("Frozen part keep", func() {
 		), testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT})).
 			To(Succeed())
 	}
-	switchTo := func(head string) {
+	switchTo := func(generation uint64) {
 		GinkgoHelper()
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) { return mem.Exists(head) }).
-			Should(BeTrue())
+		taken.await(generation)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		mem, faults, removed = fs.NewMem(), make(chan error, 4), &atomic.Bool{}
@@ -1045,11 +1030,11 @@ var _ = Describe("Frozen part keep", func() {
 	drop := func(ctx SpecContext) {
 		GinkgoHelper()
 		deleteKeys(db, 2)
-		switchTo("0000000000000004.head")
+		switchTo(4)
 		writeAt(ctx, 1, 5*telem.SecondTS)
-		switchTo("0000000000000005.head")
+		switchTo(5)
 		writeAt(ctx, 1, 6*telem.SecondTS)
-		switchTo("0000000000000006.head")
+		switchTo(6)
 	}
 
 	It("Should read every sample of a key that a Delete takes during a call while "+
@@ -1229,7 +1214,7 @@ var _ = Describe("Two windows on the same clock", func() {
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(MustBeOk(errors.AsType[cesium.ChannelError](iter.Error())).Key).
+			Expect(MustBeOK(errors.AsType[cesium.ChannelError](iter.Error())).Key).
 				To(Equal(data2))
 			Expect(db.fs.Rename("held", parts[1])).To(Succeed())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
@@ -1382,17 +1367,13 @@ var _ = Describe("Claims over parts", func() {
 			).
 				To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return mem.Exists("0000000000000004.head")
-			}).Should(BeTrue())
+			taken.await(4)
 			Expect(write(ctx, db, 200*telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(4),
 				telem.NewSeriesSecondsTSV(200),
 			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return mem.Exists("0000000000000005.head")
-			}).Should(BeTrue())
+			taken.await(5)
 			Consistently(func() (bool, error) { return mem.Exists(partFile) }).
 				WithTimeout(100 * time.Millisecond).
 				Should(BeTrue())
@@ -1469,7 +1450,7 @@ var _ = Describe("Claims over parts", func() {
 	})
 
 	DescribeTable(
-		"Should check the commits of a writer that got a handoff against the "+
+		"Should check the commits of a writer that waited for a close against the "+
 			"stored data of a part that fails to read",
 		func(
 			ctx SpecContext,
@@ -1490,12 +1471,12 @@ var _ = Describe("Claims over parts", func() {
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			Expect(from.Close(ctx)).To(Succeed())
 			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
 				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
 			), nil))
 			_, _, err := to.Commit(ctx, nil)
-			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+			Expect(errors.Join(err, to.Close(ctx))).To(result)
 		},
 		Entry("at a stamp in the part", false, telem.TimeStamp(2),
 			MatchError(place.ErrCorrupt)),

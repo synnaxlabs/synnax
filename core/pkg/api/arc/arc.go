@@ -712,11 +712,20 @@ func (s *Service) compileCalculations(
 		}
 	}
 	res.Channels = append(res.Channels, g.Examined().Slice()...)
+	cumulative, err := s.calculation.Cumulative(
+		ctx,
+		s.db,
+		g.CalculatedKeys().Slice(),
+	)
+	if err != nil {
+		return CalculationsResponse{}, err
+	}
 	for _, m := range g.CalculateFlat() {
 		res.Calculations = append(res.Calculations, arc.Calculation{
-			Channel: m.Channel.Key(),
-			Primary: m.Primary,
-			Program: m.Program,
+			Channel:    m.Channel.Key(),
+			Primary:    m.Primary,
+			Cumulative: cumulative.Contains(m.Channel.Key()),
+			Program:    m.Program,
 		})
 	}
 	slices.Sort(res.Channels)

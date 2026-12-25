@@ -23,16 +23,18 @@ import {
   createTestClientWithPolicy,
   recordResponses,
 } from "@synnaxlabs/client/testutil";
+import { renderThemed, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { color, DataType, id, TimeSpan } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
+import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
 import { center } from "@/schematic/node/symboltest";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -107,7 +109,7 @@ const draw = async (
   lines = edges.map((e) => line(e)),
   synnax: Synnax | null = client,
 ) => {
-  const { sources, factory } = createChannelTelem({
+  const { sources, factory } = TelemTest.createChannels({
     [keys.rate]: VALUES.rate,
     [keys.boolean]: VALUES.boolean,
     [keys.uint8]: VALUES.uint8,
@@ -138,6 +140,77 @@ const draw = async (
 };
 
 describe("Live lines", () => {
+  it("should ease each ink of a faded line once, and none while editing", async () => {
+    const live = edge("pipe", "live");
+    const plain = schematic.edgeZ.parse({
+      key: "plain",
+      source: { node: "a", param: "1" },
+      target: { node: "b", param: "2" },
+      config: { variant: "pipe" },
+    });
+    const lines = [
+      line(live),
+      {
+        ...line(plain, 200),
+        labels: [
+          {
+            text: "LOX",
+            at: { x: 290, y: 10 },
+            angle: 0,
+            size: 12,
+            along: 0.5,
+            below: false,
+            index: -1,
+            group: "plain",
+            copies: 1,
+          },
+        ],
+      },
+    ];
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: symbolNode.REGISTRY,
+      telemFactories: [TelemTest.createChannels({ [keys.rate]: VALUES.rate }).factory],
+    });
+    const view = (faded: boolean, editable: boolean) => (
+      <Wrapper>
+        <div className={CSS.cls(CSS.B("schematic"), CSS.editable(editable))}>
+          <ReactFlow>
+            <svg className={CSS.B("lines")}>
+              <Edge.Lines.Drawing
+                lines={lines}
+                edges={[live, plain]}
+                drawOf={drawOf}
+                faded={faded ? new Set(["live", "plain"]) : undefined}
+              />
+            </svg>
+          </ReactFlow>
+        </div>
+      </Wrapper>
+    );
+    const { container, rerender } = await renderThemed(view(false, false));
+    const svg = container.querySelector(".pluto-lines")!;
+    const easing = () =>
+      [...svg.querySelectorAll("*")].filter((el) => el.getAnimations().length > 0);
+    await withMotionAsync(async () => {
+      // An ease starts from a style that the browser resolved, which this read forces.
+      expect(easing().length).toBe(0);
+      await rerender(view(true, false));
+      const eased = easing();
+      expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
+      expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
+      expect(eased.some((el) => el.matches("text"))).toBe(true);
+      // WebKit runs the ease of a child after the ease of the ink that it inherits.
+      eased.forEach((el) =>
+        expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
+      );
+      await vi.waitFor(() => expect(easing().length).toBe(0));
+      await rerender(view(true, true));
+      await rerender(view(false, true));
+      expect(easing().length).toBe(0);
+    });
+  });
+
   it("should follow contents and flow changes from independent channels and stop on missing data", async () => {
     const pipe = edge("pipe");
     pipe.config.states.push(bound("contents", keys.contents));

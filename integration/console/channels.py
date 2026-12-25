@@ -19,13 +19,10 @@ from console.notifications import click_past
 
 
 class Spec(TypedDict, total=False):
-    """A channel to create through the Console form. The index is a channel name, as
-    the form selects it by name."""
+    """A channel to create through the Console form."""
 
     name: Required[str]
-    data_type: sy.telem.CrudeDataType
-    is_index: bool
-    index: str
+    data_type: Required[sy.telem.CrudeDataType]
     virtual: bool
 
 
@@ -85,58 +82,41 @@ class ChannelClient(ResourceClient):
         self.layout.close_left_toolbar()
 
     def _select_kind(self, kind: str) -> None:
-        """Clicks the Data, Index, or Virtual button in the create modal."""
+        """Clicks the Data or Virtual button in the create modal."""
         modal = self.layout.locator(self.layout.MODAL_SELECTOR)
         modal.get_by_role("button", name=kind, exact=True).click()
 
     def _fill_form(
         self,
         name: str,
-        data_type: sy.telem.CrudeDataType | None,
-        is_index: bool,
-        index: str,
+        data_type: sy.telem.CrudeDataType,
         virtual: bool,
     ) -> None:
         """Fills the fields of the open create modal for one channel."""
         self.layout.locator("input[placeholder='Channel name']").fill(name)
-        if is_index:
-            self._select_kind("Index")
-            return
         if virtual:
             self._select_kind("Virtual")
-        if data_type is None:
-            raise ValueError(
-                f"Data type must be provided for non-index channel: {name}"
-            )
         self.layout.click_btn("Data type")
         self.layout.select_from_dropdown(
             str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
         )
-        if index:
-            modal = self.layout.locator(self.layout.MODAL_SELECTOR)
-            modal.get_by_text("No index", exact=True).click()
-            self.layout.select_from_dropdown(index, placeholder="Search Channels")
 
     def create(
         self,
         *,
         name: str,
-        data_type: sy.telem.CrudeDataType | None = None,
-        is_index: bool = False,
-        index: str = "",
+        data_type: sy.telem.CrudeDataType,
         virtual: bool = False,
     ) -> bool:
         """Creates a new channel via console UI.
 
         :param name: The name for the channel.
         :param data_type: The data type of the samples in the channel.
-        :param is_index: Boolean indicating whether the channel is an index.
-        :param index: The name of the channel that indexes this channel.
         :param virtual: Boolean indicating whether the channel is virtual.
         :returns: True if the channel was created successfully.
         """
         self.open_create_modal()
-        self._fill_form(name, data_type, is_index, index, virtual)
+        self._fill_form(name, data_type, virtual)
 
         self.layout.click_role("button", "Create", exact=True)
         self.layout.wait_for_selector_hidden(self.layout.MODAL_SELECTOR)
@@ -161,9 +141,7 @@ class ChannelClient(ResourceClient):
 
         for i, ch_config in enumerate(channels):
             name = ch_config["name"]
-            data_type = ch_config.get("data_type")
-            is_index = ch_config.get("is_index", False)
-            index = ch_config.get("index", "")
+            data_type = ch_config["data_type"]
             virtual = ch_config.get("virtual", False)
 
             if i == 0:
@@ -176,7 +154,7 @@ class ChannelClient(ResourceClient):
                         "Modal closed between channel creations despite 'Create more'"
                     )
 
-            self._fill_form(name, data_type, is_index, index, virtual)
+            self._fill_form(name, data_type, virtual)
 
             is_last = i == len(channels) - 1
             if not is_last:

@@ -20,7 +20,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page, server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -418,15 +418,6 @@ describe("Container face", () => {
   const MEMBERS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
   const NOOP_VIEWPORT = (): void => {};
-  // The diagram measures its region against the lower canvas.
-  const lower = document.createElement("div");
-
-  beforeAll(() => {
-    lower.className = "pluto-canvas--lower2d";
-    document.body.appendChild(lower);
-  });
-
-  afterAll(() => lower.remove());
 
   interface Faced {
     container: HTMLElement;
@@ -494,8 +485,6 @@ describe("Container face", () => {
                       onEditableChange={NOOP}
                       viewport={{ position: xy.ZERO, zoom: 1 }}
                       onViewportChange={NOOP_VIEWPORT}
-                      fitViewOnResize={false}
-                      setFitViewOnResize={NOOP}
                       viewportMode="zoom"
                       onViewportModeChange={NOOP}
                       visible
@@ -645,9 +634,9 @@ describe("Container face", () => {
           type: "svg",
           markup:
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
-            '<defs><clipPath id="artboard"><rect width="100" height="50" ' +
+            '<defs><clipPath id="page"><rect width="100" height="50" ' +
             'fill="#ffffff"/></clipPath></defs>' +
-            '<g clip-path="url(#artboard)">' +
+            '<g clip-path="url(#page)">' +
             '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
             'stroke="#888888"/>' +
             '<rect x="10" y="10" width="20" height="20" fill="#ff0000" ' +

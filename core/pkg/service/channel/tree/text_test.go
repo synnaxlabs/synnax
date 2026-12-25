@@ -72,26 +72,16 @@ var _ = Describe("Text pass", Ordered, func() {
 	}
 	// spaced returns a folder name with a space, whose path Arc reads only in quotes.
 	spaced := func() string { return "rig " + UniqueChannelName() }
-	// createData creates an indexed data channel named name in the folder g, or at the
+	// createData creates a stored channel named name in the folder g, or at the
 	// top for nil.
 	createData := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
 		GinkgoHelper()
-		idx := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
 		data := channel.Channel{Name: name, DataType: telem.Float32T}
 		if g != nil {
-			idx.Group, data.Group = &g.Key, &g.Key
+			data.Group = &g.Key
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := layer.Channel.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			data.LocalIndex = idx.LocalKey
-			return w.Create(ctx, &data)
+			return layer.Channel.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
 		return data
 	}
@@ -259,6 +249,26 @@ var _ = Describe("Text pass", Ordered, func() {
 			return planned
 		}
 
+		It("Should tell of no new values when a calculation follows a rename", func(
+			ctx SpecContext,
+		) {
+			ch := createIn(ctx, nil)
+			calc := createCalculation(ctx, "return "+ch.Name)
+			var recomputed []channel.Key
+			stop := db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				recomputed = append(recomputed, layer.Calculation.Recomputed(c)...)
+			})
+			defer stop()
+			name := UniqueChannelName()
+			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+				return svc.ApplyRename(
+					ctx, tx, ch.Key(), name, nil, impact.ApplyOptions{},
+				)
+			})).To(Succeed())
+			Expect(expression(ctx, calc.Key)).To(Equal("return " + name))
+			Expect(recomputed).To(BeEmpty())
+		})
+
 		DescribeTable("Should edit a bare or a dotted reference in an Arc and a "+
 			"calculation", func(ctx SpecContext, dotted, prepared bool) {
 			var f *group.Group
@@ -309,6 +319,36 @@ var _ = Describe("Text pass", Ordered, func() {
 				false, false),
 			Entry("a path, prepared outside the write lock", true, true),
 			Entry("a path, planned under the write lock", true, false),
+		)
+
+		DescribeTable("Should quote a new name that Arc reads only in quotes",
+			func(ctx SpecContext, name string, dotted bool) {
+				var f *group.Group
+				prefix := ""
+				if dotted {
+					g := createFolder(ctx, UniqueChannelName(), nil)
+					f, prefix = &g, g.Name+"."
+				}
+				ch := createIn(ctx, f)
+				a := createArc(ctx, fn32(prefix+ch.Name))
+				calc := createCalculation(ctx, "return "+prefix+ch.Name)
+				planned := rename(ctx, ch.Key(), name)
+				Expect(planned.Entries).To(ConsistOf(
+					updateText(a),
+					updateText(calculation.ResourceID(calc.Key)),
+				))
+				Expect(arcText(ctx, a)).To(Equal(fn32("'" + prefix + name + "'")))
+				Expect(expression(ctx, calc.Key)).
+					To(Equal("return '" + prefix + name + "'"))
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+				))
+			},
+			Entry("a dash, at the top", "PT-01", false),
+			Entry("a dash, in a folder", "PT-01", true),
+			Entry("a space, at the top", "Stand A", false),
+			Entry("a space, in a folder", "Stand A", true),
 		)
 
 		It("Should refuse a pick on a holder whose text it edits", func(
@@ -1135,7 +1175,7 @@ var _ = Describe("Text pass", Ordered, func() {
 					},
 				)
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(updateText(a), updateText(later)))
 			Expect(arcText(ctx, a)).To(Equal(fn(f.Name + "." + ch.Name)))
 		})

@@ -161,6 +161,11 @@ on:
         description: Driver release tag whose binaries the Core embeds
         type: string
         default: ""
+      manager:
+        description:
+          Embeds the management tool that build.manager.yaml built in this run
+        type: boolean
+        default: false
       docker_channel:
         description: Extra Docker tag for a release, latest or next
         type: string
@@ -407,7 +412,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
@@ -458,6 +463,11 @@ jobs:
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           exec bazel build "${flags[@]}" --config=opt-unix //driver
+
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -774,6 +784,14 @@ jobs:
               --dir core/pkg/console/update --pattern "$FILE"
           done
 
+      # A Core on Linux holds no tool.
+      - name: Download the management tool
+        if: inputs.manager && inputs.core && matrix.os-name != 'linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-${{ matrix.os-name }}
+          path: core/pkg/manager/assets
+
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
@@ -838,7 +856,7 @@ jobs:
         if:
           inputs.console && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
-        run: cp -r console/dist/* core/pkg/console/dist/
+        run: cp -R console/dist/* core/pkg/console/dist/
 
       - name: Copy Console to assets (Windows)
         if:
@@ -910,6 +928,7 @@ jobs:
         env:
           DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
           CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
+          MANAGER_ENABLED: ${{ inputs.manager && matrix.os-name != 'linux' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           ./require-assets.sh
@@ -921,6 +940,12 @@ jobs:
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
 
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
+
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -928,9 +953,9 @@ jobs:
         run: |
           info=$(go version -m "synnax-v$VERSION$EXE")
           echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
-          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
-          echo "$info" | grep -q -- "-tags=.*tlsoverlay"
-          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
+          grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
+          grep -q -- "-tags=.*tlsoverlay" <<< "$info"
+          grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1140,49 +1165,47 @@ jobs:
 
   # Signs a statement of each Core and Driver binary of the release with the Ed25519
   # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
-  # the release add. Each leg reads only its own key and runs only the signing tool of
-  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
-  # a rerun signs no signature file.
-  sign-statements:
-    name: Sign binaries with ${{ matrix.alg }}
-    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
-    if: >-
+  # the release add. Each key has its own job, which names only that key and runs only
+  # the signing tool of the checkout, so no job holds both keys. A matrix would need
+  # secrets[matrix.secret], which gives each leg every secret. The jobs download the
+  # binaries by exact name, so a rerun signs no signature file.
+  sign-ed25519:
+    name: Sign binaries with Ed25519
+    needs: &sign_needs [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    if: &sign_if >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
     timeout-minutes: 15
-    permissions:
+    permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - alg: Ed25519
-            ext: ed25519
-            secret: RELEASE_ED25519_KEY
-          - alg: ML-DSA-87
-            ext: mldsa
-            secret: RELEASE_ML_DSA_KEY
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: Ed25519
+      EXT: ed25519
     steps:
-      - name: Checkout repository
+      - &sign_checkout
+        name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up Go
+      - &sign_go
+        name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
           cache: false
 
-      - name: Build the signing tool
+      - &sign_tool
+        name: Build the signing tool
         working-directory: core
         run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
 
-      - name: Download binaries
+      - &sign_download
+        name: Download binaries
         env:
           CORE: ${{ inputs.core }}
           DRIVER: ${{ inputs.driver }}
@@ -1209,14 +1232,12 @@ jobs:
           done
 
       # The seed goes to the tool on stdin, since the name of its variable depends on
-      # the leg.
+      # the job.
       - name: Sign binaries
         env:
-          ALG: ${{ matrix.alg }}
-          EXT: ${{ matrix.ext }}
-          SECRET: ${{ matrix.secret }}
-          SEED: ${{ secrets[matrix.secret] }}
-        run: |
+          SECRET: RELEASE_ED25519_KEY
+          SEED: ${{ secrets.RELEASE_ED25519_KEY }}
+        run: &sign_run |
           if [ -z "$SEED" ]; then
             echo "::error::release-signing has no $SECRET"
             exit 1
@@ -1226,10 +1247,34 @@ jobs:
               -version "$VERSION" "$FILE" > "$FILE.$EXT"
           done
 
-      - name: Upload signatures
-        env:
-          EXT: ${{ matrix.ext }}
+      - &sign_upload
+        name: Upload signatures
         run: gh release upload --clobber "$RELEASE_TAG" files/*."$EXT"
+
+  sign-ml-dsa:
+    name: Sign binaries with ML-DSA-87
+    needs: *sign_needs
+    if: *sign_if
+    environment: release-signing
+    timeout-minutes: 15
+    permissions: *sign_permissions
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: ML-DSA-87
+      EXT: mldsa
+    steps:
+      - *sign_checkout
+      - *sign_go
+      - *sign_tool
+      - *sign_download
+      - name: Sign binaries
+        env:
+          SECRET: RELEASE_ML_DSA_KEY
+          SEED: ${{ secrets.RELEASE_ML_DSA_KEY }}
+        run: *sign_run
+      - *sign_upload
 
   republish:
     name: Republish cached (${{ matrix.os-name }})
@@ -1473,17 +1518,15 @@ jobs:
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env:
+          TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+        run: .github/scripts/registry_login.sh docker.io "$USERNAME"
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # A rerun after a newer Core release must not move the channel back.
       - name: Resolve the channel
@@ -1496,9 +1539,37 @@ jobs:
             | .github/scripts/image_channel.sh "$CHANNEL" "$VERSION")
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker images
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
+          file: ./core/Dockerfile
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from:
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          cache-to:
+            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          build-args: &build_args |
+            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
+            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
+            VERSION=${{ needs.setup.outputs.VERSION }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.repository.updated_at }}
+
+      # A registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
@@ -1509,21 +1580,25 @@ jobs:
             ${{ inputs.release_tag != '' && format('synnaxlabs/synnax:{0}', needs.setup.outputs.VERSION) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('ghcr.io/synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
-          cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
-          cache-to:
-            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
-            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
-            }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
-          build-args: |
-            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
-            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
-            VERSION=${{ needs.setup.outputs.VERSION }}
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
+          cache-from: *cache
+          build-args: *build_args
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
   build-console-tauri:
     name: Build Console app

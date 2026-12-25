@@ -12,8 +12,8 @@ import synnax as sy
 from common import BUSY, IDLE, OFFLINE
 from conftest import Client
 from pools import (
-    POOL_INDEX,
-    WAIT_INDEX,
+    POOL_TIME,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
@@ -132,11 +132,9 @@ WAIT = "runner_total_queue_wait"
 
 def report(client: Client) -> PoolReport:
     publisher = Publisher(
-        client=client,
-        name="pools",
-        channels=[POOL_INDEX, *count_channels(), WAIT_INDEX, *wait_channels()],
-        report=lambda *_: None,
+        client=client, name="pools", channels=[], report=lambda *_: None
     )
+    publisher.retarget_timed({POOL_TIME: count_channels(), WAIT_TIME: wait_channels()})
     return PoolReport(publisher=publisher)
 
 

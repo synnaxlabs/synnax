@@ -51,7 +51,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # Each compare job waits for this one, and the Core one runs on a build bot. A later
@@ -107,6 +106,11 @@ jobs:
         run: |
           .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
             "$HEAD_REF"
+
+      # The merge base needs the history. A full checkout never retries a fetch that
+      # hangs.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A force-push to a stacked parent can drop the event's base SHA from every
       # branch, so the merge base comes from the base branch's current tip.
@@ -246,7 +250,7 @@ jobs:
       # The head can predate .github/actions/setup-uv, so this calls setup-uv itself.
       - name: Set up uv
         if: matrix.uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
           cache-dependency-glob: uv.lock

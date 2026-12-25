@@ -35,27 +35,22 @@ replace_all(std::string s, const std::string &from, const std::string &to) {
 struct ChannelSpec {
     std::string name;
     x::telem::DataType data_type;
-    /// @brief the declared name of the index channel; empty for a virtual channel.
-    std::string index;
-    /// @brief true when this spec declares an index channel.
-    bool is_index = false;
+    /// @brief whether the Core stores the samples of the channel.
+    bool is_stored = false;
 };
 
 /// @brief the channels a test program runs against, created on the cluster under
-/// generated names so repeated runs never collide. An index is declared before the
-/// channels it indexes.
+/// generated names so repeated runs never collide.
 class Channels {
     std::unordered_map<std::string, synnax::channel::Channel> created;
 
-    [[nodiscard]] std::pair<synnax::channel::Channel, x::errors::Error>
-    create(const synnax::Synnax &client, const ChannelSpec &spec) const {
+    [[nodiscard]] static std::pair<synnax::channel::Channel, x::errors::Error>
+    create(const synnax::Synnax &client, const ChannelSpec &spec) {
         synnax::channel::Channel ch{
             .name = make_unique_channel_name(spec.name),
             .data_type = spec.data_type,
-            .is_index = spec.is_index,
-            .is_virtual = !spec.is_index && spec.index.empty(),
+            .is_virtual = !spec.is_stored,
         };
-        if (!spec.index.empty()) ch.index = this->key(spec.index);
         auto err = client.channels.create(ch);
         return {std::move(ch), std::move(err)};
     }
@@ -63,7 +58,7 @@ class Channels {
 public:
     Channels(const synnax::Synnax &client, const std::vector<ChannelSpec> &specs) {
         for (const auto &spec: specs) {
-            auto [ch, err] = this->create(client, spec);
+            auto [ch, err] = create(client, spec);
             if (err)
                 throw std::runtime_error(
                     "Failed to create channel " + spec.name + ": " + err.message()

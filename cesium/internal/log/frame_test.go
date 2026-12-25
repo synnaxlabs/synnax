@@ -125,8 +125,7 @@ var _ = Describe("Frame", func() {
 		f := log.Frame{Count: 1, Sequence: 9, Entries: entries}
 		b := f.Append(nil, db, generation, 8_192)
 		b[40] ^= 0xFF
-		size, ok := log.FrameSize(b[:log.FrameHeaderSize])
-		Expect(ok).To(BeTrue())
+		size := MustBeOK(log.FrameSize(b[:log.FrameHeaderSize]))
 		Expect(size).To(Equal(f.Size()))
 	})
 
@@ -385,7 +384,7 @@ var _ = Describe("Header", func() {
 	DescribeTable(
 		"Should give the database that a header names, with no check",
 		func(b []byte) {
-			Expect(MustBeOk(log.HeaderDB(b))).To(Equal(uint64(db)))
+			Expect(MustBeOK(log.HeaderDB(b))).To(Equal(uint64(db)))
 		},
 		Entry("a valid copy", header.Encode(0)),
 		Entry("a copy that fails its check", func() []byte {

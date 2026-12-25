@@ -343,14 +343,6 @@ describe("Schematic Slice", () => {
     });
   });
 
-  describe("setFitViewOnResize", () => {
-    it("should set fit view on resize", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setFitViewOnResize({ key: KEY, fitViewOnResize: true }));
-      expect(read(Schematic.useGet).fitViewOnResize).toBe(true);
-    });
-  });
-
   describe("setTooltipsDisabled", () => {
     it("should disable and re-enable tooltips for only the keyed schematic", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -364,6 +356,16 @@ describe("Schematic Slice", () => {
         Schematic.setTooltipsDisabled({ key: KEY, tooltipsDisabled: false }),
       );
       expect(read(Schematic.useGet).tooltipsDisabled).toBe(false);
+    });
+  });
+
+  describe("setLens", () => {
+    it("should keep a lens for only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      store.dispatch(Schematic.setLens({ key: KEY, lens: "controls" }));
+      expect(read(Schematic.useGet).lens).toBe("controls");
+      expect(read(Schematic.useGet, "other").lens).toBe("all");
     });
   });
 
@@ -503,8 +505,8 @@ describe("Schematic Slice", () => {
       expect(zero.toolbar.selectedTab).toBe("symbols");
       expect(zero.viewport.zoom).toBe(1);
       expect(zero.editable).toBe(true);
-      expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.lens).toBe("all");
       expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
       expect(zero.layers).toEqual({ hidden: false, width: 240 });
       expect(zero.selected).toEqual([]);
@@ -630,14 +632,16 @@ describe("sliceStateZ", () => {
         changing: false,
       },
       editable: false,
-      fitViewOnResize: true,
       tooltipsDisabled: true,
       viewport: { position: { x: 5, y: 10 }, zoom: 2, mode: "select" },
     };
-    const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1: stored } } });
+    // The slice no longer has this key, so the parse drops it and keeps the rest.
+    const s1 = { ...stored, fitViewOnResize: true };
+    const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1 } } });
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({
       ...stored,
+      lens: "all",
       legend: {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },

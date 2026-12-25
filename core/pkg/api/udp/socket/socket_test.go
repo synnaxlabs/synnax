@@ -29,10 +29,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	socketType = resource.ID{Type: resource.TypeUDPSocket}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var socketType = resource.ID{Type: resource.TypeUDPSocket}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -55,26 +52,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any UDP socket, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), socketType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, socketType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			socketType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, socketType)
 	}
 	deleteSocket := func(ctx SpecContext, key socket.Key) {
 		GinkgoHelper()

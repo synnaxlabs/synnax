@@ -14,16 +14,19 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -45,8 +48,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		) error {
 			for {
 				req, err := stream.Receive()
-				if err != nil {
+				if errors.Is(err, io.EOF) {
 					return nil
+				}
+				if err != nil {
+					return err
 				}
 				if err = stream.Send(req + 1); err != nil {
 					return err
@@ -62,12 +68,12 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 	// echo opens a stream at url, sends 1, and expects 2 back.
 	echo := func(ctx context.Context, dialer *ws.Dialer, url string) {
 		GinkgoHelper()
-		conn, res := MustSucceed2(dialer.DialContext(
+		conn, _ := MustSucceed2(fhttptestutil.Dial(
 			ctx,
+			dialer,
 			url,
 			http.Header{"Content-Type": {"application/json"}},
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(conn.Close)
 		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
 		var open fhttp.WSMessage[int]
@@ -105,12 +111,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 				bytes.NewReader(MustSucceed(json.Marshal(1))),
 			))
 			req.Header.Set("Content-Type", "application/json")
-			res := MustSucceed(http.DefaultClient.Do(req))
-			DeferCleanup(res.Body.Close)
+			res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 			Expect(res.ProtoMajor).To(Equal(1))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			var got int
-			Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 			Expect(got).To(Equal(2))
 		})
 

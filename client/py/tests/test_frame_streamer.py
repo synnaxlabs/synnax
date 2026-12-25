@@ -40,7 +40,7 @@ from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.client import Client as FramerClient
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR
 from synnax.framer.streamer import AsyncStreamer
-from tests.channel import assert_eventually_channels_are_found
+from tests.channel import assert_eventually_channels_are_found, create_stored
 from tests.framer import FakeUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import Registry
@@ -150,37 +150,35 @@ class TestStreamer:
         assert frame is not None
         assert list(frame[channel.key]) == [sample]
 
-    def test_basic_stream_indexed_pair(
+    def test_basic_stream_stored_channel(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
-        idx, data = indexed_pair
-        """Should correctly stream data from a virtual/index channel pair"""
-        with client.open_streamer(channels=[idx.name, data.name]) as s:
-            with client.open_writer(sy.Timestamp.now(), channels=indexed_pair) as w:
+        """Should stream the samples of a stored channel with their time"""
+        data = stored_channel
+        with client.open_streamer(channels=[data.name]) as s:
+            with client.open_writer(sy.Timestamp.now(), channels=data) as w:
                 for i in range(10):
                     ts = sy.Timestamp.now()
                     value = np.random.rand(1)
-                    w.write(pd.DataFrame({idx.name: ts, data.name: value}))
+                    w.write(pd.DataFrame({"time": ts, data.name: value}))
                     frame = s.read(timeout=READ_TIMEOUT)
                     assert frame is not None, f"read {i} timed out"
-                    assert frame[idx.name][0] == ts
+                    assert frame.time(data.name)[0] == ts
                     assert frame[data.name][0] == value
 
     def test_basic_stream_multiple_writers(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         virtual_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
-        idx, data = indexed_pair
+        data = stored_channel
         start = sy.Timestamp.now()
         with (
-            client.open_streamer(
-                channels=[idx.name, data.name, virtual_channel.name]
-            ) as s,
-            client.open_writer(start, channels=indexed_pair) as idx_writer,
+            client.open_streamer(channels=[data.name, virtual_channel.name]) as s,
+            client.open_writer(start, channels=data) as data_writer,
         ):
             with client.open_writer(
                 start,
@@ -190,15 +188,15 @@ class TestStreamer:
                     ts = sy.Timestamp.now()
                     value = np.random.rand(1)
                     v_value = np.random.rand(1)
-                    idx_writer.write(pd.DataFrame({idx.name: ts, data.name: value}))
+                    data_writer.write(pd.DataFrame({"time": ts, data.name: value}))
                     virtual_writer.write(pd.DataFrame({virtual_channel.name: v_value}))
                     for _ in range(2):
                         frame = s.read(timeout=READ_TIMEOUT)
                         assert frame is not None, f"read {i} timed out"
-                        if len(frame.channels) == 1:
+                        if frame.channels == [virtual_channel.name]:
                             assert frame[virtual_channel.name] == v_value
                         else:
-                            assert frame[idx.name][0] == ts
+                            assert frame.time(data.name)[0] == ts
                             assert frame[data.name][0] == value
 
     def test_exclude_groups(
@@ -267,17 +265,17 @@ class TestStreamer:
     ) -> None:
         """Should update the list of channels to stream"""
         with client.open_streamer([]) as s:
-            s.update_channels([virtual_channel.key])
-            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
-                data = np.random.rand(1).astype(np.float64)
-                assert_streams(s, w, virtual_channel.key, data)
+            s.update([virtual_channel.key])
+            frame = read_while_writing(client, s, virtual_channel)
+            assert frame is not None
+            assert np.array_equal(frame[virtual_channel.key], [1.0])
 
     def test_update_same_channels(
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should read frames after setting the channels the streamer already has"""
         with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([virtual_channel.key])
+            s.update([virtual_channel.key])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
@@ -287,21 +285,21 @@ class TestStreamer:
     ) -> None:
         """Should read frames of the channels set after an empty set of channels"""
         with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([])
-            s.update_channels([virtual_channel.key])
+            s.update([])
+            s.update([virtual_channel.key])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
 
     def test_update_channels_rapid(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         virtual_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
-        idx, data_ch = indexed_pair
+        other_ch = create_stored(client, sy.DataType.FLOAT64)
         start = sy.Timestamp.now()
-        channel_names = [idx.name, data_ch.name, virtual_channel.name]
+        channel_names = [stored_channel.name, other_ch.name, virtual_channel.name]
         curr_channels = [*channel_names]
         with client.open_streamer(channels=channel_names) as s:
             with client.open_writer(start, channels=channel_names) as writer:
@@ -310,22 +308,23 @@ class TestStreamer:
                     value = np.random.rand(1)
                     writer.write(
                         {
-                            idx.name: ts,
-                            data_ch.name: value,
+                            "time": ts,
+                            stored_channel.name: value,
+                            other_ch.name: value,
                             virtual_channel.name: value,
                         }
                     )
                     if i % 50 == 0:
                         c = int((i % 150) / 50) + 1
                         curr_channels = channel_names[:c]
-                        s.update_channels(curr_channels)
+                        s.update(curr_channels)
                     frm = s.read(timeout=1)
                     assert frm is not None
                     for channel in curr_channels:
                         d = frm[channel]
                         if len(d) > 0:
                             assert len(d) == 1
-                            assert d[0] == (ts if channel == idx.name else value)
+                            assert d[0] == value
 
     # The upper bound only catches a read that ignores its timeout. A loaded CI runner
     # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler. Windows
@@ -437,21 +436,18 @@ def _connect_to_node(port: int) -> sy.Synnax:
 
 
 def _assert_streams_across_nodes(reader: sy.Synnax, writer: sy.Synnax) -> None:
-    """Creates channels that node 2 leases, writes a sample to them through writer,
+    """Creates a channel that node 2 leases, writes a sample to it through writer,
     and checks that a streamer that reader opens receives it."""
-    idx = writer.channels.create(
-        name="idx", data_type=sy.DataType.TIMESTAMP, is_index=True, leaseholder=2
-    )
     data = writer.channels.create(
-        name="data", data_type=sy.DataType.FLOAT64, index=idx.key, leaseholder=2
+        name="data", data_type=sy.DataType.FLOAT64, leaseholder=2
     )
-    assert_eventually_channels_are_found(reader, [idx.key, data.key])
-    assert_eventually_channels_are_found(writer, [idx.key, data.key])
+    assert_eventually_channels_are_found(reader, [data.key])
+    assert_eventually_channels_are_found(writer, [data.key])
     with (
         reader.open_streamer(data.key) as s,
-        writer.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w,
+        writer.open_writer(sy.Timestamp.now(), data.key) as w,
     ):
-        w.write({idx.key: [sy.Timestamp.now()], data.key: [1]})
+        w.write({"time": [sy.Timestamp.now()], data.key: [1]})
         f = s.read(timeout=1)
         assert f is not None
         assert f[data.key][0] == 1
@@ -522,7 +518,7 @@ class TestAsyncStreamer:
         """Should stream the new channels after an update."""
         with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer([]) as s:
-                await s.update_channels(virtual_channel.key)
+                await s.update(virtual_channel.key)
                 frame: sy.Frame | None = None
                 # The Core applies the update at some time after the call returns.
                 async with asyncio.timeout(READ_TIMEOUT):
@@ -536,7 +532,7 @@ class TestAsyncStreamer:
         """Should raise NotFoundError for a channel that does not exist."""
         async with await client.open_async_streamer([]) as s:
             with pytest.raises(sy.NotFoundError):
-                await s.update_channels([123])
+                await s.update([123])
 
 
 @pytest.mark.framer
@@ -770,7 +766,7 @@ class TestAsyncStreamerOptions:
         running while the channel retrieve waits."""
         unary = SlowUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        await s.update_channels(1)
+        await s.update(1)
         assert unary.answers == [True]
         opened, updated = (r.model_dump() for r in client.sent)
         assert updated == {**opened, "keys": [1], "missed_requested": False}
@@ -780,9 +776,9 @@ class TestAsyncStreamerOptions:
         slower."""
         unary = _BlockedUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        first = asyncio.create_task(s.update_channels(1))
+        first = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
-        second = asyncio.create_task(s.update_channels(2))
+        second = asyncio.create_task(s.update(2))
         # Gives the second update time to overtake the first.
         await asyncio.sleep(0.1)
         unary.release.set()
@@ -794,13 +790,13 @@ class TestAsyncStreamerOptions:
         next update run."""
         unary = _BlockedUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
+        update = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         update.cancel()
         with pytest.raises(asyncio.CancelledError):
             await update
         async with asyncio.timeout(READ_TIMEOUT):
-            await s.update_channels(2)
+            await s.update(2)
         unary.release.set()
         assert [r.model_dump()["keys"] for r in client.sent] == [[], [2]]
 
@@ -808,7 +804,7 @@ class TestAsyncStreamerOptions:
         """Should read and close while an update waits for its retrieve."""
         unary = _BlockedUnaryClient()
         s, _ = await self._open([_EMPTY, _EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
+        update = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         async with asyncio.timeout(1):
             assert await s.read() is not None
@@ -831,7 +827,7 @@ class TestAsyncStreamerOptions:
             }
         }
         s, _ = await self._open([_EMPTY, late])
-        await s.update_channels(1)
+        await s.update(1)
         frame = await s.read()
         assert frame.channels == [1]
         assert list(frame[1]) == [1]

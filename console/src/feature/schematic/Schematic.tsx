@@ -13,7 +13,7 @@ import {
   Schematic as Base,
   Viewport,
 } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
@@ -57,8 +57,9 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const viewport = Session.Schematic.useSelectViewport();
   const selected = Session.Schematic.useSelectSelected();
-  const fitViewOnResize = Session.Schematic.useSelectFitViewOnResize();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
+  const lens = Session.Schematic.useSelectLens();
+  const [lensPreview, setLensPreview] = useState<Session.Schematic.Lens | null>(null);
   const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
@@ -73,9 +74,6 @@ const Internal = (): ReactElement => {
 
   const handleEditableChange = (editable: boolean) =>
     dispatch(Session.Schematic.setEditable({ key, editable }));
-
-  const handleFitViewOnResizeChange = (fitViewOnResize: boolean) =>
-    dispatch(Session.Schematic.setFitViewOnResize({ key, fitViewOnResize }));
 
   const handleViewportModeChange = (mode: Viewport.Mode) =>
     dispatch(Session.Schematic.setViewportMode({ key, mode }));
@@ -110,9 +108,8 @@ const Internal = (): ReactElement => {
         editable={isCurrentlyEditable}
         onEditableChange={handleEditableChange}
         fitViewOptions={FIT_VIEW_OPTIONS}
-        fitViewOnResize={fitViewOnResize}
-        setFitViewOnResize={handleFitViewOnResizeChange}
         tooltipsDisabled={tooltipsDisabled}
+        lens={lensPreview ?? lens}
         snap={snap}
         onSnapChange={handleSnapChange}
         gestures={gestures}
@@ -126,10 +123,10 @@ const Internal = (): ReactElement => {
         {isCurrentlyEditable && <EditCommands />}
         <Diagram.Overlay>
           {isCurrentlyEditable && <Layers.Panel />}
-          <Controls />
+          <Controls lensPreview={lensPreview} onLensPreview={setLensPreview} />
         </Diagram.Overlay>
       </Base.Schematic>
-      <Legend />
+      {!isCurrentlyEditable && <Legend />}
     </Controller>
   );
 };

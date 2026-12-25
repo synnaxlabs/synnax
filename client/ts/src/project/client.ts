@@ -13,7 +13,6 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { sizeChecked } from "@/errors";
-import { group } from "@/group";
 import { imex } from "@/imex";
 import { createOf, reduceAll } from "@/project/actions";
 import {
@@ -63,7 +62,7 @@ const importParamsZ = z
     fileName: z.string().min(1).optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
-    message: "required",
+    error: "required",
     path: ["filename"],
   })
   .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
@@ -98,9 +97,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Project>;
   private readonly dispatcher: actions.Controller<Key, Project, Action>;
-  /** Builds requests that move projects between groups. */
-  readonly setGroupRequest: group.MoveRequest<Key>;
-  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -126,17 +122,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (project, req) => matches(group.MEMBER_LINES, project, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (project, req) => matches(project, req.where),
+        serverComputed: (req) => serverComputed(req.where),
       },
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.setGroupRequest = group.createMoveRequest((key, acts) =>
-      dispatcher.request("/project/dispatch", key, acts, dispatchResZ),
-    );
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;

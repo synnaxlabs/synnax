@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, type avatar, user } from "@synnaxlabs/client";
+import { type access, auth, type avatar, user } from "@synnaxlabs/client";
 import { array, binary, deep, errors, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 export type UseDeleteParams = user.Key | user.Key[];
 
 const RESOURCE_NAME = "user";
+const PLURAL_RESOURCE_NAME = "users";
 
 export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
   name: RESOURCE_NAME,
@@ -85,6 +87,15 @@ export const { useUpdate: useRemoveAvatar } = Flux.createUpdate<user.Key>({
   },
 });
 
+export const { useUpdate: useResetAvatar } = Flux.createUpdate<user.Key>({
+  name: AVATAR_RESOURCE_NAME,
+  verbs: { present: "reset", past: "reset", participle: "resetting" },
+  update: async ({ client, data }) => {
+    await client.avatars.reset({ user: data });
+    return data;
+  },
+});
+
 const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
   name: AVATAR_RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) =>
@@ -100,10 +111,20 @@ const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
  * Core stores every picture as a JPEG.
  */
 export const useAvatarImage = avatarQueries.createResultSelector(([a]) =>
-  a?.source === "uploaded"
-    ? `data:image/jpeg;base64,${binary.encodeBase64(a.image)}`
-    : null,
+  a == null || a.source === "removed"
+    ? null
+    : `data:image/jpeg;base64,${binary.encodeBase64(a.image)}`,
 );
+
+/**
+ * Where the picture of a user comes from: `removed` for a user who chose to have none,
+ * and null for a user with no picture and no such choice.
+ */
+export const useAvatarSource = avatarQueries.createResultSelector(
+  ([a]) => a?.source ?? null,
+);
+
+const usernameZ = auth.password.setUsernamePayloadZ.shape.username;
 
 export const formSchema = user.userZ
   .pick({ role: true })
@@ -120,6 +141,12 @@ export const formSchema = user.userZ
         path: ["password"],
         message: "Password is required",
       });
+    if (username !== "")
+      usernameZ
+        .safeParse(username)
+        .error?.issues.forEach(({ message }) =>
+          ctx.addIssue({ code: "custom", path: ["username"], message }),
+        );
     if (password !== "" && username === "")
       ctx.addIssue({
         code: "custom",
@@ -181,6 +208,21 @@ export const { use, useResult, createResultSelector } = Flux.createRetrieve<
     key == null
       ? client.users.current.watch().getCached()
       : client.users.watch(key).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: user.Key[];
+};
+
+/** Retrieves users by key, and leaves out the ones that do not exist. */
+export const { useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  user.User[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query: { keys } }) =>
+    client.users.watch({ where: { key: { in: keys } } }),
+  ),
 });
 
 export const useResultKey = createResultSelector(({ key }) => key);

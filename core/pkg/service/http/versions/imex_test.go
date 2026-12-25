@@ -19,6 +19,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -94,12 +95,13 @@ var _ = Describe("ReadConfigLadder", func() {
 			))
 			Expect(cfg.NaNFillEnabled).To(BeFalse())
 			Expect(cfg.Endpoints).To(HaveLen(1))
-			Expect(cfg.Endpoints[0].Path).To(Equal("/values"))
 			Expect(cfg.Endpoints[0].ICD).To(BeNil())
 			Expect(cfg.Inline).ToNot(BeNil())
 			Expect(cfg.Inline.Endpoints).To(HaveLen(1))
 			staged := cfg.Inline.Endpoints[0]
 			Expect(staged.Key).To(Equal("ep"))
+			Expect(staged.Method).To(Equal(http.MethodGet))
+			Expect(staged.Path).To(Equal("/values"))
 			Expect(staged.Index).To(Equal("t"))
 			Expect(staged.Fields).To(HaveLen(2))
 			Expect(staged.Fields[1].Optional).To(BeTrue())

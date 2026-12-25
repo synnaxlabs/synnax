@@ -936,8 +936,7 @@ sequence t() { stage b { trig -> out8 } }
 			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("m.f"))
 			Expect(nodeTypes(i)).To(ContainElement("m.f"))
-			f, found := i.Functions.Find("m.f")
-			Expect(found).To(BeTrue())
+			f := MustBeOK(i.Functions.Find("m.f"))
 			Expect(f.Symbol.Root()).ToNot(Equal(i.Symbols))
 		})
 
@@ -1206,7 +1205,7 @@ export sequence s() {
 func read(ch chan u8) u8 { return ch }
 read(ch=m.c) -> out8`)
 				Expect(diag).To(HaveNoDiagnostics())
-				n := MustBeOk(i.Nodes.Find("read_0"))
+				n := MustBeOK(i.Nodes.Find("read_0"))
 				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
 				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
 			})

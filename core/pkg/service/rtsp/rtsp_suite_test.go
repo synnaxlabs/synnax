@@ -10,15 +10,21 @@
 package rtsp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -34,10 +40,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -53,7 +62,25 @@ var (
 	db *gorp.DB
 	// svc never runs its Driver, so a spec configures each task itself.
 	svc *service.Layer
+	// disk is the disk of the Core, so a spec can take its free space.
+	disk *spaceFS
+	// diskFull reports whether the Core found disk full.
+	diskFull func() bool
 )
+
+// spaceFS is a vfs.FS on a disk of 1 TB, which is empty until a spec sets full.
+type spaceFS struct {
+	vfs.FS
+	full atomic.Bool
+}
+
+func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+	usage := vfs.DiskUsage{TotalBytes: uint64(telem.Terabyte)}
+	if !f.full.Load() {
+		usage.AvailBytes = usage.TotalBytes
+	}
+	return usage, nil
+}
 
 func TestRTSP(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -63,7 +90,27 @@ func TestRTSP(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	disk = &spaceFS{FS: vfs.NewMem()}
+	layer := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			InMemory: new(false),
+			Dirname:  "data",
+			Version:  "0.0.0",
+			KVFS:     disk,
+			TSFS:     xfs.NewMem(),
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		},
+	))
+	diskFull = layer.DiskFull
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	clocks.Bind(node.Channel)
 	db = node.DB
 	svc = DeferCloseContext(MustSucceed(svclayer.Open(ctx, node)))
 })
@@ -98,9 +145,21 @@ func createRack(ctx context.Context) rack.Key {
 	return r.Key
 }
 
+// createVirtual creates a channel that streams samples of dt and stores none.
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
+	return createChannel(ctx, channel.Channel{DataType: dt, Virtual: true})
+}
+
+// createStored creates a channel that stores samples of dt.
+func createStored(ctx context.Context, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	return createChannel(ctx, channel.Channel{DataType: dt})
+}
+
+func createChannel(ctx context.Context, ch channel.Channel) channel.Channel {
+	GinkgoHelper()
+	ch.Name = UniqueChannelName()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -177,7 +236,11 @@ func newTask(ctx context.Context, rackKey rack.Key, typ string, cfg any) task.Ta
 	var config msgpack.EncodedJSON
 	Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
 	t := task.Task{
-		Key: uuid.New(), Name: "rtsp-task", Type: typ, Rack: rackKey, Config: config,
+		Key:    uuid.New(),
+		Name:   "rtsp-task",
+		Type:   typ,
+		Rack:   new(rackKey),
+		Config: config,
 	}
 	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
@@ -262,7 +325,7 @@ func view(ctx context.Context, ch channel.Channel) viewer {
 	w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           channel.Keys{probe},
 		Start:          telem.Now(),
-		ControlSubject: control.Subject{Key: "probe", Name: "probe"},
+		ControlSubject: control.Subject{Name: "probe"},
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).
@@ -276,6 +339,13 @@ func view(ctx context.Context, ch channel.Channel) viewer {
 // next returns the next frame of video written to the channel of v.
 func (v viewer) next() telem.VideoSample {
 	GinkgoHelper()
+	sample, _ := v.nextTimed()
+	return sample
+}
+
+// nextTimed returns the next frame of video written to the channel of v and its time.
+func (v viewer) nextTimed() (telem.VideoSample, telem.TimeStamp) {
+	GinkgoHelper()
 	for {
 		var res framer.StreamerResponse
 		Eventually(v.responses).WithTimeout(10 * time.Second).Should(Receive(&res))
@@ -284,8 +354,40 @@ func (v viewer) next() telem.VideoSample {
 			continue
 		}
 		Expect(s.Len()).To(Equal(int64(1)))
-		return MustSucceed(telem.DecodeVideoSample(
-			s.Series[0].At(0),
-		))
+		times := res.Frame.TimeOf(v.channel)
+		Expect(times.Len()).To(Equal(int64(1)))
+		return MustSucceed(telem.DecodeVideoSample(s.Series[0].At(0))),
+			times.Series[0].ValueAt[telem.TimeStamp](0)
 	}
+}
+
+// stored returns the frames of video that ch stores and their times.
+func stored(
+	ctx context.Context,
+	ch channel.Channel,
+) (samples []telem.VideoSample, times []telem.TimeStamp) {
+	GinkgoHelper()
+	it := MustSucceed(svc.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	next := func() bool { return it.Next(framer.IteratorAutoSpan) }
+	for ok := it.SeekFirst() && next(); ok; ok = next() {
+		fr := it.Value()
+		for i, key := range fr.RawKeys() {
+			if key != ch.Key() || fr.ShouldExcludeRaw(i) {
+				continue
+			}
+			for sample := range fr.RawSeriesAt(i).Samples() {
+				samples = append(
+					samples, MustSucceed(telem.DecodeVideoSample(bytes.Clone(sample))),
+				)
+			}
+			times = append(
+				times, MustBeOK(fr.Time(i)).Unmarshal[telem.TimeStamp]()...,
+			)
+		}
+	}
+	return samples, times
 }

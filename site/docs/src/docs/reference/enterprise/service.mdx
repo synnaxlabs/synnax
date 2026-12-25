@@ -2,7 +2,7 @@
 title: "Run the Core as a service"
 description:
   "Start a Synnax Core when the computer boots, and restart it after a failure."
-platforms: ["Linux", "Windows", "Docker"]
+platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,13 +12,14 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core started from a terminal stops when the terminal closes. As a service, the
-Core starts when the computer boots and starts again after a crash.
+Core starts when the computer boots, with no user logged in, and starts again after a
+crash or an error.
 
 <Divider.Divider x />
 
 ## Run the Core as a service
 
-<Platform.Tabs exclude={["macOS"]}>
+<Platform.Tabs>
 
 <Fragment slot="Linux">
 
@@ -69,9 +70,8 @@ that is not valid. Then `systemctl status synnax` shows the service as failed. T
 lets the Core keep many channel files open, and lets Arc automations on the embedded
 Driver run on a [real-time thread](/reference/control/arc/timing).
 
-To change a flag, edit `config.yaml`, then run `sudo synnax service stop` and
-`sudo synnax service start`. For EtherCAT devices, run `sudo systemctl edit synnax` and
-add these lines:
+To change a flag, edit `config.yaml`, then run `sudo synnax service restart`. For
+EtherCAT devices, run `sudo systemctl edit synnax` and add these lines:
 
 ```ini
 [Service]
@@ -92,8 +92,22 @@ reach it. To limit it to this computer, replace the `listen: localhost:9090` lin
 `address: localhost:9090` and
 [`loopback: true`](/reference/enterprise/cli-reference#listener-loopback), then restart
 the service. A `loopback` key outside the `listen` list has no effect. To add the flags
-below to the service, edit the same file, then restart the service. Otherwise, install
-the service yourself:
+below to the service, edit the same file, then restart the service.
+
+To install with no questions, run the installer with `/S` as an administrator:
+
+```powershell
+(Start-Process .\synnax-setup-v<version>.exe /S -Wait -PassThru).ExitCode
+```
+
+It installs the service, starts it now and when Windows starts, and keeps its data in
+`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. When the computer
+has a Core service, the installer updates that Core and keeps its settings. The exit
+code is not 0 when the install or the update fails, or when the Core does not start.
+
+To choose the flags before the first start, clear **Install Synnax as a Windows
+Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
+yourself. Both remove a service that exists.
 
 1. In PowerShell as an administrator, install the service with the flags for the Core:
 
@@ -117,13 +131,172 @@ the service yourself:
 The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps its
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
-When the Core crashes, Windows restarts it after 5 seconds, then 30 seconds, then 60
-seconds. A Core that stops with an error does not restart.
+Only administrators and SYSTEM can open `C:\ProgramData\Synnax` and the data folder,
+with all files in them, so do not keep files that other accounts need in the data
+folder. The one exception is the `state` folder, which holds the
+[status of the Core](#start-stop-and-check-the-service). The service checks this access
+each time it starts. When another account owns one of the two folders, the service makes
+the Administrators group the owner and removes the access that was given there.
 
-To change a setting, edit `config.yaml`, then run `synnax service stop` and
-`synnax service start`. Running `synnax service install` again does not change
-`config.yaml` when it exists. For each `service` command, see the
-[CLI reference](/reference/enterprise/cli-reference#service).
+The service cannot protect a data folder that is on a network share, is the root of a
+drive, such as `D:\`, or is behind a link that another account owns.
+
+The service does not change the files in the two folders. When it restricts a folder, it
+logs a warning with the path of the first file in it that another account owns. There
+can be more. Check the files in that folder, and remove each link that you do not know,
+because the next commands follow links. Then, in an administrator terminal, make the
+Administrators group the owner of the files and remove the access that was given on
+them. Use the folder that the warning names, such as the default data folder:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
+icacls C:\ProgramData\Synnax\data\* /reset /T
+```
+
+The service also logs a warning at each start while another account owns `config.yaml`.
+Check the file, then run these commands as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\config.yaml /setowner *S-1-5-32-544
+icacls C:\ProgramData\Synnax\config.yaml /reset
+```
+
+The install stops, and changes nothing, when another account owns
+`C:\ProgramData\Synnax` or something directly in it, or can change `config.yaml`. The
+error names the account and the path. In File Explorer, rename the folder, then install
+again. The old folder keeps its files. If you trust all files in the folder, you can
+instead make administrators the owner: open the Properties of the folder, select
+**Security**, then **Advanced**, change the owner to `Administrators`, and select
+**Replace owner on subcontainers and objects**. When others can only change
+`config.yaml`, rename that file, install again, and copy the settings that you trust
+into the new file.
+
+After the first start, the service keeps access that you give an account on the folder
+itself, or on a file or folder in it. For example, to let a backup account read the
+data, run this as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
+```
+
+The service logs on as SYSTEM. Before you change it to an account that is not an
+administrator, give that account full access (`F`) to both folders and, with `/T`, to
+all files in them. With such an account, `synnax service status` shows whether the Core
+is running, but not why it stopped or what it saves now.
+
+When the Core crashes or stops with an error, Windows starts it again after 5 seconds,
+then 30 seconds, then 60 seconds, except after an error that only you can fix, such as a
+config value that is not valid.
+
+To change the port, run `synnax service set port <port>` as an administrator. To change
+another setting, edit `config.yaml`, then run `synnax service restart`. Running
+`synnax service install` again does not change `config.yaml` when it exists. For each
+`service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
+
+</Fragment>
+
+<Fragment slot="macOS">
+
+The [macOS installer](/reference/enterprise?platform=macOS#install-the-core) installs
+the Core as a service and starts it. That service runs without TLS and with no license
+file, and listens on port 9090 of every network interface, so other computers can reach
+it. To add the flags below to the service, edit `config.yaml` in
+`/Library/Application Support/synnax-core`, then restart the service.
+
+To install with no questions, such as from a device management system, use the
+`installer` command. It opens no window:
+
+```bash
+sudo installer -pkg "synnax-setup-v<version>.pkg" -target /
+```
+
+When the Mac has a Core service, the installer updates that Core once nothing records,
+and keeps its settings. The command fails when the install or the update fails, or when
+the Core does not start. `/var/log/install.log` has the cause. The command waits up to 8
+minutes for the update. After that, the update goes on by itself.
+
+The installer does not change a program at `/usr/local/bin/synnax` that is not its own.
+Then `synnax` in a terminal starts that program, so use the full path of the installed
+Core: `"/Library/Application Support/synnax-core/synnax"`.
+
+### Install with your own flags
+
+To choose the flags before the first start, install the service yourself:
+
+1. Install the Core at `/usr/local/bin/synnax`. See
+   [Without the installer](/reference/enterprise?platform=macOS#without-the-installer).
+2. Install the service with the flags for the Core:
+
+   ```bash
+   sudo synnax service install --listen=synnax.example.com:9090 --auto-cert \
+     --license-file="/Library/Application Support/synnax-core/license.lic"
+   ```
+
+   Change `--listen` to the name that clients use to reach the Core. For a different
+   certificate, see [Set up TLS](/reference/enterprise/tls).
+
+3. [Get the license key](/reference/enterprise/license#activate-at-start) for the
+   computer from the portal, and copy the `.lic` file into the folder of the service:
+
+   ```bash
+   sudo cp synnax.lic "/Library/Application Support/synnax-core/license.lic"
+   ```
+
+4. Start the service. The command waits until the Core is ready:
+
+   ```bash
+   synnax service start
+   ```
+
+The service is a launchd job, `com.synnaxlabs.core`, and it runs as root. The install
+copies the Core into `/Library/Application Support/synnax-core` and makes
+`/usr/local/bin/synnax` a link to the copy. The same folder holds the settings in
+`config.yaml`, which only root can read, the data in `data`, the certificates in
+`certs`, and the log in `logs/synnax.log`. When the Core crashes or stops with an error,
+macOS starts it again, except after an error that only you can fix, such as a config
+value that is not valid.
+
+To change the port, run `sudo synnax service set port <port>`. To change another
+setting, edit `config.yaml`, then run `sudo synnax service restart`. Running
+`synnax service install` again does not change `config.yaml` when it exists. For each
+`service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
+
+### Keep the data of a Core that you started by hand
+
+A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
+folder where you start it, or in the folder of its `--data` flag. The service has a data
+folder of its own, so it starts with no channels and none of your users. To move the old
+data to the service:
+
+1. Stop the old Core with **Ctrl+C**.
+2. Stop the service, and put its new data aside:
+
+   ```bash
+   cd "/Library/Application Support/synnax-core"
+   sudo ./synnax service stop
+   sudo mv data data-new
+   ```
+
+3. Copy the old data, and start the service:
+
+   ```bash
+   sudo cp -R ~/synnax-data data
+   sudo ./synnax service start
+   ```
+
+When the service has a newer version than the old Core, its first start updates the
+copy. The old folder does not change. Log in with a user of the old Core.
+
+### Start after a power failure
+
+A Mac stays off after a power failure. To make it start when the power comes back:
+
+```bash
+sudo pmset -a autorestart 1
+```
+
+With FileVault on, the Mac then waits at its login screen, and the Core does not start
+until a person enters a password.
 
 </Fragment>
 
@@ -152,8 +325,121 @@ the container, so `--cap-add SYS_NICE` does not do this.
 
 </Platform.Tabs>
 
-On macOS, use [Synnax Desktop](/reference/get-started/install-desktop), which starts the
-Core with the app.
+For a Core that runs only while you use the computer, use
+[Synnax Desktop](/reference/get-started/install-desktop).
+
+<Divider.Divider x />
+
+## Control the Core with no terminal
+
+On Windows and macOS, the service comes with a tool named Synnax Core. Its icon is in
+the notification area of the Windows taskbar or in the macOS menu bar. The installer
+opens it, and it starts at the next login of each user. The Start menu and the
+Applications folder also open it. It needs no Synnax account.
+
+The icon shows the state of the Core:
+
+| Icon       | State                                    |
+| ---------- | ---------------------------------------- |
+| No badge   | The Core works                           |
+| Three dots | The Core starts, stops, or updates       |
+| Arrow      | The Core works, and a new version is out |
+| Square     | Someone stopped the Core                 |
+| `!`        | The Core needs you: see the tool         |
+| `?`        | The tool cannot see what the Core does   |
+
+- **Finish the setup** -> a new Core has a password that it made itself. Enter one of
+  your own for the user `synnax`, and click **Finish setup**. It needs an administrator.
+  The tool deletes the file with the old password and opens the Console in your browser.
+- **See what records** -> click the icon. The panel shows the address of the Core and
+  the tasks and clients that save data now. When the Core cannot start, it shows the
+  cause.
+- **Open the Console** -> click **Open Console**.
+- **Start the Core** -> every user can start a stopped Core.
+- **Stop or restart the Core** -> the tool lists what the stop interrupts, and which
+  tasks do not start again by themselves. Then Windows or macOS asks for an
+  administrator. After a stop from the tool, the Core stays stopped, also after a
+  restart of the computer, until an administrator starts it.
+- **Change the port** -> when another program uses the port of the Core, open Synnax
+  Core and click **Use another port**. It needs an administrator.
+
+- **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
+  the version, and select **Uninstall the Core…**. It needs an administrator. On
+  Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
+  it, then uninstall again. The data and the settings stay, and a new install uses them
+  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  `C:\ProgramData\Synnax`.
+
+The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
+have. The Windows installer installs it with no internet, but `synnax update` does not.
+Without it, the icon still shows the state, but a click opens a message. To fix this,
+run the installer again. It keeps the data and the settings of the Core.
+
+<Divider.Divider x />
+
+## Update the Core with no terminal
+
+The Synnax Core tool looks for a new version of the Core once a day. When there is one,
+its icon shows an arrow. To look now, open the menu beside the version and select
+**Check for updates**. A computer with no internet access does not show an error, and
+can [update from a file](#update-from-a-file). Each change here needs an administrator.
+
+1. Open Synnax Core and click **Update to** with the new version.
+2. When a task or a client records, choose when to update:
+
+   - **Update now** -> the recordings stop. The tool lists them, and names the tasks
+     that do not start again by themselves.
+   - **After recording** -> the tool downloads and checks the new version now, and the
+     Core installs it once nothing records for 30 seconds. A task with **Auto start**
+     can record with no end. The tool names what the update waits for, and you can
+     install it now or cancel it.
+
+The tool shows each step. The Core backs up its metadata first, and when the update
+fails, the old Core comes back by itself and the tool says why. The update also updates
+the tool.
+
+### Update from a file
+
+On a computer with internet access, download the Core for the operating system. Copy the
+file to the computer of the Core. In Synnax Core, open the menu beside the version and
+select **Update from a file…**. The tool accepts only a file that has the code signature
+of Synnax.
+
+### Go back
+
+After an update, select **Go back to** with the earlier version. The Core stops, puts
+back the metadata from before the update, and starts the earlier version. The changes to
+channels, users, and settings since the update are lost. When the earlier version cannot
+read the telemetry from after the update, the tool says so before you confirm. On
+Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
+
+To do these steps in a terminal, see the
+[CLI reference](/reference/enterprise/cli-reference#update).
+
+<Divider.Divider x />
+
+## Start, stop, and check the service
+
+These commands apply to Windows and macOS:
+
+- **Start** -> every user who is logged in to the computer can run
+  `synnax service start`. It prints each step and waits until the Core is ready. When
+  the Core cannot start, it prints the cause, such as the program that uses the port.
+- **Stop** -> only an administrator can run `synnax service stop`. The Core starts again
+  when the computer starts.
+- **Restart** -> only an administrator can run `synnax service restart`. It stops the
+  Core, starts it, and waits until the Core is ready.
+- **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
+  Core then stays stopped, also after a restart of the computer, until an administrator
+  runs `synnax service start`. `synnax update` refuses until then.
+- **Status** -> every user can run `synnax service status`. It shows why the Core
+  stopped, its addresses, and the tasks and clients that save data now. An administrator
+  also sees the settings and the last errors.
+
+The Core keeps this status in a folder that each user of the computer can read:
+`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
+holds the names of tasks and clients, and the username of a first setup that is left,
+but no telemetry and no password.
 
 <Divider.Divider x />
 
@@ -170,16 +456,20 @@ Core with the app.
   The response has the Core version, its clock time, and its license state. It does not
   check storage.
 
-- **Disk space** -> the Core does not check free space. When the data disk is full, the
-  Core can stop, and the service restarts it again and again. Alert well before the disk
-  fills.
+- **Disk space** -> the Core warns about a week before the data disk fills. With 1 GB
+  left, or 5 % of a disk under 20 GB, it stops saving telemetry, and live values and
+  control go on. Saving starts again on its own once the disk has room. To change the
+  limit, set `--disk-reserve`. Other software can still fill the disk and stop the Core,
+  so set an alert of your own too.
 - **Logs** -> the Core writes logs to its output. On Linux, journald keeps them. It also
   writes them to the file set by `--log-file-path`, which is
-  `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service and empty for a Linux
-  service. The file rotates at 50 MB and keeps 5 old files for 30 days, so it uses up to
-  300 MB of disk. When the Core creates the folder of the file, only the user of the
-  service, SYSTEM, and the local Administrators group can read it. To change these
-  values, see the [CLI reference](/reference/enterprise/cli-reference#start).
+  `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service,
+  `/Library/Application Support/synnax-core/logs/synnax.log` for a macOS service, and
+  empty for a Linux service. On Windows and macOS, `crash.log` beside it holds the text
+  of a crash. The log file rotates at 50 MB and keeps 5 old files for 30 days, so it
+  uses up to 300 MB of disk. When the Core creates the folder of the file, only the user
+  of the service, SYSTEM, and the local Administrators group can read it. To change
+  these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
   Do not start a Core in production with `--debug`. It serves profiling routes to every

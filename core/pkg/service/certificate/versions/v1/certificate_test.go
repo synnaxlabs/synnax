@@ -52,13 +52,13 @@ var _ = Describe("Certificate", func() {
 
 	Describe("Details", func() {
 		It("Should return the details of a stored certificate", func() {
-			Expect(MustBeOk(stored.Details())).To(Equal(details))
+			Expect(MustBeOK(stored.Details())).To(Equal(details))
 		})
 		It("Should return the details of a file certificate that has them", func() {
 			variant, ok := file.Variant.(v1.FileCertificate)
 			Expect(ok).To(BeTrue())
 			variant.Details = &details
-			Expect(MustBeOk(v1.Certificate{Variant: variant}.Details())).
+			Expect(MustBeOK(v1.Certificate{Variant: variant}.Details())).
 				To(Equal(details))
 		})
 		It("Should report no details for a file certificate without them", func() {

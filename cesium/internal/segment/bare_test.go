@@ -101,6 +101,8 @@ var _ = Describe("Bare", func() {
 				}
 				Expect(com.SeekFrom(rd, f, buf, starts[10], 2000)).
 					To(Equal(starts[2010]))
+				Expect(com.CountWithin(rd, f, buf, starts[10], starts[2010]+3)).
+					To(Equal(uint32(2000)))
 			}
 		})
 

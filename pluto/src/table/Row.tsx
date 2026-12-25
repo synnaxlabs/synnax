@@ -70,7 +70,7 @@ export const Row = memo(
     }
     const theme = Theming.use();
     // Table.css rounds the table's outer corners on the corner <td> by
-    // --pluto-border-radius-small, but a cell that paints its background on the canvas
+    // --pluto-border-radius-small, but a cell that draws a sparkline to its edge
     // squares them off unless it knows the radius, so both sides read the same theme
     // step. The indicators occupy the first row and column when shown, so a data cell
     // only reaches the top and left edges without them.
