@@ -88,7 +88,10 @@ const createChannel = async (
 
 /** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
 const createCamera = async (ch: channelClient.Channel) => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
+  const rack = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: ["rtsp"],
+  });
   return await client.rtsp.cameras.create({
     rack: rack.key,
     name: uniqueName("camera"),
