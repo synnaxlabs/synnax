@@ -10,10 +10,12 @@
 package channel
 
 import (
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -29,6 +31,8 @@ type Retrieve struct {
 	filters *queryFilters
 	// groups walks the groups under the groups of MatchWithin.
 	groups *group.Service
+	// host is the node that leases each channel that is not free.
+	host node.Key
 }
 
 type queryFilters struct {
@@ -77,6 +81,18 @@ func MatchBuiltin(builtin bool) Filter {
 		return matchBuiltin
 	}
 	return matchNotBuiltin
+}
+
+// MatchLeaseholders returns a filter for the channels that a node of nodes leases, as
+// Service.Leaseholder gives it.
+func MatchLeaseholders(nodes ...node.Key) Filter {
+	free := slices.Contains(nodes, node.KeyFree)
+	return Match(func(_ gorp.Context, r Retrieve, ch *Channel) (bool, error) {
+		if ch.Free() {
+			return free, nil
+		}
+		return slices.Contains(nodes, r.host), nil
+	})
 }
 
 // MatchVirtual returns a filter for channels that are virtual if virtual is true, or

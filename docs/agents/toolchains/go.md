@@ -26,7 +26,9 @@ without it, an import of `googleapis/rpc/status` is ambiguous.
   its caller. Use one file per caller, named after the caller's branch with each `/`
   changed to `-`, so PRs with other callers do not conflict. The check fails on a
   subfolder or a file that is not JSON. The check then fails on the caller's PR until
-  that PR deletes the file.
+  that PR deletes the file. The nightly check fails when a caller is no open branch or
+  open PR of this repository. A caller that is not Go code, such as the golangci-lint
+  plugin build, goes in the `kept` list of `.github/exports-go.json`.
 - Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
   Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
   runs it.
@@ -49,7 +51,8 @@ unformatted files. Pull request CI lints only for `GOOS=linux`, and the nightly 
 lints for Windows and macOS. Reproduce a Windows-only failure with
 `GOOS=windows CGO_ENABLED=0 golangci-lint run`. A plain run reports only lines changed
 since the merge base with `origin/main`. CI lints the whole module with
-`--new-from-merge-base=` for all but the complexity linters.
+`--new-from-merge-base=`, but in `arc/go`, `cesium`, `core`, and `oracle` the complexity
+linters still report only changed lines.
 
 ## Packages & naming
 
@@ -217,7 +220,7 @@ Suites in `*_suite_test.go`, tests in `*_test.go`, blackbox `package foo_test`. 
 structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential execution;
 `Eventually`/`Consistently` for async; goroutine leak detection via
 `ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
-`MustSucceed`, `MustSucceed2`, `MustBeOk`, `MustOpen`, `DeferClose`.
+`MustSucceed`, `MustSucceed2`, `MustBeOK`, `MustOpen`, `DeferClose`.
 
 These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
 the case in the plan or PR.
@@ -247,10 +250,10 @@ Expect(err).To(MatchError(myError))
 Expect(auto.Factory{}.NewSource(cfg)).Error().To(MatchError(myError))
 ```
 
-### Rule 3: Unwrap `(T, bool)` with `MustBeOk`
+### Rule 3: Unwrap `(T, bool)` with `MustBeOK`
 
 ```go
-ch := MustBeOk(registry.Get("my-channel"))
+ch := MustBeOK(registry.Get("my-channel"))
 ```
 
 When asserting `ok` is false (absence), use a matcher directly instead.

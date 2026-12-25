@@ -19,7 +19,6 @@
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/arc/status/status.h"
-#include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::arc::status {
@@ -62,7 +61,7 @@ std::pair<std::string, x::errors::Error> queue_set(
                 );
         }
     );
-    if (err.matches(::driver::journal::TOO_LARGE)) refusal = Refusal::Drop;
+    if (always_refused(err)) refusal = Refusal::Drop;
     if (err && refusal != Refusal::Repeat &&
         sets->refuse(err, refusal == Refusal::Hold))
         outbox.post([weak = std::weak_ptr(sets)] {

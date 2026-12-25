@@ -41,10 +41,9 @@ var _ = Describe("Built-in enumerations", func() {
 		name string,
 	) enumeration.Enumeration {
 		GinkgoHelper()
-		e, ok := lo.Find(enumerations, func(e enumeration.Enumeration) bool {
+		e := MustBeOK(lo.Find(enumerations, func(e enumeration.Enumeration) bool {
 			return e.Name == name
-		})
-		Expect(ok).To(BeTrue())
+		}))
 		return e
 	}
 	type entry struct {

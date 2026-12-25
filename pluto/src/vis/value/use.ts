@@ -17,7 +17,14 @@ import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z
   .partial({ color: true })
-  .omit({ stale: true, received: true, width: true, groupWidth: true, missing: true })
+  .omit({
+    stale: true,
+    received: true,
+    width: true,
+    groupWidth: true,
+    missing: true,
+    gutter: true,
+  })
   .extend({ level: text.levelZ.optional() });
 
 export interface UseProps extends z.input<typeof basePropsZ> {
@@ -36,6 +43,8 @@ export interface UseReturn {
    * only NaN. Undefined before the read ends, and while a line draws.
    */
   missing?: value.Missing;
+  /** The width at the right of the sparkline that its marks take, in pixels. */
+  gutter: number;
 }
 
 export const use = ({
@@ -43,12 +52,13 @@ export const use = ({
   box,
   telem,
   color,
+  fill,
   precision,
   minWidth,
   level = "small",
-  backgroundTelem,
   notation,
   location,
+  side,
   stalenessColor,
   stalenessTimeout,
   clip,
@@ -57,25 +67,28 @@ export const use = ({
   group,
   sparkline,
   faded,
+  footer,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
     telem,
     color,
+    fill,
     precision,
     level,
     minWidth,
     notation,
-    backgroundTelem,
     stalenessColor,
     stalenessTimeout,
     location,
+    side,
     clip,
     borderRadius,
     placeholder,
     group,
     sparkline,
     faded,
+    footer,
   });
   const [, state, setState] = Aether.use({
     aetherKey,
@@ -90,5 +103,6 @@ export const use = ({
     stale: state.stale,
     received: state.received,
     missing: state.missing,
+    gutter: state.gutter,
   };
 };

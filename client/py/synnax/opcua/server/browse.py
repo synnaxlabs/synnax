@@ -49,8 +49,8 @@ class BrowseResult(BaseModel):
     Attributes:
         nodes: The children.
         truncated: Whether the Driver stopped at a limit before it found every child.
-        warning: Why the nodes leave out the members of the structure value of the
-            parent. None when they hold them all.
+        warning: Why the nodes leave out children or structure members of the parent.
+            None when the Driver left out none.
     """
 
     nodes: list[Node]

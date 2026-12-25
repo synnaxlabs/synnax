@@ -365,6 +365,18 @@ jobs:
         working-directory: console
         run: $TAURI --config src-tauri/release.tauri.conf.json --no-sign
 
+      # With no actool from Xcode 26 or later, Tauri leaves the layered icon out and
+      # still passes.
+      - name: Check the layered icon (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        run: |
+          CATALOG="$BUNDLE_DIR/macos/${APP}.app/Contents/Resources/Assets.car"
+          if [ ! -f "$CATALOG" ]; then
+            echo "::error::The app has no layered icon. Is Xcode 26 or later selected?"
+            xcodebuild -version || true
+            exit 1
+          fi
+
       - name: Stage bundles
         if: inputs.stage != 'compile'
         env:
