@@ -142,8 +142,7 @@ describe("User.ProfileSettings", () => {
   });
 
   describe("a current password that the Core refuses", () => {
-    const renderCapturing = async (): Promise<() => string[]> => {
-      const { as } = await logInAs("Engineer");
+    const renderCapturing = async (as: Synnax): Promise<() => string[]> => {
       let statuses: Status.NotificationSpec[] = [];
       await renderAs(
         as,
@@ -156,11 +155,15 @@ describe("User.ProfileSettings", () => {
     };
 
     it("should show the error at the field and no notification", async () => {
-      const messages = await renderCapturing();
+      const { as } = await logInAs("Engineer");
+      const messages = await renderCapturing(as);
       await type("Current password", "not-the-password");
       await type("New password", "changed123");
-      fireEvent.click(findButton("Set password"));
+      const button = findButton("Set password");
+      const { top } = button.getBoundingClientRect();
+      fireEvent.click(button);
       expect(await screen.findByText("Current password is wrong")).toBeTruthy();
+      expect(button.getBoundingClientRect().top).toBe(top);
       const field = screen.getByLabelText(/^Current password/);
       expect(field.getAttribute("aria-invalid")).toBe("true");
       expect(messages()).toEqual([]);
@@ -170,8 +173,23 @@ describe("User.ProfileSettings", () => {
       expect(await screen.findByText("Successfully changed password")).toBeTruthy();
     });
 
+    it("should notify when the session ended and its login fails", async () => {
+      const { u, as } = await logInAs("Engineer");
+      const messages = await renderCapturing(as);
+      await type("Current password", "changed123");
+      await type("New password", "changed456");
+      await client.auth.passwords.set({
+        subject: user.resourceID(u.key),
+        password: "changed123",
+      });
+      fireEvent.click(findButton("Set password"));
+      await waitFor(() => expect(messages()).toContain("Failed to set password"));
+      expect(screen.queryByText("Current password is wrong")).toBeNull();
+    });
+
     it("should ask for a missing current password at the field", async () => {
-      const messages = await renderCapturing();
+      const { as } = await logInAs("Engineer");
+      const messages = await renderCapturing(as);
       await type("New password", "changed123");
       fireEvent.click(findButton("Set password"));
       expect(await screen.findByText("Current password is required")).toBeTruthy();

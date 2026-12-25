@@ -9,6 +9,7 @@
 
 import {
   type auth,
+  InvalidCredentialsError,
   rack,
   type Synnax,
   TimeSpan,
@@ -22,10 +23,12 @@ import {
   createTestClientWithRole,
   createTestUser,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { answerMethods } from "@/platform/core/testutil";
@@ -40,6 +43,7 @@ import {
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
+  CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
   getIconButton,
@@ -585,6 +589,30 @@ describe("useModal", () => {
     await type("New password", "again");
     expect(screen.queryByText("Successfully changed password")).toBeNull();
     await expectPassword(username, "changed123");
+  });
+
+  it("should notify when a login fails while an owner sets a password", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    let statuses: Status.NotificationSpec[] = [];
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+      extra: createElement(CaptureStatuses, {
+        onStatuses: (next) => (statuses = next),
+      }),
+    });
+    vi.spyOn(client.auth.passwords, "set").mockRejectedValue(
+      new InvalidCredentialsError("invalid credentials"),
+    );
+    await type("New password", "changed123");
+    fireEvent.click(findButton("Set password"));
+    await waitFor(() =>
+      expect(statuses.map(({ message }) => message)).toEqual([
+        "Failed to set password",
+      ]),
+    );
   });
 
   it("should keep a typed password when the username changes", async () => {

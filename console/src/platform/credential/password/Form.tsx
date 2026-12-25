@@ -20,7 +20,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Credential, User } from "@synnaxlabs/pluto";
+import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
@@ -94,6 +94,7 @@ const CreateForm = ({
       <Input.Item
         label="Username"
         required
+        padHelpText
         helpText={usernameError.message}
         status={usernameError.message == null ? undefined : "error"}
       >
@@ -170,9 +171,7 @@ const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement
           Set username
         </Button.Button>
       </Flex.Box>
-      {usernameError.message != null && (
-        <Input.HelpText variant="error">{usernameError.message}</Input.HelpText>
-      )}
+      <Input.HelpText variant="error">{usernameError.message}</Input.HelpText>
     </Flex.Box>
   );
 };
@@ -193,8 +192,13 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
   const [currentPassword, setCurrentPassword] = useState("");
   const dispatch = Session.useDispatch();
   const core = Session.Core.useSelectSelected();
+  const client = Synnax.use();
+  // A login that fails during the change throws the same error, but ends the session.
   const currentError = useFieldError(
-    (error) => InvalidCredentialsError.matches(error),
+    (error) =>
+      own &&
+      InvalidCredentialsError.matches(error) &&
+      client?.auth.authenticated === true,
     "Current password is wrong",
   );
   const set = Credential.Password.useSet({
@@ -230,6 +234,7 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
         <Input.Item
           label="Current password"
           required
+          padHelpText
           helpText={currentError.message}
           status={currentError.message == null ? undefined : "error"}
         >
