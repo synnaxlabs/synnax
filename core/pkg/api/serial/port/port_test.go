@@ -29,10 +29,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	portType   = resource.ID{Type: resource.TypeSerialPort}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var portType = resource.ID{Type: resource.TypeSerialPort}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -59,26 +56,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any serial port, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), portType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, portType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			portType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, portType)
 	}
 	deletePort := func(ctx SpecContext, key port.Key) {
 		GinkgoHelper()

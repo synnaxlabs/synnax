@@ -14,6 +14,8 @@
 #   preview up <pr> <image> <sample image> [human|none <time> [<devices image>]]
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
+#                             Each up makes a new password, which the site shows at
+#                             /preview-login behind the GitHub login.
 #                             It fails and changes nothing when <time> is more than
 #                             25 minutes old, or older than the <time> of another up
 #                             or down of the pull request, even one that still waits.
@@ -62,9 +64,17 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 
 NOTICES_LOCK=$PREVIEW_SITES/.notices.lock
 
-# The root password of each preview Core. The sample and the devices seed log in with
-# it.
-PREVIEW_PASSWORD=synnax-test-password
+# Holds the password of the preview of pull request $1. Its site shows it behind the
+# GitHub login, so it must never reach the output, which CI prints in a public log.
+password_file() { echo "$PREVIEW_SITES/pr-$1.password"; }
+
+# Saves a new random password for pull request $1.
+create_password() {
+    (
+        umask 077
+        od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$(password_file "$1")"
+    )
+}
 
 container() { echo "synnax-pr-$1"; }
 
@@ -258,7 +268,21 @@ CSP+="frame-src 'none'; frame-ancestors 'none'"
 # of all the others. With a Console in place, Caddy serves it as the Core serves its
 # embedded one, and sends the Core only the paths the Core owns.
 site_routes() {
-    local core dir newline=$'\n'
+    local core dir file newline=$'\n'
+    # A preview from before random passwords has no file, so it gets no login page.
+    # Caddy reads the file at each request.
+    file=$(password_file "$1")
+    if [[ -f $file ]]; then
+        cat << ROUTES
+    handle /preview-login {
+        header Cache-Control no-store
+        respond "Username: synnax
+Password: {file.$file}
+
+The test users have the same password."
+    }
+ROUTES
+    fi
     core="reverse_proxy $(container "$1"):9090 {
         stream_close_delay 1h
     }"
@@ -431,12 +455,16 @@ up() {
         memory=$PREVIEW_DEVICES_MEMORY
     fi
     docker rm --force "$name" > /dev/null
+    # The Core, the sample, and the devices seed read the password from the environment.
+    create_password "$pr"
+    SYNNAX_PASSWORD=$(cat "$(password_file "$pr")")
+    export SYNNAX_PASSWORD
     # In-memory storage: each deploy starts from an empty Core.
     docker run --detach --name "$name" --network preview --restart unless-stopped \
         --memory "$memory" --memory-swap "$memory" \
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
-        --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
+        --env SYNNAX_PASSWORD \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
     # A Core whose deploy fails keeps running, so it gets the low priority too.
@@ -463,13 +491,13 @@ up() {
             # The lock stays held through the load, so another up cannot evict the Core
             # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
-                --cpus "$PREVIEW_CPUS" --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
+                --cpus "$PREVIEW_CPUS" --env SYNNAX_PASSWORD \
                 "$sample" "http://$name:9090"
             # Under an init process the seed is not PID 1, so its alarm can stop it.
             if [[ -n $devices ]]; then
                 docker run --rm --init --network preview \
                     --memory "$PREVIEW_SIM_MEMORY" --cpus "$PREVIEW_CPUS" \
-                    --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" "$devices" \
+                    --env SYNNAX_PASSWORD "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
             return
@@ -484,7 +512,7 @@ up() {
 remove() {
     docker rm --force "$(container "$1")" > /dev/null
     rm -f "$PREVIEW_SITES/pr-$1.caddy" "$PREVIEW_LOGS/pr-$1.log" "$(mark_file "$1")" \
-        "$(sim_file "$1")"
+        "$(sim_file "$1")" "$(password_file "$1")"
     reload_caddy
     rm -f "$(console_file "$1")"
     prune_consoles

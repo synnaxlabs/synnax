@@ -96,7 +96,7 @@ var _ = Describe("Clean pointer log recovery", func() {
 			dir := MustSucceed(root.Sub("db"))
 			head := MustSucceed(xfs.ReadFile(dir, checkpoint.Name(1)))
 			before := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-			db := MustBeOk(log.HeaderDB(before))
+			db := MustBeOK(log.HeaderDB(before))
 			header := MustSucceed(log.DecodeHeader(before, db, 1, 0))
 			clean := MustSucceed(log.DecodeFrame(
 				before[log.FramesStart:], db, 1, log.FramesStart,

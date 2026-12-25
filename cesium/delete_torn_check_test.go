@@ -222,18 +222,12 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		stop := StartRun(db.Run)
 		write := func(first telem.TimeStamp, values ...int64) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    first * telem.SecondTS,
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			fr := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(first, first+1),
 				telem.NewSeries(values),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			})
+			Expect(commitOn(ctx, db, idx, first*telem.SecondTS, types, fr)).
+				To(Succeed())
 		}
 		values := func() []int64 {
 			GinkgoHelper()

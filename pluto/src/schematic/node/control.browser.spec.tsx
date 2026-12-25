@@ -1,0 +1,183 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, schematic } from "@synnaxlabs/client";
+import { box } from "@synnaxlabs/x";
+import { act, fireEvent } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { TestProvider } from "@/schematic/control/testutil";
+import { Node } from "@/schematic/node";
+import { renderNode } from "@/schematic/node/fieldtest";
+import { createControl, SELF } from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
+import { createSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
+import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { value } from "@/vis/value/aether";
+
+const KEY = "n1";
+const COMMAND: channel.Key = 7;
+
+const renderCommand = async (
+  variant: Node.Variant,
+  config: Record<string, unknown> = {},
+) => {
+  const { Node: Symbol } = Node.resolveSpec(variant);
+  const { factory, sinks } = TelemTest.createChannels();
+  const control = createControl();
+  const Synnax = createSynnaxWrapper({
+    client: null,
+    additionalRegistry: {
+      ...button.REGISTRY,
+      ...setpoint.REGISTRY,
+      ...value.REGISTRY,
+      ...control.registry,
+    },
+    telemFactories: [factory],
+    renderContext: canvasTest.record(),
+  });
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Synnax>
+      <TestProvider>{children}</TestProvider>
+    </Synnax>
+  );
+  const result = renderNode(
+    Wrapper,
+    <Symbol
+      nodeKey={KEY}
+      selected={false}
+      name="N1"
+      onNameChange={vi.fn()}
+      onConfigChange={vi.fn()}
+      config={schematic.nodeConfigZ.parse({
+        variant,
+        commandChannel: COMMAND,
+        ...config,
+      })}
+    />,
+  );
+  await act(async () => {});
+  const sent = (): number[] => sinks.get(COMMAND)?.values ?? [];
+  return { ...result, control, sent };
+};
+
+const fire = async (
+  type: "click" | "mouseDown" | "mouseUp",
+  el: Element | Document,
+): Promise<void> => await act(async () => void fireEvent[type](el));
+
+const type = async (container: HTMLElement): Promise<HTMLInputElement> => {
+  const input = container.querySelector("input");
+  if (input == null) throw new Error("no input");
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.blur(input);
+  });
+  return input;
+};
+
+describe("Node control", () => {
+  describe("setpoint", () => {
+    it("should send while this schematic has control", async () => {
+      const { container, getByText, control, sent } = await renderCommand("setpoint");
+      await control.hold({ channel: COMMAND, key: SELF });
+      await type(container);
+      await fire("click", getByText("Set"));
+      expect(sent()).toEqual([42]);
+    });
+
+    it("should send nothing and keep the number while another has control", async () => {
+      const { container, getByText, control, sent } = await renderCommand("setpoint");
+      await control.hold({ channel: COMMAND, key: "purge" });
+      const input = await type(container);
+      await fire("click", getByText("Set"));
+      expect(sent()).toEqual([]);
+      expect(input.value).toBe("42");
+      // The number goes out once the schematic has control.
+      await control.hold({ channel: COMMAND, key: SELF });
+      await fire("click", getByText("Set"));
+      expect(sent()).toEqual([42]);
+    });
+  });
+
+  it.each<[string, schematic.PlacedItem["item"][]]>([
+    ["nobody placed", []],
+    ["a person placed under the name", ["label", "control"]],
+    ["a person placed above the name", ["control", "label"]],
+  ])("should hold the symbol still when an icon that %s comes", async (_, items) => {
+    const { container, getByText, control } = await renderCommand("setpoint", {
+      places: { items: items.map((item) => ({ item, side: "bottom" })) },
+    });
+    const boxes = (): box.Box[] =>
+      [getByText("N1"), getByText("Set")].map((el) => box.construct(el));
+    const before = boxes();
+    await control.hold({ channel: COMMAND, key: "purge" });
+    expect(container.querySelector(".pluto-control-icon")).not.toBeNull();
+    expect(boxes()).toEqual(before);
+  });
+
+  it.each<[string, schematic.PlacedItem["item"][]]>([
+    ["under", ["label", "control"]],
+    ["above", ["control", "label"]],
+  ])("should show a hidden icon placed %s the name clear of it", async (_, items) => {
+    const { container, getByText, control } = await renderCommand("setpoint", {
+      control: { hidden: true },
+      places: { items: items.map((item) => ({ item, side: "bottom" })) },
+    });
+    await control.hold({ channel: COMMAND, key: "purge" });
+    const icon = (): Element | null => container.querySelector(".pluto-control-icon");
+    expect(icon()).toBeNull();
+    const boxes = (): box.Box[] =>
+      [getByText("N1"), getByText("Set")].map((el) => box.construct(el));
+    await type(container);
+    const before = boxes();
+    await fire("click", getByText("Set"));
+    const shown = icon();
+    if (shown == null) throw new Error("no icon");
+    expect(boxes()).toEqual(before);
+    before.forEach((b) =>
+      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true),
+    );
+  });
+
+  describe("momentary button", () => {
+    const render = async () => {
+      const r = await renderCommand("button", { mode: "momentary" });
+      return { ...r, face: r.getByRole("button", { name: "N1" }) };
+    };
+
+    it("should send nothing while another has control", async () => {
+      const { face, control, sent } = await render();
+      await control.hold({ channel: COMMAND, key: "purge" });
+      await fire("mouseDown", face);
+      await fire("mouseUp", document);
+      expect(sent()).toEqual([]);
+    });
+
+    it("should send the release of a press that went out", async () => {
+      const { face, control, sent } = await render();
+      await fire("mouseDown", face);
+      await control.hold({ channel: COMMAND, key: "purge" });
+      await fire("mouseUp", document);
+      expect(sent()).toHaveLength(2);
+    });
+
+    it("should send no release for a press that did not go out", async () => {
+      const { face, control, sent } = await render();
+      await control.hold({ channel: COMMAND, key: "purge" });
+      await fire("mouseDown", face);
+      await control.hold({ channel: COMMAND, key: SELF });
+      await fire("mouseUp", document);
+      expect(sent()).toEqual([]);
+    });
+  });
+});

@@ -55,7 +55,7 @@ jobs:
           SHA256: 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o nasm.zip \
+          curl -fsSL --retry 5 --retry-all-errors -o nasm.zip \
             "https://www.nasm.us/pub/nasm/releasebuilds/${NASM#nasm-}/win64/$NASM-win64.zip"
           echo "$SHA256  nasm.zip" | sha256sum -c -
           7z x -y nasm.zip > /dev/null

@@ -31,7 +31,7 @@ from synnax.secret.types_gen import (
     WhereInput,
 )
 from synnax.task import Command, Key as TaskKey
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.sensitive import SensitiveModel
@@ -49,10 +49,6 @@ class _DispatchRequest(SensitiveModel):
     key: Key
     dispatch_key: str = ""
     actions: list[actions_gen.Action] = Field(repr=False)
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _GrantCreateRequest(BaseModel):
@@ -144,7 +140,9 @@ class Client:
         :raises ValidationError: If a resource uses one of the secrets.
         :raises AccessDenied: If the caller cannot delete one of the secrets.
         """
-        self._client.send("/secret/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/secret/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Renames a secret.
