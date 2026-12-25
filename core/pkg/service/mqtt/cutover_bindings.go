@@ -51,8 +51,9 @@ func retrieveAll[E gorp.Entry[uuid.UUID]](
 }
 
 // taskBindings returns the bindings of the enabled entries, targets, and tags of the
-// MQTT tasks, by broker. It leaves out a binding to no channel and a read of a field
-// that its ICD lacks or that is not in a JSON payload.
+// MQTT tasks, and the messages of their plain read entries, by broker. It leaves out a
+// binding to no channel and a read of a field that its ICD lacks or that is not in a
+// JSON payload.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,

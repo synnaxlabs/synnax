@@ -47,10 +47,10 @@ type binding struct {
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, by server. A binding takes the method, path, and query of the HTTP request of
-// its ICD message, and a read field takes the pointer of its ICD field. It leaves out a
-// binding to no channel, a read of a field that its ICD lacks, and an endpoint whose
-// ICD lacks its request.
+// tasks, and the request of each read endpoint, by server. A binding takes the method,
+// path, and query of the HTTP request of its ICD message, and a read field takes the
+// pointer of its ICD field. It leaves out a binding to no channel, a read of a field
+// that its ICD lacks, and an endpoint whose ICD lacks its request.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,

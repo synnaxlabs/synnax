@@ -787,6 +787,8 @@ var _ = Describe("DeviceMigration", func() {
 						"/ts":       idx.Key(),
 						"/gone":     999999,
 					}),
+					// The message has its own key, so this gives nothing.
+					"plant/a": source(map[string]any{"/old": cmd.Key()}),
 					// A second source of the channel of a task.
 					"plant/b#" + off.Key.String(): source(map[string]any{
 						"/speed": data[0].Key(), "/level": virtual.Key(),

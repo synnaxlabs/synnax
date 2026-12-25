@@ -491,8 +491,13 @@ var _ = Describe("DeviceMigration bindings", func() {
 			offPost.Request = &icd.WriteMessage{
 				Message: request(m.Payload, xhttp.MethodPost, "/oldTank").Key,
 			}
+			removed := createChannel(ctx, telem.Float64T)
 			dev.Location += "?site=a&zone=b"
 			dev.Properties = map[string]any{"version": 1, "read": map[string]any{
+				// No task reads this path.
+				"/removed": map[string]any{"index": 0, "channels": map[string]any{
+					"/max_level": removed.Key(),
+				}},
 				path: map[string]any{"index": idx.Key(), "channels": map[string]any{
 					pointer: virtual.Key(),
 					"/temp": value.Key(),
