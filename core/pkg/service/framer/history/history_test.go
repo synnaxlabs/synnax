@@ -430,6 +430,40 @@ var _ = Describe("History", func() {
 				},
 			)
 
+			It("Should not delay the dependents of another input", func(
+				ctx SpecContext,
+			) {
+				other := createChannel(ctx)
+				reader := calculate(ctx, nameOf(ctx, other)+" * 2")
+				write(ctx, other, 50, 51)
+				Expect(next()).To(ConsistOf(whole(reader.Key())))
+				write(ctx, input, 40, 41)
+				Expect(next()).To(ConsistOf(changes(past(40, 41))))
+				write(ctx, input, 30, 31)
+				write(ctx, other, 10, 11)
+				Expect(next()).To(ConsistOf(
+					changes(past(30, 31))[0],
+					distframer.HistoryChange{Key: other, TimeRange: past(10, 11)},
+					distframer.HistoryChange{
+						Key: reader.Key(), TimeRange: past(10, 11),
+					},
+				))
+			})
+
+			It("Should look for the dependents again after a failure", func(
+				ctx SpecContext,
+			) {
+				key, stored := storedCalculation(
+					MustSucceed(creator.CalculationOf(ctx, indirect.Key())).Key,
+				)
+				// The read of the calculation fails while its record does not decode.
+				Expect(db.Set(ctx, key, []byte{0xc1})).To(Succeed())
+				write(ctx, input, 40, 41)
+				Expect(next()).To(ConsistOf(changes(past(40, 41))[0]))
+				Expect(db.Set(ctx, key, stored)).To(Succeed())
+				Expect(next()).To(ConsistOf(changes(past(40, 41))[1:]))
+			})
+
 			It("Should publish an edit of a calculation before the interval", func(
 				ctx SpecContext,
 			) {

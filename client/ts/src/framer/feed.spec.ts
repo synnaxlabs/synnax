@@ -646,6 +646,7 @@ describe("Feed", () => {
     });
 
     it("should give the readers of a changed input their new values", async () => {
+      await historyStreamed();
       const data = await newInput();
       const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
       const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
@@ -673,7 +674,39 @@ describe("Feed", () => {
       }
     });
 
+    it("should give open points the outputs that hold a changed input", async () => {
+      await historyStreamed();
+      const seconds = (...s: number[]): TimeStamp[] =>
+        s.map((v) => start.add(TimeSpan.seconds(v)));
+      const primary = await newInput();
+      const slow = await newStoredChannel(client, DataType.FLOAT32);
+      const write = async (at: TimeStamp[], values: number[]): Promise<void> =>
+        await remote.write(at[0], { time: at, [slow.key]: values });
+      await write(seconds(-3), [100]);
+      await write(seconds(9), [900]);
+      const { output } = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${primary.name} + ${slow.name}`,
+        primary: primary.key,
+      });
+      const sub = feed.subscribe({
+        keys: [output],
+        window,
+        limit: { variant: "points", count: 1000, aggregation: "min_max" },
+      });
+      // A point of min_max gives its one sample twice.
+      const distinct = (): number[] => [...new Set(valuesOf(sub, output))];
+      try {
+        await expect.poll(distinct, POLL).toEqual([101, 102, 103]);
+        await write(seconds(-2, -1), [200, 300]);
+        await expect.poll(distinct, POLL).toEqual([301, 302, 303]);
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should give a window that crosses into the next tile its new values", async () => {
+      await historyStreamed();
       const edge = grid.tileRange({
         level: cacheBlock.RAW_LEVEL,
         tile: cacheBlock.rawTile(start),

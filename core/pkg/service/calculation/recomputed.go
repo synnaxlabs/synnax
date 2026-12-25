@@ -13,9 +13,11 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,8 +29,8 @@ func (s *Service) Recomputed(c gorp.Commit) []channel.Key { return s.recomputed.
 
 // Dependents returns the output of each calculation that reads a channel in changed, or
 // resets a window on one, directly or through other calculations, as snap sees them.
-// Each output has the time range over which its values change when the samples of the
-// channels in changed change over their time ranges.
+// Each output has a time range that holds every value that changes when the samples of
+// the channels in changed change over their time ranges.
 func (s *Service) Dependents(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -55,7 +57,7 @@ func (s *Service) Dependents(
 				if !ok {
 					continue
 				}
-				tr = throughWindows(tr, r.Operations)
+				tr = affected(r, tr)
 				if known {
 					tr = tr.Union(after)
 				}
@@ -70,17 +72,31 @@ func (s *Service) Dependents(
 	return found, nil
 }
 
-// throughWindows returns tr with its end moved to the end of the last window of ops
-// that it reaches, since a sample changes the output up to there.
-func throughWindows(tr telem.TimeRange, ops []Operation) telem.TimeRange {
-	for _, op := range ops {
+// affected returns a range that holds every output of c that changes when a channel
+// that
+// c reads or resets on changes over tr. It is all time unless c is known to use only
+// samples near each output: one channel, no stateful variable, and only windows with a
+// duration.
+func affected(c Calculation, tr telem.TimeRange) telem.TimeRange {
+	// A second channel holds its last sample until its next one, however late that is.
+	if len(set.New(c.Reads...)) > 1 || strings.Contains(c.Expression, "$=") {
+		return telem.TimeRangeMax
+	}
+	for _, op := range c.Operations {
 		d := windowOf(op).Duration
 		if d == nil || *d <= 0 {
-			continue
+			return telem.TimeRangeMax
 		}
+		// The output of a window has the stamp of its last sample, which a change can
+		// move to any sample of the window.
 		window := telem.TimeStamp(*d)
-		if past := tr.End % window; past > 0 && tr.End < telem.TimeStampMax-window {
-			tr.End += window - past
+		tr.Start -= tr.Start % window
+		if past := tr.End % window; past > 0 {
+			if tr.End > telem.TimeStampMax-window {
+				tr.End = telem.TimeStampMax
+			} else {
+				tr.End += window - past
+			}
 		}
 	}
 	return tr
