@@ -452,6 +452,11 @@ jobs:
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           bazel build "${flags[@]}" --config=opt-unix //driver
 
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
+
       - name: Extract debug symbols (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && inputs.debug &&
@@ -822,12 +827,29 @@ jobs:
         working-directory: core
         shell: bash
         run: |
+          # clang targets the macOS version of the SDK by default. Go passes no minimum,
+          # and its build cache does not track MACOSX_DEPLOYMENT_TARGET, so the cgo flags
+          # set it.
+          if [ "$(go env GOOS)" = darwin ]; then
+            MACOS_MINIMUM=-mmacosx-version-min=13.3
+            CGO_CPPFLAGS="$(go env CGO_CPPFLAGS) $MACOS_MINIMUM"
+            CGO_LDFLAGS="$(go env CGO_LDFLAGS) $MACOS_MINIMUM"
+            export CGO_CPPFLAGS CGO_LDFLAGS
+          fi
           go build ${{ needs.setup.outputs.GO_BUILD_TAGS }} \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=${{ needs.setup.outputs.VERSION }} \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=${{ github.sha }} \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
+
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run:
+          python3 .github/scripts/check_macos_floor.py core/synnax-v${{
+          needs.setup.outputs.VERSION }}
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
