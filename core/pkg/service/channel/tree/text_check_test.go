@@ -195,6 +195,30 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	renameAct := func(name string) group.Action {
 		return group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name})
 	}
+	applyMove := func(
+		ctx SpecContext,
+		tx gorp.Tx,
+		k channel.Key,
+		to *group.Key,
+	) (impact.Plan, error) {
+		return svc.ApplyMove(ctx, tx, []channel.Key{k}, to, nil, impact.ApplyOptions{})
+	}
+	moveIn := func(ctx SpecContext, k channel.Key, to *group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := applyMove(ctx, tx, k, to)
+			return err
+		})).To(Succeed())
+	}
+	renameGroup := func(ctx SpecContext, k group.Key, name string, pass *tree.TextPass) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.ApplyRenameGroup(
+				ctx, tx, k, name, pass, impact.ApplyOptions{},
+			)
+			return err
+		})).To(Succeed())
+	}
 
 	Describe("A transaction that writes text and then changes a path", func() {
 		It("Should edit an Arc that the transaction created before a folder "+
@@ -353,17 +377,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		ch := createIn(ctx, nil)
 		a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
 		awaitReads(ctx, a, ch.Key())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.ApplyMove(
-				ctx,
-				tx,
-				[]channel.Key{ch.Key()},
-				&u.Key,
-				nil,
-				impact.ApplyOptions{},
-			)
-			return err
-		})).To(Succeed())
+		moveIn(ctx, ch.Key(), &u.Key)
 		path := "'" + u.Name + "." + ch.Name + "'"
 		Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		return ch, a
@@ -384,14 +398,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				); err != nil {
 					return err
 				}
-				_, err := svc.ApplyMove(
-					ctx,
-					tx,
-					[]channel.Key{ch.Key()},
-					&g.Key,
-					nil,
-					impact.ApplyOptions{},
-				)
+				_, err := applyMove(ctx, tx, ch.Key(), &g.Key)
 				return err
 			})).To(Succeed())
 			path := g.Name + "." + name
@@ -405,14 +412,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if _, err := svc.ApplyMove(
-					ctx,
-					tx,
-					[]channel.Key{ch.Key()},
-					&g.Key,
-					nil,
-					impact.ApplyOptions{},
-				); err != nil {
+				if _, err := applyMove(ctx, tx, ch.Key(), &g.Key); err != nil {
 					return err
 				}
 				_, err := svc.ApplyRename(
@@ -440,12 +440,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Arc.NewWriter(tx).Delete(ctx, arcKey(gone))
 			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyRenameGroup(
-					ctx, tx, f.Key, name, pass, impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			renameGroup(ctx, f.Key, name, pass)
 			Expect(arcText(ctx, kept)).To(Equal(fn(name + "." + ch.Name)))
 		})
 
@@ -460,12 +455,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Delete(ctx, gone.Key)
 			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyRenameGroup(
-					ctx, tx, f.Key, name, pass, impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			renameGroup(ctx, f.Key, name, pass)
 			Expect(
 				expression(ctx, kept.Key),
 			).To(Equal("return " + name + "." + ch.Name))
@@ -481,12 +471,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return setExpression(ctx, tx, calc.Key, "return "+f.Name+"."+ch.Name)
 			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyRenameGroup(
-					ctx, tx, f.Key, name, pass, impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			renameGroup(ctx, f.Key, name, pass)
 			Expect(
 				expression(ctx, calc.Key),
 			).To(Equal("return " + name + "." + ch.Name))
@@ -501,12 +486,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
 			dead := deleteShown(ctx, f)
 			later := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyRenameGroup(
-					ctx, tx, f.Key, name, pass, impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			renameGroup(ctx, f.Key, name, pass)
 			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
 			Expect(
 				arcText(ctx, later),
@@ -520,17 +500,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			ch, a := quoted(ctx)
 			name := UniqueChannelName()
 			pass := MustSucceed(svc.PrepareRename(ctx, ch.Key(), name))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyMove(
-					ctx,
-					tx,
-					[]channel.Key{ch.Key()},
-					&g.Key,
-					nil,
-					impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			moveIn(ctx, ch.Key(), &g.Key)
 			moved := "'" + g.Name + "." + ch.Name + "'"
 			Expect(arcText(ctx, a)).To(Equal(sum(moved + " + " + moved)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -573,17 +543,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				a := createArc(ctx, raw)
 				awaitReads(ctx, a, ch.Key())
 				Expect(svc.Refresh(ctx)).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.ApplyMove(
-						ctx,
-						tx,
-						[]channel.Key{ch.Key()},
-						&f.Key,
-						nil,
-						impact.ApplyOptions{},
-					)
-					return err
-				})).To(Succeed())
+				moveIn(ctx, ch.Key(), &f.Key)
 				// A raw format string cannot hold the quote in the path, so the name
 				// stays.
 				Expect(arcText(ctx, a)).To(Equal(raw))
@@ -631,17 +591,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				a := createArc(ctx, raw)
 				awaitReads(ctx, a, ch.Key())
 				Expect(svc.Refresh(ctx)).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.ApplyMove(
-						ctx,
-						tx,
-						[]channel.Key{ch.Key()},
-						&f.Key,
-						nil,
-						impact.ApplyOptions{},
-					)
-					return err
-				})).To(Succeed())
+				moveIn(ctx, ch.Key(), &f.Key)
 				top := channel.Channel{
 					Name:     ch.Name,
 					DataType: telem.Float32T,
@@ -685,14 +635,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			) func(gorp.Tx) (impact.Plan, error) {
 				g := createFolder(ctx, UniqueChannelName(), nil)
 				return func(tx gorp.Tx) (impact.Plan, error) {
-					return svc.ApplyMove(
-						ctx,
-						tx,
-						[]channel.Key{top},
-						&g.Key,
-						nil,
-						impact.ApplyOptions{},
-					)
+					return applyMove(ctx, tx, top, &g.Key)
 				}
 			}),
 		)
@@ -709,12 +652,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			name := UniqueChannelName()
 			pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
 			deleteShownNamed(ctx, f, dead)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyRenameGroup(
-					ctx, tx, f.Key, name, pass, impact.ApplyOptions{},
-				)
-				return err
-			})).To(Succeed())
+			renameGroup(ctx, f.Key, name, pass)
 			Expect(arcText(ctx, a)).To(Equal(fn(body(name))))
 		})
 
@@ -824,17 +762,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		})).To(Succeed())
 		name := UniqueChannelName()
 		pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.ApplyRenameGroup(
-				ctx,
-				tx,
-				f.Key,
-				name,
-				pass,
-				impact.ApplyOptions{},
-			)
-			return err
-		})).To(Succeed())
+		renameGroup(ctx, f.Key, name, pass)
 		Expect(arcText(ctx, m.ResourceID())).To(Equal(fn(name + "." + ch.Name)))
 	})
 
@@ -848,17 +776,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		calc := createCalculation(ctx, body(f.Name))
 		name := UniqueChannelName()
 		pass := MustSucceed(svc.PrepareRenameGroup(ctx, f.Key, name))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.ApplyRenameGroup(
-				ctx,
-				tx,
-				f.Key,
-				name,
-				pass,
-				impact.ApplyOptions{},
-			)
-			return err
-		})).To(Succeed())
+		renameGroup(ctx, f.Key, name, pass)
 		Expect(expression(ctx, calc.Key)).To(Equal(body(name)))
 	})
 })
