@@ -1253,6 +1253,56 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     );
 }
 
+/// @brief it should show a running task in a warning of the first cycle, and keep that
+/// warning as the latest status, when the warning races the answer to the start.
+TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("first_cycle_out"),
+        x::telem::INT32_T,
+        true
+    ));
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("first_cycle")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func divide_by_zero() {val i32} i32 { return val / 0 }\n"
+                   "1 -> divide_by_zero() -> " +
+                   out.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    const auto [meta, cfg] = configure_task(client, "arc_first_cycle", prog);
+    const auto ctx = create_context(client);
+    const auto task = create_task(
+        meta,
+        ctx,
+        cfg,
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        nullptr
+    );
+    for (int i = 0; i < 50; i++) {
+        const auto key = "start_" + std::to_string(i);
+        const auto before = ctx->snapshot().size();
+        task->start(key);
+        x::defer::defer stop([&] { task->stop("stop", true); });
+        const auto run = [&] {
+            auto statuses = ctx->snapshot();
+            statuses.erase(statuses.begin(), statuses.begin() + before);
+            return statuses;
+        };
+        ASSERT_EVENTUALLY_TRUE([&] {
+            const auto statuses = run();
+            return std::ranges::any_of(
+                       statuses,
+                       [&](const auto &s) { return s.details.cmd == key; }
+                   ) &&
+                   statuses.back().message == "Node failed";
+        }());
+        for (const auto &s: run())
+            EXPECT_TRUE(s.details.running) << key << ": " << s.message;
+    }
+}
+
 /// @brief it should stop a program whose cycle uses its whole loop budget.
 TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -4829,6 +4879,34 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
     ASSERT_NIL(writer.close());
     streamer.close_send();
     ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should answer each start as started when the program exits in its first
+/// cycle, so that the exit races the answer.
+TEST_F(ArcExit, AnswersTheStartBeforeAFirstCycleExit) {
+    this->start(
+        "1 => program.exit()\n",
+        {},
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    for (size_t i = 0; i < 50; i++) {
+        const auto key = i == 0 ? "test_start" : "start_" + std::to_string(i);
+        if (i > 0) {
+            synnax::task::Command cmd{.type = "start", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        }
+        // Each run writes the answer to its start, then the status of its exit.
+        ASSERT_EVENTUALLY_EQ(this->ctx->snapshot().size(), 2 * (i + 1));
+        const auto statuses = this->ctx->snapshot();
+        const auto &answer = statuses[2 * i];
+        EXPECT_EQ(answer.details.cmd, key);
+        EXPECT_TRUE(answer.details.running) << key;
+        EXPECT_EQ(answer.message, "Started task") << key;
+        const auto &exit = statuses[(2 * i) + 1];
+        EXPECT_FALSE(exit.details.running) << key;
+        EXPECT_EQ(exit.description, EXIT_DESCRIPTION) << key;
+    }
 }
 
 /// @brief it should start again after an exit, with no wait on the past exit thread.
