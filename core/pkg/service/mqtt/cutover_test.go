@@ -37,6 +37,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("DeviceMigration", func() {
@@ -893,6 +896,30 @@ var _ = Describe("DeviceMigration", func() {
 					},
 				}))
 			})
+
+		DescribeTable("Should warn with no value of stored channels that do not decode",
+			func(ctx SpecContext, kind string) {
+				dev.Properties = map[string]any{kind: "hunter2"}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				core, logs := observer.New(zapcore.WarnLevel)
+				ins := alamos.New("mqtt", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				)))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return mqttSvc.DeviceMigration(deviceSvc).Run(ctx, tx, ins)
+				})).To(Succeed())
+				entries := logs.FilterMessage(
+					"dropped the stored channels of an MQTT device that do not decode",
+				).All()
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].ContextMap()).To(Equal(map[string]any{
+					"key": dev.Key, "name": dev.Name, "binding": kind,
+				}))
+			},
+			Entry("for the reads", "read"),
+			Entry("for the writes", "write"),
+		)
 
 		DescribeTable("Should give the broker the channels that the device stores",
 			func(ctx SpecContext, disabled bool) {
