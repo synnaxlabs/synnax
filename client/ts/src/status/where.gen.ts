@@ -115,6 +115,20 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
       (cursor: Cursor) => cursor.name,
       compare.text,
     ),
+    variant: /* @__PURE__ */ filter.orderBy(
+      (record: Status): Cursor => ({
+        key: record.key,
+        variant: record.variant,
+        name: record.name,
+      }),
+      (cursor: Cursor) => cursor.variant,
+      compare.ranked(["error", "warning", "loading", "info", "success", "disabled"]),
+      {
+        field: "name",
+        value: (cursor: Cursor) => cursor.name,
+        compare: compare.text,
+      },
+    ),
     time: /* @__PURE__ */ filter.orderBy(
       (record: Status): Cursor => ({ key: record.key, time: record.time }),
       (cursor: Cursor) => cursor.time,

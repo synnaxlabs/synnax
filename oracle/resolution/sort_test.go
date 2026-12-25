@@ -34,6 +34,23 @@ func sorted(name string, ref resolution.TypeRef, subs ...string) resolution.Fiel
 	}
 }
 
+// ranked returns a field, level, that orders by the given members of its enum, then by
+// then.
+func ranked(
+	ref resolution.TypeRef, then string, members ...string,
+) resolution.Field {
+	f := sorted("level", ref, members...)
+	dom := f.Domains["index"]
+	dom.Expressions = append(dom.Expressions, resolution.Expression{
+		Name: "then",
+		Values: []resolution.ExpressionValue{
+			{Kind: resolution.ValueKindIdent, IdentValue: then},
+		},
+	})
+	f.Domains["index"] = dom
+	return f
+}
+
 var _ = Describe("Sorts", func() {
 	var table *resolution.Table
 	BeforeEach(func() {
@@ -48,6 +65,131 @@ var _ = Describe("Sorts", func() {
 				{Name: "label", Type: resolution.TypeRef{Name: "string"}},
 			}},
 		})).To(Succeed())
+		Expect(table.Add(resolution.Type{
+			Name:          "Level",
+			QualifiedName: "test.Level",
+			Namespace:     "test",
+			Form: resolution.EnumForm{Values: []resolution.EnumValue{
+				{Name: "low", Value: "low"},
+				{Name: "high", Value: "high"},
+			}},
+		})).To(Succeed())
+		Expect(table.Add(resolution.Type{
+			Name:          "Code",
+			QualifiedName: "test.Code",
+			Namespace:     "test",
+			Form: resolution.EnumForm{IsIntEnum: true, Values: []resolution.EnumValue{
+				{Name: "ok", Value: int64(0)},
+			}},
+		})).To(Succeed())
+	})
+
+	Describe("Enum members", func() {
+		var (
+			name  = sorted("name", resolution.TypeRef{Name: "string"})
+			level = resolution.TypeRef{Name: "test.Level"}
+		)
+
+		It("Should rank the members in the order of the mark", func() {
+			sorts := MustSucceed(resolution.Sorts([]resolution.Field{
+				ranked(level, "name", "high", "low"), name,
+			}, table))
+			Expect(sorts).To(HaveLen(2))
+			Expect(sorts[0].Name).To(Equal("level"))
+			Expect(sorts[0].Type).To(Equal(level))
+			Expect(sorts[0].Textual).To(BeFalse())
+			Expect(sorts[0].Rank).To(HaveExactElements(
+				HaveField("Name", "high"), HaveField("Name", "low"),
+			))
+			Expect(sorts[0].Then).To(HaveValue(Equal(sorts[1])))
+		})
+
+		DescribeTable("Should read the enum of a type parameter",
+			func(param resolution.TypeParam) {
+				sorts := MustSucceed(resolution.Sorts([]resolution.Field{
+					ranked(resolution.TypeRef{Name: "L", TypeParam: &param},
+						"name", "high", "low",
+					),
+					name,
+				}, table))
+				Expect(sorts[0].Type).To(Equal(level))
+				Expect(sorts[0].Rank).To(HaveLen(2))
+			},
+			Entry(
+				"from its default", resolution.TypeParam{Name: "L", Default: &level},
+			),
+			Entry(
+				"from its constraint",
+				resolution.TypeParam{Name: "L", Constraint: &level},
+			),
+		)
+
+		DescribeTable("Should reject a mark",
+			func(field, then resolution.Field, message string) {
+				Expect(resolution.Sorts([]resolution.Field{field, then}, table)).
+					Error().To(MatchError(message))
+			},
+			Entry("that leaves out a member",
+				ranked(level, "name", "high"),
+				name,
+				"level: a sorted enum must be required and list each member once",
+			),
+			Entry("that repeats a member",
+				ranked(level, "name", "high", "high"),
+				name,
+				"level: a sorted enum must be required and list each member once",
+			),
+			Entry("that repeats a member beside all of them",
+				ranked(level, "name", "high", "low", "high"),
+				name,
+				"level: a sorted enum must be required and list each member once",
+			),
+			Entry("that names no member",
+				ranked(level, "name", "high", "mid"),
+				name,
+				"level: a sorted enum must be required and list each member once",
+			),
+			Entry("on an optional enum",
+				func() resolution.Field {
+					f := ranked(level, "name", "high", "low")
+					f.Optional = true
+					return f
+				}(),
+				name,
+				"level: a sorted enum must be required and list each member once",
+			),
+			Entry(
+				"with no field to order ties by",
+				sorted("level", level, "high", "low"),
+				name,
+				"level: a sorted enum needs @index then with an @index sorted text field",
+			),
+			Entry(
+				"whose then field does not exist",
+				ranked(level, "title", "high", "low"),
+				name,
+				"level: a sorted enum needs @index then with an @index sorted text field",
+			),
+			Entry(
+				"whose then field is not sorted",
+				ranked(level, "name", "high", "low"),
+				resolution.Field{
+					Name: "name", Type: resolution.TypeRef{Name: "string"},
+				},
+				"level: a sorted enum needs @index then with an @index sorted text field",
+			),
+			Entry(
+				"whose then field is not text",
+				ranked(level, "count", "high", "low"),
+				sorted("count", resolution.TypeRef{Name: "int32"}),
+				"level: a sorted enum needs @index then with an @index sorted text field",
+			),
+			Entry("on an integer enum",
+				sorted("code", resolution.TypeRef{Name: "test.Code"}),
+				name,
+				"code: only a string or a number can be sorted",
+			),
+		)
 	})
 
 	It("Should return a sort for each marked field, in field order", func() {

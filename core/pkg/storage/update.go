@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -22,9 +23,11 @@ import (
 const (
 	// updateMarkerFile marks an update that did not commit. Its first line names the
 	// backup that undoes the update, and its second line is the version of the update.
+	// A third line, stoppedLine, says that the start stopped on request.
 	updateMarkerFile = "UPDATING"
 	// failedUpdateFile holds the version of the last update that failed.
 	failedUpdateFile = "UPDATE_FAILED"
+	stoppedLine      = "stopped"
 )
 
 // Update is an update of the data to a newer Core version that did not commit yet.
@@ -35,6 +38,52 @@ type Update struct {
 	To      string
 	backup  string
 	backups *Backups
+	// cancelWatch ends the watch of a stop. It returns false when the stop came first.
+	cancelWatch func() bool
+	mu          struct {
+		sync.Mutex
+		// ended is true once the update committed or its Layer closed, so another Core
+		// can own the marker file.
+		ended bool
+		// stopped is true once the marker file says that the start stopped on request.
+		stopped bool
+	}
+}
+
+// watch records a stop in the marker file as soon as ctx ends, before the start itself
+// ends. A service manager can kill the Core before it closes, and only a start that
+// stopped with no request counts as a failure.
+func (u *Update) watch(ctx context.Context) {
+	u.cancelWatch = context.AfterFunc(ctx, u.stop)
+}
+
+// stop records in the marker file that the start stopped on request, unless the update
+// ended.
+func (u *Update) stop() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.mu.ended || u.mu.stopped {
+		return
+	}
+	if err := u.backups.markStopped(u.backup, u.To); err != nil {
+		u.backups.cfg.L.Error(
+			"failed to record that the Core stopped during the update",
+			zap.Error(err),
+		)
+		return
+	}
+	u.mu.stopped = true
+}
+
+// endWatch ends the watch, and records a stop that came before. The caller holds the
+// lock on the data directory.
+func (u *Update) endWatch() {
+	if !u.cancelWatch() {
+		u.stop()
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.mu.ended = true
 }
 
 // converts reports whether u is an update that converts the old time-series files. It
@@ -44,30 +93,43 @@ func (u *Update) converts() bool { return u != nil && converts(u.From) }
 // Commit keeps the updated data, so that a later failure no longer undoes the update.
 // The commit stays after a power loss once Commit returns.
 func (u *Update) Commit() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	if err := u.backups.fs.Remove(updateMarkerFile); err != nil {
 		return err
 	}
-	return u.backups.fs.SyncDir("")
+	if err := u.backups.fs.SyncDir(""); err != nil {
+		return err
+	}
+	u.mu.ended = true
+	return nil
 }
 
 // Undo puts back the backup taken before the update and records the update as failed. A
 // Core of version To then refuses the data until Backups.Retry. Undo returns an error
-// that names cause and the Core version to run. When ctx is done, the start stopped on
-// request, so Undo records no failure and returns cause, and the next start of version
-// To updates the data again. Undo removes the time-series files that the update
-// converted, since the old files hold each of their samples. Call Undo only after the
-// Layer that started the update closes.
+// that names cause and the Core version to run. Undo removes the time-series files that
+// the update converted, since the old files hold each of their samples. Call Undo only
+// after the Layer that started the update closes.
+//
+// When ctx is done, the start stopped on request, and what stops a Core can kill it
+// after a few seconds. Undo then leaves the data as it is, records no failure, and
+// returns cause. The next start puts the data back, and a start of version To then
+// updates it again.
 func (u *Update) Undo(ctx context.Context, cause error) error {
 	if ctx.Err() != nil {
-		if _, err := u.backups.Restore(u.backup); err != nil {
+		if err := u.recordStop(); err != nil {
 			return errors.Combine(
-				errors.Wrapf(err, "failed to put back the data before Core %s", u.To),
+				errors.Wrapf(
+					err,
+					"failed to record that the update to Core %s stopped",
+					u.To,
+				),
 				cause,
 			)
 		}
 		u.backups.cfg.L.Warn(
-			"the Core stopped before it committed the update, so it put back the "+
-				"data. Its next start updates the data again.",
+			"the Core stopped before it committed the update. Its next start puts "+
+				"the data back and updates it again.",
 			zap.String("to", u.To),
 		)
 		return cause
@@ -81,6 +143,36 @@ func (u *Update) Undo(ctx context.Context, cause error) error {
 		)
 	}
 	return failedUpdateError(u.To, u.From, cause)
+}
+
+// recordStop records a stop in the marker file after the Layer closed, when the watch
+// did not.
+func (u *Update) recordStop() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.mu.stopped {
+		return nil
+	}
+	_, err := u.backups.locked(func() (Restored, error) {
+		return Restored{}, u.backups.markStopped(u.backup, u.To)
+	})
+	u.mu.stopped = err == nil
+	return err
+}
+
+// markStopped records in the marker file that the start that updates the data to
+// version stopped on request. It changes nothing when the file no longer names backup.
+// The caller holds the lock on the data directory.
+func (b *Backups) markStopped(backup, version string) error {
+	pending, err := b.pendingUpdate()
+	if err != nil || pending == nil || pending.backup != backup {
+		return err
+	}
+	return xfs.WriteFile(
+		b.fs,
+		updateMarkerFile,
+		[]byte(backup+"\n"+version+"\n"+stoppedLine),
+	)
 }
 
 // undo records the update to version as failed, then puts back the backup with restore.
@@ -125,22 +217,64 @@ func failedUpdateError(version, recorded string, cause error) error {
 	), ErrRefused)
 }
 
-// checkUpdate undoes an update that an earlier start did not commit. It then refuses
-// the data when current is the version of a failed update. The caller holds the lock on
-// the data directory.
-func (b *Backups) checkUpdate(current string) error {
-	backup, version, pending, err := b.pendingUpdate()
+// finishUndo finishes an undo that did not finish, when it undoes an update that did
+// not commit. No client wrote to that data, so no person needs to choose. It leaves any
+// other Restore that did not finish to checkRestore. The caller holds the lock on the
+// data directory.
+func (b *Backups) finishUndo() error {
+	name, err := xfs.ReadFile(b.fs, restoreMarkerFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if pending {
-		b.cfg.L.Warn(
-			"the last start stopped before it committed the update, so this start "+
-				"undoes it",
-			zap.String("to", version),
-		)
-		if err = b.undo(backup, version, b.restore); err != nil {
-			return errors.Wrapf(err, "failed to undo the update to Core %s", version)
+	pending, err := b.pendingUpdate()
+	if err != nil || pending == nil || pending.backup != string(name) {
+		return err
+	}
+	b.cfg.L.Warn(
+		"the undo of an update did not finish, so this start finishes it",
+		zap.String("to", pending.version),
+	)
+	_, err = b.restore(pending.backup)
+	return errors.Wrapf(
+		err,
+		"failed to finish the undo of the update to Core %s",
+		pending.version,
+	)
+}
+
+// checkUpdate undoes an update that an earlier start did not commit. When that start
+// stopped on request, it records no failure. It then refuses the data when current is
+// the version of a failed update. The caller holds the lock on the data directory.
+func (b *Backups) checkUpdate(current string) error {
+	pending, err := b.pendingUpdate()
+	if err != nil {
+		return err
+	}
+	if pending != nil {
+		if pending.stopped {
+			b.cfg.L.Info(
+				"the last start stopped on request before it committed the update, so "+
+					"this start puts the data back",
+				zap.String("to", pending.version),
+			)
+			_, err = b.restore(pending.backup)
+		} else {
+			b.cfg.L.Warn(
+				"the last start stopped before it committed the update, so this start "+
+					"undoes it",
+				zap.String("to", pending.version),
+			)
+			err = b.undo(pending.backup, pending.version, b.restore)
+		}
+		if err != nil {
+			return errors.Wrapf(
+				err,
+				"failed to undo the update to Core %s",
+				pending.version,
+			)
 		}
 	}
 	failed, err := b.failedVersion()
@@ -154,18 +288,32 @@ func (b *Backups) checkUpdate(current string) error {
 	return failedUpdateError(current, recorded, nil)
 }
 
-// pendingUpdate returns the backup before the update that did not commit yet, and the
-// version of that update. pending is false when there is none.
-func (b *Backups) pendingUpdate() (backup, version string, pending bool, err error) {
+// pendingUpdate is what the marker file holds of an update that did not commit yet.
+type pendingUpdate struct {
+	// backup is the name of the backup before the update.
+	backup string
+	// version is the version of the update.
+	version string
+	// stopped is true when the start of the update stopped on request.
+	stopped bool
+}
+
+// pendingUpdate returns the update that did not commit yet, or nil when there is none.
+func (b *Backups) pendingUpdate() (*pendingUpdate, error) {
 	marker, err := xfs.ReadFile(b.fs, updateMarkerFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", "", false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", "", false, err
+		return nil, err
 	}
-	backup, version, _ = strings.Cut(string(marker), "\n")
-	return backup, version, true, nil
+	backup, rest, _ := strings.Cut(string(marker), "\n")
+	version, line, _ := strings.Cut(rest, "\n")
+	return &pendingUpdate{
+		backup:  backup,
+		version: version,
+		stopped: line == stoppedLine,
+	}, nil
 }
 
 // failedVersion returns the version of the last failed update, or an empty string when

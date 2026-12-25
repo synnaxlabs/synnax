@@ -106,7 +106,7 @@ func newIndexes() indexes {
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "reads.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Server) []channel.Key {
@@ -135,14 +135,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -160,7 +152,7 @@ func newIndexes() indexes {
 		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
 			Name:     "writes.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Server) []channel.Key {
@@ -184,14 +176,6 @@ func newIndexes() indexes {
 			Detach: func(e *Server, t channel.Key) {
 				e.Writes = slices.DeleteFunc(e.Writes, func(v2 Write) bool {
 					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Server, t channel.Key) {
-				e.Writes = slices.DeleteFunc(e.Writes, func(v6 Write) bool {
-					if v6.Channel == t {
 						return true
 					}
 					return false

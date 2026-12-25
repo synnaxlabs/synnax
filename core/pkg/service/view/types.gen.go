@@ -85,6 +85,10 @@ const (
 type StatusSort = versions.StatusSort
 
 const (
+	// StatusSortSeverity puts the most severe variant first: error, warning, loading,
+	// info, success, then disabled. Statuses with the same variant are in order of
+	// name.
+	StatusSortSeverity StatusSort = versions.StatusSortSeverity
 	// StatusSortNewest puts the status with the latest time first.
 	StatusSortNewest StatusSort = versions.StatusSortNewest
 	// StatusSortOldest puts the status with the earliest time first.

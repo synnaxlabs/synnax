@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"
@@ -26,7 +26,7 @@ import (
 )
 
 var _ = Describe("Migration", func() {
-	It("Should sort a stored status view newest first and keep the other views", func(
+	It("Should sort a stored status view by severity and keep the other views", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -76,7 +76,7 @@ var _ = Describe("Migration", func() {
 			v4.View{Variant: v4.StatusView{
 				Base:  statuses,
 				Where: &status.Where{Labels: labels},
-				Sort:  v4.StatusSortNewest,
+				Sort:  v4.StatusSortSeverity,
 			}},
 			v4.View{Variant: v4.ChannelView{
 				Base:   channels,

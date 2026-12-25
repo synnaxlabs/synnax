@@ -10,6 +10,7 @@
 export { useFittedCoils } from "@/schematic/assembly/coilHosts";
 export { useAccessories } from "@/schematic/assembly/useAccessories";
 export * from "@/schematic/clipboard";
+export { Control } from "@/schematic/control";
 export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
 export * from "@/schematic/editor";

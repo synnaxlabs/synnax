@@ -165,7 +165,7 @@ var _ = Describe("Filter definitions", func() {
 			).To(Equal(resolution.TypeRef{Name: "test.Thing"}))
 			line := func(name string) resolution.Field {
 				GinkgoHelper()
-				return MustBeOk(lo.Find(
+				return MustBeOK(lo.Find(
 					where.Filter.Lines,
 					func(l resolution.Field) bool { return l.Name == name },
 				))
@@ -185,7 +185,7 @@ var _ = Describe("Filter definitions", func() {
 			Expect(ok).To(BeTrue())
 			doc := func(name string) string {
 				GinkgoHelper()
-				f := MustBeOk(form.Field(name))
+				f := MustBeOK(form.Field(name))
 				return f.Domains["doc"].Expressions[0].Values[0].StringValue
 			}
 			Expect(doc("overlaps")).To(Equal(
@@ -746,7 +746,7 @@ var _ = Describe("Filter definitions", func() {
 			`, "test", loader)
 				Expect(diag).To(HaveNoDiagnostics())
 				typ := table.MustGet("test." + name)
-				MustBeOk(typ.Domains["cpp"].Expressions.Find("omit"))
+				MustBeOK(typ.Domains["cpp"].Expressions.Find("omit"))
 				_, omitted := typ.Domains["go"].Expressions.Find("omit")
 				Expect(omitted).To(BeFalse())
 			},
@@ -836,6 +836,42 @@ var _ = Describe("Filter definitions", func() {
 			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(lo.Must(cursor.Field("span_start")).Type.Name).To(Equal("int64"))
+		})
+
+		It("Should hold an enum and its tie field in the cursor", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct<L extends Level = Level> {
+					key   uuid   { @key }
+					level L      {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(fieldNames(cursor)).To(Equal([]string{"key", "level", "name"}))
+			Expect(lo.Must(cursor.Field("level")).Type.Name).To(Equal("test.Level"))
+			field, ok := table.MustGet("test.OrderField").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(field.Values).To(HaveLen(2))
+			doc, ok := field.Values[0].Domains["doc"].Expressions.Find("value")
+			Expect(ok).To(BeTrue())
+			Expect(doc.Values[0].StringValue).
+				To(Equal("sorts the things by level (high, low), then by name."))
 		})
 
 		It("Should derive no order without sorted fields", func() {
@@ -979,10 +1015,10 @@ var _ = Describe("Filter definitions", func() {
 					TypeArgs: []resolution.TypeRef{{Name: "test.Wire"}},
 				},
 			))
-			output := MustBeOk(res.Domains["go"].Expressions.Find("output"))
+			output := MustBeOK(res.Domains["go"].Expressions.Find("output"))
 			Expect(output.Values[0].StringValue).To(Equal("api"))
 			req := table.MustGet("test.RetrieveRequest")
-			output = MustBeOk(req.Domains["go"].Expressions.Find("output"))
+			output = MustBeOK(req.Domains["go"].Expressions.Find("output"))
 			Expect(output.Values[0].StringValue).To(Equal("service"))
 		})
 
@@ -1098,7 +1134,7 @@ var _ = Describe("Filter definitions", func() {
 			goOutput := func(name string) string {
 				GinkgoHelper()
 				typ := table.MustGet("test." + name)
-				expr := MustBeOk(typ.Domains["go"].Expressions.Find("output"))
+				expr := MustBeOK(typ.Domains["go"].Expressions.Find("output"))
 				return expr.Values[0].StringValue
 			}
 			Expect(goOutput("RetrieveRequest")).To(Equal("api"))
@@ -1281,7 +1317,7 @@ Where filter Thing {
 }
 `, "schemas/synnax/versions/thing/v0.oracle", "v0", loader, table)
 			Expect(diag).To(HaveNoDiagnostics())
-			MustBeOk(table.Get("v0.Where"))
+			MustBeOK(table.Get("v0.Where"))
 			_, ok := table.Get("v0.RetrieveRequest")
 			Expect(ok).To(BeFalse())
 		})

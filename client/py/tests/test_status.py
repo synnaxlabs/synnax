@@ -238,6 +238,31 @@ class TestStatusClient:
         rest = client.statuses.retrieve(key=keys, order=order, after=after)
         assert [s.message for s in rest] == ["Status 1"]
 
+    def test_order_by_variant(self, client: sy.Synnax) -> None:
+        """Should page through the statuses in order of severity, then of name."""
+        variants: list[tuple[str, sy.status.Variant]] = [
+            ("a", sy.status.VARIANT_DISABLED),
+            ("b", sy.status.VARIANT_SUCCESS),
+            ("A", sy.status.VARIANT_SUCCESS),
+            ("d", sy.status.VARIANT_INFO),
+            ("e", sy.status.VARIANT_LOADING),
+            ("f", sy.status.VARIANT_WARNING),
+            ("g", sy.status.VARIANT_ERROR),
+        ]
+        statuses: list[sy.Status[None]] = [
+            sy.Status(name=name, variant=variant, message="m")
+            for name, variant in variants
+        ]
+        client.statuses.set(statuses)
+        keys = [s.key for s in statuses]
+        order = sy.status.Order(field="variant")
+        first = client.statuses.retrieve(key=keys, order=order, limit=5)
+        assert [s.name for s in first] == ["g", "f", "e", "d", "A"]
+        last = first[-1]
+        after = sy.status.Cursor(key=last.key, variant=last.variant, name=last.name)
+        rest = client.statuses.retrieve(key=keys, order=order, after=after)
+        assert [s.name for s in rest] == ["b", "a"]
+
     def test_delete_single_status(self, client: sy.Synnax) -> None:
         """Should delete a status by key."""
         status: sy.Status[None] = sy.Status(

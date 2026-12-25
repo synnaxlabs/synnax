@@ -325,15 +325,16 @@ func (db *DB) signalRemoved() {
 
 // WaitRemoved returns nil once the removal by Run ended for each key of keys. It
 // returns at once for a key with no pending removal, and a key whose directory a
-// removal left after its Drop counts as done. A read that still uses the files of a key
-// keeps its directory until the read ends, and a failure of that later removal goes
-// only to the error handler. It returns the failed removal of a key of keys, marked
-// with ErrRemoveFailed, until a later delete of the key asks for its removal again.
-// While a key of keys waits for other keys to go, such as an index for its deleted data
-// channels, it also returns the failed removal of another key, as Run tries that key
-// again only at its next delete or at the next Open. Otherwise a failed removal of
-// another key does not end the wait. It returns an error when Run returns before the
-// removals end, and ctx.Err() when ctx ends.
+// removal left after its Drop counts as done. The directory of a key can outlast the
+// wait, until each read that uses its files and each removal of one of its files in
+// progress ends. A failure of that later removal goes only to the error handler. It
+// returns the failed removal of a key of keys, marked with ErrRemoveFailed, until a
+// later delete of the key asks for its removal again. While a key of keys waits for
+// other keys to go, such as an index for its deleted data channels, it also returns the
+// failed removal of another key, as Run tries that key again only at its next delete or
+// at the next Open. Otherwise a failed removal of another key does not end the wait. It
+// returns an error when Run returns before the removals end, and ctx.Err() when ctx
+// ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	for {
 		db.mu.RLock()
@@ -401,48 +402,24 @@ func (e *engine) usedInParts(
 	)
 }
 
-// clockUsers returns, for each clock, the other keys whose segments in the state or
-// whose part records can name it. A part that is not packed counts each key of its
-// clocks. A part that it cannot read goes to the error handler, and the users that only
-// that part names stay out.
-func (e *engine) clockUsers() map[ChannelKey]set.Set[ChannelKey] {
+// clockUsers returns, for each clock, the other keys with samples on it. It reads the
+// records of all keys in one pass. A part that it cannot read goes to the error
+// handler, and the users that only that part names stay out.
+func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
-	add := func(clock, key ChannelKey) {
-		if clock == key {
-			return
-		}
-		if users[clock] == nil {
-			users[clock] = set.New[ChannelKey]()
-		}
-		users[clock].Add(key)
-	}
-	count := e.register()
-	defer e.unregister(count)
-	for key := range e.state.Keys() {
-		ch := e.loadChannel(key)
-		if ch == nil {
-			continue
-		}
-		for seg := range ch.All() {
-			add(seg.Clock, key)
-		}
-		if ch.Oldest == 0 {
-			continue
-		}
-		clocks, err := e.ckpt.Cache().Clocks(ch)
-		if err != nil {
-			e.errorHandler(errors.Wrapf(
-				err,
-				"failed to read the clocks of channel %d in parts",
-				key,
-			))
-			continue
-		}
-		for _, clock := range clocks {
-			add(clock, key)
-		}
-	}
-	return users
+	return users, e.scanSegments(
+		slices.Sorted(e.state.Keys()),
+		func(key ChannelKey, seg state.Segment) {
+			if seg.Clock == key || seg.Pointers.Len() == 0 {
+				return
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(key)
+		},
+		func(state.Part, []*state.Channel) {},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.
@@ -642,11 +619,7 @@ func (db *DB) deleteTimeRangeLog(
 	if len(ended) > 0 {
 		db.endClocks(ended)
 	}
-	changes := make([]HistoryChange, len(deleted))
-	for i, key := range deleted {
-		changes[i] = HistoryChange{Key: key, TimeRange: tr}
-	}
-	return changes, nil
+	return deleted, nil
 }
 
 // clocksLog returns the clocks of Clocks on the pointer log layout. It takes a
@@ -689,10 +662,9 @@ func (db *DB) clocksLog(
 	return db.engine.unused(snap, clocks, gone), nil
 }
 
-// waitForRange waits until db can answer a call over tr. It returns an error that wraps
-// validate.ErrValidation when tr starts after its end, ErrDBClosed after Close, and the
-// error of ctx when ctx ends first.
-func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
+// checkRange returns an error that wraps validate.ErrValidation when tr starts after
+// its end, ErrDBClosed after Close, and the error of ctx when ctx ended.
+func (db *DB) checkRange(ctx context.Context, tr telem.TimeRange) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -704,15 +676,27 @@ func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
 			tr.End,
 		)
 	}
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	return nil
+}
+
+// waitForRange waits until db can change what tr holds. It returns the errors of
+// checkRange, and the cause while the recovery entry of Open is pending.
+func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := db.checkRange(ctx, tr); err != nil {
+		return err
+	}
+	if err := db.restartError(); err != nil {
+		return err
+	}
 	select {
 	case <-db.engine.ready:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	return nil
+	return db.checkRange(ctx, tr)
 }
 
 // mayHideClocks returns each stored key that is not one of keys and for which
@@ -862,17 +846,18 @@ func (db *DB) readRangeDelete(
 	return keys, hidden, drops, nil
 }
 
-// clocksLast returns keys, which holds no key twice, with each key before the clocks of
-// its samples in tr. The state refuses the Tombstones of a clock ahead of those of a
-// key that it times. A key can be the clock of its old samples and have another clock
-// for its new ones, so the clocks come from every record in tr. No order serves two
-// keys that time each other in tr, and the state then refuses the delete. It returns
-// the error of a part that it cannot read. The caller holds a registered count and a
-// claim of tr in keys, since a cut or a commit in tr can change the order.
+// clocksLast returns the keys of the Ends of d, a delete from start on, with each key
+// before the clocks of its samples in its range. The state refuses the Tombstones of a
+// clock ahead of those of a key that it times. A key can be the clock of its old
+// samples and have another clock for its new ones, so the clocks come from every record
+// in the range. No order serves two keys that time each other there, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
 func (e *engine) clocksLast(
-	keys []ChannelKey,
-	tr telem.TimeRange,
+	d *state.Delete,
+	start telem.TimeStamp,
 ) ([]ChannelKey, error) {
+	keys := lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key })
 	if len(keys) < 2 {
 		return keys, nil
 	}
@@ -883,6 +868,7 @@ func (e *engine) clocksLast(
 		if ch == nil {
 			continue
 		}
+		tr := start.Range(d.EndOf(key))
 		clocks[key] = memoryClocks(ch, tr)
 		if ch.Oldest == 0 {
 			continue
@@ -951,8 +937,9 @@ func (db *DB) endClocks(clocks []ChannelKey) {
 }
 
 // deleteRange logs a durable Tombstone of tr for each of keys with data in tr, in one
-// entry in the order of clocksLast, and returns those keys. After them, the entry holds
-// the Tombstones of the parts of tr in the stamps of each of clocks that no key outside
+// entry in the order of clocksLast, and returns the change of each of those keys. The
+// range of a key can end early, as beginDelete says. After them, the entry holds the
+// Tombstones of the parts of tr in the stamps of each of clocks that no key outside
 // keys uses, as many as fit in the entry. Further entries take the free parts that do
 // not fit, and a failure of one goes to the error handler. It ends a clock that no key
 // uses after an entry with a delete intent in place of its Tombstones, and returns it
@@ -965,7 +952,7 @@ func (e *engine) deleteRange(
 	clocks []ChannelKey,
 	drops uint64,
 	tr telem.TimeRange,
-) (deleted, ended []ChannelKey, _ error) {
+) (deleted []HistoryChange, ended []ChannelKey, _ error) {
 	if !e.appends.enter() {
 		return nil, nil, ErrDBClosed
 	}
@@ -975,37 +962,35 @@ func (e *engine) deleteRange(
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End, clocks...)
-	if err != nil {
-		return nil, nil, err
-	}
-	// A channel Delete of a key that d claims waits for d to end.
+	// A channel Delete of a key that the delete claims waits for it to end.
 	defer e.askDelete()
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
+	d, err := e.beginDelete(rd, keys, clocks, drops, tr)
+	if err != nil {
+		return nil, nil, err
+	}
 	byKey := lo.KeyBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
 	// The begin can wait for a cut that gives a key samples in tr, so the order comes
 	// from the records that the claim holds in place.
-	order, err := e.clocksLast(
-		lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key }),
-		tr,
-	)
+	order, err := e.clocksLast(d, tr.Start)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
-	deleted = make([]ChannelKey, 0, len(d.Ends))
+	deleted = make([]HistoryChange, 0, len(d.Ends))
 	for _, key := range order {
-		ends := byKey[key]
-		if buf == nil && variableEnds(ends) {
+		if buf == nil && variableEnds(byKey[key]) {
 			buf = make([]byte, segment.BlockSize)
 		}
-		t, err := e.tombstone(rd, buf, key, ends, tr)
+		change := HistoryChange{Key: key, TimeRange: tr}
+		change.TimeRange.End = d.EndOf(key)
+		t, err := e.tombstone(rd, buf, key, byKey[key], change.TimeRange)
 		if err != nil {
 			return nil, nil, errors.Join(err, d.Release())
 		}
 		if t != nil {
-			ts, deleted = append(ts, t), append(deleted, key)
+			ts, deleted = append(ts, t), append(deleted, change)
 		}
 	}
 	ts, rest, err := e.addFree(rd, d, ts, len(clocks))

@@ -39,6 +39,16 @@ export const by: By =
   (a, b) =>
     cmp(key(a), key(b));
 
+/**
+ * @returns a comparator that orders values by their place in ranking. Values that
+ * ranking does not hold come last, and order the same as each other.
+ */
+export const ranked = <T>(ranking: readonly T[]): Comparator<T> => {
+  const ranks = new Map(ranking.map((v, i) => [v, i]));
+  const rank = (v: T): number => ranks.get(v) ?? ranking.length;
+  return (a, b) => rank(a) - rank(b);
+};
+
 /** @returns a comparator that orders values in the opposite order of cmp. */
 export const reverse =
   <T>(cmp: Comparator<T>): Comparator<T> =>

@@ -68,7 +68,7 @@ var hoverDocs = map[string]string{
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
 		"field.",
 	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
-		"Expressions: `lookup`, `sorted`, `unique`",
+		"Expressions: `lookup`, `sorted`, `then`, `unique`",
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
@@ -112,7 +112,10 @@ var hoverDocs = map[string]string{
 		"generated TypeScript type.",
 	"name":   "**name** *\"TypeName\"*\n\nOverride the generated type name.",
 	"lookup": "**lookup**\n\nLookup index for exact-match queries.",
-	"sorted": "**sorted**\n\nSorted index for range queries.",
+	"sorted": "**sorted**\n\nSorted index for range queries. On a struct, list the " +
+		"sub-fields to sort by. On an enum, list the members in order.",
+	"then": "**then** *field*\n\nThe text field that orders records with the same " +
+		"enum member in a sorted index.",
 	"output": "**output** *\"path\"*\n\nOutput path for generated code.",
 	"request_output": "**request_output** *\"path\"*\n\nOutput path for a " +
 		"filter's retrieve request and response.",

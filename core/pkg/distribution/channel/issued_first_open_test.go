@@ -34,22 +34,46 @@ var _ = Describe("IssuedAtFirstOpen", func() {
 		}
 		out := MustSucceed(open().Allocate(ctx, []channel.Channel{
 			{
-				Name:        "pressure",
-				DataType:    telem.Float32T,
-				Leaseholder: node.KeyFree,
-				Virtual:     true,
+				Name:     "pressure",
+				DataType: telem.Float32T,
+				RawKey:   channel.FreeKey,
+				Virtual:  true,
 			},
 			{
-				Name:        "time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: host,
+				Name:     "time",
+				DataType: telem.TimestampT,
 			},
 		}))
 		reopened := open()
 		for _, ch := range out {
 			Expect(reopened.Issued(ch.Key())).To(BeTrue())
 			Expect(reopened.IssuedAtFirstOpen(ch.Key())).To(BeFalse())
+		}
+	})
+
+	It("Should count a key of another node up to the first reserve, and keep the "+
+		"answer once new channels take the keys after it", func(ctx SpecContext) {
+		store := DeferClose(storagetestutil.OpenLayer(ctx))
+		open := func() *channel.Service {
+			GinkgoHelper()
+			return MustSucceed(channel.NewService(ctx, channel.ServiceConfig{
+				HostKey: node.Key(1),
+				KV:      store.KV,
+			}))
+		}
+		stored := channel.NewKey(2, 7)
+		svc := open()
+		Expect(svc.Reserve(ctx, channel.Keys{stored})).To(Succeed())
+		created := MustSucceed(svc.Allocate(ctx, []channel.Channel{
+			{Name: "level", DataType: telem.Float32T},
+		}))[0].Key()
+		Expect(created).To(Equal(stored + 1))
+		for _, s := range []*channel.Service{svc, open()} {
+			Expect(s.Reserve(ctx, channel.Keys{stored, created})).To(Succeed())
+			Expect(s.IssuedAtFirstOpen(stored)).To(BeTrue())
+			Expect(s.IssuedAtFirstOpen(channel.NewKey(2, 3))).To(BeTrue())
+			Expect(s.IssuedAtFirstOpen(created)).To(BeFalse())
+			Expect(s.Issued(created)).To(BeTrue())
 		}
 	})
 

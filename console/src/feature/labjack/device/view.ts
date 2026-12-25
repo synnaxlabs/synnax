@@ -10,12 +10,7 @@
 import type { labjack, rack } from "@synnaxlabs/client";
 
 import { useSuspended } from "@/feature/labjack/device/queries";
-import {
-  type Model,
-  T4_MODEL,
-  T7_MODEL,
-  T8_MODEL,
-} from "@/feature/labjack/device/types";
+import { type Model, MODELS } from "@/feature/labjack/device/types";
 
 /** The fields of a LabJack device that task forms read. */
 export interface View {
@@ -26,12 +21,6 @@ export interface View {
   identifier: string;
   configured: boolean;
 }
-
-const MODELS: Record<labjack.device.Model, Model> = {
-  t4: T4_MODEL,
-  t7: T7_MODEL,
-  t8: T8_MODEL,
-};
 
 const toView = ({
   key,

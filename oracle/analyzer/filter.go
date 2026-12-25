@@ -829,11 +829,25 @@ func cursorFields(
 	values := make([]resolution.EnumValue, len(sorts))
 	for i, sort := range sorts {
 		path := strings.ReplaceAll(sort.Name, "_", " ")
+		by := path
+		if sort.Then != nil {
+			by = fmt.Sprintf(
+				"%s (%s), then by %s",
+				path,
+				strings.Join(
+					lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+						return v.StringValue()
+					}),
+					", ",
+				),
+				strings.ReplaceAll(sort.Then.Name, "_", " "),
+			)
+		}
 		values[i] = resolution.EnumValue{
 			Name:  sort.Name,
 			Value: sort.Name,
 			Domains: map[string]resolution.Domain{"doc": docValue(fmt.Sprintf(
-				"sorts the %s by %s.", words, path,
+				"sorts the %s by %s.", words, by,
 			))},
 		}
 		cursor = append(cursor, optionalField(

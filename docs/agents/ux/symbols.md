@@ -90,9 +90,11 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
-  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
-  stops motion. The tint eases between values over 250 ms.
+- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
+  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
+  clears the bore and stops motion. The tint eases between values over 250 ms. A
+  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
+  on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks. A
   badge at the middle of the line says why: stale, unknown, or "Deleted channel".
@@ -109,8 +111,9 @@
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
   handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
   a signal or connection line, stops at the part's handle.
-- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
-  with the ground, so no flow shows in it.
+- A part draws in the symbol's color. A body that covers its pipe, such as a filter, a
+  vent, or a flame arrestor, fills its inside with the ground, so no flow shows in it,
+  then tints it at 10%, as a pipe at rest.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
   them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
   part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
@@ -170,12 +173,13 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
-  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
-  or stale badge shows that the data is lost. A built-in valve whose state has no source
-  draws hollow in its color, a normally open valve too, so it reads as neither open nor
-  shut. Its Default field shows no entry, and an entry that a person picks there draws
-  instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, and its medium tints its body at
+  10%, as in a pipe at rest. A housing around a valve takes the tint for both. A valve
+  whose channel has no data draws as shut in its color, a custom symbol's too, and its
+  unknown or stale badge shows that the data is lost. A built-in valve whose state has
+  no source draws only that tint in its color, a normally open valve too, so it reads as
+  neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -198,28 +202,28 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
-  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
-  shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color, and
+  its medium tints its casing at 10%, as in a pipe at rest. A pump whose channel has no
+  data draws as stopped. An ejector's jet shows only while it runs.
 - No line or part that takes its user's color turns gray for its state, because gray
-  would replace that color. Filled and empty show open and shut, running and stopped, or
-  on and off. The stale and unknown badges show lost data. A part that never takes the
-  user's color, such as a lamp, may rest in gray.
+  would replace that color. How strongly its body fills shows open and shut, running and
+  stopped, or on and off. The stale and unknown badges show lost data. A part that never
+  takes the user's color, such as a lamp, may rest in gray.
 
 ## Items around a symbol
 
-- The name, the readout, and the control chip of a symbol share one layout, its places.
+- The name, the readout, and the control icon of a symbol share one layout, its places.
   Each side of the body, and the center of a body that can hold a name, has an ordered
   list of items. The items on a side stack or sit side by side, and line up at its
   start, center, or end. An item can sit off its place by a nudge.
 - A node stores only what a person moved. An item with no place takes its start side: a
-  name above, or inside an instrument bubble, a control chip below, and a readout away
-  from the actuator. A side with no layout stacks above and below the body, sits side by
-  side beside it, and centers.
+  name above, or inside an instrument bubble, and a readout away from the actuator. A
+  control icon that nobody placed is on no side: see "Who has control". A side with no
+  layout stacks above and below the body, sits side by side beside it, and centers.
 - Places turn and mirror with a body that turns. Text stays level, unless its label is
-  vertical. A name or a control chip that nobody moved keeps its side of the screen. A
-  body that stays still, such as a tank, a box, or a gauge, keeps its places on the
-  sides of the screen. Change symbol keeps each placed item on its side of the screen.
+  vertical. A name that nobody moved keeps its side of the screen. A body that stays
+  still, such as a tank, a box, or a gauge, keeps its places on the sides of the screen.
+  Change symbol keeps each placed item on its side of the screen.
 - In edit mode a drag on an item of a selected symbol shows a dot at each free place and
   a box at the place that it takes. The items of a locked symbol stay in place. The drop
   stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
@@ -236,6 +240,56 @@
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the
   symbol.
+
+## Who has control
+
+- One icon next to each symbol that sends commands shows who has control, and it is the
+  button that takes and returns control. It is 20 px: a person or an automation (`<>`)
+  in the color of the holder. Yours has no box, another's has a thin line box, and
+  absolute control fills the box.
+- A click takes control of only that symbol, one step above the holder, or at the
+  authority of the schematic when that is higher, and at most 254. A second click
+  returns it. No dialog and no hover card opens. The word is "Return", never "Give
+  back".
+- Nobody can take control from a holder with absolute control.
+- The one tooltip is the standard one, below the icon, in two sentences: who has
+  control, then what a click does. "Purge sequence has control. Click to take control."
+- A click on a symbol that another controls sends nothing. Its icon flashes, and the
+  tooltip says who has control for 3 s. A typed value stays in its field.
+- When another takes a symbol from you, a ring stays around the icon until the person
+  points at it. It never blinks without end.
+- Nobody in control draws no icon. The Controls lens shows an empty box there.
+- A symbol whose **Control icon** is off shows it in two cases only: in the Controls
+  lens, and for 3 s after a refused click. It then takes no room, so it moves nothing.
+- An icon that nobody placed goes to the first clear spot next to the readout or the
+  body. It never moves another item or a line, and its spot is not stored. A drag places
+  it like any other item.
+- The legend uses the same icons, with absolute control on a line of its own. Pointing
+  at an icon marks its line, and pointing at a line keeps only its symbols bright. A
+  click on a line's icon takes or returns all of its symbols. A click on its name opens
+  the color picker.
+- The context menu of a symbol holds Take control, Take absolute control, and Return
+  control. The control button of the schematic takes everything. While the schematic has
+  control of any symbol, the button shows that, and a click releases all of them. The
+  button hides while no symbol sends commands and the schematic has no control.
+- A control cell of a table follows these rules. Its icon keeps its room beside the
+  control, and the same room on the other side, so the control stays still in the middle
+  of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Control cells of a table
+
+- Four cells send commands: Button, Switch, Setpoint, and Select.
+- A setpoint and a select show the last command in the field, and the state that the
+  device reports beside it. A command never shows as the state.
+- A cell too narrow for the state or the units leaves them out, because a cut number can
+  read as another number. A change of type widens a column that is too narrow.
+- Units step aside while a person types, so the number has the room.
+- Set shows only while an edit waits, also an edit that repeats the last command, so a
+  person can send it again. It sends the number that the person typed or saw at the
+  press, and nothing when the text is not a number.
+- A switch rests its knob in the middle while its state is not known, and a click asks
+  for Off or On. During a hold, the knob moves across, and a release before the end
+  moves it back.
 
 ## Readouts
 
@@ -282,6 +336,18 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. The cell keeps its height, and the number stays level with the number of a cell
+  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
+  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
+  number is hard to read on it, and the strip of a readout, because many of them in one
+  table hide the values past a limit.
+- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
+  stale value fades it to 40%. The name and the units stay level with a number until
+  they would touch the bar. A visible sparkline hides the units, because the number then
+  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
+  entry shows as its number.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
@@ -335,7 +401,8 @@
   tap stays on the wall when the sensor changes size.
 - A differential pressure transmitter has two independent inputs. A pipe ends at its own
   port and narrows into that impulse tube. A connection line meets the tube directly.
-  Either input can take either kind of line, at its own width.
+  Either input can take either kind of line, at its own width. The medium tints both
+  tubes at 10%, as a pipe at rest.
 - A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
   body, in a darker steel than the sensor, with wavy ends where it breaks off.
 - Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
@@ -379,7 +446,10 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had. One port
+  feeds the manifold, so once a pipe holds either one, the spare port closes. Its handle
+  stays, so a pipe can still open it; a wire does not. With no pipe on either, both draw
+  open.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
@@ -389,9 +459,10 @@
   A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
   its state and fills while it runs, as a pump's does.
 - A quick disconnect and an axial fan are line parts. A quick disconnect reads the
-  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
-  its poppets stand open. Demated, the halves stand apart and each poppet seals its
-  face.
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet, its
+  poppets stand open, and it fills at 40%, as an open valve does. Demated, the halves
+  stand apart, each poppet seals its face, and its medium tints it at 10%, as in a pipe
+  at rest.
 - A linear actuator holds its position in a number state. Its piston, rod, and rod eye
   move 9 px each way from the middle with it.
 - Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
@@ -403,7 +474,9 @@
 - A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
   vacuum line, around an inside of gray l1, and its flanges take the same gray. The
   node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
-  or the mixture in a dilution unit. A part with two media fills both in it.
+  or the mixture in a dilution unit. A part with two media fills both in it. The coolant
+  tube of a radiation shield and the condensing line of a dilution unit tint at 10%, as
+  a pipe at rest does.
 - Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
   Frost is the theme's brightest ink at 20%.
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
@@ -954,6 +1027,10 @@
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
   size. The grid draws under every fill, so a tank or a group box covers it.
+- In view mode, a resize of the pane fits the schematic again while the view is still
+  the last fit. A pan or a zoom keeps its view until the next fit. In edit mode a resize
+  keeps the zoom, so an opened toolbar does not move the symbols under the pointer. The
+  fit then runs when edit mode ends.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
@@ -1014,9 +1091,19 @@
 - A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
   or the average gap when Mixed. Each gap eases to that value over the first three grid
   steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
-- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
-  It moves a selected symbol to its partner, else the end with fewer lines. A locked
-  symbol never moves. It has no key.
+- Arrange › Straighten lines shows when the selection holds a line, or a symbol that a
+  line joins to another. It first lines up the ports of two symbols that face each
+  other. Then it removes each step of 12 px or less left in the line. A step that takes
+  a line around a symbol or a label, or clear of another line, stays. With nothing to
+  straighten, a status says so. It has no key.
+- Straighten lines moves one side of a line: the symbol at that end and each symbol that
+  straight lines join to it, so a straight line stays straight. The side with the fewest
+  symbols outside the selection moves, then the smaller side, then the end with fewer
+  lines. A group moves whole, except to straighten a selected line inside it. A locked
+  symbol never moves.
+- Straighten lines moves a symbol by up to 12 px, or by less than the size of the
+  smaller of the two symbols. Over 12 px, a side moves only when it is a single symbol
+  or is all selected. When the other end is selected too, it must be both.
 - Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste

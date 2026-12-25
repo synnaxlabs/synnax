@@ -55,8 +55,8 @@ The **Record key** of a target is the Kafka key of each of its records. Kafka ke
 records of one key in order. A target with no record key sends records with no key. One
 topic can have a target for each record key, such as `pump-1` and `pump-2`.
 
-The Kafka timestamp of a record comes from the index channel of its command channel. A
-command channel with no index takes the time at which the Core receives the command.
+The Kafka timestamp of a record is the time of the command. A command on a virtual
+channel has the time at which the Core receives it.
 
 When you upgrade the Core, it moves the channels of each write task from an earlier
 version into a new ICD named after the task. Each channel gets a message named after it,
@@ -292,16 +292,14 @@ reason for the last one:
 
 - **A field cannot hold the command** -> such as NaN in a JSON number, or a value
   outside the min and max of the field. The field keeps its last good command.
-- **The command arrived without its time** -> a command came with no timestamp from the
-  index channel of its command channel.
+- **The command arrived without its time** -> a command came with no timestamp.
 
 The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Write a value that the field can hold, or change the type of the field in the ICD. Write
-the index channel in the same frame as its command channel.
+Write a value that the field can hold, or change the type of the field in the ICD.
 
 </Problem.Fix>
 </Problem.Item>

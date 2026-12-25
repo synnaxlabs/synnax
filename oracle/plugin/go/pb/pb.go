@@ -1177,6 +1177,18 @@ func (p *Plugin) buildMapElementConversion(
 	if form, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
+	return p.declaredMapElementConversion(keyType, valArg, resolved, data)
+}
+
+// declaredMapElementConversion returns the per-value conversion data of a Map field
+// whose values valArg resolve to the enum, union, or struct resolved. It returns nil
+// when the values copy directly.
+func (p *Plugin) declaredMapElementConversion(
+	keyType string,
+	valArg resolution.TypeRef,
+	resolved resolution.Type,
+	data *templateData,
+) *mapValueConversionData {
 	switch resolved.Form.(type) {
 	case resolution.EnumForm:
 		goValType, ok := p.qualifiedDistinctGoName(resolved, data)
@@ -2129,13 +2141,11 @@ func (p *Plugin) generateEnumConversion(
 // it, which also prefixes the enum's ToPB and FromPB translators. It registers the
 // import or the local translator the name needs.
 func (p *Plugin) enumPBName(resolved resolution.Type, data *templateData) string {
-	if resolved.FilePath != data.filePath {
-		pbPath := enum.FindPBOutputPath(resolved, data.table)
-		if pbPath != "" {
-			alias := strings.ToLower(resolved.Namespace) + "pb"
-			data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
-			return alias + "." + resolved.Name
-		}
+	pbPath := enum.FindPBOutputPath(resolved, data.table)
+	if pbPath != "" && pbPath != data.OutputPath {
+		alias := strings.ToLower(resolved.Namespace) + "pb"
+		data.AddInternal(alias, resolveGoImportPath(pbPath, data.repoRoot))
+		return alias + "." + resolved.Name
 	}
 	if _, exists := data.usedEnums[resolved.QualifiedName]; !exists {
 		data.usedEnums[resolved.QualifiedName] = &resolved

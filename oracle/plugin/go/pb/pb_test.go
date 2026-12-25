@@ -1212,6 +1212,29 @@ var _ = Describe("Go PB Plugin", func() {
 				ToNotContain("StageToDO")
 		})
 
+		It("Should use the translator of an enum that has another output", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Request struct {
+					level Level?
+
+					@go output "core/pkg/api/thing"
+				}
+				Thing struct {
+					level Level
+				}
+			`, "thing", loader, pbPlugin)
+			ExpectContent(resp, "core/pkg/api/thing/pb/translator.gen.go").
+				ToContain("thingpb.LevelToPB(*r.Level)", "thingpb.LevelFromPB(*pb.Level)").
+				ToNotContain("func LevelToPB(")
+		})
+
 		It("Should preserve enum declaration order", func() {
 			source := `
 					@go output "core/status"

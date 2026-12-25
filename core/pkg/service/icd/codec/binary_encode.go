@@ -141,7 +141,7 @@ func newBinaryEncoder(m BinaryMessage, report Report) (*BinaryEncoder, error) {
 	if m.Payload.Length != nil {
 		e.length = int(*m.Payload.Length)
 	}
-	if err = e.checkSelection(report); err != nil {
+	if err := e.checkSelection(report); err != nil {
 		return nil, err
 	}
 	return e, nil

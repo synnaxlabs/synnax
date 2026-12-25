@@ -28,6 +28,13 @@ func CursorToPB(r status.Cursor) (*Cursor, error) {
 	if r.Name != nil {
 		pb.Name = r.Name
 	}
+	if r.Variant != nil {
+		val, err := statuspb.VariantToPB(*r.Variant)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &val
+	}
 	if r.Time != nil {
 		v := int64(*r.Time)
 		pb.Time = &v
@@ -44,6 +51,13 @@ func CursorFromPB(pb *Cursor) (status.Cursor, error) {
 	r.Key = pb.Key
 	if pb.Name != nil {
 		r.Name = pb.Name
+	}
+	if pb.Variant != nil {
+		val, err := statuspb.VariantFromPB(*pb.Variant)
+		if err != nil {
+			return status.Cursor{}, err
+		}
+		r.Variant = &val
 	}
 	if pb.Time != nil {
 		v := telem.TimeStamp(*pb.Time)
@@ -298,6 +312,8 @@ func OrderFieldToPB(v status.OrderField) (OrderField, error) {
 	switch v {
 	case status.OrderFieldName:
 		return OrderField_ORDER_FIELD_NAME, nil
+	case status.OrderFieldVariant:
+		return OrderField_ORDER_FIELD_VARIANT, nil
 	case status.OrderFieldTime:
 		return OrderField_ORDER_FIELD_TIME, nil
 	default:
@@ -310,6 +326,8 @@ func OrderFieldFromPB(v OrderField) (status.OrderField, error) {
 	switch v {
 	case OrderField_ORDER_FIELD_NAME:
 		return status.OrderFieldName, nil
+	case OrderField_ORDER_FIELD_VARIANT:
+		return status.OrderFieldVariant, nil
 	case OrderField_ORDER_FIELD_TIME:
 		return status.OrderFieldTime, nil
 	default:
