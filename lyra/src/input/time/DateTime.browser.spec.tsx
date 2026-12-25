@@ -484,6 +484,29 @@ describe("Input.DateTime", () => {
       expect(readings).toContain("2h from now");
     });
 
+    it("should read a bare duration before the end for a start cell", () => {
+      const end = local(2026, 7, 24, 9, 0);
+      const { readings, committed } = edit("2h", { anchors: { end }, bound: "start" });
+      expect(readings[0]).toBe("2h before the end");
+      expect(committed).toBe(after(end, TimeSpan.hours(-2)));
+    });
+
+    it("should read a duration in words relative to the range", () => {
+      const start = local(2026, 7, 20, 9, 0);
+      const end = local(2026, 7, 24, 9, 0);
+      const toEnd = edit("for two hours", { anchors: { start }, bound: "end" });
+      expect(toEnd.readings).toEqual(["2h after the start", "2h from now"]);
+      const toStart = edit("for two hours", { anchors: { end }, bound: "start" });
+      expect(toStart.readings).toEqual(["2h before the end", "2h from now"]);
+    });
+
+    it("should shift the other end by a signed duration", () => {
+      const start = local(2026, 7, 20, 9, 0);
+      const { readings } = edit("+30s", { anchors: { start }, bound: "end" });
+      expect(readings).toContain("30s after the start");
+      expect(readings).toContain("30s after now");
+    });
+
     it("should shift the current value by a signed duration", () => {
       const { readings, committed } = edit("+30s", { value: at(START) });
       expect(readings[0]).toBe("30s after the current value");
