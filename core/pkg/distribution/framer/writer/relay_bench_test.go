@@ -41,7 +41,7 @@ type relayCase struct {
 	// writer of the Driver does.
 	commits bool
 	// spread starts the writers at even steps over one second. They otherwise start at
-	// once, so their commits come at once.
+	// even steps over one period, so their commits come at once.
 	spread bool
 }
 
@@ -56,7 +56,8 @@ func (c relayCase) name() string {
 // writers on the OS file system. Each op is one second of writes of each writer. A
 // writer that a Commit holds sends the writes that came due meanwhile right after it.
 // The due metrics count from the time a write was due, so they hold that wait, and the
-// write metrics from the call to Write. Neither holds the first write of a writer.
+// write metrics from the call to Write. Neither holds the first write of a writer. The
+// relay drops frames for a streamer that falls behind, and missed counts those writes.
 func BenchmarkRelayDelay(b *testing.B) {
 	const driver = 25 * time.Millisecond
 	for _, c := range []relayCase{
@@ -109,12 +110,17 @@ type relayWriter struct {
 // writes when perCommit is not zero.
 func (w *relayWriter) run(begin time.Time, period time.Duration, perCommit int) error {
 	for i := range w.due {
-		w.due[i] = begin.Add(time.Duration(i) * period)
-		time.Sleep(time.Until(w.due[i]))
+		at := begin.Add(time.Duration(i) * period)
+		w.due[i] = at
+		if wait := time.Until(at); wait > 0 {
+			time.Sleep(wait)
+			// A sleep ends late, which is no delay of the writer.
+			w.due[i] = time.Now()
+		}
 		fr := frame.NewMulti(
 			channel.Keys{w.Clocks[w.key], w.key},
 			[]telem.Series{
-				telem.NewSeriesV(telem.NewTimeStamp(w.due[i])),
+				telem.NewSeriesV(telem.NewTimeStamp(at)),
 				telem.NewSeriesV(int64(i)),
 			},
 		)
@@ -183,10 +189,9 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 	}
 
 	b.ResetTimer()
-	received := make(chan struct{})
+	left, received := n*c.writers, make(chan struct{})
 	go func() {
 		defer close(received)
-		left := n * c.writers
 		for res := range out.Outlet() {
 			now := time.Now()
 			for key, series := range res.Frame.Entries() {
@@ -205,12 +210,12 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 		}
 	}()
 	var wg sync.WaitGroup
-	begin := time.Now()
+	begin, over := time.Now(), c.period
+	if c.spread {
+		over = time.Second
+	}
 	for i, w := range ws {
-		at := begin
-		if c.spread {
-			at = at.Add(time.Duration(i) * time.Second / time.Duration(c.writers))
-		}
+		at := begin.Add(time.Duration(i) * over / time.Duration(c.writers))
 		wg.Go(func() {
 			if err := w.run(at, c.period, perCommit); err != nil {
 				b.Error(err)
@@ -218,23 +223,23 @@ func benchRelayDelay(b *testing.B, c relayCase) {
 		})
 	}
 	wg.Wait()
-	if !b.Failed() {
-		select {
-		case <-received:
-		case <-time.After(10 * time.Second):
-			b.Error("the streamer missed a write")
-		}
-	}
 	b.StopTimer()
 	for _, w := range ws {
 		if err := w.Close(); err != nil {
 			b.Error(err)
 		}
 	}
+	// The frames of closed writers are in the relay, so the rest comes at once.
+	select {
+	case <-received:
+	case <-time.After(time.Second):
+	}
 	if err := closer.Close(); err != nil {
 		b.Error(err)
 	}
+	<-received
 	if !b.Failed() {
+		b.ReportMetric(float64(left), "missed")
 		reportRelayDelay(b, ws)
 	}
 }
@@ -243,14 +248,19 @@ func reportRelayDelay(b *testing.B, ws []*relayWriter) {
 	b.Helper()
 	var first, due, write, commits []time.Duration
 	for _, w := range ws {
-		first = append(first, w.received[0].Sub(w.sent[0]))
-		for i := 1; i < len(w.due); i++ {
-			due = append(due, w.received[i].Sub(w.due[i]))
-			write = append(write, w.received[i].Sub(w.sent[i]))
+		for i, at := range w.received {
+			switch {
+			case at.IsZero():
+			case i == 0:
+				first = append(first, at.Sub(w.sent[i]))
+			default:
+				due = append(due, at.Sub(w.due[i]))
+				write = append(write, at.Sub(w.sent[i]))
+			}
 		}
 		commits = append(commits, w.commits...)
 	}
-	b.ReportMetric(float64(slices.Max(first).Microseconds()), "first-µs")
+	reportPercentiles(b, "first", first)
 	reportPercentiles(b, "due", due)
 	reportPercentiles(b, "write", write)
 	reportPercentiles(b, "commit", commits)
