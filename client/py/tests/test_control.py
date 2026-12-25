@@ -753,6 +753,17 @@ class TestWaitOnCurrentState:
         assert results == [False, True]
         assert not overlapped
 
+    def test_empty_series_keeps_held_value(
+        self, client: sy.Synnax, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should keep the held value and keep streaming when a writer sends an empty
+        series.
+        """
+        with client.open_writer(channels=[channel.key], name="Empty") as w:
+            w.write({channel.key: np.array([], dtype=np.float64)})
+            w.write({channel.key: np.array([2.0], dtype=np.float64)})
+        assert held.wait_until(lambda c: c[channel.key] == 2, timeout=HANDSHAKE_TIMEOUT)
+
     def test_remains_true_for_ignores_held_value(
         self, held: Controller, channel: sy.Channel
     ) -> None:
@@ -1051,11 +1062,26 @@ class TestRetrieve:
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
-        ):
+        ) as writer:
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert state.resource == ch.key
             assert state.subject.name == "philadelphia"
+            assert state.subject.key == writer.subject_key != ""
+
+    @pytest.mark.asyncio
+    async def test_retrieve_async_writer(self, client: sy.Synnax) -> None:
+        """Should hold the key that the async writer reports."""
+        ch = client.channels.create(
+            name="control_retrieve_async",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            retrieve_if_name_exists=True,
+        )
+        async with await client.open_async_writer(sy.Timestamp.now(), ch.key) as writer:
+            state = client.control.retrieve(key=ch.key)
+            assert state is not None
+            assert state.subject.key == writer.subject_key != ""
 
     def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
         """Should name a writer opened without a name after the user and username."""

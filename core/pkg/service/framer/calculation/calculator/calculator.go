@@ -87,6 +87,12 @@ type Calculator struct {
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
+	// status is the last status that Group reported, without the skipped samples.
+	status Status
+	// skips holds each channel with samples that the calculator did not use, once.
+	skips []stlchannels.Skip
+	// savedSkips counts the skips that the last saved status names.
+	savedSkips int
 }
 
 // joinState is what a calculator and its join node tell each other during a step.

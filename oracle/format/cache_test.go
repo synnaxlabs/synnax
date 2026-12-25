@@ -41,7 +41,7 @@ var _ = Describe("Cache", func() {
 		Expect(c.Save()).To(Succeed())
 
 		c2 := format.LoadCache(repoRoot)
-		entry := MustBeOk(c2.Lookup("foo/bar.go"))
+		entry := MustBeOK(c2.Lookup("foo/bar.go"))
 		Expect(entry.Raw).To(Equal("deadbeef"))
 		Expect(entry.Canonical).To(Equal("cafef00d"))
 	})
@@ -52,7 +52,7 @@ var _ = Describe("Cache", func() {
 		Expect(c.Save()).To(Succeed())
 
 		c2 := format.LoadCache(repoRoot)
-		Expect(MustBeOk(c2.LookupStamp("buf-generate"))).To(Equal("abc123"))
+		Expect(MustBeOK(c2.LookupStamp("buf-generate"))).To(Equal("abc123"))
 	})
 
 	It("Should drop entries not in the keep set when pruned", func() {
@@ -62,10 +62,10 @@ var _ = Describe("Cache", func() {
 		c.Put("c", format.Entry{Raw: "3", Canonical: "3c"})
 		c.PruneTo(set.New("a", "c"))
 
-		Expect(MustBeOk(c.Lookup("a")).Raw).To(Equal("1"))
+		Expect(MustBeOK(c.Lookup("a")).Raw).To(Equal("1"))
 		_, ok := c.Lookup("b")
 		Expect(ok).To(BeFalse())
-		Expect(MustBeOk(c.Lookup("c")).Raw).To(Equal("3"))
+		Expect(MustBeOK(c.Lookup("c")).Raw).To(Equal("3"))
 	})
 
 	It("Should produce stable hashes for identical content", func() {

@@ -1,0 +1,270 @@
+{
+  "edges": [],
+  "name": "index schematic",
+  "nodes": [
+    {
+      "key": "a",
+      "position": {
+        "x": 100,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048584,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "feed",
+      "position": {
+        "x": 100,
+        "y": 110
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "lone",
+      "position": {
+        "x": 100,
+        "y": 220
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048586,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "empty",
+      "position": {
+        "x": 100,
+        "y": 330
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048587,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "ca",
+      "position": {
+        "x": 100,
+        "y": 440
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048588,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "gauge",
+      "position": {
+        "x": 100,
+        "y": 550
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "gauge",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "bar_width": 10,
+        "location": {
+          "x": "left",
+          "y": "center"
+        },
+        "units": "",
+        "level": "h5"
+      }
+    },
+    {
+      "key": "light",
+      "position": {
+        "x": 100,
+        "y": 660
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "light",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "channel": 1048583
+      }
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

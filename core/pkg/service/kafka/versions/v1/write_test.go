@@ -45,7 +45,7 @@ func jsonFields(msg icd.Message) []icd.JSONField {
 func variantOf[T icd.JSONFieldVariant](f icd.JSONField) T {
 	GinkgoHelper()
 	v, ok := f.Variant.(T)
-	return MustBeOk(v, ok)
+	return MustBeOK(v, ok)
 }
 
 // writeChannel returns a v0 channel with key that sends ch as a JSON number.

@@ -78,7 +78,7 @@ var _ = Describe("Source", func() {
 		durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
 	})
 
-	Describe("WaitStampsOn", func() {
+	Describe("WaitStamps", func() {
 		var (
 			other  *state.Writer
 			seg    uint64
@@ -102,12 +102,12 @@ var _ = Describe("Source", func() {
 			"are durable", func() {
 			waited := make(chan error, 1)
 			go func() {
-				waited <- data.WaitStampsOn(context.Background(), 7, need)
+				waited <- data.WaitStamps(context.Background(), 7, need)
 			}()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			durable(create(seg, 7, 7), stamps)
 			Eventually(waited).Should(Receive(BeNil()))
-			Expect(data.WaitStamps(context.Background(), need)).To(SatisfyAll(
+			Expect(data.WaitStamps(context.Background(), 5, need)).To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("clock 5 took back the stamps")),
 			))
@@ -116,7 +116,7 @@ var _ = Describe("Source", func() {
 		It("Should fail the wait when the other clock takes its stamps back", func() {
 			waited := make(chan error, 1)
 			go func() {
-				waited <- data.WaitStampsOn(context.Background(), 7, need)
+				waited <- data.WaitStamps(context.Background(), 7, need)
 			}()
 			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 			MustSucceed2(other.TakeBack())
@@ -135,42 +135,15 @@ var _ = Describe("Source", func() {
 				50*time.Millisecond,
 			)
 			defer cancel()
-			Expect(data.WaitStampsOn(ctx, 7, need)).To(SatisfyAll(
+			Expect(data.WaitStamps(ctx, 7, need)).To(SatisfyAll(
 				MatchError(context.DeadlineExceeded),
 				MatchError(ContainSubstring(
 					"clock 7 has not made the stamps from 210 to 210 durable",
 				)),
 			))
 			durable(create(seg, 7, 7), stamps)
-			Expect(data.WaitStampsOn(context.Background(), 7, need)).To(Succeed())
+			Expect(data.WaitStamps(context.Background(), 7, need)).To(Succeed())
 			Expect(data.Close()).To(Succeed())
-		})
-	})
-
-	Describe("HolderClock", func() {
-		DescribeTable("Should return the clock of the open writer whose claim on key "+
-			"reaches a time from first to last, or zero", func(
-			key uint32,
-			first, last telem.TimeStamp,
-			clock uint32,
-		) {
-			Expect(s.HolderClock(key, first, last)).To(Equal(clock))
-		},
-			Entry("a time inside the claim", uint32(6),
-				telem.TimeStamp(150), telem.TimeStamp(150), uint32(5)),
-			Entry("a range that ends at the start of the claim", uint32(6),
-				telem.TimeStamp(50), telem.TimeStamp(100), uint32(5)),
-			Entry("a range that ends before the claim", uint32(6),
-				telem.TimeStamp(50), telem.TimeStamp(99), uint32(0)),
-			Entry("a key that no writer claims", uint32(8),
-				telem.TimeStamp(0), telem.TimeStampMax, uint32(0)),
-			Entry("a clock that only the pin of a writer of data claims", uint32(5),
-				telem.TimeStamp(0), telem.TimeStampMax, uint32(0)),
-		)
-
-		It("Should return zero once the writer that claims key closes", func() {
-			Expect(data.Close()).To(Succeed())
-			Expect(s.HolderClock(6, 0, telem.TimeStampMax)).To(BeZero())
 		})
 	})
 
@@ -214,16 +187,33 @@ var _ = Describe("Source", func() {
 
 		It("Should release the open segments of the writer, and start the next "+
 			"segment of each key on the new clock", func(ctx SpecContext) {
-			Expect(MustBeOk(MustSucceed2(data.Held(6))).ID).To(Equal(id))
+			Expect(MustBeOK(MustSucceed2(data.Held(6))).ID).To(Equal(id))
 			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
 			_, ok := MustSucceed2(data.Held(6))
 			Expect(ok).To(BeFalse())
 			next := MustSucceed(data.NewSegment(6))
 			Expect(next).ToNot(Equal(id))
-			seg := MustBeOk(MustSucceed2(data.Held(6)))
+			seg := MustBeOK(MustSucceed2(data.Held(6)))
 			Expect(seg.ID).To(Equal(next))
 			Expect(seg.Clock).To(Equal(uint32(9)))
 			Expect(data.Close()).To(Succeed())
+		})
+
+		It("Should keep a parked wait of the writer on the old clock", func(
+			ctx SpecContext,
+		) {
+			clock := open(clockWriter(130, false, 5))
+			m := MustSucceed(clock.NewAlignment())
+			stamps := commit(3, m, 0, 130, 150, slot(clockID, 48))
+			Expect(clock.Commit(nil, stamps)).Error().To(Succeed())
+			waited := make(chan error, 1)
+			go func() {
+				waited <- data.WaitStamps(ctx, 5, commit(1, m, 1, 140, 140))
+			}()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
+			durable(stamps)
+			Eventually(waited).Should(Receive(BeNil()))
 		})
 
 		It("Should let the next writer of the key claim after the last commit", func(
@@ -238,8 +228,7 @@ var _ = Describe("Source", func() {
 			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
 			Expect(data.Close()).To(Succeed())
 			Expect(next.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
-			Expect(s.HolderClock(6, 0, 120)).To(BeZero())
-			Expect(s.HolderClock(6, 121, 121)).To(Equal(uint32(5)))
+			expectClaimFrom(ctx, s, 6, 121)
 		})
 
 		DescribeTable("Should refuse a move, and keep the pin of the old clock", func(

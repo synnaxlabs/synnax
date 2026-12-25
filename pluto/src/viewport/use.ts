@@ -321,6 +321,8 @@ export const use = ({
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
   // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
+  // Whether the drag in progress sent a pan change, so its release is no click.
+  const pannedRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -356,19 +358,22 @@ export const use = ({
     const stage = "end";
     const selection = selectionOf(box_, canvas, bound);
     const isClick_ = isClick(box_) || (mode === "zoom" && isSmallZoom(selection));
+    // A drag that moved the view commits as a pan, even when a key released before the
+    // button makes its release a click.
+    const panned = pannedRef.current && (mode === "pan" || isClick_);
     if (isClick_ && mode === "zoom") setMaskBox(box.ZERO);
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
-    if (isClick_ && !isContext) {
+    if (isClick_ && !isContext && !panned) {
       setMaskBox(box.ZERO);
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
     setStateRef((prev) => {
-      if (mode === "pan") {
+      if (panned || mode === "pan") {
         const next = handlePan(box_, prev, canvas);
-        if (next === null || box.equals(next, prev)) return prev;
-        onChange?.({ box: next, mode, stage, cursor });
+        if (!panned && box.equals(next, prev)) return prev;
+        onChange?.({ box: next, mode: "pan", stage, cursor });
         return next;
       }
       // The bound holds the exact edges of the selection, which the rounding of the
@@ -402,6 +407,10 @@ export const use = ({
     if (canvasRef.current == null) return;
     const mode = modeOf(gestures, button, held);
     const canvas = box.construct(canvasRef.current);
+    if (stage === "start") {
+      pannedRef.current = false;
+      prevCursorRef.current = cursor;
+    }
     // A drag can end in any mode. A select end clears its bound once it reads it.
     if (stage === "end" && mode !== "select") dragBoundRef.current = null;
     if (mode == null) return;
@@ -448,9 +457,16 @@ export const use = ({
     }
 
     setMaskBox((prev) => (!box.areaIsZero(prev) ? box.ZERO : prev));
-    if (xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
+    // A pan starts to move the view only once the drag leaves the click box, so a
+    // click never moves it.
+    if (
+      stage === "during" &&
+      ((!pannedRef.current && isClick(box_)) ||
+        xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
+    )
       return;
     prevCursorRef.current = cursor;
+    if (stage === "during") pannedRef.current = true;
     const next = handlePan(box_, stateRef.current, canvas);
     onChange?.({ box: next, mode, stage, cursor });
   };

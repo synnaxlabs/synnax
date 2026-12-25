@@ -20,6 +20,10 @@
         { "case": "driver/outage_new_minor" },
         { "case": "driver/outage_restart" }
       ]
+    },
+    {
+      "sequence_name": "Core_Kill",
+      "tests": [{ "case": "client/core_kill" }]
     }
   ]
 }

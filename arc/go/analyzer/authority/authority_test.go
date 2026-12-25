@@ -12,6 +12,7 @@ package authority_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
@@ -192,6 +193,26 @@ var _ = Describe("Authority Analyzer", func() {
 					ContainSubstring("duplicate authority: 'stand.pt_01'"),
 				)
 				Expect(config.Channels).To(Equal(map[uint32]uint8{300: 200}))
+			},
+		)
+
+		It(
+			"Should reject a channel and its alias as duplicates",
+			func(specCtx SpecContext) {
+				prog := MustSucceed(parser.Parse(`
+				authority (cmd 150 valve 100)
+				cmd := valve
+			`))
+				ctx := acontext.NewRoot(specCtx, prog, root)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+				config := authority.Analyze(ctx)
+				Expect(ctx.Diagnostics.String()).To(
+					ContainSubstring(
+						"duplicate authority: 'valve' is the same channel as 'cmd'",
+					),
+				)
+				Expect(config.Channels).To(Equal(map[uint32]uint8{100: 150}))
 			},
 		)
 
