@@ -400,7 +400,6 @@ class Task final : public task::Task {
         for (const auto &key: this->pending_starts)
             this->state.send_start(key);
         this->pending_starts.clear();
-        this->send_scopes();
     }
 
     /// @brief answers the pending starts of a runtime that started. Does nothing while
@@ -462,6 +461,7 @@ class Task final : public task::Task {
                 std::lock_guard state_lock(this->state_mu);
                 // A stop and a new start can come before this answer.
                 this->answer_started();
+                this->send_scopes();
             }
             if (blocked.has_value())
                 this->state.set_background_warning(

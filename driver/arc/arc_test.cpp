@@ -1290,8 +1290,9 @@ TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
             return s.details.cmd == key;
         }));
         // Later runs do not wait for the warning, which the status window can delay.
-        if (i == 0)
+        if (i == 0) {
             ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
+        }
     }
     for (const auto &s: ctx->snapshot()) {
         if (s.variant != synnax::status::VARIANT_WARNING) continue;
