@@ -12,7 +12,7 @@ import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/te
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, id, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -105,6 +106,7 @@ describe("Table", () => {
         ...aetherTable.REGISTRY,
         ...value.REGISTRY,
         ...bandStrip.REGISTRY,
+        ...setpoint.REGISTRY,
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
@@ -911,6 +913,57 @@ describe("Table", () => {
       await waitFor(() => expect(drawn()).toEqual(edges(2)));
       release({ x: 100, y: 5 });
       await waitFor(() => expect(drawn()).toEqual(ALL));
+    });
+
+    it("should blank the state of a setpoint cell that a move displaces", async () => {
+      // Wide enough for a setpoint to show its state.
+      const size = 160;
+      const keys = ["a", "b", "c"];
+      const [command, state] = await client.channels.create(
+        ["command", "state"].map((name) => ({
+          name: `${name}_${id.create()}`,
+          dataType: "float64",
+          virtual: true,
+        })),
+      );
+      const project = await client.projects.create({ name: "move_setpoints" });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "move_setpoints_table",
+        rows: [
+          {
+            size: ROW_SIZE,
+            cells: keys.map((k) => ({
+              key: k,
+              config: {
+                variant: "setpoint" as const,
+                commandChannel: command.key,
+                stateChannel: state.key,
+              },
+            })),
+          },
+        ],
+        columns: keys.map(() => ({ size })),
+      });
+      await loadTable(wrapper, created.key);
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const drawn = (): number => {
+        const before = scissors().length;
+        pumpRender();
+        return scissors().length - before;
+      };
+      await waitFor(() => expect(drawn()).toBe(3));
+      const to = { x: 1.5 * size, y: 5 };
+      press(c.getByText("A"), to);
+      await frame();
+      await waitFor(() => expect(drawn()).toBe(1));
+      release(to);
+      await waitFor(() => expect(drawn()).toBe(3));
     });
 
     it("should keep a press that never travels a click", async () => {
