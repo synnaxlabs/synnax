@@ -873,6 +873,22 @@ describe("Diagram", () => {
       expect(isInView("b")).toBe(true);
     });
 
+    it("should pan from the view that a person set during a pan", async () => {
+      const { onViewportChange } = await renderDiagram(<PanToEdge />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "500px" });
+      await waitForFrames(3);
+      fireEvent.click(screen.getByRole("button", { name: "Pan to edge" }));
+      await resizeAndSettle({ width: "200px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { right } = container().getBoundingClientRect();
+        expect(right - node("b").getBoundingClientRect().right).toBeCloseTo(24, 3);
+      });
+      expect(onViewportChange.mock.lastCall?.[0].position.y).toBe(40);
+    });
+
     it("should keep the view when editing ends at the size of the fit", async () => {
       const { onViewportChange, rerender } = await renderDiagram();
       await waitForFit(onViewportChange);
