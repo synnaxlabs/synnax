@@ -54,19 +54,44 @@ describe("Input.DateTime", () => {
     expect(trigger?.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("should keep the tooltip off the help text of its item", async () => {
-    const { container } = await renderThemed(
-      <div style={{ padding: 200 }}>
-        <Input.Item label="Expiry" status="error" helpText="Must be in the future">
-          <Input.DateTime value={VALUE} onChange={vi.fn()} />
-        </Input.Item>
-      </div>,
-    );
-    const trigger = container.querySelector(".lyra-time-editor__trigger");
-    if (trigger == null) throw new Error("no time editor trigger");
-    fireEvent.pointerOver(trigger, { pointerType: "mouse" });
-    const tooltip = (await screen.findByRole("tooltip")).getBoundingClientRect();
-    expect(tooltip.bottom).toBeLessThanOrEqual(trigger.getBoundingClientRect().top);
+  describe("tooltip", () => {
+    const hover = async (item: Omit<Input.ItemProps, "children">) => {
+      const { container } = await renderThemed(
+        <div style={{ padding: 200 }}>
+          <Input.Item label="Expiry" {...item}>
+            <Input.DateTime value={VALUE} onChange={vi.fn()} />
+          </Input.Item>
+        </div>,
+      );
+      const trigger = container.querySelector(".lyra-time-editor__trigger");
+      if (trigger == null) throw new Error("no time editor trigger");
+      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      return {
+        tooltip: tooltip.getBoundingClientRect(),
+        trigger: trigger.getBoundingClientRect(),
+      };
+    };
+
+    it("should open above a field with help text under it", async () => {
+      const { tooltip, trigger } = await hover({
+        status: "error",
+        helpText: "Must be in the future",
+      });
+      expect(tooltip.bottom).toBeLessThanOrEqual(trigger.top);
+    });
+
+    it.each<[string, Omit<Input.ItemProps, "children">]>([
+      ["no help text", {}],
+      ["empty help text", { helpText: "", padHelpText: true }],
+      [
+        "its error in the tooltip",
+        { status: "error", helpText: "Must be in the future", showHelpText: false },
+      ],
+    ])("should open below a field with %s", async (_, item) => {
+      const { tooltip, trigger } = await hover(item);
+      expect(tooltip.top).toBeGreaterThanOrEqual(trigger.bottom);
+    });
   });
 
   it("should commit a typed instant on Enter", () => {
