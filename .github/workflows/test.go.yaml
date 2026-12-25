@@ -374,7 +374,7 @@ jobs:
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
           case "$MODULE" in
-            arc/go | cesium | core)
+            arc/go | cesium | core | oracle)
               lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
               lint --enable-only "$COMPLEXITY" "${packages[@]}"
               ;;
