@@ -456,6 +456,27 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
 		})
 
+		It("Should say so when someone else finishes after it logged in", func(
+			ctx SpecContext,
+		) {
+			var theirs atomic.Bool
+			serve(httptest.NewServer(http.HandlerFunc(func(
+				w http.ResponseWriter,
+				r *http.Request,
+			) {
+				defer GinkgoRecover()
+				if r.URL.Path == "/api/v1/auth/password/set" &&
+					theirs.CompareAndSwap(false, true) {
+					Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+				}
+				router.ServeHTTP(w, r)
+			})), "")
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
+			Expect(logIn(ctx, "theirs")).To(Succeed())
+			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(file).ToNot(BeAnExistingFile())
+		})
+
 		It("Should let one of two people win who do it at once", func(
 			ctx SpecContext,
 		) {

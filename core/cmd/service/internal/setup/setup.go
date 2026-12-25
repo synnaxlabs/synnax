@@ -145,7 +145,8 @@ func Finish(
 		)
 	}
 	open, err := c.replace(ctx, cfg.Username, string(made), password)
-	if errors.Is(err, auth.ErrInvalidCredentials) {
+	// A new password also ends each session that the old one opened.
+	if errors.IsAny(err, auth.ErrInvalidCredentials, auth.ErrInvalidToken) {
 		// An earlier Finish can have stopped before it deleted the file.
 		open, err = c.logIn(ctx, cfg.Username, password)
 	}
