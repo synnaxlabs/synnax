@@ -49,9 +49,10 @@
         gap: 1.5rem;
     }
 
+    /* A control cell keeps the focus ring of its button, field, or switch. */
     &,
-    & *:focus,
-    & *:focus-visible {
+    & *:focus:where(:not(.pluto-table__cell--control *)),
+    & *:focus-visible:where(:not(.pluto-table__cell--control *)) {
         outline: none;
     }
 

@@ -31,7 +31,7 @@ type core struct {
 	versions set.Set[uint16]
 	// version, threshold, block, and pointers are the format version, the freed share,
 	// the block size, and the most pointers of the candidate test.
-	version   uint16
+	version   func(dataType uint8) uint16
 	threshold float32
 	block     int64
 	pointers  int

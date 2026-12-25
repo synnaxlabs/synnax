@@ -14,4 +14,5 @@ watch, and the camera serves only one stream, however many people look.
 - H.264 cameras work, and so do H.265 cameras on a computer that can play H.265.
 - The Python and TypeScript clients connect cameras and create read tasks too.
 
-Video is live only for now: Synnax does not record it.
+The task also saves the video to its channel, unless you turn off **Data saving**. The
+Console does not play back saved video yet.

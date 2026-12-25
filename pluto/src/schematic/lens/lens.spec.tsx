@@ -10,7 +10,7 @@
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, TimeSpan } from "@synnaxlabs/x";
-import { act, render } from "@testing-library/react";
+import { act, render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -204,6 +204,58 @@ describe("Lens", () => {
       </Lens.Provider>,
     );
     expect(getByRole("status").textContent).toBe("b");
+  });
+
+  describe("focus", () => {
+    const Focus = ({ parts }: { parts: ReadonlySet<string> | null }): null => {
+      Lens.useFocus(parts);
+      return null;
+    };
+    const view = (lens: Lens.Key, focus?: ReadonlySet<string> | null): ReactElement => (
+      <Lens.Provider lens={lens}>
+        <Part id="a" facts={{ active: true }} />
+        <Part id="b" facts={{}} />
+        <Lines keys={["a", "b"]} />
+        {focus !== undefined && <Focus parts={focus} />}
+      </Lens.Provider>
+    );
+    const fadedOf = (r: RenderResult): string | null =>
+      r.getByRole("status").textContent;
+
+    it.each<Lens.Key>(["all", "active"])(
+      "should keep only its parts bright over the %s lens",
+      (lens) => {
+        expect(fadedOf(render(view(lens, new Set(["b"]))))).toBe("a");
+      },
+    );
+
+    it("should give the lens back when it ends", () => {
+      const r = render(view("active", new Set(["b"])));
+      r.rerender(view("active", null));
+      expect(fadedOf(r)).toBe("b");
+      r.rerender(view("all", new Set(["b"])));
+      r.rerender(view("all"));
+      expect(fadedOf(r)).toBe("");
+    });
+  });
+
+  it("should tell the lens in effect, a preview included", () => {
+    const Key = (): ReactElement => <output>{Lens.useKey()}</output>;
+    const outside = render(<Key />);
+    expect(outside.getByRole("status").textContent).toBe("all");
+    outside.unmount();
+    const { getByRole, rerender } = render(
+      <Lens.Provider lens="active">
+        <Key />
+      </Lens.Provider>,
+    );
+    expect(getByRole("status").textContent).toBe("active");
+    rerender(
+      <Lens.Provider lens="controls">
+        <Key />
+      </Lens.Provider>,
+    );
+    expect(getByRole("status").textContent).toBe("controls");
   });
 
   it.each<[string, Partial<Lens.LostProps>, boolean]>([

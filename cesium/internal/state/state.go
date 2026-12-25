@@ -295,12 +295,21 @@ func (c *Channel) At(i int) (Range, bool) {
 	return r, true
 }
 
-// Follows reports whether p continues the stretch of prev.
-func (p Pointer) Follows(prev Pointer) bool { return prev.next() == p.Alignment }
+// follows reports whether p continues the stretch of prev.
+func (p Pointer) follows(prev Pointer) bool { return prev.next() == p.Alignment }
 
 // next returns the alignment of the sample after the last sample of p. A pointer at
 // that alignment goes on with p, and its time range starts at the stamp after p.
 func (p Pointer) next() telem.Alignment { return p.Alignment.AddSamples(p.Samples) }
+
+// joins reports whether p, a pointer of the segment of prev, comes after prev in time
+// with no sample gone between them: its bytes start where those of prev end, and so do
+// its samples, unless they start a stretch. The bytes alone do not tell, since a
+// rewrite closes the space of deleted samples.
+func (p Pointer) joins(prev Pointer) bool {
+	return p.Offset == prev.Offset+prev.Length && p.First > prev.Last &&
+		(p.follows(prev) || p.Alignment.SampleIndex() == 0)
+}
 
 // SearchGE returns the position in time order of the first pointer of c whose Last is
 // at or after t, or the number of pointers of c when there is none.

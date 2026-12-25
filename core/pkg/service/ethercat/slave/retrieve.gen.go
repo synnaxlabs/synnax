@@ -106,7 +106,7 @@ func newIndexes() indexes {
 		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "read_bindings.channel",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
@@ -135,14 +135,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.ReadBindings = slices.DeleteFunc(e.ReadBindings, func(v6 ReadBinding) bool {
-					if v6.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -160,7 +152,7 @@ func newIndexes() indexes {
 		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "write_bindings.command",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Slave) []channel.Key {
@@ -189,14 +181,6 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
-					if v6.Command == t {
-						return true
-					}
-					return false
-				})
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -214,7 +198,7 @@ func newIndexes() indexes {
 		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
 			Name:     "write_bindings.state",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
@@ -243,14 +227,6 @@ func newIndexes() indexes {
 						e.WriteBindings[i2].State = nil
 					}
 				}
-			},
-			Drop: func(e *Slave, t channel.Key) {
-				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
-					if v6.State != nil && *v6.State == t {
-						return true
-					}
-					return false
-				})
 			},
 			Retarget: func(
 				_ context.Context,

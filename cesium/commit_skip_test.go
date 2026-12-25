@@ -639,7 +639,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 				Expect(skipped).To(BeTrue())
 			}
 			// The writer of two data channels opens at 10 s, after a writer of their
-			// index commits the stamps 10 s to 13 s, and writes 1 and 2.
+			// index commits the stamps 10 s to 14 s, and writes 1 and 2.
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS())
 				index := GenerateChannelKey()
@@ -661,9 +661,9 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 				}))
 				mustWrite(ctx, iw, telem.UnaryFrame(
 					index,
-					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 				))
-				Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, iw)).To(Equal(14*telem.SecondTS + 1))
 				Expect(iw.Close(ctx)).To(Succeed())
 				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Types:    testutil.Types(chs...),
