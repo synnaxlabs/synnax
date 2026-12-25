@@ -35,7 +35,7 @@ import {
   queryIconButton,
 } from "@/testutil";
 
-const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+const { Content, Toolbar } = Table.TABS[table.TYPE_RESOURCE_ID.type];
 
 await preloadTab();
 
@@ -48,7 +48,13 @@ class TableStub extends aether.Composite<typeof stubStateZ> {
 describe("Table tab content", () => {
   describe("control", () => {
     const renderContent = async (editable: boolean, ...channels: number[]) => {
-      const { key, store } = await renderTable(inPointer(Content), {
+      const Tab = () => (
+        <>
+          <Content />
+          <Toolbar />
+        </>
+      );
+      const { key, store } = await renderTable(inPointer(Tab), {
         table: createCellGrid(),
         preloadedState: (key) => createPreloadedState(key, { editable }),
         additionalRegistry: {
@@ -76,9 +82,19 @@ describe("Table tab content", () => {
       fireEvent.click(await findIconButton(document.body, "circle"));
       await waitFor(() => expect(editable()).toBe(false));
       const edit = await findIconButton(document.body, "edit");
-      expect(edit.getAttribute("aria-disabled") ?? edit.disabled).toBeTruthy();
+      expect(edit.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(getIconButton(document.body, "circle"));
-      await waitFor(() => expect(edit.disabled).toBe(false));
+      await waitFor(() => expect(edit.getAttribute("aria-disabled")).toBeNull());
+    });
+
+    it("releases control and enables editing from the toolbar", async () => {
+      const { editable } = await renderContent(false, 1);
+      fireEvent.click(await findIconButton(document.body, "circle"));
+      fireEvent.click(await screen.findByText("Release control and enable editing"));
+      const edit = await findIconButton(document.body, "edit-off");
+      await waitFor(() => expect(edit.getAttribute("aria-disabled")).toBeNull());
+      expect(editable()).toBe(true);
+      expect(screen.queryByText("Release control and enable editing")).toBeNull();
     });
   });
 

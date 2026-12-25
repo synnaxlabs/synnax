@@ -13,7 +13,7 @@ import { table } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Control, Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
+import { Access, Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -31,7 +31,7 @@ const Internal: Panel.Content = () => {
   const selected = Session.Table.useSelectSelectedCellKeys();
   const centered = Session.Table.useSelectCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const isAcquired = Control.useContext().status === "acquired";
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
   const canEdit = hasUpdatePermission && editable;
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
@@ -95,7 +95,7 @@ const TableControls = (): ReactElement => {
   // Hide-indicators only matters outside edit mode; the toggle is irrelevant
   // while editing because indicators are forced visible.
   const showHideToggle = !canEdit;
-  const isAcquired = Control.useContext().status === "acquired";
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
   return (
     <Vis.Controls x>
       <Button.Toggle

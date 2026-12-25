@@ -32,6 +32,7 @@ class PointerStub extends aether.Leaf<typeof pointerStateZ> {
 const controllerStateZ = z.looseObject({
   status: z.enum(["acquired", "released"]).optional(),
   needsControlOf: z.number().array().default([]),
+  disabled: z.boolean().default(false),
 });
 
 const controllerMethodsZ = {
@@ -41,7 +42,8 @@ const controllerMethodsZ = {
 
 /**
  * Stubs the control workers of a view that sends commands to the channels. It takes and
- * returns control at once, and opens no writer.
+ * returns control at once, returns it when the view disables control, and opens no
+ * writer.
  */
 export const createControlRegistry = (
   ...needsControlOf: number[]
@@ -61,6 +63,7 @@ export const createControlRegistry = (
     override afterUpdate(): void {
       if (this.state.needsControlOf.length !== needsControlOf.length)
         this.setState((prev) => ({ ...prev, needsControlOf }));
+      if (this.state.disabled && this.state.status === "acquired") this.release();
     }
 
     acquire(): void {

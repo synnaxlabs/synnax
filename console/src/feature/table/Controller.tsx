@@ -27,11 +27,8 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
   const canCommand = Framer.useCanCommand();
   const dispatch = Session.useDispatch();
   const { data: userName } = User.useResultName({});
-  // Taking control of the whole table leaves edit mode, where no control acts.
-  const handleStatusChange = (status: Control.Status) => {
-    if (status === "acquired")
-      dispatch(Session.Table.setEditable({ key, editable: false }));
-  };
+  const handleStatusChange = (status: Control.Status) =>
+    dispatch(Session.Table.setControlStatus({ key, status }));
   return (
     <Control.Controller
       name={userName != null ? `${name} (${userName})` : name}

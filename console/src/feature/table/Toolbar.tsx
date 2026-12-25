@@ -208,10 +208,12 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
   const key = Table.useKey();
   const dispatch = Session.useDispatch();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
+  const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
     <Empty.Action
       message={`${name} is not editable`}
-      action={hasUpdatePermission ? "Enable editing" : undefined}
+      action={hasUpdatePermission ? action : undefined}
       onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
     />
   );
