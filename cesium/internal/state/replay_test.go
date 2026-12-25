@@ -18,6 +18,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -74,8 +75,24 @@ var _ = Describe("Config", func() {
 				MatchError(ContainSubstring(field)),
 			))
 		},
-		Entry("a version it does not read", func(c *state.Config) { c.Version = 2 },
-			"versions"),
+		Entry("version", func(c *state.Config) { c.Version = nil }, "version"),
+		Entry(
+			"a version it does not read",
+			func(c *state.Config) { c.Version = testutil.Version(2) },
+			"versions",
+		),
+		Entry(
+			"a version of one data type that it does not read",
+			func(c *state.Config) {
+				c.Version = func(dataType uint8) uint16 {
+					if dataType == 17 {
+						return 4
+					}
+					return 1
+				}
+			},
+			"data type 17",
+		),
 		Entry("append", func(c *state.Config) { c.Append = nil }, "append"),
 		Entry("on head", func(c *state.Config) { c.OnHead = nil }, "on_head"),
 		Entry(
@@ -579,7 +596,7 @@ var _ = Describe("Replay", func() {
 	It("Should refuse a segment version that the config does not read", func() {
 		cfg := config(&appended{})
 		cfg.Versions = set.New[uint16](2)
-		cfg.Version = 2
+		cfg.Version = testutil.Version(2)
 		Expect(state.Open(cfg, sample())).Error().To(MatchError(log.ErrUnknown))
 	})
 })
