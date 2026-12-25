@@ -14,6 +14,7 @@ import (
 	"context"
 	"iter"
 	"maps"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -36,10 +37,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Versions set.Set[uint16]
-	// Version is the segment format version of new segments, one of Versions.
+	// Version returns the segment format version of new segments of a data type code,
+	// one of Versions.
 	//
 	// [REQUIRED]
-	Version uint16
+	Version func(dataType uint8) uint16
 	// Threshold is the share of the length of a sealed segment of Version that a
 	// rewrite must free for the segment to be a candidate of it, at most 1. Zero names
 	// no candidate.
@@ -162,7 +164,16 @@ func (b Bounds) OrDefault() Bounds {
 // set.
 func (c Config) validate() error {
 	v := validate.New()
-	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
+	if !v.NotNil("version", c.Version) {
+		for t := range math.MaxUint8 + 1 {
+			v.Ternaryf(
+				"versions",
+				!c.Versions.Contains(c.Version(uint8(t))),
+				"must hold the version of data type %d",
+				t,
+			)
+		}
+	}
 	v.NotNil("append", c.Append)
 	v.NotNil("on_head", c.OnHead)
 	v.Ternary(

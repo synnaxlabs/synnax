@@ -96,6 +96,7 @@ stylelint:
   - console/index.html
   - console/src/**
   - lyra/src/**
+  - manager/src/**
   - pluto/src/**
   - site/*/src/**
 
@@ -262,6 +263,17 @@ console: &console
   # fill.
   - core/testdata/httprequest/**
 
+manager:
+  - *client_ts
+  - *lyra
+  - *ts
+  - *x_ts
+  - manager/**
+
+manager_shell:
+  - core/testdata/manager/**
+  - manager/src-tauri/**
+
 desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
@@ -311,6 +323,7 @@ knip:
   - *arc_ts
   - *console
   - *ts
+  - manager/**
   - oracle/format/typescript.mjs
   - oracle/lsp/extensions/vscode/**
   - scripts/check_exports_ts.py
@@ -591,10 +604,14 @@ runners:
 windows_installer:
   - .github/scripts/EnVar.dll
   - .github/scripts/*windows_installer*
+  - .github/workflows/build.manager.yaml
   - .github/workflows/test.windows-installer.yaml
   - core/cmd/service/**
   - core/cmd/start/**
   - core/cmd/update/**
+  - core/pkg/installation/**
+  - core/pkg/manager/**
+  - manager/src-tauri/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
@@ -634,10 +651,13 @@ tls:
   - pnpm-workspace.yaml
   - uv.lock
 
-console_deps:
+tauri_deps:
   - console/src-tauri/.cargo/audit.toml
   - console/src-tauri/Cargo.lock
   - console/src-tauri/Cargo.toml
+  - manager/src-tauri/.cargo/audit.toml
+  - manager/src-tauri/Cargo.lock
+  - manager/src-tauri/Cargo.toml
 
 console_build: &console_build
   - *console

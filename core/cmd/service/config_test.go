@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build linux || windows
-
 package service_test
 
 import (
@@ -38,7 +36,7 @@ var _ = Describe("WriteConfig", func() {
 		cmdstart.AddFlags(cmd)
 		Expect(cmd.ParseFlags(args)).To(Succeed())
 		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
-		Expect(service.WriteConfig(path)).To(Succeed())
+		Expect(service.WriteConfig(GinkgoWriter, path)).To(Succeed())
 		settings := make(map[string]any)
 		data := MustSucceed(os.ReadFile(filepath.Clean(path)))
 		Expect(yaml.Unmarshal(data, &settings)).To(Succeed())
@@ -108,7 +106,9 @@ var _ = Describe("WriteConfig", func() {
 			parent := filepath.Join(GinkgoT().TempDir(), "file")
 			Expect(os.WriteFile(parent, nil, 0o600)).To(Succeed())
 			path = filepath.Join(parent, "config.yaml")
-			Expect(service.WriteConfig(path)).To(MatchError(syscall.ENOTDIR))
+			Expect(
+				service.WriteConfig(GinkgoWriter, path),
+			).To(MatchError(syscall.ENOTDIR))
 		})
 
 		It("Should fail when the folder cannot be made", func() {
@@ -116,7 +116,9 @@ var _ = Describe("WriteConfig", func() {
 			Expect(
 				os.Symlink(filepath.Join(GinkgoT().TempDir(), "missing"), dir),
 			).To(Succeed())
-			Expect(service.WriteConfig(filepath.Join(dir, "config.yaml"))).
+			Expect(
+				service.WriteConfig(GinkgoWriter, filepath.Join(dir, "config.yaml")),
+			).
 				To(MatchError(fs.ErrExist))
 		})
 
@@ -124,7 +126,9 @@ var _ = Describe("WriteConfig", func() {
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.Symlink(filepath.Join(GinkgoT().TempDir(), "a", "b"), path)).
 				To(Succeed())
-			Expect(service.WriteConfig(path)).To(MatchError(fs.ErrNotExist))
+			Expect(
+				service.WriteConfig(GinkgoWriter, path),
+			).To(MatchError(fs.ErrNotExist))
 		})
 	})
 })

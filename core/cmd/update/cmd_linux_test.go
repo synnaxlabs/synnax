@@ -448,6 +448,24 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
 		})
 
+		It("Should undo on other data when the user cannot read the config", func() {
+			if os.Geteuid() == 0 {
+				Skip("root can read each file")
+			}
+			dir := filepath.Dir(data)
+			config := filepath.Join(dir, "config.yaml")
+			Expect(os.WriteFile(config, nil, 0)).To(Succeed())
+			systemctl.Install(dir, binary, "start", "--config="+config)
+			createBackup(data, "0000000001-0.60.0")
+			Expect(run(
+				"undo",
+				"--data", data,
+				"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+			)).To(Succeed())
+			Expect(out.String()).To(HaveSuffix("Run Core 0.60.0 on the data.\n"))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
+		})
+
 		It(
 			"Should put back the binary when the output fails after the restore",
 			func() {
