@@ -49,11 +49,18 @@ type Config struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Calculation finds the calculations that a commit changed, and those that read
-	// them.
+	// Calculation tells the calculations that a commit changed.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
+	// Dependents returns the channels with keys, and the outputs of the calculations
+	// that
+	// depend on them. It is injectable for testing.
+	//
+	// [OPTIONAL] - Defaults to Calculation.Dependents.
+	Dependents func(
+		context.Context, gorp.Snapshot, ...channel.Key,
+	) (set.Set[channel.Key], error)
 	// Signals opens the publisher that writes to the sy_history_change channel.
 	//
 	// [REQUIRED]
@@ -96,6 +103,7 @@ func (c Config) Override(other Config) Config {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
+	c.Dependents = override.Nil(c.Dependents, other.Dependents)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.FlushInterval = override.Numeric(c.FlushInterval, other.FlushInterval)
 	c.Clock = override.Nil(c.Clock, other.Clock)
@@ -104,9 +112,10 @@ func (c Config) Override(other Config) Config {
 }
 
 // Publisher writes the history changes of channels stored on this Core to the
-// sy_history_change channel. A new or changed calculation changes the whole history of
-// its output, and of each calculation that reads the output. Each sample is a JSON list
-// of framer.HistoryChange with at most one change per channel.
+// sy_history_change channel. A new, changed, or deleted calculation changes the whole
+// history of its output, and of each calculation that depends on the output. Each
+// sample
+// is a JSON list of framer.HistoryChange with at most one change per channel.
 type Publisher struct {
 	coalescer  *coalescer
 	publisher  io.Closer
@@ -131,6 +140,9 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Dependents == nil {
+		cfg.Dependents = cfg.Calculation.Dependents
 	}
 	c := &coalescer{
 		Observer: observe.New[[]framer.HistoryChange](),
@@ -240,18 +252,17 @@ func (c *coalescer) add(_ context.Context, change framer.HistoryChange) {
 	c.signal()
 }
 
-// addCalculations records the output of each calculation that commit sets. A deleted
-// calculation leaves no history to read again.
+// addCalculations records the output of each calculation that commit changes the values
+// of.
 func (c *coalescer) addCalculations(_ context.Context, commit gorp.Commit) {
-	for change := range c.cfg.Calculation.Changes(commit) {
-		if change.Kind == gorp.ChangeDelete {
-			continue
-		}
-		c.mu.Lock()
-		c.mu.calculated.Add(change.Value.Output)
-		c.signal()
-		c.mu.Unlock()
+	outputs := c.cfg.Calculation.Recomputed(commit)
+	if len(outputs) == 0 {
+		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mu.calculated.Add(outputs...)
+	c.signal()
 }
 
 func (c *coalescer) signal() {
@@ -286,17 +297,27 @@ func (c *coalescer) run(ctx context.Context) {
 	}
 }
 
-// drain returns the changes recorded since the last drain, sorted by channel.
+// drain returns the changes recorded since the last drain, sorted by channel. When it
+// fails to find the calculations that read a changed one, it leaves the changed ones
+// for
+// the next drain.
 func (c *coalescer) drain(ctx context.Context) []framer.HistoryChange {
 	ranges, calculated := c.take()
 	if len(calculated) > 0 {
-		if err := c.addReaders(ctx, calculated); err != nil && ctx.Err() == nil {
-			c.cfg.L.Error(
-				"failed to find the calculations that read a changed calculation",
-				zap.Error(err),
-			)
+		dependents, err := c.dependents(ctx, calculated)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.cfg.L.Error(
+					"failed to find the calculations that read a changed calculation",
+					zap.Error(err),
+				)
+			}
+			c.mu.Lock()
+			c.mu.calculated.Add(calculated.Slice()...)
+			c.signal()
+			c.mu.Unlock()
 		}
-		for key := range calculated {
+		for key := range dependents {
 			ranges[key] = telem.TimeRangeMax
 		}
 	}
@@ -325,30 +346,13 @@ func (c *coalescer) take() (map[channel.Key]telem.TimeRange, set.Set[channel.Key
 	return ranges, calculated
 }
 
-// addReaders adds to outputs the output of each calculation that reads one of them,
-// directly or through other calculations.
-func (c *coalescer) addReaders(
+func (c *coalescer) dependents(
 	ctx context.Context,
 	outputs set.Set[channel.Key],
-) error {
-	return c.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		next := outputs.Slice()
-		for len(next) > 0 {
-			var readers []calculation.Calculation
-			if err := c.cfg.Calculation.NewRetrieve().
-				Where(calculation.MatchReads(next...)).
-				Entries(&readers).
-				Exec(ctx, snap); err != nil {
-				return err
-			}
-			next = nil
-			for _, r := range readers {
-				if !outputs.Contains(r.Output) {
-					outputs.Add(r.Output)
-					next = append(next, r.Output)
-				}
-			}
-		}
-		return nil
+) (found set.Set[channel.Key], err error) {
+	err = c.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		found, err = c.cfg.Dependents(ctx, snap, outputs.Slice()...)
+		return err
 	})
+	return found, err
 }

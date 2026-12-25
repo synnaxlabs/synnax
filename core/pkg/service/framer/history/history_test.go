@@ -12,6 +12,7 @@ package history_test
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,8 @@ import (
 	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -38,7 +41,7 @@ import (
 // openPublisher opens a Signals provider and a history publisher on it. clock times the
 // flush interval. It only advances when a spec flushes, so every change before it
 // merges.
-func openPublisher(ctx context.Context) (
+func openPublisher(ctx context.Context, cfgs ...history.Config) (
 	sigs *svcsignals.Provider,
 	pub *history.Publisher,
 	clock *timetestutil.Clock,
@@ -50,14 +53,14 @@ func openPublisher(ctx context.Context) (
 		Framer:  distFramer,
 	}))
 	clock = timetestutil.NewClock(time.Now())
-	pub = MustOpen(history.NewPublisher(ctx, history.Config{
+	pub = MustOpen(history.NewPublisher(ctx, append([]history.Config{{
 		DB:            db,
 		Framer:        distFramer,
 		Calculation:   calcSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
-	}))
+	}}, cfgs...)...))
 	return sigs, pub, clock
 }
 
@@ -315,19 +318,27 @@ var _ = Describe("History", func() {
 			},
 		)
 
-		It("Should not publish a rename or a delete of a calculation", func(
+		It("Should publish a deleted calculation and those that read it", func(
 			ctx SpecContext,
 		) {
+			calc := calculate(ctx, name+" * 2")
+			reader := calculate(ctx, calc.Name+" + 1")
+			next := openListStreamer(ctx, clock)
+			next()
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
+			})).To(Succeed())
+			Expect(next()).To(ConsistOf(whole(calc.Key()), whole(reader.Key())))
+		})
+
+		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
 			calc := calculate(ctx, name+" * 2")
 			next := openStreamer(ctx, calc.Key(), clock)
 			next()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).
 					Rename(ctx, calc.Key(), UniqueChannelName(), false)
-			})).To(Succeed())
-			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
 			})).To(Succeed())
 			Consistently(clock.Pending).Should(BeZero())
 		})
@@ -364,6 +375,37 @@ var _ = Describe("Publisher", func() {
 		Consistently(clock.Pending).Should(BeZero())
 		StartRun(pub.Run)
 		Expect(next()).To(Equal(change))
+	})
+
+	It("Should look for the readers of a calculation again after a failure", func(
+		ctx SpecContext,
+	) {
+		var calls atomic.Int32
+		sigs, pub, clock := openPublisher(ctx, history.Config{
+			Dependents: func(
+				ctx context.Context, snap gorp.Snapshot, keys ...channel.Key,
+			) (set.Set[channel.Key], error) {
+				if calls.Add(1) == 1 {
+					return nil, errors.New("read failed")
+				}
+				return calcSvc.Dependents(ctx, snap, keys...)
+			},
+		})
+		StartRun(sigs.Run)
+		StartRun(pub.Run)
+		next := openListStreamer(ctx, clock)
+		creator := calctestutil.Creator{
+			DB: db, Channel: channelSvc, Calculation: calcSvc,
+		}
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name: UniqueChannelName(), Expression: "return 1",
+		}))
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(flushInterval.Duration())
+		Eventually(calls.Load).Should(BeEquivalentTo(1))
+		Expect(next()).To(ConsistOf(distframer.HistoryChange{
+			Key: calc.Key(), TimeRange: telem.TimeRangeMax,
+		}))
 	})
 
 	It("Should return an error from a Run after Close", func(ctx SpecContext) {
