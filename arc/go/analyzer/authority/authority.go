@@ -31,7 +31,7 @@ const removeTitle = "Remove authority"
 // It checks:
 //  1. Authority values are in range 0-255
 //  2. At most one bare numeric default
-//  3. Channel identifiers exist in the symbol resolver
+//  3. Each entry names a channel or an alias of one
 //  4. No duplicate channel entries
 //  5. Authority blocks appear before function/flow/sequence declarations
 func Analyze(
@@ -132,20 +132,31 @@ func analyzeChannelEntry(
 	case err != nil && (!undefined || !n.Bare()):
 		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
 		return
-	// A bare name binds any symbol, as v0.62 bound it. A path must name a channel.
-	case err != nil || (!n.Bare() && sym.Kind != symbol.KindChannel):
+	case err != nil:
 		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
 			entry,
 			"channel '%s' not found",
 			name,
 		))
 		return
+	// The declaration of the variable already reports why it has no type.
+	case sym.IsValueVariable() && !sym.Type.IsValid():
+		return
 	}
 	// A bare name, a path, and an alias can name one channel, so entries compare by
 	// key.
-	key := uint32(sym.ID)
-	if sym.SourceID != nil {
-		key = uint32(*sym.SourceID)
+	key, ok, err := channelKey(ctx, sym)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return
+	}
+	if !ok {
+		d := codes.ChannelExpected.Atf(entry, "%s is not a channel", name)
+		if n.Bare() {
+			d = d.WithNote(parser.QuoteHint(name))
+		}
+		ctx.Diagnostics.Add(d)
+		return
 	}
 	if first, ok := names[key]; ok {
 		message := fmt.Sprintf("duplicate authority: '%s'", name)
@@ -169,6 +180,27 @@ func analyzeChannelEntry(
 	}
 	config.Channels[key] = v
 	names[key] = name
+}
+
+// channelKey returns the key of the channel that sym is or is an alias of. It reports
+// false when there is no such channel.
+func channelKey(
+	ctx acontext.Context[parser.IProgramContext],
+	sym *symbol.Symbol,
+) (uint32, bool, error) {
+	if sym.Kind == symbol.KindChannel {
+		return uint32(sym.ID), true, nil
+	}
+	if sym.SourceID == nil {
+		return 0, false, nil
+	}
+	// The source can also be a variable that holds a calculation.
+	key := uint32(*sym.SourceID)
+	_, err := ctx.Scope.ResolveChannelKey(ctx, key)
+	if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined {
+		return 0, false, nil
+	}
+	return key, err == nil, err
 }
 
 func parseAuthorityValue(

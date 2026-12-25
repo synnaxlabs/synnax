@@ -1006,6 +1006,18 @@ var _ = Describe("Completion", func() {
 			},
 		)
 
+		It("should suggest an alias of a channel but not a calculation", func(
+			ctx SpecContext,
+		) {
+			content := "authority (\n    200\n    \n)\n" +
+				"vent := vent_vlv_cmd\ndouble := press_vlv_cmd * 2"
+			OpenArcDocument(server, ctx, docURI, content)
+
+			completions := Completion(server, ctx, docURI, 2, 4)
+			Expect(HasCompletion(completions.Items, "vent")).To(BeTrue())
+			Expect(HasCompletion(completions.Items, "double")).To(BeFalse())
+		})
+
 		It("should filter out already-listed channels", func(ctx SpecContext) {
 			content := "authority (\n    200\n    vent_vlv_cmd 100\n    \n)"
 			OpenArcDocument(server, ctx, docURI, content)

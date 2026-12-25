@@ -1183,7 +1183,8 @@ func (s *Server) getAuthorityEntryCompletions(
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
 	appendChanCompletions := func(scope, sym *symbol.Symbol) {
-		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
+		names := sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite()
+		if !names || existingSet.Contains(sym.Name) {
 			return
 		}
 		existingSet.Add(sym.Name)

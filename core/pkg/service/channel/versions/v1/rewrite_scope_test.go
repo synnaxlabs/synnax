@@ -455,11 +455,9 @@ var _ = Describe("Rewriter", func() {
 	It("Should leave an authority entry that a later global of the old name takes",
 		func(ctx SpecContext) {
 			src := program("authority (Metrics 200)\nMetrics := 1.0")
-			before := authoritiesOf(ctx, src, w.Renames)
 			res := MustSucceed(w.Rewrite(ctx, src))
 			Expect(res.Text).To(Equal(src.Text))
 			Expect(keptLines(res)).To(BeEmpty())
-			Expect(authoritiesOf(ctx, program(res.Text), upgraded)).To(Equal(before))
 		})
 
 	It("Should quote the new name in an authority entry when a later global holds it",
