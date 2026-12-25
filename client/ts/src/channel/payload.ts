@@ -47,12 +47,11 @@ export const lookupZ = z.union([z.uint32(), nameZ]);
 export type PrimitiveParams = Lookup | Lookup[];
 
 /** Zod schema for {@link Params}, resolving every form to an array of lookups. */
-export const paramsZ = z.union([
-  zod.toArray(lookupZ),
-  zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
-]);
+export const paramsZ = zod.toArray(
+  z.union([lookupZ, payloadZ.transform((p) => p.key)]),
+);
 /** Anything that names one or many channels. */
-export type Params = PrimitiveParams | Payload | Payload[];
+export type Params = Lookup | Payload | (Lookup | Payload)[];
 
 const CHAR_REGEX = /[a-zA-Z0-9_]/;
 

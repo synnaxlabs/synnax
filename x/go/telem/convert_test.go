@@ -224,7 +224,18 @@ var _ = Describe("Convert", func() {
 			"value NaN of a float64 series is out of range of int32"),
 		Entry("above float32", telem.NewSeriesV(1e39), telem.Float32T,
 			"of a float64 series is out of range of float32"),
+		Entry("halfway past float32", telem.NewSeriesV(0x1.ffffffp127), telem.Float32T,
+			"of a float64 series is out of range of float32"),
 	)
+
+	It("Should round a float64 past the largest float32 to it", func() {
+		converted := MustSucceed(telem.Convert(
+			telem.NewSeriesV(3.4028235e38, -3.4028235e38),
+			telem.Float32T,
+		))
+		Expect(converted.Unmarshal[float32]()).
+			To(Equal([]float32{math.MaxFloat32, -math.MaxFloat32}))
+	})
 
 	It("Should keep a NaN and an infinity from float64 to float32", func() {
 		converted := MustSucceed(telem.Convert(

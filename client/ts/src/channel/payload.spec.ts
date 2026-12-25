@@ -140,6 +140,15 @@ describe("paramsZ", () => {
       "12",
     ]);
   });
+
+  it("should hold lookups and payloads in one list", () => {
+    const payload = channel.payloadZ.parse({
+      key: 7,
+      name: "pressure",
+      dataType: DataType.FLOAT32,
+    });
+    expect(channel.paramsZ.parse(["time", payload, 12])).toEqual(["time", 7, 12]);
+  });
 });
 
 describe("recordLookup", () => {
