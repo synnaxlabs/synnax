@@ -770,17 +770,18 @@ the Core had name validation off.
   each entry of its config that holds a deleted record goes, with no field reset to
   zero. A running task that a pick deletes or drops from stops first and stays stopped.
   The Core names the types whose holders offer `drop` (only a task), and an entry offers
-  it only when each of its links can drop. So a device holder offers only `cancel`, and
-  a delete of a channel that a device binds is refused, as on `main`. A `delete` pick on
-  a record with no entry that offers it fails as an invalid choice (Routes, below). A
-  heal link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
-  `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
-  resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
-  entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
-  `format_split` (an edit that a raw format string cannot hold), and `bare_rebind` (the
-  name of a deleted or renamed channel in a folder, without its folder). A note never
-  sets the effect, a holder with notes and no edit keeps its text with no choice, and
-  the token holds the notes. Clients show each note in words.
+  it only when each of its links can drop. A device that binds the channel is a `detach`
+  entry with no choice (RFC 0120, amendments to RFC 0081, item 6). Only an RTSP camera
+  is a restrict holder, and it offers only `cancel`. A `delete` pick on a record with no
+  entry that offers it fails as an invalid choice (Routes, below). A heal link offers
+  `retarget` (default) or `keep`. A text holder gets `update_text`, or `keep` when it
+  has only notes, with no choice (§4.5). Each entry names its record by resource ID. A
+  tombstone entry uses the dead channel's ID and carries its path. An entry's `notes`
+  are a closed list of what the plan saw in a text holder: `unparsed`, `format_split`
+  (an edit that a raw format string cannot hold), and `bare_rebind` (the name of a
+  deleted or renamed channel in a folder, without its folder). A note never sets the
+  effect, a holder with notes and no edit keeps its text with no choice, and the token
+  holds the notes. Clients show each note in words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The

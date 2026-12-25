@@ -1160,10 +1160,11 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: Each channel field keeps the link rule that `main` gives it, and this RFC
-changes none. Most typed devices declare `@ref kind use` with `@ref on_delete restrict`,
-map values included (`schemas/synnax/ni_device.oracle:187-207`). The read channels of
-the serial port, the TCP and WebSocket servers, the UDP socket, and the CAN bus detach
+**Port maps**: The phases below keep the link rule that `main` gives each channel field.
+Item 6 of the amendments to RFC 0081 below changes it later. Most typed devices declare
+`@ref kind use` with `@ref on_delete restrict`, map values included
+(`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
+TCP and WebSocket servers, the UDP socket, and the CAN bus detach
 (`tcp_server.oracle:28-41`). The MQTT broker's bindings are `restrict` too
 (`mqtt_broker.oracle:100-113`, `:137-143`). A channel appears once across the port maps
 of a device, which the save checks. For a channel on two ports, the migration keeps the
@@ -1252,6 +1253,14 @@ field of its typed device in a new schema version:
    status with no owner, so the log is not the only record. No status of the upgrade
    holds a property that can be a password. Rejected: a copy of each dropped record in
    the store, which no code reads and which can hold a password.
+6. **Channel bindings** (§3): The binding of a channel in an NI device, a LabJack
+   device, a Modbus server, an OPC UA server, an EtherCAT slave, an HTTP server, an MQTT
+   broker, or a Kafka cluster is `detach`, not `restrict`, as decision 15 has it for a
+   bus. A deleted channel leaves its device, and the next deploy makes a new one. The
+   config of a task still refuses the delete of a channel that it names. With
+   `restrict`, no one could delete a channel whose task is gone, as no form edits the
+   bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
+   so nothing else would refuse the delete of a channel in use.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):

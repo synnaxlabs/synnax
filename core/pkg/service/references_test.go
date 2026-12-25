@@ -118,6 +118,58 @@ var _ = Describe("References", Ordered, func() {
 			)
 		})
 
+		// Only the config of a task keeps its channel, as a device lets go of a deleted
+		// one.
+		DescribeTable("Should refuse deleting a channel that no device binds and a "+
+			"task config names",
+			func(ctx SpecContext, typ, field string, entry map[string]any) {
+				named := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				entry["key"], entry[field] = "ch", named.Key()
+				holder := createTask(ctx, typ, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, named.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", named.Key()),
+					Holder:    gorp.NewTarget(typ+"_config", holder.Key),
+					Reference: "channels." + field,
+				}))
+			},
+			Entry("a Modbus write", "modbus_write", "channel",
+				map[string]any{"type": "coil"}),
+			Entry("an OPC UA read", "opc_read", "channel", map[string]any{}),
+			Entry("an OPC UA write", "opc_write", "cmd_channel", map[string]any{}),
+			Entry("a LabJack read", "labjack_read", "channel",
+				map[string]any{"type": "analog"}),
+			Entry("a LabJack command", "labjack_write", "cmd_channel",
+				map[string]any{"type": "digital"}),
+			Entry("a LabJack state", "labjack_write", "state_channel",
+				map[string]any{"type": "digital"}),
+			Entry("an NI analog read", "ni_analog_read", "channel",
+				map[string]any{"type": "ai_voltage"}),
+			Entry("an NI counter read", "ni_counter_read", "channel",
+				map[string]any{"type": "ci_edge_count"}),
+			Entry("an NI digital read", "ni_digital_read", "channel", map[string]any{}),
+			Entry("an NI analog command", "ni_analog_write", "cmd_channel",
+				map[string]any{"type": "ao_voltage"}),
+			Entry("an NI digital state", "ni_digital_write", "state_channel",
+				map[string]any{}),
+			Entry("an EtherCAT read", "ethercat_read", "channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT command", "ethercat_write", "cmd_channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT state", "ethercat_write", "state_channel",
+				map[string]any{"type": "entry"}),
+		)
+
 		It("Should keep and log a channel with no data type that a task config names",
 			func(ctx SpecContext) {
 				ch.DataType = ""
@@ -322,8 +374,9 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		It("Should refuse deleting a channel that an OPC UA server read binds and "+
-			"keep it", func(ctx SpecContext) {
+		It("Should drop the OPC UA server read of a deleted channel", func(
+			ctx SpecContext,
+		) {
 			_, state, _ := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
@@ -343,14 +396,13 @@ var _ = Describe("References", Ordered, func() {
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-			})).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", state.Key()),
-				Holder:    gorp.NewTarget("opcua_server", s.Key),
-				Reference: "reads.channel",
-			}))
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(state.Key())).
-				Exists(ctx, db)).To(BeTrue())
+			})).To(Succeed())
+			var got server.Server
+			Expect(layer.OPCUA.Servers.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(BeEmpty())
 		})
 
 		// bindings is the index, read, and command channel of a record.
