@@ -54,6 +54,21 @@ describe("Input.DateTime", () => {
     expect(trigger?.getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("should keep the tooltip off the help text of its item", async () => {
+    const { container } = await renderThemed(
+      <div style={{ padding: 200 }}>
+        <Input.Item label="Expiry" status="error" helpText="Must be in the future">
+          <Input.DateTime value={VALUE} onChange={vi.fn()} />
+        </Input.Item>
+      </div>,
+    );
+    const trigger = container.querySelector(".lyra-time-editor__trigger");
+    if (trigger == null) throw new Error("no time editor trigger");
+    fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+    const tooltip = (await screen.findByRole("tooltip")).getBoundingClientRect();
+    expect(tooltip.bottom).toBeLessThanOrEqual(trigger.getBoundingClientRect().top);
+  });
+
   it("should commit a typed instant on Enter", () => {
     const onChange = vi.fn();
     const { container } = render(<Input.DateTime value={VALUE} onChange={onChange} />);
