@@ -10,7 +10,7 @@
 import numpy as np
 
 import synnax as sy
-from tests.hitl.arc_timing import Bound
+from tests.hitl.arc_timing import Bound, measure_past_pause
 
 _BOUND = Bound("high", 100 * sy.Rate.HZ, max_us=300, p99_us=10)
 _FIRES = 1500
@@ -90,3 +90,29 @@ class TestLate:
 
     def test_should_find_an_early_fire(self) -> None:
         assert _BOUND.late(np.full(200, 9_600.0), 0, self.WARMUP, self.COUNT)
+
+
+class TestMeasurePastPause:
+    def _run(
+        self, failures: list[str | None], pauses: list[int | None]
+    ) -> tuple[str | None, int]:
+        """Returns the result, and how many of the failures were measured."""
+        left, counts = iter(failures), iter(pauses)
+        result = measure_past_pause(lambda: next(left), lambda: next(counts))
+        return result, len(failures) - len(list(left))
+
+    def test_should_measure_a_pass_once(self) -> None:
+        assert self._run([None, "late"], [7, 8]) == (None, 1)
+
+    def test_should_keep_a_failure_with_no_pause(self) -> None:
+        assert self._run(["late", None], [7, 7]) == ("late", 1)
+
+    def test_should_measure_again_after_a_pause(self) -> None:
+        assert self._run(["late", None], [7, 8]) == (None, 2)
+
+    def test_should_keep_a_failure_when_a_count_is_unknown(self) -> None:
+        assert self._run(["late", None], [None, 8]) == ("late", 1)
+        assert self._run(["late", None], [7, None]) == ("late", 1)
+
+    def test_should_keep_a_failure_that_repeats_after_a_pause(self) -> None:
+        assert self._run(["late", "late again", None], [7, 8]) == ("late again", 2)

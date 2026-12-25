@@ -12,7 +12,7 @@ package server
 import (
 	"context"
 	"math"
-	"net"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,13 +35,13 @@ import (
 // service names and some Windows machine names hold and which getaddrinfo resolves.
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$`)
 
-// isHost returns true if host is an IP address or a hostname whose last label is not
-// all digits.
+// isHost returns true if host is an IP address, with or without an IPv6 zone, or a
+// hostname whose last label is not all digits. A hostname can end in a dot.
 func isHost(host string) bool {
-	if net.ParseIP(host) != nil {
+	if _, err := netip.ParseAddr(host); err == nil {
 		return true
 	}
-	labels := strings.Split(host, ".")
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
 	if len(host) > 253 || strings.Trim(labels[len(labels)-1], "0123456789") == "" {
 		return false
 	}

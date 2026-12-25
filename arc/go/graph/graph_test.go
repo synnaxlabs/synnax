@@ -110,8 +110,9 @@ var _ = Describe("Graph", func() {
 					},
 				},
 			}
-			g = MustSucceed(graph.Parse(g))
-			Expect(g.Functions[0].Body.AST).ToNot(BeNil())
+			parsed := MustSucceed(graph.Parse(g))
+			Expect(parsed.Functions[0].Body.AST).ToNot(BeNil())
+			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
 		It("Should correctly parse a single function", func() {

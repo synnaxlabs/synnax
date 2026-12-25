@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type runtime } from "@synnaxlabs/x";
-import { afterEach, vi } from "vitest";
+import { box, type runtime, TimeSpan } from "@synnaxlabs/x";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
 import {
@@ -80,6 +80,8 @@ export interface MountedCanvas {
   readonly recorder: canvasTest.Recorder;
   /** Moves the canvas to the given region, in CSS pixels. */
   resize: (region: box.Box) => void;
+  /** Loses and restores the WebGL context, which rebuilds and wipes the 2D canvases. */
+  restore: () => void;
   /** Draws the given number of animation frames. Needs a fake requestAnimationFrame. */
   frame: (count?: number) => void;
   /** Reads the render stats and clears them. Turns them on if they are off. */
@@ -143,9 +145,110 @@ export const mountCanvas = ({
     returns,
     recorder,
     resize,
+    restore: () => {
+      glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+      glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    },
     frame: (count = 1) => {
       for (let i = 0; i < count; i++) vi.advanceTimersToNextFrame();
     },
     stats: read,
   };
+};
+
+/** A canvas that draws text values, as {@link specTextRedraws} mounts it. */
+export interface MountedText extends MountedCanvas {
+  sources: Array<{ setValue: (value: string) => void }>;
+  hide: () => void;
+  remove: () => void;
+}
+
+export interface SpecTextRedrawsParams {
+  /** Mounts the host with count values, drawn once, and its stats cleared. */
+  mount: () => MountedText;
+  /** The key of the render request of the host. */
+  key: string;
+  count: number;
+  /** The word for one value in the names of the specs. */
+  noun: string;
+  /** A region that resizes the canvas past the host. */
+  resized: box.Box;
+}
+
+/**
+ * Specs the redraws that each host of text values shares: a value change, a restore of
+ * the 2D canvases, and a resize. Call it inside a describe block. It fakes the frame
+ * timers for each spec.
+ */
+export const specTextRedraws = ({
+  mount,
+  key,
+  count,
+  noun,
+  resized,
+}: SpecTextRedrawsParams): void => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "setInterval", "clearInterval"],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(`should draw only the changed ${noun} when one ${noun} changes`, () => {
+    const m = mount();
+    m.sources[0].setValue("1");
+    m.frame();
+    const { frames, requests } = m.stats();
+    expect(frames).toHaveLength(1);
+    expect(requests[key]).toMatchObject({ renders: 1, text: 1 });
+    expect(requests[key].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
+    });
+    // Each value is one glyph, which the text atlas copies onto the canvas.
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+  });
+
+  it(`should draw every ${noun} again when the 2D canvases restore`, () => {
+    const m = mount();
+    m.restore();
+    m.recorder.clear();
+    m.frame();
+    const { requests } = m.stats();
+    expect(requests[key]).toMatchObject({ renders: 1, text: count });
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(count);
+  });
+
+  it.each([
+    ["while hidden", (m: MountedText) => m.hide()],
+    ["after a delete", (m: MountedText) => m.remove()],
+  ])("should ask for no render when the 2D canvases restore %s", (_, leave) => {
+    const m = mount();
+    leave(m);
+    m.frame();
+    m.stats();
+    m.restore();
+    m.frame();
+    expect(m.stats().requests[key]).toBeUndefined();
+  });
+
+  it(`should draw every ${noun} once when the canvas resizes`, () => {
+    const m = mount();
+    m.resize(resized);
+    m.frame();
+    const { frames, requests } = m.stats();
+    expect(frames).toHaveLength(1);
+    expect(requests[key]).toMatchObject({ renders: 1, text: count });
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(count);
+  });
+
+  it("should draw no frame and ask for none while nothing changes", () => {
+    const m = mount();
+    vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
+  });
 };

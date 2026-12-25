@@ -455,7 +455,8 @@ Payload union on type {
 `,
 		"Payload",
 		map[string]schemadiff.TypeChangeKind{
-			"channel.Payload": schemadiff.TypeChanged,
+			"channel.Payload":            schemadiff.TypeChanged,
+			"channel.PayloadTextPayload": schemadiff.TypeChanged,
 		}),
 	Entry("marks a union whose variants changed",
 		unionSrc("text", "type"),
@@ -542,6 +543,31 @@ Channel struct {
 		map[string]schemadiff.TypeChangeKind{
 			"channel.Channel": schemadiff.TypeDescendantChanged,
 			"channel.Nested":  schemadiff.TypeChanged,
+		}),
+	Entry("marks a struct whose base was replaced",
+		`A struct {
+	name string
+}
+B struct {
+	name string
+}
+Channel struct extends A {
+	key uuid @key
+}
+`,
+		`A struct {
+	name string
+}
+B struct {
+	name string
+}
+Channel struct extends B {
+	key uuid @key
+}
+`,
+		"Channel",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.Channel": schemadiff.TypeChanged,
 		}),
 	Entry("walks extends references",
 		`Base struct {

@@ -514,17 +514,6 @@ var _ = Describe("Control moved from Cesium", func() {
 					Expect(db.writeSeconds(ctx, []cesium.ChannelKey{src}, seconds...)).
 						To(Succeed())
 				}
-				data := func(
-					d1Values, d2Values []int64,
-				) telem.Frame[cesium.ChannelKey] {
-					return telem.MultiFrame(
-						[]cesium.ChannelKey{d1, d2},
-						[]telem.Series{
-							telem.NewSeries(d1Values),
-							telem.NewSeries(d2Values),
-						},
-					)
-				}
 				read := func(
 					ctx SpecContext,
 					tr telem.TimeRange,
@@ -564,7 +553,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							low := openOf(ctx, "low", 1, d1, d2)
 							MustSucceed(low.Write(
 								ctx,
-								data([]int64{1, 2, 3}, []int64{4, 5, 6}),
+								low.frame([]cesium.ChannelKey{d1, d2}, 10, 11, 12),
 							))
 							return low, open(ctx, "high", 2, d1)
 						},
@@ -577,7 +566,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							low := openOf(ctx, "low", 1, d1)
 							MustSucceed(low.Write(
 								ctx,
-								telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2, 3)),
+								low.frame([]cesium.ChannelKey{d1}, 10, 11),
 							))
 							return low, open(ctx, "high", 2, d1)
 						},
@@ -589,9 +578,10 @@ var _ = Describe("Control moved from Cesium", func() {
 					func(ctx SpecContext) {
 						stamp(ctx, 10, 11, 12)
 						low := openOf(ctx, "low", 1, d1, d2)
-						MustSucceed(
-							low.Write(ctx, data([]int64{1, 2, 3}, []int64{4, 5, 6})),
-						)
+						MustSucceed(low.Write(
+							ctx,
+							low.frame([]cesium.ChannelKey{d1, d2}, 10, 11, 12),
+						))
 						high := open(ctx, "high", 2, d1)
 						Expect(low.Commit(ctx)).Error().
 							To(MatchError(xcontrol.ErrUnauthorized))
@@ -599,7 +589,7 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(high.Close()).To(Succeed())
 						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
 						Expect(read(ctx, telem.TimeRangeMax, d2)).
-							To(ConsistOf(MatchSeriesDataV[int64](4, 5, 6)))
+							To(ConsistOf(MatchSeriesDataV[int64](10, 11, 12)))
 					},
 				)
 				It(
@@ -657,7 +647,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							holder = openOf(ctx, "holder", 2, d1)
 							MustSucceed(holder.Write(
 								ctx,
-								telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2)),
+								holder.frame([]cesium.ChannelKey{d1}, 10, 11),
 							))
 						}
 						low := open(ctx, "low", 1, d1)

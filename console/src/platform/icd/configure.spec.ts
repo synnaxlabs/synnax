@@ -555,7 +555,7 @@ describe("planMessage", () => {
         ["t2"],
       );
       const [t1, t2] = bound.fields;
-      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], t2.key, false);
+      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], t2.key);
       const { read } = await deploy(rebind(bound), prefix, {
         channels: { "/temp": temp.key },
       });
@@ -574,7 +574,7 @@ describe("planMessage", () => {
         "ts",
       ]);
       const [ts, tempField] = bound.fields;
-      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], ts.key, false);
+      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], ts.key);
       const { read, plan } = await deploy(rebind(bound), prefix, {
         channels: { "/temp": temp.key },
       });
@@ -590,7 +590,7 @@ describe("planMessage", () => {
       const bound = createBound({ ts: 0, temp: 0 }, undefined, undefined, ["ts"]);
       const [ts, temp] = bound.fields;
       const { message } = bound.source.messages[0];
-      const read = ICD.withTime({ message, bindings: [] }, ts.key, false);
+      const read = ICD.withTime({ message, bindings: [] }, ts.key);
       read.bindings.push({ field: temp.key, channel: 0 });
       bound.source.messages[0] = read;
       const { read: deployed, plan } = await deploy(rebind(bound), prefix);

@@ -26,6 +26,7 @@ The CA certificate is `ca.crt` in the certificate folder of the Core:
 
 - **Linux and macOS** -> `/usr/local/synnax/certs/ca.crt`
 - **Linux service** -> `/var/lib/synnax/certs/ca.crt`
+- **Windows** -> `%LOCALAPPDATA%\Synnax\certs\ca.crt` of the user that starts the Core
 - **Windows service** -> `C:\ProgramData\Synnax\certs\ca.crt`
 - **Docker** -> `/usr/local/synnax/certs/ca.crt` in the container. Copy it out with
   `docker cp synnax:/usr/local/synnax/certs/ca.crt ./synnax-ca.crt`.

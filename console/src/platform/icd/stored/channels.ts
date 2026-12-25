@@ -13,30 +13,22 @@ import { converts } from "@/platform/icd/dataType";
 import { type Field, storedKey } from "@/platform/icd/read";
 import type { Task } from "@/platform/task";
 
-/** The facts of a stored channel that the binding of a field checks. */
-export interface Channel {
-  dataType: string;
-  /** Whether the channel holds the time of the channels of an older release. */
-  isIndex: boolean;
-}
-
 /**
  * @returns the bindings of fields, each to the channel stored for it. A field gets no
  * channel when its stored channel is in written, as the Core refuses a channel that two
- * bindings write, when it is an index channel, which would time the channels on it, or
- * when it does not convert to the data type of the channel in channels. Adds the
- * channels it binds to written.
+ * bindings write, or when it does not convert to the data type that dataTypes holds for
+ * the channel. Adds the channels it binds to written.
  */
 export const bindingsOf = (
   stored: Record<string, channel.Key>,
   fields: Field[],
   written: Set<channel.Key>,
-  channels: ReadonlyMap<channel.Key, Channel>,
+  dataTypes: ReadonlyMap<channel.Key, string>,
 ): icd.ReadBinding[] =>
   fields.map((f) => {
     const ch = stored[storedKey(f)] ?? 0;
-    const held = channels.get(ch);
-    if (written.has(ch) || held == null || held.isIndex || !converts(f, held.dataType))
+    const dataType = dataTypes.get(ch);
+    if (written.has(ch) || dataType == null || !converts(f, dataType))
       return icd.readBindingZ.parse({ field: f.key });
     written.add(ch);
     return icd.readBindingZ.parse({ field: f.key, channel: ch });

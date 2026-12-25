@@ -1138,6 +1138,19 @@ var _ = DescribeTable(
 	),
 )
 
+var _ = It("accepts a doubly negated timer span", func(ctx SpecContext) {
+	root := symbol.NewRoot(nil, stl.NewSymbols())
+	root.Parent.AddChild(&symbol.Symbol{
+		Name: "out",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.U8()),
+		ID:   1,
+	})
+	source := "import time\n\ntime.interval(period=--1s) -> out"
+	Expect(arc.CompileText(ctx, arc.Text{Raw: source}, root)).Error().
+		ToNot(HaveOccurred())
+})
+
 var _ = DescribeTable(
 	"a rate for a time span input",
 	func(ctx SpecContext, source string) {

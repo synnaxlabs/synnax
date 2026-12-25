@@ -223,16 +223,26 @@ protected:
         return times;
     }
 
+    /// @brief opens a reader of entries, of samples each, at rate, that starts the
+    /// engine.
+    std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> open_reader(
+        const std::vector<pdo::Entry> &entries,
+        const size_t samples = 1,
+        const x::telem::Rate rate = x::telem::Rate(100)
+    ) {
+        return this->engine->open_reader(
+            entries,
+            rate,
+            samples,
+            this->engine->begin_start(this->cancel)
+        );
+    }
+
     /// @brief opens a reader of one 16-bit input of the slave at position, at 100 Hz,
     /// that starts the engine.
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>
     open_i16_reader(const uint16_t position = 0) {
-        return this->engine->open_reader(
-            {on_slave(IN_I16, position)},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
+        return this->open_reader({on_slave(IN_I16, position)});
     }
 
     /// @brief opens a writer of the 16-bit output entry at 100 Hz that writes value.
@@ -314,12 +324,7 @@ protected:
     /// stalled cycle, which took its schedule before the reader joined.
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>
     open_stalled_reader(const std::vector<pdo::Entry> &entries, const size_t samples) {
-        auto res = this->engine->open_reader(
-            entries,
-            x::telem::Rate(100),
-            samples,
-            this->engine->begin_start(this->cancel)
-        );
+        auto res = this->open_reader(entries, samples);
         if (!res.second) this->master->step();
         return res;
     }
@@ -354,12 +359,9 @@ TEST_F(EngineTest, ReadDecodesEachEntryType) {
     this->master->set_input<uint8_t>(I24_BYTE + 1, 0xFF);
     this->master->set_input<uint8_t>(I24_BYTE + 2, 0xFF);
     this->master->set_input<uint8_t>(U4_BYTE, 0xAF);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16, IN_I32, IN_I24, IN_U4},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16, IN_I32, IN_I24, IN_U4})
+    );
     auto frame = frame_of(
         {x::telem::INT16_T, x::telem::INT32_T, x::telem::INT32_T, x::telem::UINT8_T},
         1
@@ -378,12 +380,7 @@ TEST_F(EngineTest, ReadCollectsEntriesFromSeveralSlaves) {
     this->master->add_slave(io_slave(1));
     this->master->set_input<int16_t>(I16_BYTE, 1);
     this->master->set_input<int16_t>(SLAVE_IMAGE_SIZE + I16_BYTE, 2);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16, on_slave(IN_I16, 1)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16, on_slave(IN_I16, 1)}));
     auto frame = frame_of({x::telem::INT16_T, x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
     ASSERT_NIL(reader->read(this->brk, frame, times));
@@ -394,12 +391,7 @@ TEST_F(EngineTest, ReadCollectsEntriesFromSeveralSlaves) {
 /// @brief it should return one sample for each sample period, each with the time of its
 /// cycle.
 TEST_F(EngineTest, ReadReturnsOneSamplePerPeriodWithItsCycleTime) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        10,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 10));
     const auto times = this->read_times(*reader, 10);
     ASSERT_EQ(times.size(), 10);
     for (size_t i = 1; i < times.size(); ++i)
@@ -411,12 +403,7 @@ TEST_F(EngineTest, ReadReturnsOneSamplePerPeriodWithItsCycleTime) {
 /// @brief it should stamp samples near the host time, spaced by the distributed clock.
 TEST_F(EngineTest, ReadStampsSamplesWithTheDistributedClockSpacing) {
     this->master->set_dc_step(x::telem::MILLISECOND * 10);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        10,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 10));
     const auto times = this->read_times(*reader, 10);
     ASSERT_EQ(times.size(), 10);
     EXPECT_LT(
@@ -535,18 +522,10 @@ TEST_F(EngineTest, ReadReturnsNilWhenBreakerStopped) {
 /// @brief it should give a slower reader samples at its own rate while a faster reader
 /// sets the bus rate.
 TEST_F(EngineTest, SlowerReaderGetsSamplesAtItsOwnRate) {
-    const auto fast = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(1000),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto slow = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        5,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto fast = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(1000))
+    );
+    const auto slow = ASSERT_NIL_P(this->open_reader({IN_I16}, 5));
     ASSERT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
     const auto times = this->read_times(*slow, 5);
     ASSERT_EQ(times.size(), 5);
@@ -589,12 +568,7 @@ TEST_F(EngineTest, WriteToUnknownIndexReturnsError) {
 /// @brief it should set the outputs of a closed writer to its stop values and hold them
 /// while the bus keeps running.
 TEST_F(EngineTest, ClosedWriterHoldsItsStopValuesWhileTheBusRuns) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 3));
     auto writer = ASSERT_NIL_P(this->engine->open_writer(
         {{OUT_I16, static_cast<int16_t>(-7)}, {OUT_U4, static_cast<uint8_t>(0x5)}},
         x::telem::Rate(100),
@@ -746,12 +720,7 @@ TEST_F(EngineTest, StopWaitsForAFrameStillInFlight) {
 /// @brief it should keep the stop value a closed writer left on an output until a new
 /// writer commands the output.
 TEST_F(EngineTest, WriterKeepsTheStopValueAnotherWriterLeftUntilItCommands) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 3));
     auto first = ASSERT_NIL_P(this->open_i16_writer(-7));
     first.reset();
     ASSERT_EVENTUALLY_EQ(this->master->get_output<int16_t>(I16_BYTE), -7);
@@ -767,12 +736,9 @@ TEST_F(EngineTest, WriterKeepsTheStopValueAnotherWriterLeftUntilItCommands) {
 /// @brief it should keep the sample spacing of a reader while writers open and close
 /// and change the bus rate.
 TEST_F(EngineTest, ReaderKeepsItsSpacingWhileTheBusRateChanges) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(20),
-        20,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 20, x::telem::Rate(20))
+    );
     std::atomic done = false;
     std::thread churn([&] {
         while (!done.load()) {
@@ -807,12 +773,9 @@ TEST_F(EngineLockTest, ReaderKeepsExactSampleTimesWhenTheBusRateRises) {
     // Destroyed before the reader and writers, which cannot stop a stalled bus.
     x::defer::defer resume([this] { this->master->resume(); });
     this->master->wait_until_stalled();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(10),
-        3,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 3, x::telem::Rate(10))
+    );
     // The stalled cycle took its schedule before the reader joined.
     this->master->step();
     this->master->wait_until_stalled();
@@ -1046,12 +1009,7 @@ TEST_F(EngineTest, OpeningATaskKeepsTheBusRunning) {
 /// of other tasks.
 TEST_F(EngineTest, ClosingATaskKeepsTheBusRunning) {
     const auto kept = ASSERT_NIL_P(this->open_i16_reader());
-    auto closed = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto closed = ASSERT_NIL_P(this->open_reader({IN_I32}));
     closed.reset();
     EXPECT_TRUE(this->engine->running());
     EXPECT_EQ(this->master->call_count("activate"), 1);
@@ -1071,11 +1029,8 @@ TEST_F(EngineTest, BusStopsWhenTheLastTaskCloses) {
 /// @brief it should reject an entry that is not in the process image and not start the
 /// bus.
 TEST_F(EngineTest, UnmappedEntryIsRejected) {
-    const auto res = this->engine->open_reader(
-        {pdo::Entry(0, 0x9999, 1, 16, true, x::telem::INT16_T)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto res = this->open_reader(
+        {pdo::Entry(0, 0x9999, 1, 16, true, x::telem::INT16_T)}
     );
     ASSERT_OCCURRED_AS(res.second, errors::PDO_NOT_MAPPED);
     EXPECT_EQ(
@@ -1087,11 +1042,8 @@ TEST_F(EngineTest, UnmappedEntryIsRejected) {
 
 /// @brief it should reject an entry that is longer than the PDO the slave maps.
 TEST_F(EngineTest, EntryLongerThanItsPDOIsRejected) {
-    const auto res = this->engine->open_reader(
-        {pdo::Entry(0, 0x6000, 4, 32, true, x::telem::UINT32_T)},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto res = this->open_reader(
+        {pdo::Entry(0, 0x6000, 4, 32, true, x::telem::UINT32_T)}
     );
     ASSERT_OCCURRED_AS(res.second, errors::PDO_MAPPING_ERROR);
     EXPECT_EQ(
@@ -3670,12 +3622,9 @@ TEST_F(EngineTest, ReaderThatFallsBehindGetsAWarning) {
 /// @brief it should run the bus at the minimum rate of 100 Hz when every task is
 /// slower.
 TEST_F(EngineTest, SlowTasksRunTheBusAtTheMinimumRate) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(10),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(10))
+    );
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(100));
 }
 
@@ -3693,18 +3642,8 @@ TEST_F(EngineTest, TenthHzReaderOpens) {
 
 /// @brief it should run the bus at the least common multiple of the read rates.
 TEST_F(EngineTest, BusRateIsTheCommonMultipleOfReadRates) {
-    const auto a = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto b = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(200),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto a = ASSERT_NIL_P(this->open_reader({IN_I16}, 1, x::telem::Rate(300)));
+    const auto b = ASSERT_NIL_P(this->open_reader({IN_I32}, 1, x::telem::Rate(200)));
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(600));
 }
 
@@ -3723,18 +3662,10 @@ TEST_F(EngineTest, BusRateCoversTheFastestWriter) {
 /// @brief it should reject a reader when no bus rate up to the maximum is a multiple of
 /// every read rate.
 TEST_F(EngineTest, ReadRatesWithoutASmallCommonMultipleAreRejected) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(997),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
-    const auto res = this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
+    const auto reader = ASSERT_NIL_P(
+        this->open_reader({IN_I16}, 1, x::telem::Rate(997))
     );
+    const auto res = this->open_reader({IN_I32}, 1, x::telem::Rate(300));
     ASSERT_OCCURRED_AS(res.second, errors::RATE_MISMATCH);
     EXPECT_EQ(
         res.second.data(),
@@ -3765,12 +3696,7 @@ TEST_F(EngineTest, WriterAboveTheMaximumRateIsRejected) {
 /// @brief it should slow the bus down when the fastest task closes, and keep the sample
 /// spacing of the open readers.
 TEST_F(EngineTest, BusSlowsDownWhenAFasterTaskCloses) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        5,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I16}, 5));
     auto writer = ASSERT_NIL_P(this->engine->open_writer(
         {{OUT_I16, 0}},
         x::telem::Rate(1000),
@@ -3817,12 +3743,7 @@ TEST_F(EngineTest, RefusesANewRateWhileASlaveRunsDCSync) {
 TEST_F(EngineTest, RefusesAReaderAtANewRateWhileASlaveRunsDCSync) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
     const auto reader = ASSERT_NIL_P(this->open_i16_reader());
-    const auto res = this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(300),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_reader({IN_I32}, 1, x::telem::Rate(300));
     ASSERT_OCCURRED_AS(res.second, errors::RATE_MISMATCH);
     EXPECT_EQ(
         res.second.data(),
@@ -3846,12 +3767,9 @@ TEST_F(EngineTest, KeepsTheRateWhileASlaveRunsDCSync) {
     ASSERT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
     writer.reset();
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
-    const auto other = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(200),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto other = ASSERT_NIL_P(
+        this->open_reader({IN_I32}, 1, x::telem::Rate(200))
+    );
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
 }
 
@@ -3940,12 +3858,7 @@ TEST_F(EngineTest, HealthIsEmptyWhenTheBusStops) {
 TEST_F(EngineTest, TasksOpenAndCloseWithoutDisturbingRunningOnes) {
     const auto writer = ASSERT_NIL_P(this->open_i16_writer());
     ASSERT_NIL(writer->open_tx().write(0, static_cast<int16_t>(0x1234)));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I32},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader({IN_I32}));
     ASSERT_EVENTUALLY_EQ(this->master->get_output<int16_t>(I16_BYTE), 0x1234);
 
     std::atomic<bool> done{false};

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import { Diagram } from "@synnaxlabs/pluto";
 import { box, xy } from "@synnaxlabs/x";
 
@@ -48,26 +47,4 @@ export const spacingLayoutOf = (
   const dims = { width: box.width(symbol.box), height: (bottom - top) / zoom };
   const lifted = box.construct(xy.translateY(position, -lift), dims);
   return { layout: new Diagram.NodeLayout(key, lifted, handles), lift };
-};
-
-/**
- * @returns the end of a line on the symbol at position, which moves with mover, or null
- * when the symbol draws no handle for the end.
- * @throws {Error} if the canvas does not draw the symbol.
- */
-export const lineEndOf = (
-  end: schematic.Handle,
-  mover: string,
-  position: xy.XY,
-  zoom: number,
-): Diagram.LineEnd | null => {
-  const symbol = Diagram.measureNode(end.node, position, zoom);
-  const handle = symbol.handles.find((h) => h.param === end.param);
-  if (handle == null) return null;
-  return {
-    mover,
-    box: symbol.box,
-    position: handle.absolutePosition,
-    side: handle.orientation,
-  };
 };
