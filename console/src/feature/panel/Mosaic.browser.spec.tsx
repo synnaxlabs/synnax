@@ -883,7 +883,7 @@ describe("Panel.Mosaic channel drop", () => {
   });
 
   // A refusal shows no highlight. The grants load after the drag renders, so the
-  // target must stay undroppable for a while, not only at first. The wait reads the
+  // target must refuse the drag for a while, not only at first. The wait reads the
   // attribute: dropHighlight adds a probe element, which reruns waitFor without end.
   const expectNoHighlight = async (target: Element): Promise<void> => {
     expect(dropHighlight(target)).toBe("none");
