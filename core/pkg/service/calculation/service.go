@@ -38,12 +38,14 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Channel *channel.Service
 	// Framer reads the stored samples by which the upgrade picks the clock that
-	// replaces a virtual index.
+	// replaces a virtual index, and by which Dependents finds the end of a change.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// ErrorHandler gets each failed read of stored samples that the upgrade counts as
-	// no data, other than a read that finds no channel. It must not block.
+	// ErrorHandler gets each failed read of stored samples that the upgrade or
+	// Dependents counts as no data, other than one of the upgrade that finds no
+	// channel.
+	// It must not block.
 	//
 	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
 	ErrorHandler func(error)
@@ -82,7 +84,7 @@ type Service struct {
 	state    *actions.State[Key, Action]
 	channels *channel.Service
 	framer   *framer.Service
-	// handleError gets each failed read that pick counts as no data.
+	// handleError gets each failed read that counts as no data.
 	handleError func(error)
 	// checks holds the check of each action batch that a transaction attaches.
 	checks *gorp.Attachment[batchCheck[Key]]
@@ -139,8 +141,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.handleError == nil {
 		s.handleError = func(err error) {
 			cfg.L.Warn(
-				"picked the primary of a calculation as if an input that failed to "+
-					"read had no stored data",
+				"counted a failed read of the stored samples of a calculation input as "+
+					"no data",
 				zap.Error(err),
 			)
 		}

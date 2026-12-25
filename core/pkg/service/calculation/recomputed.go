@@ -149,7 +149,7 @@ func (r reach) joined(
 	if c.Primary == nil || !slices.Contains(c.Reads, *c.Primary) {
 		// The samples of each input also decide which of them times the output. An
 		// input
-		// leads between two samples at most join.Stop apart, by its last LookBack
+		// leads between two samples at most join.Stop apart, by its last join.LookBack
 		// samples.
 		if tr.Start > telem.TimeStampMin.Add(join.Stop) {
 			tr.Start = tr.Start.Add(-join.Stop)
