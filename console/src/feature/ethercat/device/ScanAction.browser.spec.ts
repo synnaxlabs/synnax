@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { task } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -19,7 +22,7 @@ import { Device } from "@/platform/device";
 import { createWarningScanner } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
-import { CaptureStatuses, createTestClientWithGrants } from "@/testutil";
+import { CaptureStatuses } from "@/testutil";
 
 const client = createTestClient();
 
@@ -111,10 +114,8 @@ describe("EtherCAT scan action", () => {
   });
 
   it("should not offer to turn off the filter to a user who cannot update the scanner", async () => {
-    const reader = await createTestClientWithGrants(client, {
-      retrieve: [task.TYPE_RESOURCE_ID, status.TYPE_RESOURCE_ID],
-    });
-    await renderFind({ filtered: ["\\Device\\NPF_{0}"] }, reader);
+    const operator = await createTestClientWithRole(client, "Operator");
+    await renderFind({ filtered: ["\\Device\\NPF_{0}"] }, operator);
     expect(screen.queryByText("Turn off DewesoftX filter")).toBeNull();
   });
 

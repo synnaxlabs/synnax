@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { framer, opcua, rack, status, task, TimeSpan } from "@synnaxlabs/client";
-import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import { type rack, task, TimeSpan } from "@synnaxlabs/client";
+import {
+  CERTIFICATE,
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -35,7 +39,6 @@ import {
 } from "@/platform/task/testutil";
 import {
   captureBrowserDownloads,
-  createTestClientWithGrants,
   findDialogTriggerByText,
   getIconButton,
   getInputItem,
@@ -962,15 +965,8 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
 
     it("should not offer to regenerate the certificate to a user who cannot update tasks", async () => {
-      const reader = await createTestClientWithGrants(client, {
-        retrieve: [
-          rack.TYPE_RESOURCE_ID,
-          status.TYPE_RESOURCE_ID,
-          task.TYPE_RESOURCE_ID,
-        ],
-        create: [framer.TYPE_RESOURCE_ID, opcua.server.TYPE_RESOURCE_ID],
-      });
-      const { scan } = await openWithDriverCertificate(reader);
+      const operator = await createTestClientWithRole(client, "Operator");
+      const { scan } = await openWithDriverCertificate(operator);
       const loaded = await answerGetCertificate(scan);
       fireEvent.click(getIconButton(document.body, "settings"));
       await loaded.answered;
