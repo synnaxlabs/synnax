@@ -91,7 +91,8 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 <UpdateCommand os="macos" target="release" />
 
 The command works as it does for a
-[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade).
+[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade), but `--timeout`
+has no effect. The command waits as long as the new Core shows progress.
 
 To update with no terminal, use the
 [Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal). It

@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/pion/rtp"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
@@ -110,7 +112,7 @@ var _ = Describe("Read task", func() {
 		edits ...func(*camera.Camera),
 	) (task.Task, viewer) {
 		GinkgoHelper()
-		ch := createVirtual(ctx, telem.VideoT)
+		ch := createStored(ctx, telem.VideoT)
 		rackKey := createRack(ctx)
 		c := createCamera(
 			ctx, rackKey, port, append(edits, withRead(livePath, ch))...,
@@ -306,6 +308,215 @@ var _ = Describe("Read task", func() {
 			Expect(v.next()).To(Equal(h264KeySample(1)))
 			Expect(v.next()).To(Equal(h264DeltaSample(2)))
 			Expect(v.next()).To(Equal(h264DeltaSample(3)))
+		})
+	})
+
+	Describe("Saving", func() {
+		const start = 10 * telem.HourTS
+		var (
+			cam *fakeCamera
+			ch  channel.Channel
+			v   viewer
+			t   task.Task
+			// now is the clock of the Core.
+			now *atomic.Int64
+			f   driver.Factory
+		)
+		setNow := func(ts telem.TimeStamp) { now.Store(int64(ts)) }
+		BeforeEach(func(ctx SpecContext) {
+			cam = newCamera(cameraConfig{format: h264Format()})
+			ch = createStored(ctx, telem.VideoT)
+			v = view(ctx, ch)
+			now = new(atomic.Int64)
+			setNow(start)
+			f = newFactory(rtsp.FactoryConfig{
+				Now: func() telem.TimeStamp { return telem.TimeStamp(now.Load()) },
+			})
+		})
+		// create stores a task that reads cam to ch, after edit.
+		create := func(ctx SpecContext, edit func(*rtsp.ReadConfig)) {
+			GinkgoHelper()
+			rackKey := createRack(ctx)
+			c := createCamera(ctx, rackKey, cam.port, withRead(livePath, ch))
+			cfg := rtsp.ReadConfig{AutoStart: true, Device: &c.Key, Path: livePath}
+			edit(&cfg)
+			t = newTask(ctx, rackKey, readTaskType, cfg)
+		}
+		saving := func(*rtsp.ReadConfig) {}
+
+		It("Should store each frame with the time that it arrived", func(
+			ctx SpecContext,
+		) {
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			for i, unit := range [][]byte{h264Key(1), h264Delta(2), h264Delta(3)} {
+				arrival := start + telem.TimeStamp(i)*telem.SecondTS
+				setNow(arrival)
+				cam.send(unit)
+				_, at := v.nextTimed()
+				Expect(at).To(Equal(arrival))
+			}
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, times := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(2), h264DeltaSample(3),
+			}))
+			Expect(times).To(Equal([]telem.TimeStamp{
+				start, start + telem.SecondTS, start + 2*telem.SecondTS,
+			}))
+		})
+
+		It("Should keep the time of a frame that waits for a busy task", func(
+			ctx SpecContext,
+		) {
+			// The task reads the clock once as a frame arrives, and once more as it
+			// takes the frame. The second read of the first frame holds the task.
+			var (
+				reads atomic.Int64
+				held  = make(chan struct{})
+			)
+			create(ctx, saving)
+			boot(ctx, newFactory(rtsp.FactoryConfig{Now: func() telem.TimeStamp {
+				if reads.Add(1) == 2 {
+					<-held
+				}
+				return telem.TimeStamp(now.Load())
+			}}), t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Eventually(reads.Load).Should(Equal(int64(2)))
+			setNow(start + telem.SecondTS)
+			cam.send(h264Delta(2))
+			Eventually(reads.Load).Should(Equal(int64(3)))
+			setNow(start + 5*telem.SecondTS)
+			close(held)
+			_, first := v.nextTimed()
+			Expect(first).To(Equal(start))
+			_, second := v.nextTimed()
+			Expect(second).To(Equal(start + telem.SecondTS))
+		})
+
+		It("Should store frames that arrive at one time", func(ctx SpecContext) {
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			cam.send(h264Delta(2))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			Expect(v.next()).To(Equal(h264DeltaSample(2)))
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, times := stored(ctx, ch)
+			Expect(samples).To(HaveLen(2))
+			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
+		})
+
+		It("Should store the frames after the clock of the Core goes back", func(
+			ctx SpecContext,
+		) {
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			By("Continuing after the last frame while the clock is behind")
+			setNow(start - telem.HourTS)
+			cam.send(h264Delta(2))
+			_, at := v.nextTimed()
+			Expect(at).To(Equal(start + 1))
+			stat := eventually(ctx, t, status.VariantWarning, "Core clock went back")
+			Expect(stat.Details.Running).To(BeTrue())
+			By("Clearing the warning once the clock catches up")
+			setNow(start + telem.SecondTS)
+			cam.send(h264Delta(3))
+			_, at = v.nextTimed()
+			Expect(at).To(Equal(start + telem.SecondTS))
+			eventually(ctx, t, status.VariantSuccess, "")
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, _ := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(2), h264DeltaSample(3),
+			}))
+		})
+
+		It("Should give no warning for a small correction of the clock", func(
+			ctx SpecContext,
+		) {
+			create(ctx, saving)
+			boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			setNow(start - telem.SecondTS/2)
+			cam.send(h264Delta(2))
+			Expect(v.next()).To(Equal(h264DeltaSample(2)))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
+
+		It("Should store a keyframe first after a restart with the clock behind", func(
+			ctx SpecContext,
+		) {
+			create(ctx, saving)
+			before := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			Expect(before.Stop(ctx)).To(Succeed())
+			setNow(start - telem.HourTS)
+			after := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Delta(2))
+			cam.send(h264Key(3))
+			Expect(v.next()).To(Equal(h264KeySample(3)))
+			Expect(after.Stop(ctx)).To(Succeed())
+			samples, times := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264KeySample(3),
+			}))
+			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
+		})
+
+		It("Should stream through a full disk, and store again once it has room", func(
+			ctx SpecContext,
+		) {
+			setFull := func(full bool) {
+				GinkgoHelper()
+				disk.full.Store(full)
+				Eventually(diskFull).WithTimeout(15 * time.Second).Should(Equal(full))
+			}
+			DeferCleanup(setFull, false)
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			setFull(true)
+			cam.send(h264Delta(2))
+			Expect(v.next()).To(Equal(h264DeltaSample(2)))
+			setFull(false)
+			cam.send(h264Delta(3))
+			Expect(v.next()).To(Equal(h264DeltaSample(3)))
+			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, _ := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(3),
+			}))
+		})
+
+		It("Should stream and store nothing with data saving off", func(
+			ctx SpecContext,
+		) {
+			create(ctx, func(cfg *rtsp.ReadConfig) { cfg.DataSavingDisabled = true })
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			sample, at := v.nextTimed()
+			Expect(sample).To(Equal(h264KeySample(1)))
+			Expect(at).To(Equal(start))
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, _ := stored(ctx, ch)
+			Expect(samples).To(BeEmpty())
 		})
 	})
 
@@ -597,7 +808,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should ask for the path with its query", func(ctx SpecContext) {
 			cam := newCamera(cameraConfig{format: h264Format()})
-			ch := createVirtual(ctx, telem.VideoT)
+			ch := createStored(ctx, telem.VideoT)
 			rackKey := createRack(ctx)
 			path := "/cam/realmonitor?channel=1&subtype=0"
 			c := createCamera(ctx, rackKey, cam.port, withRead(path, ch))
@@ -614,7 +825,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should wait for the start command with no auto start", func(ctx SpecContext) {
 		cam := newCamera(cameraConfig{format: h264Format()})
-		ch := createVirtual(ctx, telem.VideoT)
+		ch := createStored(ctx, telem.VideoT)
 		rackKey := createRack(ctx)
 		c := createCamera(ctx, rackKey, cam.port, withRead(livePath, ch))
 		t := newTask(ctx, rackKey, readTaskType, rtsp.ReadConfig{
@@ -641,7 +852,7 @@ var _ = Describe("Read task", func() {
 		) {
 			rackKey := createRack(ctx)
 			c := createCamera(
-				ctx, rackKey, 554, withRead(livePath, createVirtual(ctx, telem.VideoT)),
+				ctx, rackKey, 554, withRead(livePath, createStored(ctx, telem.VideoT)),
 			)
 			cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
 			edit(ctx, &cfg)
@@ -677,10 +888,19 @@ var _ = Describe("Read task", func() {
 			ctx context.Context,
 			cfg *rtsp.ReadConfig,
 		) {
-			ch := createVirtual(ctx, telem.BytesT)
+			ch := createStored(ctx, telem.BytesT)
 			editCamera(ctx, *cfg.Device, "reads", []camera.Read{{
 				Key: livePath, Path: livePath, Channel: ch.Key(),
 			}})
 		}, "needs a video channel"),
+		Entry("with a channel that stores no samples", func(
+			ctx context.Context,
+			cfg *rtsp.ReadConfig,
+		) {
+			ch := createVirtual(ctx, telem.VideoT)
+			editCamera(ctx, *cfg.Device, "reads", []camera.Read{{
+				Key: livePath, Path: livePath, Channel: ch.Key(),
+			}})
+		}, "needs a channel that stores its samples"),
 	)
 })

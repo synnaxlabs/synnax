@@ -124,9 +124,15 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Channels", func() {
+		empty := func(channel.Key) OmegaMatcher { return BeEmpty() }
 		DescribeTable(
-			"Should keep a channel that a port map holds from being deleted",
-			func(ctx SpecContext, ports func(ch, other channel.Key) device.T7Ports) {
+			"Should take a deleted channel out of the port maps",
+			func(
+				ctx SpecContext,
+				ports func(ch, other channel.Key) device.T7Ports,
+				field string,
+				left func(other channel.Key) OmegaMatcher,
+			) {
 				channels := createChannels(ctx, 2)
 				ch := channels[0]
 				d := device.Device{
@@ -141,8 +147,9 @@ var _ = Describe("Service", func() {
 				Expect(gorp.NewCreate[device.Key, *device.Device]().
 					Entry(&d).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-					To(MatchError(validate.ErrValidation))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+				Expect(retrieve(ctx, d.Key).Ports.Variant).
+					To(HaveField(field, left(channels[1])))
 			},
 			Entry("an analog input", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
@@ -150,27 +157,31 @@ var _ = Describe("Service", func() {
 						device.T7AnalogInputPortAin0: ch,
 					},
 				}
-			}),
+			}, "AnalogInput", empty),
 			Entry("a digital input", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
 					DigitalInput: map[device.T7DigitalPort]channel.Key{
 						device.T7DigitalPortDio0: ch,
 					},
 				}
-			}),
+			}, "DigitalInput", empty),
 			Entry("an output command", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
 					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 						device.AnalogOutputPortDac0: {Command: ch},
 					},
 				}
-			}),
+			}, "AnalogOutput", empty),
 			Entry("an output state", func(ch, other channel.Key) device.T7Ports {
 				return device.T7Ports{
 					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 						device.T7DigitalPortDio0: {Command: other, State: new(ch)},
 					},
 				}
+			}, "DigitalOutput", func(other channel.Key) OmegaMatcher {
+				return Equal(map[device.T7DigitalPort]channel.CommandStatePair{
+					device.T7DigitalPortDio0: {Command: other},
+				})
 			}),
 		)
 	})

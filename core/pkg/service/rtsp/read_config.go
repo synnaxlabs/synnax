@@ -68,7 +68,8 @@ func streamChannel(c camera.Camera, path string) channel.Key {
 	return 0
 }
 
-// checkVideo returns a validation error when ch does not hold video, or stores it.
+// checkVideo returns a validation error when ch does not hold video, or does not store
+// its samples.
 func checkVideo(ch channel.Channel) error {
 	var err error
 	switch {
@@ -77,9 +78,9 @@ func checkVideo(ch channel.Channel) error {
 			"channel %s holds %s, but a camera needs a %s channel",
 			ch.Name, ch.DataType, telem.VideoT,
 		)
-	case !ch.Virtual:
+	case ch.Virtual:
 		err = validate.Errorf(
-			"channel %s stores its samples, but a camera needs a virtual channel",
+			"channel %s is virtual, but a camera needs a channel that stores its samples",
 			ch.Name,
 		)
 	}
