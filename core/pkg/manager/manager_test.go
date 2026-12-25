@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -203,7 +204,7 @@ var _ = Describe("Tool", func() {
 				Expect(tool.Update(ctx)).To(Succeed())
 				other := filepath.Join(tool.Dir, "other")
 				Expect(os.WriteFile(other, nil, 0o600)).To(Succeed())
-				Expect(tool.Remove(ctx)).To(Succeed())
+				Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 				Expect(program).ToNot(BeAnExistingFile())
 				Expect(version).ToNot(BeAnExistingFile())
 				Expect(other).To(BeAnExistingFile())
@@ -214,7 +215,7 @@ var _ = Describe("Tool", func() {
 
 		It("Should remove the folder that held only the tool", func(ctx SpecContext) {
 			Expect(tool.Update(ctx)).To(Succeed())
-			Expect(tool.Remove(ctx)).To(Succeed())
+			Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 			Expect(tool.Dir).ToNot(BeADirectory())
 		})
 
@@ -228,7 +229,7 @@ var _ = Describe("Tool", func() {
 				defer closeTool()
 				Eventually(program).WithContext(ctx).ShouldNot(BeAnExistingFile())
 			}()
-			Expect(tool.Remove(ctx)).To(Succeed())
+			Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 			Expect(tool.Staging).ToNot(BeADirectory())
 			Eventually(done).Should(BeClosed())
 		}, SpecTimeout(time.Minute))
@@ -241,10 +242,11 @@ var _ = Describe("Tool", func() {
 			) {
 				Expect(tool.Update(ctx)).To(Succeed())
 				repair, removeCtx := fail(ctx)
-				Expect(tool.Remove(removeCtx)).To(MatchError(ContainSubstring(message)))
+				Expect(tool.Remove(removeCtx, GinkgoWriter)).
+					To(MatchError(ContainSubstring(message)))
 				Expect(tool.Installed()).To(BeTrue())
 				repair()
-				Expect(tool.Remove(ctx)).To(Succeed())
+				Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 				Expect(tool.Installed()).To(BeFalse())
 				Expect(program).ToNot(BeAnExistingFile())
 				Expect(version).ToNot(BeAnExistingFile())
@@ -259,18 +261,6 @@ var _ = Describe("Tool", func() {
 					}, ctx
 				},
 				"mkdir",
-			),
-			Entry(
-				"to unregister the tool, and keep an open tool open",
-				func(ctx SpecContext) (func(), context.Context) {
-					GinkgoT().Setenv(envFail, "no rights")
-					return func() {
-						Expect(version).To(BeAnExistingFile())
-						open()()
-						GinkgoT().Setenv(envFail, "")
-					}, ctx
-				},
-				"did not unregister itself: no rights",
 			),
 			Entry(
 				"to move the files, and keep an open tool open",
@@ -304,19 +294,50 @@ var _ = Describe("Tool", func() {
 					}()
 					return release, removeCtx
 				},
-				"the management tool is still open",
+				"failed to delete the files of the management tool. Close it if it is "+
+					"open: ",
 			),
 		)
 
+		It("Should remove a tool that cannot start, with a warning", func(
+			ctx SpecContext,
+		) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			GinkgoT().Setenv(envFail, "no rights")
+			out := gbytes.NewBuffer()
+			Expect(tool.Remove(ctx, out)).To(Succeed())
+			Expect(string(out.Contents())).To(SatisfyAll(
+				HavePrefix("Warning: the management tool can still be in the list of "+
+					"programs that start at a login: the management tool did not "+
+					"unregister itself: no rights: "),
+				HaveSuffix("\n"),
+			))
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(tool.Dir).ToNot(BeADirectory())
+			Expect(tool.Staging).ToNot(BeADirectory())
+		})
+
+		It("Should keep the tool when it cannot write the warning", func(
+			ctx SpecContext,
+		) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			GinkgoT().Setenv(envFail, "no rights")
+			out := gbytes.NewBuffer()
+			Expect(out.Close()).To(Succeed())
+			Expect(tool.Remove(ctx, out)).
+				To(MatchError("attempt to write to closed buffer"))
+			Expect(program).To(BeAnExistingFile())
+		})
+
 		It("Should do nothing more for a tool that is gone", func(ctx SpecContext) {
-			Expect(tool.Remove(ctx)).To(Succeed())
-			Expect(tool.Remove(ctx)).To(Succeed())
+			Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
+			Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 		})
 
 		It("Should do nothing in a Core with no tool", func(ctx SpecContext) {
 			tool.FS = fstest.MapFS{}
 			Expect(tool.Installed()).To(BeFalse())
-			Expect(tool.Remove(ctx)).To(Succeed())
+			Expect(tool.Remove(ctx, GinkgoWriter)).To(Succeed())
 			Expect(calls).ToNot(BeAnExistingFile())
 		})
 	})

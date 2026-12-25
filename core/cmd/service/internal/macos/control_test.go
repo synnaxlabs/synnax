@@ -139,7 +139,7 @@ var _ = Describe("Control job", func() {
 		It("Should remove the job with the service", func(ctx SpecContext) {
 			launchctl.calls()
 			Expect(os.WriteFile(socket, nil, 0o600)).To(Succeed())
-			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(launchctl.calls()).To(ContainElement("bootout " + controlTarget))
 			Expect(job()).ToNot(BeAnExistingFile())
 			Expect(socket).ToNot(BeAnExistingFile())
@@ -266,7 +266,7 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should tell when there is no service", func(ctx SpecContext) {
-			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
 		})

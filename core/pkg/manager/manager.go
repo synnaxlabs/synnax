@@ -16,6 +16,8 @@ package manager
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -113,7 +115,11 @@ func (t Tool) Installed() (bool, error) {
 // Remove removes the tool from the computer, and waits until an open tool closes. It
 // does nothing when FS has no tool. After a failure, another Remove finishes the work.
 // An open tool stays open until its files are gone, so a person can ask it for that.
-func (t Tool) Remove(ctx context.Context) error {
+//
+// A tool that cannot start cannot take itself off the programs that start at a login.
+// Remove then writes a warning to out and removes the files, because the Core never
+// waits for the tool.
+func (t Tool) Remove(ctx context.Context, out io.Writer) error {
 	if ok, err := t.hasArchive(); !ok || err != nil {
 		return err
 	}
@@ -122,7 +128,14 @@ func (t Tool) Remove(ctx context.Context) error {
 		return err
 	}
 	if err = t.call(ctx, staged, verbUnregister); err != nil {
-		return err
+		if _, err = fmt.Fprintf(
+			out,
+			"Warning: the management tool can still be in the list of programs that "+
+				"start at a login: %v\n",
+			err,
+		); err != nil {
+			return err
+		}
 	}
 	if err = t.moveAside(staged); err != nil {
 		return err
@@ -168,10 +181,10 @@ func (t Tool) removeStaging(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Wrapf(
+			return errors.Wrap(
 				err,
-				"the management tool is still open. Close it, then delete %s",
-				t.Staging,
+				"failed to delete the files of the management tool. Close it if it is "+
+					"open",
 			)
 		case <-time.After(quitPollInterval):
 		}

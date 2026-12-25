@@ -110,7 +110,11 @@ var _ = Describe("Service", func() {
 				Expect(tool.Update(ctx)).To(Succeed())
 				repair, uninstallCtx := fail(ctx)
 				Expect(uninstall(uninstallCtx, GinkgoWriter)).
-					To(MatchError(ContainSubstring(message)))
+					To(MatchError(SatisfyAll(
+						HavePrefix("the uninstall did not finish. Fix the cause, then "+
+							"uninstall again: "),
+						ContainSubstring(message),
+					)))
 				repair()
 				Expect(uninstall(ctx, GinkgoWriter)).To(Succeed())
 				Expect(tool.Installed()).To(BeFalse())
@@ -126,16 +130,10 @@ var _ = Describe("Service", func() {
 			Entry("to remove the binary of an update that waits", "synnax.exe.waiting",
 				held(func() string { return inst.Waiting() }),
 			),
-			Entry("to unregister the tool", "did not unregister itself",
-				func(ctx SpecContext) (func(), context.Context) {
-					GinkgoT().Setenv(envRefuse, "yes")
-					return func() { GinkgoT().Setenv(envRefuse, "") }, ctx
-				},
-			),
 			Entry("to move the tool", "rename", held(
 				func() string { return filepath.Join(tool.Dir, "synnax-manager.exe") },
 			)),
-			Entry("to delete the moved tool", "the management tool is still open",
+			Entry("to delete the moved tool", "failed to delete the files of the",
 				func(ctx SpecContext) (func(), context.Context) {
 					stuck := filepath.Join(tool.Staging, "stuck")
 					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
@@ -153,6 +151,19 @@ var _ = Describe("Service", func() {
 				},
 			),
 		)
+
+		It("Should go on with a warning when the tool cannot start", func(
+			ctx SpecContext,
+		) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			GinkgoT().Setenv(envRefuse, "yes")
+			out := gbytes.NewBuffer()
+			Expect(uninstall(ctx, out)).To(Succeed())
+			Expect(out).
+				To(gbytes.Say("Warning: .* did not unregister itself: .*no rights"))
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(tool.Dir).ToNot(BeADirectory())
+		})
 
 		It("Should only warn about a record of a hold", func(ctx SpecContext) {
 			Expect(tool.Update(ctx)).To(Succeed())
