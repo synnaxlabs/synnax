@@ -90,9 +90,11 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
-  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
-  stops motion. The tint eases between values over 250 ms.
+- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
+  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
+  clears the bore and stops motion. The tint eases between values over 250 ms. A fitting
+  or a valve does not read its line's contents, so its 10% tint stays on an empty line
+  and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks. A
   badge at the middle of the line says why: stale, unknown, or "Deleted channel".
@@ -109,8 +111,9 @@
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
   handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
   a signal or connection line, stops at the part's handle.
-- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
-  with the ground, so no flow shows in it.
+- A part draws in the symbol's color. A body that covers its pipe, such as a filter, a
+  vent, or a flame arrestor, fills its inside with the ground, so no flow shows in it,
+  then tints it at 10%, as a pipe at rest.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
   them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
   part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
@@ -170,12 +173,13 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
-  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
-  or stale badge shows that the data is lost. A built-in valve whose state has no source
-  draws hollow in its color, a normally open valve too, so it reads as neither open nor
-  shut. Its Default field shows no entry, and an entry that a person picks there draws
-  instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, and its medium tints its body at
+  10%, as in a pipe at rest. A housing around a valve takes the tint for both. A valve
+  whose channel has no data draws as shut in its color, a custom symbol's too, and its
+  unknown or stale badge shows that the data is lost. A built-in valve whose state has
+  no source draws only that tint in its color, a normally open valve too, so it reads as
+  neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -202,9 +206,9 @@
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
 - No line or part that takes its user's color turns gray for its state, because gray
-  would replace that color. Filled and empty show open and shut, running and stopped, or
-  on and off. The stale and unknown badges show lost data. A part that never takes the
-  user's color, such as a lamp, may rest in gray.
+  would replace that color. How strongly its body fills shows open and shut, running and
+  stopped, or on and off. The stale and unknown badges show lost data. A part that never
+  takes the user's color, such as a lamp, may rest in gray.
 
 ## Items around a symbol
 
@@ -397,7 +401,8 @@
   tap stays on the wall when the sensor changes size.
 - A differential pressure transmitter has two independent inputs. A pipe ends at its own
   port and narrows into that impulse tube. A connection line meets the tube directly.
-  Either input can take either kind of line, at its own width.
+  Either input can take either kind of line, at its own width. The medium tints both
+  tubes at 10%, as a pipe at rest.
 - A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
   body, in a darker steel than the sensor, with wavy ends where it breaks off.
 - Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and

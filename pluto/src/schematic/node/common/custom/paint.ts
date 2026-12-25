@@ -224,8 +224,8 @@ export interface StatelessParams {
 
 /**
  * @returns whether a drawing shows no state for state: the state of a built-in valve
- * with no source and no default that its node sets. Such a valve draws hollow in its
- * color, whatever color its default entry has.
+ * with no source and no default that its node sets. Such a valve draws in its color,
+ * with only its medium, whatever color its default entry has.
  */
 export const isStateless = (
   state: schematic.symbol.State,
@@ -413,7 +413,7 @@ export interface UsePaintsParams {
   nodeColor?: color.Crude;
   /**
    * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
-   * fills, and a valve with no source draws hollow unless its node sets its default.
+   * fills, and a valve with no source shows no state unless its node sets its default.
    */
   builtin?: boolean;
   /** defaulted holds the keys of the states whose node sets their default. */

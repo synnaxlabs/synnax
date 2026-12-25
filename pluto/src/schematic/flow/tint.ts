@@ -9,14 +9,14 @@
 
 /**
  * TINT holds how strongly a medium's color fills the inside of a line or a vessel.
- * rest fills a liquid at rest: a line that does not move, the empty part of a vessel,
- * and a pump's liquid ring. moving fills a moving liquid line, and level fills the
- * liquid in a tank.
+ * rest fills what holds a medium at rest: a line that does not move, the empty part of
+ * a vessel, a shut valve, and the inside of a fitting. moving fills a moving liquid
+ * line, and level fills the liquid in a tank.
  */
 export const TINT = { rest: 0.1, moving: 0.4, level: 0.65 } as const;
 
-// Each line contents value as a share of a liquid's tint: empty, gas, liquid, and two
-// phase.
+// Each line contents value as a share of a moving liquid's tint: empty, gas, liquid,
+// and two phase.
 const SHARE = [0, 0.35, 1, 0.65];
 
 /**
@@ -28,5 +28,6 @@ const SHARE = [0, 0.35, 1, 0.65];
 export const lineTint = (contents: number, moving: boolean): number | undefined => {
   const share = SHARE[contents];
   if (share == null) return undefined;
-  return share * (moving ? TINT.moving : TINT.rest);
+  if (share === 0) return 0;
+  return moving ? share * TINT.moving : TINT.rest;
 };

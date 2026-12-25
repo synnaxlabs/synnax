@@ -118,7 +118,7 @@ export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
 /**
  * @returns whether state reads the enumeration of a built-in valve family. A built-in
  * valve whose state has no source shows no state unless its node sets its default, so
- * it draws hollow in its color.
+ * it draws in its color with only its medium.
  */
 export const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
