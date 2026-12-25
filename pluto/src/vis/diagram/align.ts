@@ -353,7 +353,10 @@ const facingOf = (lines: EndedLine[], across: direction.Direction): Facing[] =>
     if (axis === across || source.mover === target.mover) return [];
     if (target.side !== location.swap(source.side)) return [];
     const forward = source.side === "right" || source.side === "bottom" ? 1 : -1;
-    if ((target.position[axis] - source.position[axis]) * forward <= 0) return [];
+    const space = (target.position[axis] - source.position[axis]) * forward;
+    // Symbols that sit on each other still face, until one passes the other.
+    const depth = Math.min(box.dim(source.box, axis), box.dim(target.box, axis));
+    if (space <= -depth) return [];
     return {
       source,
       target,

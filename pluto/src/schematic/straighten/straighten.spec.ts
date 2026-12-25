@@ -160,6 +160,26 @@ describe("Straighten.actions", () => {
     expect(canvas.drawn("ab")).toHaveLength(2);
   });
 
+  it("should line up two symbols that sit on each other", () => {
+    const canvas = new Canvas(
+      { a: A, b: { x: 30, y: 6, ports: { l: LEFT } } },
+      { ab: { from: ["a", "r"], to: ["b", "l"] } },
+    );
+    expect(canvas.drawn("ab").length).toBeGreaterThan(2);
+    canvas.straighten("b");
+    expect(canvas.positions()).toEqual({ a: { x: 0, y: 0 }, b: { x: 30, y: 0 } });
+    expect(canvas.drawn("ab")).toHaveLength(2);
+  });
+
+  it("should not move a symbol that is past the symbol its port faces", () => {
+    const canvas = new Canvas(
+      { a: A, b: { x: 0, y: 6, ports: { l: LEFT } } },
+      { ab: { from: ["a", "r"], to: ["b", "l"] } },
+    );
+    canvas.straighten("b");
+    expect(canvas.positions().b).toEqual({ x: 0, y: 6 });
+  });
+
   it("should not move a symbol when its line would run through another one", () => {
     const canvas = new Canvas(
       {

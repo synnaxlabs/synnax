@@ -1271,6 +1271,27 @@ describe("straightenLines", () => {
     expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
   });
 
+  it("should keep two symbols that sit on each other in line", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      others: [
+        {
+          source: createEnd("b", { x: 70, y: 13 }, "right"),
+          target: createEnd("c", { x: 60, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(["b"]),
+      fixed: new Set(),
+      degree: new Map(),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ a: { x: 0, y: 3 } });
+  });
+
   it("should skip a line whose handles do not face each other", () => {
     const moves = Diagram.straightenLines({
       lines: [
