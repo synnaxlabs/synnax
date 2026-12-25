@@ -946,7 +946,7 @@ var _ = Describe("Import", func() {
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
-			To(MatchError(ContainSubstring(`name "Startup" is already used`)))
+			To(MatchError(ContainSubstring(`name: "Startup" is already used`)))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {

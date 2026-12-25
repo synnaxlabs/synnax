@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/arc/text"
@@ -141,10 +142,15 @@ func withDocument(src TextSource) TextSource {
 }
 
 // CreateMany creates the given Arcs. It returns an error wrapping
-// validate.ErrValidation when an Arc with one of their keys exists.
+// validate.ErrValidation when an Arc with one of their keys exists. The path of a
+// validation error starts with the position of the refused Arc in arcs.
 func (w Writer) CreateMany(ctx context.Context, arcs *[]Arc) error {
 	for i := range *arcs {
-		if err := w.Create(ctx, &(*arcs)[i]); err != nil {
+		err := w.Create(ctx, &(*arcs)[i])
+		if errors.Is(err, validate.ErrValidation) {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err != nil {
 			return err
 		}
 	}

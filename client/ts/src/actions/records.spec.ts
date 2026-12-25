@@ -172,7 +172,7 @@ const CASES: Case[] = [
         name: uniqueName("dispatch"),
       });
     },
-    'name "" must contain only letters, digits, and underscores',
+    'name: "" must contain only letters, digits, and underscores',
   ),
 ];
 

@@ -115,7 +115,7 @@ var _ = Describe("Directories", func() {
 			createArc(ctx, "shared", arc.TypeModule)
 			d := directory.Directory{Name: "shared"}
 			Expect(w.CreateDirectory(ctx, &d, root)).
-				To(MatchError(ContainSubstring(`name "shared" is already used`)))
+				To(MatchError(ContainSubstring(`name: "shared" is already used`)))
 		})
 		It("Should allow one name in two directories", func(ctx SpecContext) {
 			a := createDirectory(ctx, "a", root)
@@ -244,7 +244,7 @@ var _ = Describe("Directories", func() {
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID())).To(Succeed())
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(w.Move(ctx, root, lib.Key, second.ResourceID())).
-				To(MatchError(ContainSubstring(`name "m" is already used`)))
+				To(MatchError(ContainSubstring(`name: "m" is already used`)))
 		})
 		It("Should reject two legacy entries of one name moved together", func(
 			ctx SpecContext,
@@ -264,7 +264,7 @@ var _ = Describe("Directories", func() {
 				Entries(&[]*arc.Arc{&first, &second}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(w.Move(ctx, root, lib.Key, first.ResourceID(), second.ResourceID())).
-				To(MatchError(ContainSubstring(`name "dup" is already used`)))
+				To(MatchError(ContainSubstring(`name: "dup" is already used`)))
 		})
 		It("Should reject moving a directory into itself", func(ctx SpecContext) {
 			lib := createDirectory(ctx, "lib", root)
@@ -313,7 +313,7 @@ var _ = Describe("Directories", func() {
 			Expect(setDirectory(ctx, first, lib.Key)).To(Succeed())
 			second := createArc(ctx, "m", arc.TypeModule)
 			Expect(setDirectory(ctx, second, lib.Key)).
-				To(MatchError(ContainSubstring(`name "m" is already used`)))
+				To(MatchError(ContainSubstring(`name: "m" is already used`)))
 			Expect(parentsOf(ctx, second.ResourceID())).
 				To(ConsistOf(directory.ResourceID(root)))
 		})
@@ -366,7 +366,7 @@ var _ = Describe("Directories", func() {
 				arc.Base{Name: "lib", Source: arc.Source{Variant: arc.TextSource{}}},
 			)
 			Expect(w.Create(ctx, &a)).
-				To(MatchError(ContainSubstring(`name "lib" is already used`)))
+				To(MatchError(ContainSubstring(`name: "lib" is already used`)))
 		})
 		It("Should reject a rename by upsert that duplicates a name", func(
 			ctx SpecContext,
@@ -377,6 +377,17 @@ var _ = Describe("Directories", func() {
 			b.Name = "taken"
 			a.SetBase(b)
 			Expect(w.Create(ctx, &a)).To(MatchError(ContainSubstring("already used")))
+		})
+		It("Should reject a rename to a name used in the directory", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, "taken", arc.TypeAutomation)
+			a := createArc(ctx, "free", arc.TypeAutomation)
+			Expect(w.Apply(ctx, a.Base().Key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"name"}, Value: "taken"},
+			))).To(MatchError(HavePrefix(
+				`name: "taken" is already used in this directory`,
+			)))
 		})
 	})
 

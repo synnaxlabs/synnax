@@ -136,6 +136,22 @@ describe("arc useCreate", () => {
     );
   });
 
+  it("should show a name that another Arc has at the name field, not in a toast", async () => {
+    const name = uniqueName("arc");
+    await client.arcs.create({
+      name,
+      type: "automation",
+      source: { mode: "text" },
+    });
+    const { open, statuses } = await setup();
+    await open();
+    await submit(name);
+    await screen.findByText(`Name "${name}" is already used in this directory`);
+    expect(statuses()).not.toContainEqual(
+      expect.objectContaining({ variant: "error" }),
+    );
+  });
+
   it("should reject a module name that is not an identifier", async () => {
     const { open } = await setup();
     await open();

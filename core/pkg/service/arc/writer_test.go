@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -225,6 +226,66 @@ var _ = Describe("Writer", func() {
 				arcs[1].Base().Key,
 			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
 			Expect(retrieved).To(HaveLen(2))
+		})
+
+		DescribeTable("Should put a refused name at the name of its Arc", func(
+			ctx SpecContext,
+			refused arc.Arc,
+			msg string,
+		) {
+			arcs := []arc.Arc{
+				newAutomation(arc.Base{
+					Name:   "taken",
+					Source: arc.Source{Variant: arc.TextSource{}},
+				}),
+				refused,
+			}
+			err := svc.NewWriter(tx).CreateMany(ctx, &arcs)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
+			Expect(pathErr.Err).To(MatchError(HavePrefix(msg)))
+		},
+			Entry("that another Arc has", newAutomation(arc.Base{
+				Name:   "taken",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), `"taken" is already used in this directory`),
+			Entry("that is not an identifier", newModule(arc.Base{
+				Name:   "bad name",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), `"bad name" must contain only letters, digits, and underscores`),
+			Entry("of a standard module", newModule(arc.Base{
+				Name:   "time",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), `"time" is a standard module name`),
+			Entry("that is empty", newAutomation(arc.Base{
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}), "required"),
+		)
+
+		It("Should put another refusal at the position of its Arc", func(
+			ctx SpecContext,
+		) {
+			arcs := []arc.Arc{{}}
+			err := svc.NewWriter(tx).CreateMany(ctx, &arcs)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(HavePrefix("0: an Arc must be")))
+		})
+
+		It("Should keep an error that is not a refusal as it is", func(
+			ctx SpecContext,
+		) {
+			closed := db.OpenTx()
+			Expect(closed.Close()).To(Succeed())
+			arcs := []arc.Arc{newAutomation(arc.Base{
+				Name:   "closed",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			})}
+			err := svc.NewWriter(closed).CreateMany(ctx, &arcs)
+			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(validate.ErrValidation))
+			_, pathed := errors.AsType[validate.PathError](err)
+			Expect(pathed).To(BeFalse())
 		})
 	})
 
