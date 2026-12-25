@@ -92,14 +92,18 @@ class Bound:
 
 
 def measure_past_pause(
-    measure: Callable[[], str | None], pauses: Callable[[], int]
+    measure: Callable[[], str | None], pauses: Callable[[], int | None]
 ) -> str | None:
     """Returns the failure of measure, or None if it passes. Measures once more when the
     first try fails and the count of firmware pauses rose during it. A pause stops every
-    CPU at once, so no thread can be on time."""
+    CPU at once, so no thread can be on time. A count of None is unknown, and never
+    counts as a rise."""
     before = pauses()
     failure = measure()
-    if failure is None or pauses() == before:
+    if failure is None or before is None:
+        return failure
+    after = pauses()
+    if after is None or after <= before:
         return failure
     return measure()
 
@@ -143,10 +147,10 @@ class _TimerSpacing(ArcCase):
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
 
-    def pauses(self) -> int:
-        """Returns how many times the firmware has stopped the machine since boot, or 0
-        when the case cannot tell."""
-        return 0
+    def pauses(self) -> int | None:
+        """Returns how many times the firmware has stopped the machine since boot, or
+        None when the case cannot tell."""
+        return None
 
     def on_late_fire(self) -> None:
         """Runs as soon as the test sees the first fire of a measurement that strays
@@ -249,8 +253,12 @@ class _OnServer2(Server2Case):
         lines = self.driver.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
         return [line for line in lines.splitlines() if line]
 
-    def pauses(self) -> int:
-        return int(self.driver.ssh(_COUNT_PAUSES))
+    def pauses(self) -> int | None:
+        try:
+            return int(self.driver.ssh(_COUNT_PAUSES))
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            self.log(f"Could not read the count of firmware pauses: {e}")
+            return None
 
 
 class Server2ArcTimer(_OnServer2, _TimerSpacing):

@@ -94,7 +94,7 @@ class TestLate:
 
 class TestMeasurePastPause:
     def _run(
-        self, failures: list[str | None], pauses: list[int]
+        self, failures: list[str | None], pauses: list[int | None]
     ) -> tuple[str | None, int]:
         """Returns the result, and how many of the failures were measured."""
         left, counts = iter(failures), iter(pauses)
@@ -109,6 +109,10 @@ class TestMeasurePastPause:
 
     def test_should_measure_again_after_a_pause(self) -> None:
         assert self._run(["late", None], [7, 8]) == (None, 2)
+
+    def test_should_keep_a_failure_when_a_count_is_unknown(self) -> None:
+        assert self._run(["late", None], [None, 8]) == ("late", 1)
+        assert self._run(["late", None], [7, None]) == ("late", 1)
 
     def test_should_keep_a_failure_that_repeats_after_a_pause(self) -> None:
         assert self._run(["late", "late again", None], [7, 8]) == ("late again", 2)
