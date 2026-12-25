@@ -155,7 +155,6 @@ jobs:
       eslint_config: ${{ steps.filter.outputs.eslint_config }}
       exports_go: ${{ steps.filter.outputs.exports_go }}
       exports_py: ${{ steps.filter.outputs.exports_py }}
-      foundation: ${{ steps.filter.outputs.foundation }}
       freighter_cpp: ${{ steps.filter.outputs.freighter_cpp }}
       freighter_go: ${{ steps.filter.outputs.freighter_go }}
       freighter_image: ${{ steps.filter.outputs.freighter_image }}
@@ -1278,38 +1277,6 @@ jobs:
     needs: changes
     uses: ./.github/workflows/test.format.yaml
 
-  foundation:
-    name: Foundation
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation')
-    uses: ./.github/workflows/test.ts.yaml
-    with:
-      coverage_flag: foundation
-      directory: site/foundation
-      macos: *full
-      package: foundation
-      windows: *full
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
-  foundation-site:
-    name: Foundation build
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation-site')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/build.site.yaml
-    with:
-      site: foundation
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
   freighter-cpp:
     name: Freighter (C++)
     needs: changes
@@ -2236,8 +2203,6 @@ jobs:
       - exports-go
       - exports-py
       - format
-      - foundation
-      - foundation-site
       - freighter-cpp
       - freighter-go
       - freighter-image

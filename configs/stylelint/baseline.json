@@ -218,10 +218,6 @@
       "lyra-tabs__tab",
       "lyra-text"
     ],
-    "site/foundation/src/styles/contact.css": ["lyra-btn"],
-    "site/foundation/src/styles/page.css": ["lyra-btn"],
-    "site/foundation/src/styles/responsive.css": ["lyra-btn"],
-    "site/foundation/src/styles/unlocks.css": ["lyra-btn"],
     "site/portal/src/styles/portal.css": [
       "lyra-avatar",
       "lyra-btn",
@@ -273,7 +269,6 @@
     "site/docs/src/components/text/Step.astro",
     "site/docs/src/pages/blog/index.astro",
     "site/docs/src/pages/reliability.astro",
-    "site/foundation/src/components/Header.astro",
     "site/www/src/components/Header.astro",
     "site/www/src/components/automate/Automate.astro",
     "site/www/src/components/company/Company.astro",

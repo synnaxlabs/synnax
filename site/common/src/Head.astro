@@ -28,8 +28,6 @@ interface Props {
     article?: Article;
     /** Asks search engines to leave the page out of their index. */
     unindexed?: boolean;
-    /** The site name for Open Graph. Defaults to Synnax. */
-    siteName?: string;
 }
 
 const DEFAULT_IMAGE = `${CDN}/docs/og-default.png`;
@@ -42,7 +40,6 @@ const {
     imageAlt = "Synnax",
     article,
     unindexed = false,
-    siteName = "Synnax",
 } = Astro.props;
 ---
 
@@ -57,7 +54,7 @@ const {
 <meta property="og:image" content={image} />
 <meta property="og:url" content={canonical} />
 {description && <meta property="og:description" content={description} />}
-<meta property="og:site_name" content={siteName} />
+<meta property="og:site_name" content="Synnax" />
 <meta property="og:image:url" content={image} />
 <meta property="og:image:alt" content={imageAlt} />
 {article?.publishedTime && (

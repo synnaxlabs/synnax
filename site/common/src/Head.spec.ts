@@ -16,7 +16,7 @@ import Head from "./Head.astro";
 const render = async (props: Record<string, unknown> = {}): Promise<Document> => {
   const container = await AstroContainer.create();
   const html = await container.renderToString(Head, {
-    props: { title: "Foundation", canonical: "https://synnaxlabs.com/", ...props },
+    props: { title: "Synnax", canonical: "https://synnaxlabs.com/", ...props },
   });
   return new JSDOM(`<head>${html}</head>`).window.document;
 };
@@ -25,13 +25,8 @@ const property = (doc: Document, name: string): string | null | undefined =>
   doc.querySelector(`meta[property="${name}"]`)?.getAttribute("content");
 
 describe("Head", () => {
-  it("should name the site Synnax by default", async () => {
+  it("should name the site Synnax", async () => {
     expect(property(await render(), "og:site_name")).toBe("Synnax");
-  });
-
-  it("should name the site it is given", async () => {
-    const doc = await render({ siteName: "Foundation by Synnax" });
-    expect(property(doc, "og:site_name")).toBe("Foundation by Synnax");
   });
 
   it("should link both favicons", async () => {
