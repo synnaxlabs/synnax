@@ -129,7 +129,7 @@ func Finish(
 	if err != nil {
 		return err
 	}
-	c, err := connect(cfg)
+	c, err := connect(ctx, cfg)
 	if err != nil {
 		return err
 	}

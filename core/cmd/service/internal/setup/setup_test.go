@@ -14,12 +14,14 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -287,11 +289,96 @@ var _ = Describe("Finish", func() {
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
 	})
 
-	It("Should reach only this computer, whatever the host of the Core is", func(
-		ctx SpecContext,
-	) {
-		serve(httptest.NewServer(router), "core.invalid")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+	Describe("The address of the Core", func() {
+		// listen starts the API of the Core at ip only, and a program that holds the
+		// same port on the loopback interface. It returns whether that program got a
+		// request.
+		listen := func(ip string) *atomic.Bool {
+			GinkgoHelper()
+			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+			if err != nil {
+				Skip("this computer has no address " + ip)
+			}
+			addr, ok := lis.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			var asked atomic.Bool
+			other := &httptest.Server{
+				Listener: MustSucceed(net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)),
+				Config: &http.Server{Handler: http.HandlerFunc(
+					func(http.ResponseWriter, *http.Request) { asked.Store(true) },
+				)},
+			}
+			other.Start()
+			DeferCleanup(other.Close)
+			core := &httptest.Server{
+				Listener: lis,
+				Config:   &http.Server{Handler: router},
+			}
+			core.Start()
+			serve(core, ip)
+			return &asked
+		}
+		// network returns an address of this computer on a network.
+		network := func() string {
+			GinkgoHelper()
+			for _, a := range MustSucceed(net.InterfaceAddrs()) {
+				own, ok := a.(*net.IPNet)
+				if ok && own.IP.To4() != nil && own.IP.IsGlobalUnicast() {
+					return own.IP.String()
+				}
+			}
+			Skip("this computer has no network")
+			return ""
+		}
+
+		DescribeTable(
+			"Should set the password at the address of the Core, and send nothing to "+
+				"another program with its port",
+			func(ctx SpecContext, ip func() string) {
+				asked := listen(ip())
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(asked.Load()).To(BeFalse())
+			},
+			Entry("on a network", network),
+			Entry("on the IPv6 loopback interface", func() string { return "::1" }),
+		)
+
+		DescribeTable("Should set the password on the loopback interface",
+			func(ctx SpecContext, host string) {
+				serve(httptest.NewServer(router), host)
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+				Expect(logIn(ctx, "mine")).To(Succeed())
+			},
+			Entry("for the name localhost", "localhost"),
+			Entry("for its address", "127.0.0.1"),
+			Entry("for every IPv4 interface", "0.0.0.0"),
+			Entry("for every IPv6 interface", "::"),
+		)
+
+		DescribeTable("Should not ask for a password that would leave this computer",
+			func(ctx SpecContext, host, cause string) {
+				serve(httptest.NewServer(router), host)
+				Expect(setup.Finish(ctx, cfg, never)).To(MatchError(SatisfyAll(
+					HavePrefix(
+						"The address of the Core, %s, does not lead to this computer: ",
+						host,
+					),
+					ContainSubstring(cause),
+					ContainSubstring("the password in "+file),
+				)))
+				Expect(logIn(ctx, made)).To(Succeed())
+			},
+			// RFC 5737 and RFC 3849 keep these addresses for documents.
+			Entry("an IPv4 address of another computer",
+				"192.0.2.1", "no network interface has it"),
+			Entry("an IPv6 address of another computer",
+				"2001:db8::1", "no network interface has it"),
+			Entry("a name with no address", "core.invalid", "core.invalid"),
+		)
 	})
 
 	Describe("TLS", func() {
@@ -305,7 +392,7 @@ var _ = Describe("Finish", func() {
 					Bytes: server.Certificate().Raw,
 				}), nil
 			}
-			serve(server, "example.com")
+			serve(server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(Succeed())
 		})
@@ -315,7 +402,7 @@ var _ = Describe("Finish", func() {
 		) {
 			server.Config.ErrorLog = log.New(io.Discard, "", 0)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
-			serve(server, "example.com")
+			serve(server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).
 				To(MatchError(ContainSubstring("certificate")))
 			Expect(file).To(BeAnExistingFile())
