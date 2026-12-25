@@ -22,13 +22,14 @@ export const questionZ = z.enum([
   "update_file",
   "resume_update",
   "go_back",
+  "uninstall",
 ]);
 /** What the window asks before a change. */
 export type Question = z.infer<typeof questionZ>;
 
 /** @returns whether the question still makes sense. */
 export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
-  const { condition, state, latest } = snapshot;
+  const { condition, state, latest, update } = snapshot;
   switch (question) {
     case "stop":
     case "restart":
@@ -43,6 +44,11 @@ export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
       return canUpdate(snapshot) && isUpdateWaiting(snapshot);
     case "go_back":
       return canUpdate(snapshot) && state?.goBack != null;
+    case "uninstall":
+      return (
+        ["running", "held", "stopped", "crashed", "failed"].includes(condition) &&
+        update?.phase !== "running"
+      );
   }
 };
 
@@ -103,6 +109,15 @@ export const describeQuestion = (
       return {
         message: `Go back to ${state?.goBack?.version ?? "the earlier version"}?`,
         detail: describeGoBack(state?.goBack),
+      };
+    case "uninstall":
+      return {
+        message:
+          activities.length > 0
+            ? `Stop ${installation.countRecordings(activities)} and uninstall the Core?`
+            : "Uninstall the Core?",
+        detail:
+          "The Core, its icon, and this window go away. Its data, settings, and logs stay on this Mac, and a new install uses them again.",
       };
   }
 };

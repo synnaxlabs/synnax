@@ -10,14 +10,14 @@
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Answer, Content, Refusal, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
@@ -95,15 +95,14 @@ pub fn process_start(process: u32) -> std::io::Result<Option<i64>> {
 }
 
 /// Makes the change, and returns the data that the Core answers. It blocks until the
-/// change is done, and asks for an administrator first when the change needs one. `file`
-/// is the file that the person chose last.
-pub fn change(change: Change, held: bool, file: Option<&Path>) -> Answer {
+/// change is done, and asks for an administrator first when the change needs one.
+pub fn change(change: Change, held: bool, input: Input) -> Answer {
     let line = line(change, held);
     let timeout = answer_timeout(change);
     if change == Change::Start && !held {
         return request(&line, &[], None, timeout);
     }
-    let content = open_content(change, file)?;
+    let content = open_content(change, input)?;
     let rights = AuthorizationItemSetBuilder::new().add_right(RIGHT)?.build();
     let authorization = Authorization::new(
         Some(rights),
@@ -143,6 +142,8 @@ fn line(change: Change, held: bool) -> String {
         Change::ResumeUpdate => "update-resume".to_owned(),
         Change::CancelUpdate => "update-cancel".to_owned(),
         Change::GoBack => "undo".to_owned(),
+        Change::Setup => "setup".to_owned(),
+        Change::Uninstall => "uninstall".to_owned(),
     }
 }
 
@@ -159,7 +160,9 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::Restart
         | Change::SetPort { .. }
         | Change::Log
-        | Change::SupportFile => Some(ANSWER_TIMEOUT),
+        | Change::SupportFile
+        | Change::Setup
+        | Change::Uninstall => Some(ANSWER_TIMEOUT),
         Change::Update { .. }
         | Change::UpdateFile { .. }
         | Change::ResumeUpdate
@@ -182,12 +185,12 @@ fn request(
     socket.write_all(&[line.as_bytes(), b"\n", authorization].concat())?;
     if let Some(content) = content {
         let size = content.size;
-        // The control job can refuse before it reads the file, and its answer says why.
+        // The control job can refuse before it reads the content, and its answer says why.
         if let Err(e) = socket
             .write_all(&size)
             .and_then(|()| content.send(&mut socket))
         {
-            eprintln!("failed to send the file: {e}");
+            eprintln!("failed to send the content: {e}");
         }
     }
     let mut answer = Vec::new();
@@ -235,7 +238,10 @@ mod tests {
         let contract = &contract()["macos"];
         assert_eq!(contract["socket"], SOCKET);
         assert_eq!(contract["right"], RIGHT);
-        let mut lines = changes().map(|change| line(change, false)).to_vec();
+        let mut lines: Vec<_> = changes()
+            .into_iter()
+            .map(|change| line(change, false))
+            .collect();
         lines.insert(1, line(Change::Start, true));
         assert_eq!(contract["requests"], serde_json::json!(lines));
     }

@@ -108,11 +108,14 @@ var _ = Describe("Authorization", func() {
 	)
 
 	It("Should do each request of the management tool", func() {
-		Expect(host.Install(binary)).To(Succeed())
+		Expect(host.Install(io.Discard, binary)).To(Succeed())
 		core := newCore(host.Binary())
 		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
-			if strings.HasPrefix(request, "update") || request == "undo" {
+			switch {
+			case request == "setup", request == "uninstall":
+				Expect(core.args()).To(Equal("service " + request + " --answer -"))
+			case strings.HasPrefix(request, "update"), request == "undo":
 				Expect(core.args()).To(HavePrefix("update "))
 			}
 		}
@@ -134,9 +137,9 @@ var _ = Describe("Authorization", func() {
 		Entry("the support file", "support-file", "ok 2\nPK"),
 	)
 
-	DescribeTable("Should give an update the rest of the request",
+	DescribeTable("Should give another process the rest of the request",
 		func(line, args string) {
-			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			core := newCore(host.Binary())
 			Expect(ask(line + "\n" + approved + "the content")).To(Equal("ok\n"))
 			Expect(core.args()).To(Equal(args + " --answer -"))
@@ -154,18 +157,20 @@ var _ = Describe("Authorization", func() {
 		Entry("the update that waits", "update-resume", "update resume"),
 		Entry("the end of a wait", "update-cancel", "update cancel"),
 		Entry("an undo", "undo", "update undo --yes"),
+		Entry("the first password", "setup", "service setup"),
+		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
 
-	It("Should answer when the update did not start", func() {
+	It("Should answer when the other process did not start", func() {
 		Expect(ask("update-file\n" + approved)).
-			To(HavePrefix("failed to start the update: "))
+			To(HavePrefix("failed to start synnax update: "))
 	})
 
 	It("Should resume an update only for the Core", func() {
 		if os.Geteuid() == 0 {
 			Skip("root can act as the Core")
 		}
-		Expect(host.Install(binary)).To(Succeed())
+		Expect(host.Install(io.Discard, binary)).To(Succeed())
 		Expect(os.Remove(host.Binary())).To(Succeed())
 		for _, authorization := range []string{"", approved} {
 			Expect(ask("update-resume-when-idle\n" + authorization)).
@@ -198,6 +203,8 @@ var _ = Describe("Authorization", func() {
 		Entry("update now", "update-resume"),
 		Entry("cancel an update", "update-cancel"),
 		Entry("undo", "undo"),
+		Entry("set the first password", "setup"),
+		Entry("uninstall", "uninstall"),
 	)
 
 	DescribeTable("Should do nothing with an authorization that does not end",
@@ -232,7 +239,7 @@ var _ = Describe("Authorization", func() {
 		}
 
 		It("Should ask an administrator each time", func() {
-			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 			Expect(value("group")).To(Equal("admin"))
 			Expect(value("allow-root")).To(Equal("false"))
@@ -244,7 +251,7 @@ var _ = Describe("Authorization", func() {
 
 		It("Should replace a rule that another user added", func() {
 			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
-			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
 			Expect(host.Update()).To(Succeed())
@@ -254,7 +261,7 @@ var _ = Describe("Authorization", func() {
 		It("Should not open the socket when macOS refuses the rule", func() {
 			Expect(os.WriteFile(filepath.Join(security.dir, "refuse"), nil, 0o600)).
 				To(Succeed())
-			Expect(host.Install(binary)).To(MatchError(And(
+			Expect(host.Install(io.Discard, binary)).To(MatchError(And(
 				ContainSubstring("failed to write the right "+readContract().Right),
 				ContainSubstring("NO (-60005)"),
 			)))
@@ -264,13 +271,13 @@ var _ = Describe("Authorization", func() {
 		})
 
 		It("Should go with the service", func() {
-			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(host.Uninstall()).To(Succeed())
 			Expect(security.rule()).ToNot(BeAnExistingFile())
 		})
 
 		It("Should let the service go when it is gone already", func() {
-			Expect(host.Install(binary)).To(Succeed())
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(os.Remove(security.rule())).To(Succeed())
 			Expect(host.Uninstall()).To(Succeed())
 		})

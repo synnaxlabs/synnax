@@ -276,6 +276,8 @@ Test-Check "A fresh silent install starts the service" {
     $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
     Assert ($path -contains $program) "the installer did not add $program to the PATH"
     Wait-Tool $oldVersion
+    $open = Get-Process synnax-manager -ErrorAction SilentlyContinue
+    Assert ($null -eq $open) "a silent install opened the tool"
     $printed = & "$program\synnax.bat" version
     Assert ("$printed" -match [regex]::Escape($oldVersion)) `
         "the synnax command printed '$printed', not the version $oldVersion"
@@ -337,6 +339,21 @@ Test-Check "A silent install of the same version starts a stopped Core" {
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
+}
+
+Test-Check "A silent install puts back a Core that an update lost" {
+    # A power loss between the two renames of an update leaves the service with no Core.
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $configHash = Get-Hash $config
+    $process = (Get-Core).ProcessId
+    & $synnax service stop
+    Wait-Process -Id $process -ErrorAction SilentlyContinue
+    Remove-Item $synnax
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $answer = Wait-Core $newVersion
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+    Assert ((Get-Hash $config) -eq $configHash) "the installer changed $config"
 }
 
 Test-Check "A refused update exits with an error and keeps the Core running" {
@@ -526,6 +543,33 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert ($code -eq 0) "an install over the kept data exited with $code, not 0"
     Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
         "a Core installed again does not open the kept data"
+}
+
+Test-Check "The first setup replaces the password that the Core made" {
+    $core = "$state\state\core.json"
+    $left = (Get-Content $core -Raw | ConvertFrom-Json).setup
+    Assert ($left.username -eq "synnax") "the state does not say that a setup is left"
+    # The password is new for each test and only opens this throwaway Core.
+    $chosen = [guid]::NewGuid().ToString("N")
+    # As in Invoke-Core.
+    $ErrorActionPreference = "Continue"
+    $chosen | & $synnax service setup
+    Assert ($LASTEXITCODE -eq 0) "the setup exited with $LASTEXITCODE"
+    $proof = @{ method = "password"; username = "synnax"; password = $chosen }
+    $answer = Invoke-RestMethod -Method Post -ContentType "application/json" `
+        -Uri "http://localhost:$port/api/v1/auth/session/create" `
+        -Body (@{ proof = $proof } | ConvertTo-Json) -ErrorAction Stop
+    Assert ([bool]$answer.token) "the new password does not log in"
+    Assert (-not (Test-Path $password)) "the file with the old password is left"
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Content $core -Raw | ConvertFrom-Json).setup) {
+        Assert ((Get-Date) -lt $deadline) "the state still says that a setup is left"
+        Start-Sleep -Milliseconds 500
+    }
+    $chosen | & $synnax service setup
+    Assert ($LASTEXITCODE -ne 0) "a second setup exited with 0"
+    $holds = Select-String -SimpleMatch $chosen -Path $log, "$state\state\*.json"
+    Assert (-not $holds) "a log or the state holds the password"
 }
 
 Test-Check "A fresh silent install does not read the old default config file" {

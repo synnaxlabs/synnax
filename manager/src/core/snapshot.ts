@@ -71,6 +71,10 @@ export interface Snapshot extends z.infer<typeof snapshotZ> {}
 export const isDiskFull = ({ condition, state }: Snapshot): boolean =>
   condition === "running" && state?.diskFull === true;
 
+/** @returns whether a Core that works still has the password that it made itself. */
+export const isSetupLeft = ({ condition, state }: Snapshot): boolean =>
+  condition === "running" && state?.setup != null;
+
 /** @returns whether the system works on a change, so that another one must wait. */
 export const isWaiting = ({ request }: Snapshot): boolean =>
   request != null && request.error == null;

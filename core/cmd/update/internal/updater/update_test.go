@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -450,6 +451,88 @@ var _ = Describe("Update", func() {
 				Expect(h.cfg.Installation.Waiting()).ToNot(BeAnExistingFile())
 			})
 
+		Describe("HandOver", func() {
+			// result gets the result of the update that the service does.
+			var result chan error
+			BeforeEach(func() { result = make(chan error, 1) })
+			// service returns what the service does when the updater asks it.
+			service := func(ctx context.Context) func() error {
+				cfg := h.cfg
+				cfg.Out = io.Discard
+				return func() error {
+					go func() { result <- updater.New(cfg).Resume(ctx, true) }()
+					return nil
+				}
+			}
+			handOver := func(ctx context.Context, ask func() error) error {
+				return updater.New(h.cfg).HandOver(ctx, ask)
+			}
+
+			It("Should return once the service installed the update",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, service(ctx))).To(Succeed())
+					Eventually(result).WithTimeout(time.Minute).
+						Should(Receive(BeNil()))
+					Expect(h.installed()).To(Equal("0.61.0"))
+					Expect(h.out.String()).To(HaveSuffix(
+						"Nothing records, so the update to Core 0.61.0 starts.\n" +
+							"Updated to Core 0.61.0.\n",
+					))
+				})
+
+			It("Should return why the update failed", func(ctx SpecContext) {
+				h.onStart = []func() error{func() error { return errPort }}
+				Expect(handOver(ctx, service(ctx))).To(MatchError(
+					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Cause: " +
+						errPort.Error(),
+				))
+				Eventually(result).WithTimeout(time.Minute).
+					Should(Receive(MatchError(errPort)))
+				expectOld()
+			})
+
+			It("Should not ask while something records", func(ctx SpecContext) {
+				h.record()
+				Expect(handOver(ctx, func() error {
+					Fail("the updater asked for the update")
+					return nil
+				})).To(Succeed())
+				Expect(h.update()).To(HaveValue(Equal(waiting)))
+			})
+
+			It("Should return when something records before the update starts",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, func() error {
+						h.record()
+						return nil
+					})).To(Succeed())
+					Expect(h.update()).To(HaveValue(Equal(waiting)))
+				})
+
+			It("Should return before an update that takes too long",
+				func(ctx SpecContext) {
+					short, cancel := context.WithCancel(ctx)
+					Expect(handOver(short, func() error {
+						cancel()
+						return nil
+					})).To(Succeed())
+					Expect(h.out.String()).To(HaveSuffix(
+						"The update goes on. The Synnax Core window shows its steps.\n",
+					))
+				})
+
+			It("Should return why the service cannot install the update",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, func() error { return errDisk })).
+						To(MatchError(errDisk))
+				})
+
+			It("Should return when a person cancels the update", func(ctx SpecContext) {
+				Expect(handOver(ctx, updater.New(h.cfg).Cancel)).
+					To(MatchError(updater.ErrNotWaiting))
+			})
+		})
+
 		It("Should give way to a new update", func(ctx SpecContext) {
 			Expect(from(ctx, false)).To(Succeed())
 			Expect(h.update()).To(HaveValue(Equal(done)))
@@ -464,6 +547,11 @@ var _ = Describe("Update", func() {
 			Expect(resume(ctx, true)).To(MatchError(updater.ErrNotWaiting))
 			Expect(updater.New(h.cfg).Cancel()).To(MatchError(updater.ErrNotWaiting))
 		})
+	})
+
+	It("Should not hand over an update when none waits", func(ctx SpecContext) {
+		Expect(updater.New(h.cfg).HandOver(ctx, func() error { return errDisk })).
+			To(MatchError(updater.ErrNotWaiting))
 	})
 
 	It("Should not cancel an update that is done", func(ctx SpecContext) {

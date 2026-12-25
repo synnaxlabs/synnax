@@ -16,7 +16,9 @@
       "update-file-when-idle",
       "update-resume",
       "update-cancel",
-      "undo"
+      "undo",
+      "setup",
+      "uninstall"
     ]
   },
   "windows": {
@@ -34,7 +36,8 @@
       "update --file - --when-idle",
       "update resume",
       "update cancel",
-      "update undo --yes"
+      "update undo --yes",
+      "service setup"
     ]
   }
 }

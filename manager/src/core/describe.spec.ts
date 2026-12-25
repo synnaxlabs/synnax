@@ -57,6 +57,19 @@ describe("Core.describe", () => {
     );
   });
 
+  it("should say which step of the setup is left, and for which user", () => {
+    const snapshot = pretendSnapshot("running", {
+      state: { setup: { username: "ana" } },
+    });
+    expect(Core.describe(snapshot)).toMatchObject({
+      variant: "success",
+      title: "Running",
+      reason: "One step left: finish the setup",
+      detail:
+        "One step left: choose a password for the user `ana`. Then the Console opens in your browser, where you log in and add your license.",
+    });
+  });
+
   it("should never call a Core that does not answer stopped", () => {
     const { title, reason, detail } = Core.describe(pretendSnapshot("unknown"));
     expect(`${title} ${reason} ${detail}`).not.toMatch(/stopped/i);

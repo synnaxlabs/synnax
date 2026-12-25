@@ -112,7 +112,8 @@ const Header = (): ReactElement => {
 /** What a person most likely wants now. Empty when the Core needs nothing. */
 const Actions = (): ReactElement | null => {
   const { closePanel, openConsole, openWindow } = Native.useBridge();
-  const { condition } = Native.useCore();
+  const core = Native.useCore();
+  const { condition } = core;
   const buttonProps = {
     role: "menuitem",
     size: "small",
@@ -121,6 +122,21 @@ const Actions = (): ReactElement | null => {
   } as const;
   switch (condition) {
     case "running":
+      if (!Core.isSetupLeft(core)) return null;
+      return (
+        <Flex.Box x className={CSS.BE("panel", "actions")}>
+          <Button.Button
+            {...buttonProps}
+            variant="filled"
+            onClick={() => {
+              closePanel();
+              openWindow();
+            }}
+          >
+            Finish setup
+          </Button.Button>
+        </Flex.Box>
+      );
     case "starting":
     case "stopping":
     case "updating":

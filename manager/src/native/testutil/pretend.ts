@@ -167,6 +167,24 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     pretendSnapshot("failed", {
       state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
     }),
+  setup: () =>
+    pretendSnapshot("running", {
+      state: {
+        started: ago(TimeSpan.seconds(20)),
+        activities: [],
+        setup: { username: "synnax" },
+      },
+    }),
+  setup_failed: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], setup: { username: "synnax" } },
+      snapshot: {
+        request: {
+          change: { type: "setup" },
+          error: "Choose a password that is not the one that the Core made.",
+        },
+      },
+    }),
   no_details: () => ({ ...pretendSnapshot(), state: undefined }),
   waiting: () =>
     pretendSnapshot("held", { snapshot: { request: { change: { type: "start" } } } }),

@@ -12,13 +12,17 @@
 package service
 
 import (
+	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"golang.org/x/term"
 )
 
 const flagHold = "hold"
@@ -40,6 +44,7 @@ func NewCmd() *cobra.Command {
 	stopCmd := newStopCmd()
 	restartCmd := newRestartCmd()
 	setCmd := newSetCmd()
+	setupCmd := newSetupCmd()
 	statusCmd := newStatusCmd()
 	logCmd := newLogCmd()
 	supportFileCmd := newSupportFileCmd()
@@ -50,6 +55,7 @@ func NewCmd() *cobra.Command {
 		stopCmd,
 		restartCmd,
 		setCmd,
+		setupCmd,
 		statusCmd,
 		logCmd,
 		supportFileCmd,
@@ -84,21 +90,22 @@ func newInstallCmd() *cobra.Command {
 }
 
 func newUninstallCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Uninstall the Core service",
 		Long: "Uninstalls the Core service. The config file, the data, and the logs " +
 			"stay.",
 		Args: cobra.NoArgs,
-		RunE: func(c *cobra.Command, _ []string) error {
-			c.SilenceUsage = true
-			if err := uninstall(c.Context(), c.OutOrStderr()); err != nil {
-				return err
-			}
-			c.Printf("Uninstalled service %s.\n", name)
-			return nil
-		},
 	}
+	AnswerTool(cmd, func(c *cobra.Command, _ []string, _ io.Reader) error {
+		c.SilenceUsage = true
+		if err := uninstall(c.Context(), c.OutOrStderr()); err != nil {
+			return err
+		}
+		c.Printf("Uninstalled service %s.\n", name)
+		return nil
+	})
+	return cmd
 }
 
 func newStartCmd() *cobra.Command {
@@ -185,6 +192,60 @@ func newSetCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newSetupCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "setup",
+		Short: "Set the first password of the Core service",
+		Long: "Replaces the password that a new Core made with one that you choose, and " +
+			"deletes the file that held it, " + cmdstart.RootPasswordFilename + " in the " +
+			"data directory. The Core must run. Run the command as an administrator. " +
+			"It asks for the password. With no terminal, it reads the password from " +
+			"the standard input.",
+		Args: cobra.NoArgs,
+	}
+	AnswerTool(cmd, runSetup)
+	return cmd
+}
+
+// runSetup finishes the first setup with the password that the management tool sends,
+// or that the person types when tool is nil.
+func runSetup(c *cobra.Command, _ []string, tool io.Reader) error {
+	c.SilenceUsage = true
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	if err := requireInstalled(); err != nil {
+		return err
+	}
+	cfg, err := setup.ReadConfig(ConfigPath(), StateDir())
+	if err != nil {
+		return err
+	}
+	if err = setup.Finish(c.Context(), cfg, func() (string, error) {
+		return readPassword(c, cfg.Username, tool)
+	}); err != nil {
+		return err
+	}
+	c.Printf(
+		"Set the password of the user %s. Log in to the Console with it.\n",
+		cfg.Username,
+	)
+	return nil
+}
+
+func readPassword(c *cobra.Command, username string, tool io.Reader) (string, error) {
+	if tool != nil {
+		return setup.ReadPassword(tool)
+	}
+	in := c.InOrStdin()
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		return setup.Prompt(c.ErrOrStderr(), username, func() ([]byte, error) {
+			return term.ReadPassword(int(f.Fd()))
+		})
+	}
+	return setup.ReadPassword(in)
 }
 
 func newStatusCmd() *cobra.Command {

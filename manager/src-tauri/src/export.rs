@@ -23,10 +23,11 @@ use crate::watch::Watcher;
 /// Opens a copy of the recent log in the program that the user has for a log.
 pub fn open_log(app: &AppHandle) {
     let paths = app.clone();
-    app.state::<Watcher>().change(app, Change::Log, move |log| {
-        let path = write_log(&paths.path().app_cache_dir()?, log)?;
-        Ok(service::show(path.as_os_str())?)
-    });
+    app.state::<Watcher>()
+        .change(app, Change::Log, None, move |log| {
+            let path = write_log(&paths.path().app_cache_dir()?, log)?;
+            Ok(service::show(path.as_os_str())?)
+        });
 }
 
 /// Writes the copy of the log in `folder`, over the last copy.
@@ -51,7 +52,7 @@ pub fn save_support_file(window: &WebviewWindow) {
             // The person closed the dialog.
             let Some(path) = path else { return };
             app.state::<Watcher>()
-                .change(&app, Change::SupportFile, move |file| {
+                .change(&app, Change::SupportFile, None, move |file| {
                     Ok(std::fs::write(path.into_path()?, file)?)
                 });
         });

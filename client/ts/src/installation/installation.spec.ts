@@ -57,6 +57,16 @@ describe("installation", () => {
     await expect(call(reader)).rejects.toThrow(AccessDeniedError);
   });
 
+  describe("countRecordings", () => {
+    it.each<[installation.Activity[], string]>([
+      [[], "0 recordings"],
+      [[writer], "1 recording"],
+      [[writer, task("A", true)], "2 recordings"],
+    ])("should count in words (%#)", (activities, words) => {
+      expect(installation.countRecordings(activities)).toBe(words);
+    });
+  });
+
   describe("describeRestart", () => {
     it.each<[installation.Activity[], string, string]>([
       [[], "Restart the Core?", "The Core is away for a moment."],

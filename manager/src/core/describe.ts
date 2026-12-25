@@ -12,7 +12,12 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { type TimeStamp, url } from "@synnaxlabs/x";
 
 import { startSentence, toSentence } from "@/core/sentence";
-import { type Condition, isDiskFull, type Snapshot } from "@/core/snapshot";
+import {
+  type Condition,
+  isDiskFull,
+  isSetupLeft,
+  type Snapshot,
+} from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
 export const formatAddress = ({ host, port }: installation.Address): string =>
@@ -138,10 +143,15 @@ const describeUpdate = ({ from, step, undo }: installation.Update): Reason => {
   return { reason, detail: `${now} If a step fails, ${from} comes back by itself.` };
 };
 
-const describeReason = ({ condition, state, hold, update }: Snapshot): Reason => {
+const describeReason = (snapshot: Snapshot): Reason => {
+  const { condition, state, hold, update } = snapshot;
   switch (condition) {
     case "running":
-      return { reason: "", detail: "" };
+      if (!isSetupLeft(snapshot)) return { reason: "", detail: "" };
+      return {
+        reason: "One step left: finish the setup",
+        detail: `One step left: choose a password for the user \`${state?.setup?.username}\`. Then the Console opens in your browser, where you log in and add your license.`,
+      };
     case "starting": {
       const reason = state == null ? "This can take a moment" : STEPS[state.step];
       return { reason, detail: reason };

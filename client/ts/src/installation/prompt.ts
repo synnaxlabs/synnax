@@ -21,7 +21,8 @@ const describeLeftStopped = (activities: Activity[]): string => {
   return ` After that, ${count} tasks stay stopped until someone starts them.`;
 };
 
-const countRecordings = (activities: Activity[]): string =>
+/** @returns the number of activities in words, such as "2 recordings". */
+export const countRecordings = (activities: Activity[]): string =>
   `${activities.length} recording${activities.length === 1 ? "" : "s"}`;
 
 /** The words of a question before a change of the Core, or of a problem that it has. */

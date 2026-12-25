@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -142,14 +143,17 @@ func (h Host) jobPath(label string) string {
 // Install copies the Core at binary into the folder of the service and installs its
 // job, which does not start before Start or the next start of the computer. An
 // installed service keeps running its old binary and job until its next start.
-func (h Host) Install(binary string) error {
+//
+// Install also puts the synnax command on the PATH of each user. It keeps another
+// program with that name, and then writes a warning to out.
+func (h Host) Install(out io.Writer, binary string) error {
 	if err := makeDir(h.Dir()); err != nil {
 		return err
 	}
 	if err := h.copyBinary(binary); err != nil {
 		return err
 	}
-	if err := h.link(binary); err != nil {
+	if err := h.link(out, binary); err != nil {
 		return err
 	}
 	return h.Update()
@@ -165,7 +169,8 @@ func (h Host) Update() error {
 }
 
 // Uninstall stops the Core and removes the service, its binaries, a hold, and the last
-// update. It keeps the config, the data, and the logs.
+// update. It keeps the config, the data, and the logs. After a failure, the service is
+// still installed, and another Uninstall finishes the work.
 func (h Host) Uninstall() error {
 	if installed, err := h.Installed(); err != nil {
 		return err
@@ -173,9 +178,20 @@ func (h Host) Uninstall() error {
 		return errNotInstalled
 	}
 	// No user can start the Core again after the stop.
-	if err := h.removeControl(); err != nil {
-		return err
+	err := h.removeControl()
+	if err == nil {
+		err = h.removeCore()
 	}
+	if err == nil {
+		return nil
+	}
+	// The management tool stays, and needs the control job to try again.
+	return errors.Combine(err, h.updateControl())
+}
+
+// removeCore does the part of Uninstall after the control job. Each step also works
+// when an earlier try did it already.
+func (h Host) removeCore() error {
 	if err := h.Stop(); err != nil {
 		return err
 	}
@@ -189,12 +205,16 @@ func (h Host) Uninstall() error {
 	if err := h.removeUpdate(); err != nil {
 		return err
 	}
+	// The job goes last, because it is what tells the next try that a service is left.
+	if err := os.Remove(h.Binary()); errors.Skip(err, os.ErrNotExist) != nil {
+		return err
+	}
 	if target, err := os.Readlink(h.linkPath()); err == nil && target == h.Binary() {
 		if err = os.Remove(h.linkPath()); err != nil {
 			return err
 		}
 	}
-	return errors.Combine(os.Remove(h.jobPath(coreLabel)), os.Remove(h.Binary()))
+	return os.Remove(h.jobPath(coreLabel))
 }
 
 // removeUpdate removes the last update, and each binary that an update keeps beside the
@@ -426,13 +446,21 @@ func (h Host) copyBinary(src string) (err error) {
 	return xfs.ReplaceFile(h.Binary(), in, binaryMode)
 }
 
-// link makes Link point to Binary. It replaces an old link and the Core at binary,
-// which Install copied. It returns an error for any other program with that name.
-func (h Host) link(binary string) error {
+// link makes linkPath point to Binary. It replaces an old link and the Core at binary,
+// which Install copied. It keeps any other program: a script of a person can start it.
+func (h Host) link(out io.Writer, binary string) error {
 	path := h.linkPath()
 	if info, err := os.Stat(path); err == nil {
 		if !sameFile(info, binary) && !sameFile(info, h.Binary()) {
-			return errors.Newf("%s is another program. Move it and try again", path)
+			_, err = fmt.Fprintf(
+				out,
+				"Warning: %s is another program, so it stays as it is. It is not the "+
+					"Core that the service runs. For a command of that Core, use the "+
+					"full path \"%s\".\n",
+				path,
+				h.Binary(),
+			)
+			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

@@ -47,14 +47,14 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Answer, Content, Refusal, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
 /// The name of each pipe for an answer, before its ID.
 const PIPE: &str = r"\\.\pipe\synnax-core-";
 const ANSWER_SIZE: u32 = 4096;
-/// How much of a file waits in a pipe for the command.
+/// How much of the content waits in a pipe for the command.
 const CONTENT_SIZE: u32 = 1 << 20;
 /// The time between two looks for a command that opens the pipe, in milliseconds.
 const OPEN_INTERVAL: u32 = 50;
@@ -233,15 +233,14 @@ fn program_of(command: &str) -> &str {
 }
 
 /// Makes the change, and returns the data that the Core answers. It blocks until the
-/// change is done, and asks for an administrator first when the change needs one. `file`
-/// is the file that the person chose last.
-pub fn change(change: Change, held: bool, file: Option<&Path>) -> Answer {
+/// change is done, and asks for an administrator first when the change needs one.
+pub fn change(change: Change, held: bool, input: Input) -> Answer {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
         return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) })
             .map(|()| Vec::new());
     }
-    elevate(&command(change), open_content(change, file)?)
+    elevate(&command(change), open_content(change, input)?)
 }
 
 /// Returns the `synnax` command that makes the change as an administrator.
@@ -256,7 +255,7 @@ fn command(change: Change) -> String {
         Change::Update { version, when_idle } => {
             format!("update {version}{}", when_idle_flag(when_idle))
         }
-        // The pipe of the answer also carries the file.
+        // The pipe of the answer also carries the file, and the password of a setup.
         Change::UpdateFile { when_idle } => {
             format!("update --file -{}", when_idle_flag(when_idle))
         }
@@ -264,6 +263,7 @@ fn command(change: Change) -> String {
         Change::CancelUpdate => "update cancel".to_owned(),
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
+        Change::Setup => "service setup".to_owned(),
     }
 }
 
@@ -311,11 +311,11 @@ fn elevate(command: &str, content: Option<Content>) -> Answer {
             e.into()
         }
     })?;
-    // The command can refuse before it reads the file, and its answer says why.
+    // The command can refuse before it reads the content, and its answer says why.
     if let Some(content) = content
         && let Err(e) = send(&mut pipe, info.hProcess, content)
     {
-        eprintln!("failed to send the file: {e}");
+        eprintln!("failed to send the content: {e}");
     }
     let ended = || ends_within(info.hProcess, OPEN_INTERVAL);
     let answer = read_pipe(&mut pipe, ended).unwrap_or_else(|e| {
@@ -372,7 +372,7 @@ fn random() -> Result<u128, Refusal> {
 }
 
 /// Makes the pipe with the given ID. Only this user, SYSTEM, and administrators can open
-/// it, and only on this computer. This tool can write to it only when it `sends` a file.
+/// it, and only on this computer. This tool can write to it only when it `sends` a content.
 fn open_pipe(id: &str, sends: bool) -> Result<File, Refusal> {
     let (access_mode, size) = if sends {
         (PIPE_ACCESS_DUPLEX, CONTENT_SIZE)
@@ -482,7 +482,7 @@ mod tests {
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["windows"];
         assert_eq!(contract["pipe"], PIPE);
-        let commands = changes().map(command);
+        let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
     }
 
@@ -548,11 +548,8 @@ mod tests {
         assert!(File::open(format!("{PIPE}{id}")).is_err());
     }
 
-    /// Returns the content of a new file.
     fn content(data: &[u8]) -> Content {
-        let path = std::env::temp_dir().join(format!("synnax-{:032x}", random().unwrap()));
-        std::fs::write(&path, data).unwrap();
-        Content::open(&path).unwrap()
+        Content::new(std::io::Cursor::new(data.to_vec()), data.len() as u64)
     }
 
     #[test]

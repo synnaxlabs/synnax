@@ -30,6 +30,13 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cancel_update") }),
   /** Undoes the last update. */
   z.object({ type: z.literal("go_back") }),
+  /**
+   * Sets the first password. The password itself is never a part of a change, because
+   * the snapshot shows each one.
+   */
+  z.object({ type: z.literal("setup") }),
+  /** Removes the Core and this tool. Only macOS has it. */
+  z.object({ type: z.literal("uninstall") }),
 ]);
 /** What a person can ask of the Core: a change, its log, or a support file. */
 export type Change = z.infer<typeof changeZ>;
@@ -53,6 +60,8 @@ const FAILURES: Record<Change["type"], string> = {
   resume_update: "Failed to update the Core",
   cancel_update: "Failed to cancel the update",
   go_back: "Failed to go back",
+  setup: "Failed to set the password",
+  uninstall: "Failed to uninstall the Core",
 };
 
 /** @returns one short line that says that the change failed. */

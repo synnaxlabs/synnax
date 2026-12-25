@@ -70,6 +70,12 @@ pub enum Change {
     CancelUpdate,
     /// Undoes the last update.
     GoBack,
+    /// Sets the first password. The password itself is never a part of a change, because
+    /// the pages get each change back.
+    Setup,
+    /// Removes the Core and this tool. Windows does that in its settings.
+    #[cfg(target_os = "macos")]
+    Uninstall,
 }
 
 /// A check for a new release that a person asked for.
@@ -144,6 +150,15 @@ impl Snapshot {
             return None;
         }
         state["data"].as_str()
+    }
+
+    /// Returns whether a Core that works still has the password that it made itself.
+    pub fn is_setup_left(&self) -> bool {
+        self.condition == Condition::Running
+            && self
+                .state
+                .as_ref()
+                .is_some_and(|state| !state["setup"].is_null())
     }
 }
 
