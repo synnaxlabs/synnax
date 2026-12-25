@@ -60,7 +60,12 @@ var killModes = []killMode{
 		interval: writer.AlwaysIndexPersistOnAutoCommit,
 		durable:  true,
 	},
-	{name: "auto commit 1 s, explicit Commit", interval: telem.Second, commits: true},
+	{
+		name:     "auto commit 1 s, explicit Commit",
+		interval: telem.Second,
+		commits:  true,
+		durable:  true,
+	},
 	{
 		name:     "no auto commit, explicit Commit",
 		interval: telem.Second,

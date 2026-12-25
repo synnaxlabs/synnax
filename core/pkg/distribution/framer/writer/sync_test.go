@@ -151,6 +151,40 @@ var _ = Describe("Background sync", func() {
 		hold.free()
 	})
 
+	It("Should make the samples of an auto commit writer durable before Commit returns",
+		func(ctx SpecContext) {
+			fsys := MustSucceed(fault.New(fault.Config{}))
+			// The persist interval never passes on this clock.
+			db := openEndGateDB(ctx, fsys, timetestutil.NewClock(time.Now()))
+			first := db.createStored(ctx, telem.Int64T)
+			second := db.createStored(ctx, telem.Int64T)
+			keys := channel.Keys{channel.Key(first), channel.Key(second)}
+			w := DeferClose(db.openSyncing(ctx, "auto", 100, true, keys[:1], keys[1:]))
+			for _, key := range keys {
+				Expect(w.Write(endGateFrame(w, key, 10))).To(BeTrue())
+			}
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			reopened := mustOpenLogDBOnFS(
+				ctx, MustSucceed(fsys.Crash(fault.CrashConfig{})),
+			)
+			for _, key := range keys {
+				Expect(reopened.stamps(ctx, uint32(key))).To(HaveLen(3))
+			}
+		})
+
+	It("Should return the error of its sync from a Commit of an auto commit writer",
+		func(ctx SpecContext) {
+			fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
+			db := openEndGateDB(ctx, fsys, timetestutil.NewClock(time.Now()))
+			key := channel.Key(db.createStored(ctx, telem.Int64T))
+			w := db.openSyncing(ctx, "auto", 100, true, channel.Keys{key})
+			Expect(w.Write(endGateFrame(w, key, 10))).To(BeTrue())
+			fsys.failing.Store(true)
+			Expect(w.Commit()).Error().To(MatchError(errSegmentSyncFault))
+			Expect(w.Close()).To(MatchError(errSegmentSyncFault))
+		})
+
 	It("Should return the error of a background sync at the next call of the session "+
 		"and at its close", func(ctx SpecContext) {
 		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}

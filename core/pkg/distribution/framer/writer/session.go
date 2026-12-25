@@ -70,8 +70,7 @@ type session struct {
 	// autoCommit is true when the session commits after each write.
 	autoCommit bool
 	// persistInterval is the least time between two syncs of auto commits. The session
-	// syncs every commit when it does not auto commit, and every auto commit when
-	// persistInterval is not positive.
+	// syncs every auto commit when persistInterval is not positive.
 	persistInterval telem.TimeSpan
 	clock           xtime.Clock
 	// lastSync is the time of the last wake of the background syncs, or of the start.
@@ -486,8 +485,8 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 	return stored, leased
 }
 
-// commit commits the channels the session controls, then syncs the Cesium writers when
-// the persist rule asks, also after a commit refused for no control. It returns the
+// commit commits the channels the session controls, then syncs the Cesium writers and
+// waits for the sync, also after a commit refused for no control. It returns the
 // latest end of the clocks, and true with a zero end when the session lacked control of
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
@@ -515,7 +514,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 		refused = refused || clockRefused
 		end = max(end, clockEnd)
 	}
-	if syncErr := s.maybeSync(ctx); syncErr != nil {
+	if syncErr := s.syncNow(ctx); syncErr != nil {
 		return 0, false, syncErr
 	}
 	if refused {
@@ -593,19 +592,28 @@ func (s *session) fail(err error) error {
 	return s.controls.nameHolder(err)
 }
 
-// maybeSync syncs the Cesium writers on every commit when the session does not auto
-// commit or persistInterval is not positive. Otherwise it wakes the background syncs
-// at most once each persistInterval, and does not wait for them: at once when
-// persistInterval has passed since the last wake, else when it passes. It first
-// returns the error of a failed background sync. A sync of a writer of data against
-// stored stamps ends with the error of ctx when ctx ends first.
+// maybeSync syncs as syncNow does when the session does not auto commit or
+// persistInterval is not positive. Otherwise it wakes the background syncs at most once
+// each persistInterval, and does not wait for them: at once when persistInterval has
+// passed since the last wake, else when it passes. It first returns the error of a
+// failed background sync.
 func (s *session) maybeSync(ctx context.Context) error {
+	if !s.autoCommit || s.persistInterval <= 0 {
+		return s.syncNow(ctx)
+	}
 	if err := s.takeSyncErr(); err != nil {
 		return err
 	}
-	if s.autoCommit && s.persistInterval > 0 {
-		s.scheduleSync()
-		return nil
+	s.scheduleSync()
+	return nil
+}
+
+// syncNow syncs the Cesium writers and waits until their commits are durable. It first
+// returns the error of a failed background sync. A sync of a writer of data against
+// stored stamps ends with the error of ctx when ctx ends first.
+func (s *session) syncNow(ctx context.Context) error {
+	if err := s.takeSyncErr(); err != nil {
+		return err
 	}
 	if s.w != nil {
 		return s.syncShared(ctx)
