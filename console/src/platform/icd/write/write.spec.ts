@@ -447,6 +447,17 @@ describe("ICD.Write.configureChannels", () => {
       expect(record).toEqual({ [`T#${x.key}`]: whole });
     });
 
+    it("should drop the entry when a field already has its channel", async () => {
+      const { x, y, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole();
+      write.message.bindings = [onChannel(x, whole), onChannel(y)];
+      const record: Record<string, channel.Key> = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).toContainEqual(onChannel(x, whole));
+      expect(record[`T#${x.key}`]).toBe(whole);
+      expect(record).not.toHaveProperty(["T#"]);
+    });
+
     it("should create a channel for each field when two fields have one", async () => {
       const { x, y, write } = await createWrite(uniqueName("pump"), "T");
       write.message.bindings = [onChannel(x), onChannel(y)];

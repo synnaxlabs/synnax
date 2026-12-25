@@ -1161,8 +1161,8 @@ continuation. A partial group from a task fails loud, as a partial index group d
   own time and never takes the arrival time.
 
 **Port maps**: The phases below keep the link rule that `main` gives each channel field.
-Item 6 of the amendments to RFC 0081 below changes it later. Most typed devices declare
-`@ref kind use` with `@ref on_delete restrict`, map values included
+Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
 (`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
 TCP and WebSocket servers, the UDP socket, and the CAN bus detach
 (`tcp_server.oracle:28-41`). The MQTT broker's bindings are `restrict` too

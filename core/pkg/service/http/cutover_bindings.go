@@ -227,9 +227,8 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 
 // bind adds the bindings of the server stored under key to that server, but the off
 // ones. It drops, with a warning, a binding to a missing channel, a second binding to
-// one
-// channel, and a binding that the server refuses. The first two drop with no warning
-// for a stored binding, and so does one of the place of another binding.
+// one channel, and a binding that the server refuses. The first two drop with no
+// warning for a stored binding, and so does one of the place of another binding.
 func (m *move) bind(ctx context.Context, key server.Key) error {
 	bindings := lo.Reject(m.bindings[key], func(b binding, _ int) bool { return b.off })
 	existing, err := m.existing(ctx, bindings)

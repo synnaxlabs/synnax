@@ -575,7 +575,8 @@ const fieldsOf = (messages: Messages, { icd: key, message }: CommandTarget): Fie
  * data type of the binding, or the default of its field when the binding names none or
  * one that the field no longer takes. A field that is removed and added again keeps the
  * channel that record holds for it, when that channel has the name of a new one. The
- * only field of a message with a channel takes the free channel of the whole message.
+ * only field of a message with a channel takes the free channel of the whole message. A
+ * field that already has that channel takes its entry away.
  */
 const commandChannels = (
   targets: CommandTarget[],
@@ -615,7 +616,8 @@ const commandChannels = (
                 encodes(field, dt),
               ),
               former,
-              wholeKey: alone ? wholeKey : undefined,
+              wholeKey:
+                alone || binding.channel === record[wholeKey] ? wholeKey : undefined,
             },
           ],
         ];
