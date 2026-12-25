@@ -50,10 +50,12 @@ export const SelectField = ({
 }: SelectFieldProps): ReactElement => {
   const draft = useDraft(value);
   const matched = options.find((o) => o.key === draft.value);
+  // A compact field shows Set only for an edit, so a repeat of the last option counts.
+  const dirty = draft.dirty || (compact && draft.staged);
   return (
     <Field
       {...rest}
-      dirty={draft.dirty}
+      dirty={dirty}
       disabled={disabled}
       className={CSS.cls(CSS.B("command-select"), className)}
     >
@@ -74,7 +76,7 @@ export const SelectField = ({
             </Select.Item>
           ))}
         </Select.Simple>
-        {(!compact || draft.dirty || draft.staged) && (
+        {(!compact || dirty) && (
           <SetButton
             size={size}
             level={level}

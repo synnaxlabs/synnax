@@ -24,6 +24,12 @@ export interface NumberFieldProps extends SendFieldProps<number> {
   units?: string;
 }
 
+/** Press is a press on Set that has not ended. */
+interface Press {
+  /** The value the press can send, or null while the typed text is not a number. */
+  value: number | null;
+}
+
 /** NumberField edits a number and sends it to a command channel. */
 export const NumberField = ({
   value = null,
@@ -42,11 +48,13 @@ export const NumberField = ({
   // Numeric reports a value only on Enter or blur, so a keystroke marks the field
   // edited until then.
   const [edited, setEdited] = useState(false);
-  const dirty = edited || draft.dirty;
+  // A compact field shows Set only for an edit, so a repeat of the last value counts.
+  const dirty = edited || draft.dirty || (compact && draft.staged);
   // A press on Set blurs the input, and a typed expression commits after the blur. The
-  // button stays until the press ends, so that the click reaches it.
-  const [pressed, setPressed] = useState(false);
-  const showSet = !compact || dirty || draft.staged || pressed;
+  // button stays until the press ends, so that the click reaches it. Typed text can be
+  // no number, and the target can move, so a press sends only what it began on.
+  const [press, setPress] = useState<Press | null>(null);
+  const showSet = !compact || dirty || press != null;
   // A compact field has no room for its units beside the Set button.
   const showUnits = units !== "" && !(compact && showSet);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,8 +68,10 @@ export const NumberField = ({
         value={shown ?? NaN}
         emptyValue={NaN}
         onChange={(v) => {
+          const next = Number.isNaN(v) ? null : v;
           setEdited(false);
-          draft.edit(Number.isNaN(v) ? null : v);
+          draft.edit(next);
+          setPress((prev) => (prev == null ? null : { value: next }));
         }}
         onInput={() => setEdited(true)}
         onBlur={() => setEdited(false)}
@@ -76,8 +86,9 @@ export const NumberField = ({
             size={size}
             level={level}
             onClick={() => {
-              setPressed(false);
-              if (shown == null || onSend(shown) === false) return;
+              setPress(null);
+              if (shown == null || (press != null && press.value !== shown)) return;
+              if (onSend(shown) === false) return;
               draft.send();
             }}
             onClickDelay={onClickDelay}
@@ -85,10 +96,13 @@ export const NumberField = ({
             // WebKit leaves the input focused on a button press, so the typed value
             // would never commit. Blurring commits it before the click or hold sends.
             onMouseDown={() => {
-              setPressed(true);
+              const committed = inputRef.current?.value === (shown?.toString() ?? "");
+              setPress({ value: committed ? shown : null });
               inputRef.current?.blur();
             }}
-            onMouseLeave={() => setPressed(false)}
+            // A hold goes on off the button, so a full field keeps what it can send.
+            onMouseLeave={() => compact && setPress(null)}
+            onKeyDown={() => setPress(null)}
           />
         )}
       </Input.Numeric>

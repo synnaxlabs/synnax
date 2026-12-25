@@ -76,7 +76,7 @@ export const Controller = ({
     methods: control.controllerMethodsZ,
   });
   useEffect(() => {
-    if (status != null) onStatusChange?.(status);
+    onStatusChange?.(status ?? "released");
   }, [status, onStatusChange]);
   useEffect(() => {
     setState((state) => ({ ...state, ...memoProps }));

@@ -280,6 +280,9 @@
 - A cell too narrow for the state or the units leaves them out, because a cut number can
   read as another number. A change of type widens a column that is too narrow.
 - Units step aside while a person types, so the number has the room.
+- Set shows only while an edit waits, also an edit that repeats the last command, so a
+  person can send it again. It sends the number that the person typed or saw at the
+  press, and nothing when the text is not a number.
 - A switch rests its knob in the middle while its state is not known, and a click asks
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
