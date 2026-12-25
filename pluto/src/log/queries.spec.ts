@@ -25,7 +25,6 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
-  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -350,8 +349,19 @@ describe("log queries", () => {
   describe("useRename", () => {
     it("should rename a log and update the cache", async () => {
       const created = await createLog({ name: "original_name" });
-      await expectRename(Log, wrapper, created.key, "original_name", "renamed");
+      const { result } = await renderHookSuspended(
+        () => ({
+          retrieve: Log.use({ key: created.key }),
+          rename: Log.useRename(),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      await act(async () => {
+        await result.current.rename.updateAsync({ key: created.key, name: "renamed" });
+      });
       expect((await client.logs.retrieve(created.key)).name).toEqual("renamed");
+      await waitFor(() => expect(result.current.retrieve?.name).toEqual("renamed"));
     });
   });
 
