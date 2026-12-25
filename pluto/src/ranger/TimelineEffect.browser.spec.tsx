@@ -75,14 +75,11 @@ describe("Ranger.TimelineEffect", () => {
 
     it("should describe the highlighted reading when no action is hovered", async () => {
       const { container } = await renderThemed(
-        <Ranger.Timeline
-          value={range(NOW.sub(HOUR.mult(2)), NOW.sub(HOUR))}
-          onChange={() => {}}
-        />,
+        <Ranger.Timeline value={range(NOW.sub(HOUR), MAX)} onChange={() => {}} />,
       );
       const field = await openCell(container, 0);
       await userEvent.fill(field, "now + 3h");
-      await expect.poll(() => effectText()).toMatch(/^CompletedTo doMoves end to /);
+      await expect.poll(() => effectText()).toBe("In progressTo do");
     });
 
     it("should return to the highlighted reading when the pointer leaves an action", async () => {
@@ -131,15 +128,12 @@ describe("Ranger.TimelineEffect", () => {
       const onChange = vi.fn();
       const { container, getByTestId } = await renderThemed(
         <>
-          <Ranger.Timeline
-            value={range(NOW.sub(HOUR.mult(2)), NOW.sub(HOUR))}
-            onChange={onChange}
-          />
+          <Ranger.Timeline value={range(NOW.sub(HOUR), MAX)} onChange={onChange} />
           <div data-testid="outside" style={{ marginTop: 600, height: 20 }} />
         </>,
       );
       const field = await openCell(container, 0);
-      await userEvent.fill(field, "end + 1h");
+      await userEvent.fill(field, "now + 3h");
       await expect.poll(() => effectText()).not.toBeNull();
       await userEvent.click(getByTestId("outside"));
       expect(onChange).toHaveBeenCalledOnce();
@@ -147,14 +141,14 @@ describe("Ranger.TimelineEffect", () => {
 
     it("should drop digits below the row's resolution", async () => {
       // A range over a day long reads to the minute.
-      const start = NOW.sub(DAY.mult(3));
-      const end = NOW.sub(DAY).add(TimeSpan.microseconds(1_234_567));
+      const start = NOW.add(HOUR);
+      const end = NOW.add(DAY.mult(2)).add(TimeSpan.microseconds(1_234_567));
       const { container } = await renderThemed(
         <Ranger.Timeline value={range(start, end)} onChange={() => {}} />,
       );
-      const field = await openCell(container, 0);
-      await userEvent.fill(field, "end + 1h");
-      await expect.poll(() => effectText()).toMatch(/Moves end to \D+ \d{2}:\d{2}$/);
+      await openCell(container, 0);
+      await userEvent.hover(action("Unschedule"));
+      await expect.poll(() => effectText()).toMatch(/^Clears endwas .+ \d{2}:\d{2}$/);
     });
   });
 
