@@ -2,6 +2,7 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
 aexpression
@@ -97,6 +98,7 @@ benchtime
 bento
 binfmt
 bitrates
+blackbox
 bluenviron
 bonilla
 bootout
@@ -224,6 +226,7 @@ devicev
 deviceversions
 dewesoft
 diffable
+differencer
 distchannel
 distframer
 distincts
@@ -263,6 +266,7 @@ ethercat
 ethercatmaster
 ethercatslave
 excit
+expandednodeid
 failf
 fanout
 fasthttp
@@ -300,8 +304,10 @@ fuzztime
 gaal
 gbytes
 gctx
+genproto
 genrule
 getconf
+getfixturevalue
 getrandom
 gexec
 gfni
@@ -316,7 +322,9 @@ glog
 gocognit
 gofips
 gofmt
+gofumpt
 goldens
+golines
 gomega
 gomod
 goprimitives
@@ -344,11 +352,13 @@ größe
 gstruct
 handleid
 handlepos
+hascomponent
 hasdc
 headerless
 healthpb
 hectosecond
 hectoseconds
+hierarchicalreferences
 historizing
 historyless
 hitl
@@ -459,6 +469,7 @@ memtable
 microfortnight
 microfortnights
 milliday
+millidays
 millihertz
 minimumsamplinginterval
 minisign
@@ -476,6 +487,7 @@ modicon
 monostate
 mosquitto
 mqttbroker
+mqtts
 mqttv
 msgpcode
 multiedit
@@ -514,6 +526,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -535,9 +548,11 @@ opcua
 opcuaserver
 opcuatls
 opcuav
+operationlimits
 opfs
 oracleparser
 orientable
+overlayable
 owrite
 paho
 panelversions
@@ -562,6 +577,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -580,6 +596,7 @@ projectversions
 prosys
 protowire
 prrt
+psapi
 pymodbus
 pypa
 pytestmark
@@ -645,6 +662,7 @@ rtsps
 runsv
 rustls
 rvdt
+rvid
 safed
 safing
 samber
@@ -664,6 +682,7 @@ sedosaur
 seldon
 selectables
 selsrc
+servercapabilities
 serverpb
 servicecolor
 setpoints
@@ -720,10 +739,12 @@ svclayer
 svcs
 svcserver
 svctestutil
+swaggo
 swiftshader
 symboltest
 symboltestutil
 symbolv
+symtestutil
 syncdir
 syncer
 synchron
@@ -755,10 +776,12 @@ temurin
 ternaryf
 tescom
 testonly
+testpackage
 testpass
 testpaths
 testutil
 tetratelabs
+thans
 thermowell
 thrmcpl
 thrmstr
@@ -824,6 +847,8 @@ unmarshalled
 unmarshals
 unmigrated
 unminimize
+unpaced
+unpaces
 unpadded
 unparam
 unpark
@@ -863,6 +888,7 @@ versionless
 vmihailenco
 vmsgpack
 vxcan
+wago
 warningf
 wazero
 webglcontextlost
@@ -873,18 +899,22 @@ wordmark
 wrapf
 wrapverb
 writeback
+wsadata
 xcolor
 xconfig
 xcontrol
 xcrun
 xdiagnostics
+xerror
 xerrors
 xhttp
 xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
+xslices
 xstg
 xstrconv
 xtce

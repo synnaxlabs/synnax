@@ -936,8 +936,7 @@ sequence t() { stage b { trig -> out8 } }
 			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("m.f"))
 			Expect(nodeTypes(i)).To(ContainElement("m.f"))
-			f, found := i.Functions.Find("m.f")
-			Expect(found).To(BeTrue())
+			f := MustBeOK(i.Functions.Find("m.f"))
 			Expect(f.Symbol.Root()).ToNot(Equal(i.Symbols))
 		})
 

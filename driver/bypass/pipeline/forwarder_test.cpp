@@ -20,6 +20,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -2981,6 +2982,163 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItCancelsAStuckOpen) {
     ASSERT_EQ(server->cancelled.load(), 1);
     ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief the call of a writer that a Core never answers.
+enum class Unanswered : std::uint8_t { WRITE, COMMIT, CLOSE };
+
+/// @brief opens Core writers that take each frame, except that one call of the
+/// synnax::framer::PersistOnly writer gets no answer until its canceler ends it.
+class SilentBacklogFactory final : public ::driver::pipeline::WriterFactory {
+    const Unanswered unanswered;
+    std::promise<void> reached;
+    std::promise<void> ended;
+    std::shared_future<void> done = this->ended.get_future().share();
+    std::once_flag once;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        SilentBacklogFactory &factory;
+        const bool silent;
+        /// @brief outlives hold, as in the client.
+        const std::shared_ptr<freighter::Canceler> canceler;
+        std::optional<freighter::Canceler::Hold> hold;
+        size_t writes = 0;
+        size_t commits = 0;
+
+        /// @brief waits for the canceler when call is the one with no answer.
+        x::errors::Error answer(const Unanswered call, const bool now) {
+            if (!this->silent || !now || call != this->factory.unanswered)
+                return x::errors::NIL;
+            this->factory.reached.set_value();
+            this->factory.done.wait();
+            return x::errors::CANCELLED;
+        }
+
+    public:
+        Writer(
+            SilentBacklogFactory &factory,
+            const bool silent,
+            std::shared_ptr<freighter::Canceler> canceler,
+            std::optional<freighter::Canceler::Hold> hold
+        ):
+            factory(factory),
+            silent(silent),
+            canceler(std::move(canceler)),
+            hold(std::move(hold)) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            return this->answer(Unanswered::WRITE, ++this->writes == 2);
+        }
+
+        x::errors::Error commit() override {
+            return this->answer(Unanswered::COMMIT, ++this->commits == 2);
+        }
+
+        x::errors::Error close() override {
+            return this->answer(Unanswered::CLOSE, true);
+        }
+    };
+
+public:
+    /// @brief ready once the call with no answer begins.
+    std::future<void> waiting = this->reached.get_future();
+
+    explicit SilentBacklogFactory(const Unanswered unanswered):
+        unanswered(unanswered) {}
+
+    /// @brief ends the call that waits.
+    void end() {
+        std::call_once(this->once, [this] { this->ended.set_value(); });
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        const bool silent = config.mode == synnax::framer::PersistOnly;
+        std::optional<freighter::Canceler::Hold> hold;
+        if (silent) {
+            hold = canceler->hold([this] { this->end(); });
+            if (!hold) return {nullptr, x::errors::CANCELLED};
+        }
+        return {
+            std::make_unique<Writer>(*this, silent, canceler, std::move(hold)),
+            x::errors::NIL,
+        };
+    }
+};
+
+class ForwarderSilentBacklogTest : public ForwarderSpoolTest,
+                                   public ::testing::WithParamInterface<Unanswered> {};
+
+/// @brief it should stop at the drain deadline while the backlog writer waits on a Core
+/// that never answers, and keep the frames that no commit confirmed in the spool.
+TEST_P(ForwarderSilentBacklogTest, StopsAtTheDrainDeadline) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 3);
+    const auto server = std::make_shared<SilentBacklogFactory>(GetParam());
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .commit_frames = 1,
+         .spool = this->spool,
+         .segment_header = fixed_header(header)}
+    );
+    std::future<x::errors::Error> closed;
+    // Ends the call after a failure, so the forwarder can stop.
+    x::defer::defer end([&server] { server->end(); });
+    ASSERT_EQ(server->waiting.wait_for(AWAIT_LIMIT), std::future_status::ready);
+    closed = std::async(std::launch::async, [&] { return forwarder.close(); });
+    ASSERT_EQ(closed.wait_for(std::chrono::seconds(5)), std::future_status::ready)
+        << "the stop waits on the backlog writer";
+    ASSERT_NIL(closed.get());
+    ASSERT_EQ(
+        this->spooled(),
+        GetParam() == Unanswered::CLOSE ? std::vector<float>{}
+                                        : (std::vector<float>{1, 2})
+    );
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Calls,
+    ForwarderSilentBacklogTest,
+    ::testing::Values(Unanswered::WRITE, Unanswered::COMMIT, Unanswered::CLOSE),
+    [](const ::testing::TestParamInfo<Unanswered> &info) {
+        if (info.param == Unanswered::WRITE) return "Write";
+        return info.param == Unanswered::COMMIT ? "Commit" : "Close";
+    }
+);
+
+/// @brief it should cancel a live writer that opened before the drain deadline, when
+/// the deadline passes while the forwarder claims the segments of its task.
+TEST_F(ForwarderSpoolTest, CancelsAWriterThatOpenedDuringAClaim) {
+    const auto server = std::make_shared<GatedFactory>();
+    std::promise<void> claiming;
+    std::promise<void> claim;
+    std::atomic<size_t> headers = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = x::telem::TimeSpan(0),
+         .spool = this->spool,
+         .segment_header = [&]() -> std::pair<spool::Header, x::errors::Error> {
+             // The first claim is before the open, so the second one is after it.
+             if (++headers == 1) return {{}, SPOOL_UNREADY};
+             if (headers == 2) {
+                 claiming.set_value();
+                 claim.get_future().wait();
+             }
+             return segment_header()();
+         }}
+    );
+    std::future<x::errors::Error> closed;
+    x::defer::defer end([&claim] { claim.set_value(); });
+    ASSERT_EQ(claiming.get_future().wait_for(AWAIT_LIMIT), std::future_status::ready);
+    closed = std::async(std::launch::async, [&] { return forwarder.close(); });
+    ASSERT_TRUE(awaited([&] { return server->cancelled(); }, "server->cancelled()"));
 }
 
 /// @brief it should spool each write of a backoff at once.

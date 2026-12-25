@@ -3614,7 +3614,7 @@ var _ = Describe("TS Types Plugin", func() {
 				)
 			})
 
-			It("Should parse null as absent in a @patch field that a document inherits",
+			It("Should parse null as absent in a @patch field that documents inherit",
 				func() {
 					resp := MustGenerate(`
 						import "schemas/x/patch"
@@ -3632,9 +3632,17 @@ var _ = Describe("TS Types Plugin", func() {
 
 							action Set = patch.Set
 						}
+
+						Other struct extends Base {
+							title string
+
+							action Set = patch.Set
+						}
 					`, "doc", loader, typesPlugin)
 					ExpectContent(resp, "types.gen.ts").ToContain(
 						"group: zod.nullToUndefined(z.string()),",
+						"name: z.string(),",
+						"title: z.string(),",
 					)
 				},
 			)

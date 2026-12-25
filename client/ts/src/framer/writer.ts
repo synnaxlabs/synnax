@@ -196,6 +196,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
+      channel.payloadZ.transform((p) => p.key),
       z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,
@@ -317,9 +318,12 @@ export class Writer {
     return this.openedSubjectKey;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
   async write(
-    channel: channel.Key[] | channel.Name[],
+    channel: channel.Lookup | channel.Payload,
+    data: CrudeSamples,
+  ): Promise<void>;
+  async write(
+    channel: (channel.Lookup | channel.Payload)[],
     data: CrudeSamples[],
   ): Promise<void>;
   async write(
@@ -334,10 +338,10 @@ export class Writer {
   /**
    * Writes data to the channels of the writer.
    *
-   * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples, and is never a channel. The data must follow
-   * these rules:
+   * @param channelsOrData - A channel, its key, or its name, or a list of them, with
+   * their data in `series`. Otherwise, a frame or a record of channel keys or names to
+   * series. `time` holds the time of the samples, and is never a channel. The data must
+   * follow these rules:
    *
    *    1. A write of stored channels holds `time`, unless the writer opened with
    *       arrivalTimed. Then no write holds it.
