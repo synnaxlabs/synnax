@@ -66,6 +66,14 @@ describe("Core.Service", () => {
     expect(screen.getByText("120.5 GB")).toBeTruthy();
   });
 
+  it("should name no version of a backup that no Core recorded one for", async () => {
+    answerAsService({
+      retrieve: () => json(createInfo({ backupVersion: "before-0.61.0" })),
+    });
+    await renderService();
+    expect(await screen.findByText(/, before the update$/)).toBeTruthy();
+  });
+
   it("should say that a full disk saves nothing until it has room", async () => {
     const { retrieve } = answerAsService({
       retrieve: () => json(createInfo({ diskFull: true })),

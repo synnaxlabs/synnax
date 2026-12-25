@@ -45,6 +45,7 @@ interface InfoOptions {
   activities?: object[];
   diskFull?: boolean;
   host?: string;
+  backupVersion?: string;
 }
 
 /**
@@ -55,6 +56,7 @@ export const createInfo = ({
   activities = ACTIVITIES,
   diskFull = false,
   host = "test-cell-2",
+  backupVersion = "0.62.1",
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
@@ -69,7 +71,7 @@ export const createInfo = ({
       activities,
       disk_full: diskFull,
     },
-    last_backup: { time: String(STARTED), version: "0.62.1" },
+    last_backup: { time: String(STARTED), version: backupVersion },
     free_space: 120_500_000_000,
   },
 });
