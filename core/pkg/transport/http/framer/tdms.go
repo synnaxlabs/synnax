@@ -55,7 +55,7 @@ func (tdmsEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) err
 	if err != nil {
 		return err
 	}
-	f, err := newTDMSFile(res)
+	f, err := newTDMSFile(ctx, res)
 	if err != nil {
 		return err
 	}
@@ -168,8 +168,8 @@ type tdmsOutput struct {
 	times []byte
 }
 
-func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
-	columns, err := newColumns(res)
+func newTDMSFile(ctx context.Context, res ReadResponse) (*tdmsFile, error) {
+	columns, err := newColumns(ctx, res)
 	if err != nil {
 		return nil, err
 	}

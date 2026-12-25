@@ -131,11 +131,9 @@ var _ = Describe("A delete with an end for each key", func() {
 	})
 
 	Describe("The pointer after the range", func() {
-		// next returns the pointer that the delete of key 6 from 0 to 20 finds after
-		// it, when key 6 holds a pointer from 10 to 12 and then after.
-		next := func(after ...state.Pointer) *state.Ref {
+		// store opens a state in which key 6 holds ptrs, in a segment of length bytes.
+		store := func(length uint32, ptrs ...state.Pointer) {
 			GinkgoHelper()
-			ptrs := append([]state.Pointer{pointer(1, 0, 10, 12, 0, 12, 3)}, after...)
 			s = MustSucceed(state.Open(config(&appended{}), sample(func(d *draft) {
 				d.five = []state.Segment{{
 					ID: 2, Clock: 5, Version: 1, DataType: 7, Length: 80, TailCRC: 1,
@@ -144,15 +142,28 @@ var _ = Describe("A delete with an end for each key", func() {
 						pointer(2, 0, 60, 70, 40, 40, 5),
 					),
 				}}
-				d.six[0].Length = 40
+				d.six[0].Length = length
 				d.six[0].Pointers = state.NewPointers(ptrs...)
 			})))
 			run(s)
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 20))
+		}
+		// find returns the pointer that the delete of key 6 from 0 to end finds after
+		// it.
+		find := func(end telem.TimeStamp) *state.Edge {
+			GinkgoHelper()
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, end))
 			Expect(d.Release()).To(Succeed())
 			Expect(d.Ends).To(HaveLen(1))
 			Expect(d.Ends[0].Right).To(BeNil())
 			return d.Ends[0].Next
+		}
+		// next returns the pointer after the delete of key 6 from 0 to 20, when key 6
+		// holds a pointer from 10 to 12 and then after.
+		next := func(after ...state.Pointer) *state.Edge {
+			GinkgoHelper()
+			before := pointer(1, 0, 10, 12, 0, 12, 3)
+			store(40, append([]state.Pointer{before}, after...)...)
+			return find(20)
 		}
 
 		DescribeTable("Should be the one that continues the last sample of the delete",
@@ -160,10 +171,37 @@ var _ = Describe("A delete with an end for each key", func() {
 				Expect(next(after)).To(PointTo(SatisfyAll(
 					HaveField("Segment.ID", uint64(3)),
 					HaveField("Pointer", after),
+					HaveField("Stamps", BeEmpty()),
 				)))
 			},
 			Entry("in the same clock segment", pointer(1, 3, 40, 50, 12, 8, 2)),
 			Entry("at the start of a clock segment", pointer(2, 0, 60, 70, 12, 8, 2)),
+		)
+
+		DescribeTable("Should be the one that a commit that is not durable continues",
+			func(ctx SpecContext, c *log.Commit, after state.Pointer, stamps int) {
+				before := pointer(1, 0, 10, 30, 0, 12, 3)
+				store(12, before)
+				w := MustOpen(open(ctx, 6, 31))
+				Expect(w.Commit(nil, c)).Error().To(Succeed())
+				Expect(find(31)).To(PointTo(SatisfyAll(
+					HaveField("Segment.Length", uint32(20)),
+					HaveField("Pointer", after),
+					HaveField("Stamps", HaveLen(stamps)),
+				)))
+			},
+			Entry(
+				"with the durable part of the pointer that it extends",
+				commit(2, 1, 3, 40, 50, slot(3, 20)),
+				pointer(1, 0, 10, 30, 0, 12, 3),
+				1,
+			),
+			Entry(
+				"with the pointer that it adds",
+				commit(2, 2, 0, 60, 70, slot(3, 20)),
+				pointer(2, 0, 60, 70, 12, 8, 2),
+				0,
+			),
 		)
 
 		DescribeTable(

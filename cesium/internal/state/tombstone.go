@@ -600,10 +600,11 @@ type Ends struct {
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
 	Left, Right *Edge
-	// Next is the durable pointer that holds the first sample after the range: that of
-	// Right, or the one that starts there with no sample gone before it. It is nil when
-	// no pointer does.
-	Next *Ref
+	// Next is the pointer that holds the first sample after the range that readers see:
+	// Right, the durable part of a pointer that goes on past the range, or the pointer
+	// that starts there with no sample gone before it. That sample need not be durable.
+	// Next is nil when no pointer holds one. It has Stamps when it starts in the range.
+	Next *Edge
 }
 
 // ends returns the ends of the range from start to end in c, and false when no durable
@@ -615,21 +616,17 @@ func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
 		found = e.add(seg, ptrs, start, end) || found
 	}
 	if e.Right != nil {
-		e.Next = &e.Right.Ref
+		e.Next = e.Right
 	}
 	return e, found
 }
 
-// add sets the ends of e to the pointers of ptrs, the durable pointers of seg, that
-// hold start or end, and reports whether one of ptrs lies in the range from start to
-// end.
+// add sets the ends of e to the pointers of seg, whose durable pointers are ptrs, for
+// the range from start to end, and reports whether one of ptrs lies in the range.
 func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool {
 	found := false
 	var last Pointer
 	for _, p := range ptrs.All() {
-		if p.First >= end && found && p.joins(last) {
-			e.Next = &Ref{Segment: seg, Pointer: p}
-		}
 		if p.First >= end || p.Last < start {
 			continue
 		}
@@ -641,7 +638,19 @@ func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool 
 			e.Right = &Edge{Segment: seg, Pointer: p}
 		}
 	}
-	return found
+	next, ok := seg.Pointers.Next(end)
+	if !found || !ok {
+		return found
+	}
+	if next.Offset == last.Offset {
+		next = last
+	} else if !next.joins(last) {
+		return true
+	}
+	if e.Next == nil || next.First < e.Next.Pointer.First {
+		e.Next = &Edge{Segment: seg, Pointer: next}
+	}
+	return true
 }
 
 // pending returns the writer of the first visible pointer of c that reaches the range
@@ -963,9 +972,13 @@ func (r *beginDeleteRequest) bounds(
 		free []Free
 	)
 	for i, ch := range entries {
-		if e, ok := ch.ends(r.start, r.d.EndOf(ch.key), pres[i]); ok {
+		end := r.d.EndOf(ch.key)
+		if e, ok := ch.ends(r.start, end, pres[i]); ok {
 			s.addStamps(&r.d.pre, e.Left)
 			s.addStamps(&r.d.pre, e.Right)
+			if e.Next != e.Right && e.Next.Pointer.First < end {
+				s.addStamps(&r.d.pre, e.Next)
+			}
 			ends = append(ends, e)
 		}
 	}

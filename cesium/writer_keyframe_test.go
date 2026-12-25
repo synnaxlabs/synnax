@@ -979,6 +979,51 @@ var _ = Describe("Video files", func() {
 			}
 		})
 
+		// goOn stores the first n frames of a recording, and returns the recording and
+		// an open writer that committed the rest, with no sync.
+		goOn := func(
+			ctx context.Context,
+			db *cesium.DB,
+			n int,
+			endDomain bool,
+		) ([]videoFrame, *cesium.Writer) {
+			GinkgoHelper()
+			frames := recording(0, 40, 10)
+			w := openWriter(ctx, db, 0, idx, video)
+			write(ctx, w, size, frames[:n]...)
+			commit(ctx, w)
+			if endDomain {
+				MustSucceed(w.EndDomain(ctx, nil))
+			}
+			Expect(w.Close(ctx)).To(Succeed())
+			w = openWriter(ctx, db, n, idx, video)
+			write(ctx, w, size, frames[n:]...)
+			commit(ctx, w)
+			return frames, w
+		}
+
+		DescribeTable("Should keep them for a frame that an open writer did not sync",
+			func(ctx SpecContext, n, until int, endDomain bool) {
+				db := mustOpenDBOnFS(ctx, fs)
+				frames, w := goOn(ctx, db, n, endDomain)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{video},
+					nil,
+					stamp(3).Range(stamp(n-1)+1),
+				)).To(Succeed())
+				left := without(frames, 3, until)
+				Expect(stored(ctx, db, video)).To(Equal(left))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(stored(ctx, db, video)).To(Equal(left))
+			},
+			Entry("in the domain of the group", 25, 20, false),
+			Entry("in a new domain", 25, 20, true),
+			Entry("that is a keyframe in the same domain", 20, 20, false),
+			Entry("that is a keyframe in a new domain", 20, 20, true),
+			Entry("with a keyframe in the last frame before it", 21, 20, false),
+		)
+
 		It("Should end with its range when no keyframe leads to the next frame", func(
 			ctx SpecContext,
 		) {

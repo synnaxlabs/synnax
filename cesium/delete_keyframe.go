@@ -101,11 +101,10 @@ func (e *engine) keyframeEnd(
 	ends state.Ends,
 	end telem.TimeStamp,
 ) (_ telem.TimeStamp, ok bool, err error) {
-	// With no Right, the first sample after the delete starts Next.
 	next, k := ends.Next, 0
 	var stamps *stampReader
-	if ends.Right != nil {
-		stamps = e.openStamps(rd, next.Segment.Clock, ends.Right)
+	if next.Pointer.First < end {
+		stamps = e.openStamps(rd, next.Segment.Clock, next)
 		defer func() { err = errors.Join(err, stamps.close()) }()
 		if k, _, err = stamps.search(end, false); err != nil {
 			return 0, false, err

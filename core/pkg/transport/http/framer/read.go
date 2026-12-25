@@ -260,9 +260,9 @@ type column struct {
 }
 
 // newColumns returns a column for each channel of res, in order. It returns a
-// validation error when res reads a video channel or a channel with no time, or carries
-// a limit reduction.
-func newColumns(res ReadResponse) ([]column, error) {
+// validation error when res reads video or a channel with no time, or carries a limit
+// reduction.
+func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 	if _, ok := res.Reduction.Variant.(telem.LimitReduction); ok {
 		// A limit leaves non-numeric channels raw beside the reduced ones, so their
 		// samples share no rows.
@@ -281,7 +281,11 @@ func newColumns(res ReadResponse) ([]column, error) {
 				ch.Name,
 			)
 		}
-		if ch.DataType == telem.VideoT {
+		stored, err := res.StoredTypes(ctx, ch.Key())
+		if err != nil {
+			return nil, res.Name(ctx, err)
+		}
+		if ch.DataType == telem.VideoT || slices.Contains(stored, telem.VideoT) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"a CSV or TDMS read cannot hold video: remove channel %s",

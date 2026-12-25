@@ -1987,6 +1987,46 @@ var _ = Describe("Framer", func() {
 				To(ConsistOf(clock, data.Key(), other.Key()))
 		})
 
+		It("Should give the types of the stored samples in the time ranges", func(
+			ctx SpecContext,
+		) {
+			write(ctx, telem.SecondTS)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          10 * telem.SecondTS,
+				Keys:           channel.Keys{data.Key()},
+				ControlSubject: testSubject,
+				DataTypes: map[channel.Key]telem.DataType{
+					data.Key(): telem.StringT,
+				},
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[data.Key()], data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV("a", "b"),
+				},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			types := func(ranges ...telem.TimeRange) []telem.DataType {
+				GinkgoHelper()
+				res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
+					Keys: channel.Keys{data.Key()}, TimeRanges: ranges,
+				}))
+				return MustSucceed(res.StoredTypes(ctx, data.Key()))
+			}
+			first := telem.TimeRange{End: 5 * telem.SecondTS}
+			second := telem.TimeRange{
+				Start: 10 * telem.SecondTS,
+				End:   telem.TimeStampMax,
+			}
+			Expect(types(first)).To(ConsistOf(telem.Float32T))
+			Expect(types(second)).To(ConsistOf(telem.StringT))
+			Expect(types(first, second)).To(ConsistOf(telem.Float32T, telem.StringT))
+			Expect(types(telem.TimeRange{
+				Start: 5 * telem.SecondTS, End: 6 * telem.SecondTS,
+			})).To(BeEmpty())
+		})
+
 		It("Should iterate the time of a channel for a subject that may read only the "+
 			"channel", func(ctx SpecContext) {
 			clock := write(ctx, telem.SecondTS)

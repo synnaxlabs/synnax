@@ -52,7 +52,7 @@ func (csvEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) erro
 	if err != nil {
 		return err
 	}
-	read, err := newColumns(res)
+	read, err := newColumns(ctx, res)
 	if err != nil {
 		return err
 	}
