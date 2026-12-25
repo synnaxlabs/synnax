@@ -9,7 +9,7 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { canvas, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
 import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -21,6 +21,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
@@ -41,7 +42,11 @@ const renderAppPalette = async () => {
   const { wrapper, store } = await createConsoleWrapper({
     client,
     bindings: Command.BINDINGS,
-    additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
+    additionalRegistry: {
+      ...canvas.REGISTRY,
+      ...latestSample.REGISTRY,
+      ...value.REGISTRY,
+    },
     telemetry: true,
   });
   await selectTestProject(store, client);
@@ -255,43 +260,101 @@ describe("Palette", () => {
       expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
     });
 
-    it.each([
-      { lines: 3, whole: true },
-      { lines: 30, whole: false },
-    ])(
-      "should fit under a calculation of $lines lines in a short pane",
-      async ({ lines, whole }) => {
+    describe("layout", { timeout: MONACO_TIMEOUT }, () => {
+      const WIDE = { width: 1400, height: 900 };
+      const NARROW = { width: 800, height: 900 };
+
+      const setSize = async ({ width, height }: typeof WIDE): Promise<void> => {
+        const { innerWidth, innerHeight } = window;
+        await page.viewport(width, height);
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      };
+
+      /** Creates a calculation of an expression and shows its pane, settled. */
+      const showCalculation = async (expression: string): Promise<HTMLElement> => {
         const { client } = await renderAppPalette();
         const name = uniqueName("calc");
-        const code = Array.from({ length: lines - 1 }, (_, i) => `v${i} := ${i}`);
-        await client.calculations.create({
-          name,
-          expression: [...code, "return 1"].join("\n"),
-        });
+        await client.calculations.create({ name, expression });
         fireEvent.change(await openPalette(), { target: { value: name } });
         await findResult(name);
-        await waitFor(() => {
-          getBySelector(document.body, ".console-code-preview");
-          getBySelector(getPlot(), "canvas");
-        });
+        await waitFor(
+          () => {
+            getBySelector(document.body, ".console-code-preview pre span");
+            getBySelector(getPlot(), "canvas");
+          },
+          { timeout: MONACO_TIMEOUT },
+        );
         // The browser reports a cut of the code within two frames.
         await act(async () => {
           await scheduler.nextFrame();
           await scheduler.nextFrame();
         });
-        const pane = getBySelector<HTMLElement>(
-          document.body,
-          ".console-palette__pane-body",
+        return getBySelector<HTMLElement>(document.body, ".console-palette__pane");
+      };
+
+      const linesOf = (n: number): string =>
+        [...Array.from({ length: n - 1 }, (_, i) => `v${i} := ${i}`), "return 1"].join(
+          "\n",
         );
-        if (!whole) await within(pane).findByText(`${lines} lines`);
-        const box = getBySelector(pane, ".console-code-preview");
-        const { top, bottom, height } = getPlot().getBoundingClientRect();
-        expect(top).toBeGreaterThan(box.getBoundingClientRect().bottom);
-        expect(bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
-        const needed = Number.parseFloat(getComputedStyle(getPlot()).flexBasis);
-        expect(height).toBeGreaterThanOrEqual(needed);
-        expect(within(pane).queryByText(`${lines} lines`) == null).toBe(whole);
-      },
+
+      const LONG_LINE = `return ${Array.from({ length: 60 }, (_, i) => i).join(" + ")}`;
+
+      it.each([
+        ["a short calculation", linesOf(3)],
+        ["a calculation of 40 lines", linesOf(40)],
+        ["a calculation of one long line", LONG_LINE],
+      ])("should keep its place and size over %s", async (_, expression) => {
+        await setSize(WIDE);
+        const pane = (await showCalculation(expression)).getBoundingClientRect();
+        const head = getBySelector(document.body, ".console-palette__pane-head");
+        const code = getBySelector(document.body, ".console-code-preview");
+        const plot = getPlot().getBoundingClientRect();
+        expect(plot.top).toBeCloseTo(head.getBoundingClientRect().bottom);
+        expect(plot.right).toBeCloseTo(pane.right);
+        // The border of the pane is at its left edge.
+        expect(plot.left - pane.left).toBeLessThanOrEqual(1);
+        const body = getBySelector(document.body, ".console-palette__pane-body");
+        expect(plot.height / body.getBoundingClientRect().height).toBeCloseTo(0.44, 1);
+        const box = code.getBoundingClientRect();
+        expect(box.top).toBeGreaterThan(plot.bottom);
+        expect(box.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom);
+      });
+
+      it("should sit beside the facts in a narrow palette", async () => {
+        await setSize(NARROW);
+        const pane = (await showCalculation(linesOf(40))).getBoundingClientRect();
+        const plot = getPlot().getBoundingClientRect();
+        const code = getBySelector(document.body, ".console-code-preview");
+        const box = code.getBoundingClientRect();
+        expect(plot.left).toBeCloseTo(pane.left);
+        expect(plot.width).toBeCloseTo(pane.width / 2, 0);
+        expect(box.left).toBeGreaterThan(plot.right);
+        expect(box.top).toBeCloseTo(plot.top);
+        expect(box.bottom).toBeLessThanOrEqual(plot.bottom);
+      });
+    });
+  });
+
+  it("should be as tall for commands as for results", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1400, 900);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, dataType: DataType.FLOAT32 });
+    const heightOf = (): number =>
+      getBySelector(document.body, ".console-palette__content").getBoundingClientRect()
+        .height;
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const results = heightOf();
+    fireEvent.change(await paletteInput(), {
+      target: { value: FeatureCommand.PREFIX },
+    });
+    // Commands show as their permission queries answer.
+    const item = await waitFor(() => screen.getAllByRole("option")[0]);
+    await waitFor(() =>
+      expect(Math.abs(heightOf() - results)).toBeLessThan(item.offsetHeight / 2),
     );
   });
 

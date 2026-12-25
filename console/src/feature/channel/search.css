@@ -1,0 +1,64 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The plot reaches the sides of the pane, and the actions when it is beside the facts, so
+   the facts hold their own space there. */
+.console-channel-pane {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0 calc(-1 * var(--console-palette-pane-inset)) -1rem;
+}
+
+.console-channel-pane__facts {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 2rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 var(--console-palette-pane-inset) 1.667rem;
+}
+
+.console-channel-preview + .console-channel-pane__facts {
+    padding-top: 2rem;
+}
+
+.console-channel-pane__list {
+    flex-shrink: 0;
+    gap: 1.667rem 2.667rem;
+
+    &:empty {
+        display: none;
+    }
+}
+
+/* The label of several names is level with the first. */
+.console-channel-pane__item {
+    align-items: start;
+}
+
+/* The pane under the list is wide and short, so the facts go beside the plot. */
+@container palette (width < 140rem) {
+    .console-channel-pane {
+        flex-direction: row;
+    }
+
+    .console-channel-pane__facts {
+        flex: 1 1 0;
+    }
+
+    .console-channel-preview + .console-channel-pane__facts {
+        padding-top: 0;
+        padding-left: 2.667rem;
+    }
+}

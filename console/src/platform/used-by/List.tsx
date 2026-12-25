@@ -17,7 +17,7 @@ import { Skeleton } from "@synnaxlabs/lyra/skeleton";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Errors, Resource } from "@synnaxlabs/pluto";
-import { compare, errors } from "@synnaxlabs/x";
+import { errors } from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -30,56 +30,16 @@ import {
 
 import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
-
-/** Whether a use reads or writes the item. */
-export type Direction = "read" | "write";
-
-/** A resource that uses an item, with the direction of the use when it has one. */
-export interface Use {
-  id: resource.ID;
-  direction?: Direction;
-}
+import {
+  groupByDirection,
+  groupRows,
+  resolve,
+  type ResolvedUse,
+  type Use,
+} from "@/platform/used-by/uses";
 
 /** Selects a use of a resource type by its key, keyed by the type. */
 export type Selects = Partial<Record<resource.Type, (key: string) => void>>;
-
-/** The headings of the uses with a direction, in the order they show. */
-const HEADINGS: { direction: Direction; title: string }[] = [
-  { direction: "write", title: "Written by" },
-  { direction: "read", title: "Read by" },
-];
-
-interface Group<T> {
-  title?: string;
-  items: T[];
-}
-
-/**
- * Groups the items by the direction of their use. The items with no direction come
- * first, with no heading. A group with no items is left out.
- */
-const group = <T,>(
-  items: T[],
-  directionOf: (item: T) => Direction | undefined,
-): Group<T>[] =>
-  [
-    { items: items.filter((item) => directionOf(item) == null) },
-    ...HEADINGS.map(({ direction, title }) => ({
-      title,
-      items: items.filter((item) => directionOf(item) === direction),
-    })),
-  ].filter(({ items }) => items.length > 0);
-
-interface ResolvedUse {
-  resource: resource.Resource;
-  direction?: Direction;
-}
-
-/** Orders uses by name, then by key, so equal names keep one order. */
-const USE_ORDER = compare.chain<ResolvedUse>(
-  compare.by(({ resource: r }) => r.name, compare.natural),
-  compare.by(({ resource: r }) => r.id.key),
-);
 
 type Open = (record: resource.Resource) => void;
 
@@ -187,7 +147,7 @@ const Unused = ({ kind }: UnusedProps): ReactElement => (
 /** Holds the place of each entry while the resources load, so nothing below moves. */
 const Loading = ({ uses }: Pick<ListProps, "uses">): ReactElement => (
   <>
-    {group(uses, ({ direction }) => direction).map(({ title, items }) => (
+    {groupByDirection(uses, ({ direction }) => direction).map(({ title, items }) => (
       <Section key={title ?? ""} title={title} count={items.length}>
         {items.map((_, i) => (
           <Flex.Box key={i} x align="center" className={CSS.BE("used-by", "row")}>
@@ -260,11 +220,7 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
   useEffect(() => {
     if (ctx?.retrying === true) ctx.settle();
   }, [ctx]);
-  const byID = new Map(resources.map((r) => [resource.idToString(r.id), r]));
-  const resolved = uses.flatMap(({ id, direction }): ResolvedUse[] => {
-    const r = byID.get(resource.idToString(id));
-    return r == null ? [] : [{ resource: r, direction }];
-  });
+  const resolved = resolve(uses, resources);
   if (resolved.length === 0) return <Unused kind={kind} />;
   return (
     <Rows
@@ -284,20 +240,18 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
 /** Groups already resolved uses without starting another resource lookup. */
 export const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
   <>
-    {group(rows.toSorted(USE_ORDER), ({ direction }) => direction).map(
-      ({ title, items }) => (
-        <Section key={title ?? ""} title={title} count={items.length}>
-          {items.map((row) => (
-            <Entry
-              key={resource.idToString(row.resource.id)}
-              row={row}
-              selects={selects}
-              action={action}
-            />
-          ))}
-        </Section>
-      ),
-    )}
+    {groupRows(rows).map(({ title, items }) => (
+      <Section key={title ?? ""} title={title} count={items.length}>
+        {items.map((row) => (
+          <Entry
+            key={resource.idToString(row.resource.id)}
+            row={row}
+            selects={selects}
+            action={action}
+          />
+        ))}
+      </Section>
+    ))}
   </>
 );
 

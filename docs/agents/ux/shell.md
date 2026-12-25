@@ -123,10 +123,20 @@
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
-  that describe it, then its actions at the foot. A channel that opens in a plot also
-  shows its newest value and a plot of its last 2 min of data. The plot's room is held
-  from the start, and the plot loads once the result has been highlighted for 150 ms. No
-  other type shows live data.
+  that describe it, then its actions at the foot.
+- A channel that opens in a plot shows its reading first, edge to edge under the name:
+  the newest value at the top left, "Live" or the age of the last sample at the top
+  right, and a filled plot of the last 2 min of data that starts at the pane's edge.
+  Hairlines name the highest and the lowest value at the right, and "2 min ago" and
+  "Now" stand under the ends of the line. A stopped channel shows clock times there. A
+  divider closes the reading.
+- The reading takes 44% of the pane between the name and the actions, at least 156 px,
+  and never depends on what the channel holds, so a long calculation cannot shrink it.
+  Its room is held from the start, and it loads once the result has been highlighted for
+  150 ms. No other type shows live data.
+- The facts of a channel follow in one order: its description, its calculation, its
+  folder, then what writes it and what reads it, one per line with its icon, up to four
+  and "and 3 more". A fact that is empty takes no room.
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel
@@ -141,6 +151,9 @@
   Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
   "New plot" or "New log". A video channel always opens in a new video view: "Video" or
   "New video".
+- The palette is 81.5rem tall under its search field for every type of result and for
+  commands, so it never changes size as a person types.
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
-  palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
-  takes results away, never the actions.
+  palette narrower than 140rem puts the pane under the list, 265 px tall, with the
+  reading of a channel on its left half and the facts on its right. A short window takes
+  results away, never the actions.
