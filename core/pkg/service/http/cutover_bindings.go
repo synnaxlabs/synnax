@@ -445,12 +445,12 @@ func (m *move) legacyWrites(
 			})
 			continue
 		}
-		i := strings.LastIndex(rest, "#")
-		if i < 0 {
+		path, id, ok := strings.CutLast(rest, "#")
+		if !ok {
 			m.warn("dropped a command channel of an HTTP device with an invalid key")
 			continue
 		}
-		field, err := uuid.Parse(rest[i+1:])
+		field, err := uuid.Parse(id)
 		if err != nil {
 			m.warn("dropped a command channel of an HTTP device with an invalid field")
 			continue
@@ -458,7 +458,7 @@ func (m *move) legacyWrites(
 		taken.Add(ch)
 		out = append(out, binding{
 			method:  xhttp.Method(method),
-			path:    rest[:i],
+			path:    path,
 			query:   lo.UniqBy(query, parameterOf),
 			channel: ch,
 			field:   new(field),
