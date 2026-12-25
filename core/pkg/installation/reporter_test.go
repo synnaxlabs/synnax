@@ -10,6 +10,7 @@
 package installation_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"time"
@@ -80,6 +81,11 @@ var _ = Describe("Reporter", func() {
 		state, err := current()
 		return state.Step, err
 	}
+	// eventually waits until ctx ends, because the Reporter syncs the file and a busy
+	// disk can take seconds for that.
+	eventually := func(ctx context.Context, actual any) AsyncAssertion {
+		return Eventually(actual).WithContext(ctx)
+	}
 
 	Describe("OpenReporter", func() {
 		It("Should write at once that this process starts", func() {
@@ -101,15 +107,17 @@ var _ = Describe("Reporter", func() {
 			Expect(read().Data).To(Equal(cfg.Data))
 		})
 
-		It("Should keep the cause of the last failure until the Core serves", func() {
+		It("Should keep the cause of the last failure until the Core serves", func(
+			ctx SpecContext,
+		) {
 			open().Close(cause)
 			r := open()
 			Expect(read().Phase).To(Equal(installation.PhaseStarting))
 			Expect(read().Cause).To(Equal(cause))
 			r.Running(nil)
 			clock.Advance(time.Second)
-			Eventually(current).Should(HaveField("Cause", BeNil()))
-		})
+			eventually(ctx, current).Should(HaveField("Cause", BeNil()))
+		}, SpecTimeout(time.Minute))
 
 		It("Should keep a hold", func() {
 			hold := installation.Hold{StartType: installation.StartTypeAutomatic}
@@ -149,7 +157,7 @@ var _ = Describe("Reporter", func() {
 		)
 	})
 
-	It("Should write each phase of a Core that serves", func() {
+	It("Should write each phase of a Core that serves", func(ctx SpecContext) {
 		r := open()
 		addresses := []installation.Address{{
 			Host:   "localhost",
@@ -174,30 +182,32 @@ var _ = Describe("Reporter", func() {
 		r.Running(addresses)
 		r.Activities(activities)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Phase", installation.PhaseRunning))
+		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseRunning))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Phase", installation.PhaseStopping))
+		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Addresses).To(BeEmpty())
 		Expect(read().Activities).To(BeEmpty())
-	})
+	}, SpecTimeout(time.Minute))
 
-	It("Should write at most once in each interval, and then the last step", func() {
+	It("Should write at most once in each interval, and then the last step", func(
+		ctx SpecContext,
+	) {
 		r := open()
 		r.Step(installation.StepData)
 		r.Step(installation.StepServices)
 		Expect(clock.Deadlines()).To(Equal([]time.Time{start.Add(time.Second)}))
 		Expect(step()).To(Equal(installation.StepConfig))
 		clock.Advance(time.Second)
-		Eventually(step).Should(Equal(installation.StepServices))
+		eventually(ctx, step).Should(Equal(installation.StepServices))
 		Expect(clock.Pending()).To(BeZero())
-	})
+	}, SpecTimeout(time.Minute))
 
-	It("Should write a list of activities only when it changed", func() {
+	It("Should write a list of activities only when it changed", func(ctx SpecContext) {
 		r := open()
 		activities := func(name string) []installation.Activity {
 			return []installation.Activity{{Variant: installation.WriterActivity{
@@ -209,12 +219,12 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(Equal(1))
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Activities", activities("Notebook")))
+		eventually(ctx, current).Should(HaveField("Activities", activities("Notebook")))
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(BeZero())
 		r.Activities(activities("Script"))
 		Expect(clock.Pending()).To(Equal(1))
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("Idle", func() {
 		writer := []installation.Activity{{Variant: installation.WriterActivity{
@@ -245,7 +255,9 @@ var _ = Describe("Reporter", func() {
 		})
 	})
 
-	It("Should write how to undo the last update, also after the stop", func() {
+	It("Should write how to undo the last update, also after the stop", func(
+		ctx SpecContext,
+	) {
 		r := open()
 		back := &installation.GoBack{
 			Version:        "0.62.1",
@@ -254,22 +266,24 @@ var _ = Describe("Reporter", func() {
 		}
 		r.GoBack(back)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("GoBack", back))
+		eventually(ctx, current).Should(HaveField("GoBack", back))
 		r.Close(nil)
 		Expect(read().GoBack).To(Equal(back))
-	})
+	}, SpecTimeout(time.Minute))
 
-	It("Should write the first setup that is left, until nothing is", func() {
+	It("Should write the first setup that is left, until nothing is", func(
+		ctx SpecContext,
+	) {
 		r := open()
 		left := &installation.Setup{Username: "synnax"}
 		r.Setup(left)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Setup", left))
+		eventually(ctx, current).Should(HaveField("Setup", left))
 		r.Setup(nil)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Setup", BeNil()))
+		eventually(ctx, current).Should(HaveField("Setup", BeNil()))
 		r.Close(nil)
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("Close", func() {
 		It("Should write the cause of a failure without the wait", func() {
@@ -293,7 +307,7 @@ var _ = Describe("Reporter", func() {
 		})
 	})
 
-	It("Should log a failed write once, and try again", func() {
+	It("Should log a failed write once, and try again", func(ctx SpecContext) {
 		Expect(os.WriteFile(dir, nil, 0o644)).To(Succeed())
 		cfg.Dir = filepath.Join(dir, "state")
 		r := MustSucceed(installation.OpenReporter(cfg))
@@ -301,14 +315,14 @@ var _ = Describe("Reporter", func() {
 		warnings := logs.FilterMessage("failed to write the state of the Core")
 		Expect(warnings.Len()).To(Equal(1))
 		clock.Advance(time.Second)
-		Eventually(clock.Pending).Should(Equal(1))
+		eventually(ctx, clock.Pending).Should(Equal(1))
 		Expect(logs.Len()).To(Equal(1))
 		Expect(os.Remove(dir)).To(Succeed())
 		dir = cfg.Dir
 		clock.Advance(time.Second)
-		Eventually(step).Should(Equal(installation.StepData))
+		eventually(ctx, step).Should(Equal(installation.StepData))
 		r.Close(nil)
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should report nothing when it is nil", func() {
 		var r *installation.Reporter

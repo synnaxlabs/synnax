@@ -291,7 +291,8 @@ class Client:
         :param channels: A list of channel keys to iterator over.
         :param tr: A time range to iterate over.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -340,7 +341,8 @@ class Client:
             name, a list of channel names, a single channel key, or a list of channel
             keys.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -596,7 +598,8 @@ class Client:
 
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
-        :param n: The maximum number of samples to read from each channel.
+        :param n: The maximum number of samples to read from each channel. A read of
+            all channels over 256 MiB fails.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """

@@ -18,10 +18,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// HistoryChange names a time range of a channel's stored data that a delete or a write
-// before the channel's newest data changed.
+// HistoryChange names a time range of a channel's history that changed: by a delete or
+// a write before the channel's newest data, or by a change to a calculation that the
+// channel depends on. OnHistoryChange reports only the first two.
 type HistoryChange struct {
-	// Key is the channel whose stored data changed.
+	// Key is the channel whose history changed.
 	Key channel.Key `json:"key"`
 	// TimeRange holds every sample that the change added or removed.
 	TimeRange telem.TimeRange `json:"time_range"`
