@@ -737,6 +737,11 @@ var _ = Describe("Status", Ordered, func() {
 				set(ctx, errorKey, status.VariantError, "z", 1)
 				commit(ctx)
 			})
+			// The other specs count the statuses in the database.
+			AfterEach(func(ctx SpecContext) {
+				Expect(w.Delete(ctx, ordered...)).To(Succeed())
+				commit(ctx)
+			})
 
 			It("Should order by severity, then by name, then by key", func(
 				ctx SpecContext,
