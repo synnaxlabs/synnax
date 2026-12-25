@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -209,6 +209,26 @@ describe("MQTT.Task.saveStored", () => {
     expect(saved.reads).toEqual(reads);
     expect(saved.writes).toEqual([
       { type: "plain", topic: "plant/set", field, channel: cmd.key },
+    ]);
+  });
+
+  it("should store a write after a person deletes the channel of another", async () => {
+    const gone = await createKey("gone");
+    const cmd = await createKey("cmd");
+    const { key: rack } = await createRack(client);
+    const { key } = await createTypedBroker(client, rack, {
+      writes: [{ type: "message", topic: "plant/old", channel: gone }],
+    });
+    await client.mqtt.brokers.retrieve({ key });
+    await client.channels.delete(gone);
+    const retrieve = async () => await client.mqtt.brokers.retrieve({ key });
+    await expect.poll(async () => (await retrieve()).writes).toEqual([]);
+    const stored = MQTT.Task.storedBrokerOf(await retrieve());
+    const before = stored.properties;
+    const properties = { ...before, write: { "plant/new#": cmd } };
+    await MQTT.Task.saveStored(client, { ...stored, properties }, before);
+    expect((await retrieve()).writes).toEqual([
+      { type: "message", topic: "plant/new", channel: cmd },
     ]);
   });
 

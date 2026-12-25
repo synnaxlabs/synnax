@@ -95,11 +95,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		resource.TypeNIChassis,
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Chassis]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Migrations:      []gorp.Migration{v1.Migration, pending},
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Migrations: []gorp.Migration{v1.Migration, pending},
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// A delete of the group rewrites the chassis outside any chassis write, so the
+		// service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, c *Chassis) error {
+			s.state.Dispatcher().
+				Attach(tx, c.Key, NewCreateAction(CreatePayload{Chassis: *c}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

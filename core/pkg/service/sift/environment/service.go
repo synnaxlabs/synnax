@@ -118,6 +118,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			apiKeyReference(cfg.Secret),
 			certificateReference(cfg.Certificate),
 		),
+		// A delete of the group rewrites the environment outside any environment write,
+		// so the service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, e *Environment) error {
+			s.state.Dispatcher().
+				Attach(tx, e.Key, NewCreateAction(CreatePayload{Environment: *e}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

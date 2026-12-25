@@ -10,10 +10,13 @@
 package broker_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -90,4 +93,20 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish a create when a channel that a broker holds is deleted", func(
+		ctx SpecContext,
+	) {
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_mqtt_broker_action_set",
+			func(ch channel.Key) *broker.Broker {
+				b := newBroker()
+				b.Key = uuid.New()
+				b.Writes = []broker.Write{{Variant: broker.MessageWrite{Channel: ch}}}
+				return &b
+			},
+		)
+	})
 })
