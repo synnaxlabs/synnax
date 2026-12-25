@@ -33,6 +33,9 @@ html {
     --docs-body-color: #363837;
     --docs-marker-color: var(--pluto-gray-l8);
 
+    /* Muted text. Readable on every light surface of the docs. */
+    --pluto-gray-l8: #686868;
+
     /* Box geometry shared by notes, code blocks, and media */
     --docs-block-padding: 3rem;
     --docs-block-gap: 4rem;
@@ -119,7 +122,18 @@ body {
         "cv04" 1;
 }
 
-/* Link styles - exclude Pluto buttons which have their own styling */
+/* A link inside text is underlined, so color is not its only mark. A link with a class
+   has its own look. */
+main :is(p, li, small, td, small > span) > a:not([class]) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentcolor 50%, transparent);
+
+    &:hover {
+        text-decoration-color: currentcolor;
+    }
+}
 
 /* List styles */
 li {

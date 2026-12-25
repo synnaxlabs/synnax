@@ -20,12 +20,12 @@
     --space-2xl: clamp(8rem, 3rem + 5vw, 20rem);
     --space-3xl: clamp(10rem, 4rem + 6vw, 25rem);
     --astro-code-foreground: var(--pluto-text-color);
-    --astro-code-token-comment: var(--pluto-gray-l7);
-    --astro-code-token-string: var(--pluto-secondary-m1);
-    --astro-code-token-string-expression: var(--pluto-secondary-m1);
-    --astro-code-token-function: light-dark(#3774d0, #556bf8);
+    --astro-code-token-comment: var(--pluto-gray-l8);
+    --astro-code-token-string: light-dark(#1c7a3e, var(--pluto-secondary-m1));
+    --astro-code-token-string-expression: var(--astro-code-token-string);
+    --astro-code-token-function: light-dark(#2f66ba, #556bf8);
     --astro-code-token-punctuation: var(--pluto-text-color);
-    --astro-code-token-keyword: #cc255f;
+    --astro-code-token-keyword: light-dark(#cc255f, #e5508a);
     --astro-code-token-constant: var(--pluto-text-color);
 }
 

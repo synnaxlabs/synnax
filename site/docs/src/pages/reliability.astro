@@ -282,7 +282,13 @@ const skipped = Object.entries(
                         style={{ gridColumn: `span ${span}` }}
                     >
                         <Flex.Box x justify="between" align="center">
-                            <Text.Text level="h4" x gap="medium" align="center">
+                            <Text.Text
+                                level="h4"
+                                aria-level={3}
+                                x
+                                gap="medium"
+                                align="center"
+                            >
                                 <span class="reliability-badge">
                                     <TileIcon />
                                 </span>

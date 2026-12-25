@@ -27,7 +27,7 @@ export const factory = ({
     <Text.Text id={id} level={level} {...p}>
       {children}
       {includeAnchor && (
-        <a href={`#${id}`} className="heading-anchor">
+        <a href={`#${id}`} className="heading-anchor" aria-label="Link to this section">
           <Icon.Link />
         </a>
       )}

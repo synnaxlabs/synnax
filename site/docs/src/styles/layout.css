@@ -587,6 +587,10 @@ article {
             opacity: 0;
             margin-left: 0.5rem;
             transition: all 0.2s;
+
+            &:focus-visible {
+                opacity: 1;
+            }
         }
 
         &:hover {

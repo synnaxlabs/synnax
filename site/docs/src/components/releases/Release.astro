@@ -120,11 +120,11 @@ const links = releaseLinks({ ...Astro.props, date });
         }
 
         .breaking-changes {
-            color: var(--pluto-error-z);
+            color: light-dark(var(--pluto-error-m1), var(--pluto-error-z));
         }
 
         .no-breaking-changes {
-            color: var(--pluto-success-z);
+            color: light-dark(#1c7a3e, var(--pluto-success-z));
         }
 
         .link {
