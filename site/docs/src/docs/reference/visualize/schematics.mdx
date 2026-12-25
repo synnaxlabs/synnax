@@ -70,8 +70,9 @@ A lens keeps some parts of a schematic bright and fades the rest. Turn editing o
 the pointer over the schematic, and choose a lens in the top right:
 
 - **All** -> shows everything.
-- **Active** -> highlights open valves, running equipment, moving lines, and readouts in
-  a [redline band](/reference/alarms/redlines#bands) that is not marked normal.
+- **Active** -> highlights open valves, running equipment, moving lines, readouts in a
+  [redline band](/reference/alarms/redlines#bands) that is not marked normal, and
+  symbols in a state that its [enumeration](#enumerations) marks abnormal.
 - **Controls** -> highlights every readout, and the symbols that can send a command.
 
 Hold the pointer on a lens to preview it, and click it to keep it. Press **Escape** to
@@ -318,10 +319,10 @@ Right-click a symbol or a line and open **Arrange** for the order and flip actio
   flips in place, and its lines stay where they are. Two or more symbols also trade
   places across the center of the selection.
 
-On a line, **Arrange** holds only the order actions. Where two lines cross, the line in
-front draws over the other. A new symbol lands over the symbols of its kind. A locked
-symbol, or a symbol in a locked group, does not move in the order or flip. The order and
-flip keys work only while the schematic has the focus.
+On a line, **Arrange** holds **Straighten lines** and the order actions. Where two lines
+cross, the line in front draws over the other. A new symbol lands over the symbols of
+its kind. A locked symbol, or a symbol in a locked group, does not move in the order or
+flip. The order and flip keys work only while the schematic has the focus.
 
 ### Use the layers panel
 
@@ -618,9 +619,10 @@ shows on each of them.
 Pick the enumeration under **Enumeration**: on the **Telemetry** tab of a readout, or on
 the **Control** tab of a select. To make one, click **New enumeration**, or type a name
 in the search, such as Fan, and click **Create enumeration "Fan"**. Give it its entries,
-each with a name, a value, and a color, then click **Create**. Two entries cannot have
-the same value. To change an enumeration, right-click it in the list and click **Edit**.
-The editor tells how many schematics the change affects.
+each with a name, a value, and a color, then click **Create**. Turn on **Abnormal** for
+an entry that is not a normal state. Two entries cannot have the same value. To change
+an enumeration, right-click it in the list and click **Edit**. The editor tells how many
+schematics, tables, and ICDs the change affects.
 
 A readout shows the name of the entry that matches the value of its channel, and the
 color of the entry in a strip under the box. An entry with no color leaves the strip
@@ -687,9 +689,9 @@ rotate, flip, and order actions. On a symbol or a line, **Select connected** add
 line joined to it, and a second click adds every symbol and line joined to that.
 **Select same kind** adds each symbol and line of the same kind.
 
-**Arrange** > **Straighten lines** straightens each selected line and each line that
-leaves the selection. It moves a selected symbol to the symbol at the other end of the
-line, and never moves a locked symbol or a symbol in a locked group. **Copy properties**
+**Arrange** > **Straighten lines** straightens each selected line and each line joined
+to a selected symbol. It removes small steps from a line and lines up the symbols at its
+ends. It never moves a locked symbol or a symbol in a locked group. **Copy properties**
 and **Paste properties** copy the look of one item to others. See
 [copy properties to other symbols](#copy-properties-to-other-symbols).
 

@@ -334,10 +334,6 @@ func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
 	return nil
 }
 
-// Replayed returns the snapshot of the state that Replay built. Call it only before
-// Run.
-func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
-
 // ReplaySwitch returns the head before the first entry of the new log. It stamps later
 // kills with generation. Call it only before Run.
 func (s *State) ReplaySwitch(generation uint64) *Snapshot {
@@ -970,12 +966,16 @@ type Dead struct {
 }
 
 func (s *State) checkCommits(records []log.Record) {
+	keys := make(set.Set[uint32])
 	for _, r := range records {
 		if c, ok := r.(*log.Commit); ok {
 			for _, slot := range c.Slots {
-				s.core.channels[s.core.segments[slot.Segment].key].checkViews()
+				keys.Add(s.core.segments[slot.Segment].key)
 			}
 		}
+	}
+	for key := range keys {
+		s.core.channels[key].checkViews()
 	}
 }
 

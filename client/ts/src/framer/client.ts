@@ -395,7 +395,8 @@ export class Client {
 
   /**
    * Deletes every sample in the time range from the given channels. Deletion is
-   * permanent.
+   * permanent. In a video channel, a delete keeps the frames that the first frame after
+   * the time range needs, back to its keyframe.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
     const lookups = channel.lookups(channels);

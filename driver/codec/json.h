@@ -299,10 +299,12 @@ class JSONEncoder {
         /// @brief data_type is the data type of the field's channel at configure. The
         /// field reads a sample of another type by the type of its series.
         x::telem::DataType data_type;
-        /// @brief sample holds the bytes of the last sample that check passed, and text
-        /// its JSON text, which encode writes again for an equal sample. sample is
-        /// empty until check passes one.
+        /// @brief sample holds the bytes of the last sample that check passed,
+        /// sample_type its data type, and text its JSON text, which encode writes again
+        /// for an equal sample of the same type. sample is empty until check passes
+        /// one.
         std::string sample;
+        x::telem::DataType sample_type;
         std::string text;
 
         static std::pair<Field, x::errors::Error> create(

@@ -19,25 +19,48 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
-// Config describes the Core that Run runs. Each field is required.
+// Config describes the Core that Run runs.
 type Config struct {
 	// Path is the path of the config file.
+	//
+	// [REQUIRED]
 	Path string
 	// StateDir is the state folder, where Run reports the state of the Core.
+	//
+	// [REQUIRED]
 	StateDir string
 	// StopTimeout is how long the Core can take to stop.
+	//
+	// [REQUIRED]
 	StopTimeout time.Duration
+	// Starting is called before the Core starts. Its error is a warning in the log.
+	//
+	// [REQUIRED]
+	Starting func() error
 	// Ready is called once the Core serves, with a context that a stop cancels. Its
 	// error is a warning in the log.
+	//
+	// [REQUIRED]
 	Ready func(context.Context) error
+	// GoBack returns how this computer can undo the last update of the data in a
+	// folder, or nil when it cannot. Its error is a warning in the log.
+	//
+	// [REQUIRED]
+	GoBack func(ctx context.Context, data string) (*installation.GoBack, error)
+	// Resume starts the update that waits, as idle.Config.Resume does.
+	//
+	// [REQUIRED]
+	Resume func(context.Context) error
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -64,14 +87,31 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
+	if err = cfg.Starting(); err != nil {
+		ins.L.Warn("failed to prepare the service", zap.Error(err))
+	}
+	reportGoBack := func() {
+		if data == "" {
+			return
+		}
+		back, err := cfg.GoBack(ctx, data)
+		if err != nil {
+			ins.L.Warn("failed to find how to undo the last update", zap.Error(err))
+		}
+		reporter.GoBack(back)
+	}
 	if err = configErr; err == nil {
-		err = run(ctx, cfg, ins, reporter)
+		err = run(ctx, cfg, ins, reporter, reportGoBack)
 	}
 	if err = errors.Skip(err, context.Canceled); err != nil {
 		ins.L.Error("service failed", zap.Error(err))
 	}
 	if ctx.Err() != nil {
 		err = nil
+	}
+	// The start of a new version can fail before the Core serves.
+	if err != nil {
+		reportGoBack()
 	}
 	reporter.Close(exit.Cause(err))
 	if code := exit.Code(err); code == exit.DataRefused || code == exit.Config {
@@ -121,6 +161,7 @@ func run(
 	cfg Config,
 	ins alamos.Instrumentation,
 	reporter *installation.Reporter,
+	reportGoBack func(),
 ) error {
 	if path := viper.GetString(instrumentation.FlagLogFilePath); path != "" {
 		path = filepath.Join(filepath.Dir(path), installation.CrashLogFile)
@@ -147,6 +188,8 @@ func run(
 		if err = cfg.Ready(ctx); err != nil {
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
+		reportGoBack()
+		defer resumeWhenIdle(ctx, cfg, ins, reporter)()
 	}
 	select {
 	case err = <-result:
@@ -160,4 +203,27 @@ func run(
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}
+}
+
+// resumeWhenIdle calls idle.Watch in the background. The caller must call the result to
+// end it.
+func resumeWhenIdle(
+	ctx context.Context,
+	cfg Config,
+	ins alamos.Instrumentation,
+	reporter *installation.Reporter,
+) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		idle.Watch(ctx, idle.Config{
+			Instrumentation: ins,
+			StateDir:        cfg.StateDir,
+			Idle:            reporter.Idle,
+			Resume:          cfg.Resume,
+			Clock:           xtime.Real,
+		})
+	}()
+	return func() { cancel(); <-done }
 }

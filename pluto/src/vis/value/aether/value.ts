@@ -37,15 +37,15 @@ const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
 const NEGATIVE_SIGN_OFFSET = 0.6;
 
-// Below this contrast against the background a color is illegible and gets swapped for
-// a legible gray.
+// Below this contrast against what is behind it, a color is illegible and gets swapped
+// for a legible gray.
 const MIN_LEGIBLE_CONTRAST = 1.5;
 
 // The most space between the room of a text at the top or bottom and the edge there.
 const MAX_TEXT_INSET = 5;
 
-// The least space between a number and the footer under it.
-const FOOTER_GAP = 2;
+/** The least space between a number and the footer under it, in pixels. */
+export const FOOTER_GAP = 2;
 
 const missingZ = z.enum(["samples", "numbers"]);
 
@@ -60,6 +60,9 @@ const valueState = staleness.stateZ.extend({
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
+  // fill is the color that the host draws behind the text. Absent, the text draws on
+  // the theme's background.
+  fill: color.colorZ.optional(),
   precision: z.number().default(2),
   minWidth: z.number().default(60),
   width: z.number().optional(),
@@ -289,19 +292,18 @@ export class Value
   }
 
   private getTextColor(): color.Color {
-    const { theme } = this.internal;
-    const { stale, stalenessColor } = this.state;
+    const { l0, l11 } = this.internal.theme.colors.gray;
+    const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
     if (stale && stalenessColor != null) return stalenessColor;
-
-    // gray.l0 is the background the text renders on; gray.l11 is the
-    // high-contrast end of the scale, legible against it in both themes.
-    const background = theme.colors.gray.l0;
-    const legible = theme.colors.gray.l11;
-    // Honor an explicit color unless it's illegible against the background.
-    const c = this.state.color;
-    if (c == null || color.contrast(background, c) < MIN_LEGIBLE_CONTRAST)
-      return legible;
-    return c;
+    if (c == null) return l11;
+    const opacity = color.opacity(fill);
+    const background = color.over(fill, l0, opacity);
+    const reads = (on: color.Color): boolean =>
+      color.contrast(on, c) >= MIN_LEGIBLE_CONTRAST;
+    // The theme shows through a fill that is not opaque, so a color picked in one theme
+    // can fade in the other.
+    if (reads(background) && (opacity === 1 || reads(l0))) return c;
+    return color.pickByContrast(background, l11, l0);
   }
 
   private textWidth(text: string): number {

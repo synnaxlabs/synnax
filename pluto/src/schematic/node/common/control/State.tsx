@@ -12,9 +12,11 @@ import { primitive } from "@synnaxlabs/x";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { Control } from "@/schematic/control";
+import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
+import { Control as BaseControl } from "@/telem/control";
 
-export const { usePart } = Control;
+export const { usePart } = BaseControl.Parts;
 
 export const stateConfigZ = schematic.controlStateConfigZ;
 export type StateConfig = schematic.ControlStateConfig;
@@ -28,6 +30,14 @@ export interface State {
   deleted?: boolean;
 }
 
+/**
+ * @returns whether a symbol draws its control state.
+ * @param channels - The channels that the symbol sends commands to.
+ * @param deleted - Whether the Core deleted a channel of the symbol.
+ */
+export const isDrawn = (channels: channel.Key[], deleted: boolean): boolean =>
+  !deleted && channels.some(primitive.isNonZero);
+
 interface InternalProps
   extends
     Pick<Control.IconProps, "part" | "concealed">,
@@ -35,6 +45,8 @@ interface InternalProps
 
 const Internal = (props: InternalProps): ReactElement => {
   const { side, floating } = Grid.useSlot();
+  // The setting can leave every size as it is, so nothing else measures the icon.
+  Keepout.useRefit(props.part, props.concealed);
   return (
     <Control.Icon
       side={side}
@@ -49,7 +61,7 @@ const Internal = (props: InternalProps): ReactElement => {
 /** State is the icon of who has control of a symbol that sends commands. */
 export const State = Grid.createItem<State>(
   ({ nodeKey, config, channels, deleted = false }) => {
-    if (deleted || !channels.some(primitive.isNonZero)) return null;
+    if (!isDrawn(channels, deleted)) return null;
     return (
       <Grid.Item itemKey="control" location="bottom" floating>
         <Internal part={nodeKey} concealed={config.hidden} />

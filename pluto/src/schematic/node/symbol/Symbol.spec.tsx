@@ -14,19 +14,21 @@ import {
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
 import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
-import { click, createControl, TestProvider } from "@/schematic/control/testutil";
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { click, createControl } from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -57,6 +59,9 @@ const createCoreWrapper = (core: SyntheticCore): FC<PropsWithChildren> =>
 const COLOR = { type: "fixed" as const, value: "#abcdef" };
 const FILLED = "[fill='#a0c2e3']";
 const FILLED_SOLID = `.pluto--solid${FILLED}`;
+const BODY = ".pluto-valve__body";
+/** OPENED is the body of an open valve. The medium tints the body of a shut one too. */
+const OPENED = `${BODY}${FILLED}`;
 const STROKED = "rgb(160, 194, 227)";
 const RED_PAINT = {
   type: "color",
@@ -142,7 +147,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each([
@@ -187,7 +192,7 @@ describe("Symbol node", () => {
       config: Config,
       values: Record<number, number> = {},
     ) => {
-      const { factory } = createChannelTelem(values);
+      const { factory } = TelemTest.createChannels(values);
       const Base = createSynnaxWrapper({
         client: null,
         additionalRegistry: REGISTRY,
@@ -306,6 +311,46 @@ describe("Symbol node", () => {
       },
     );
 
+    // A state away from its rest counts as active, so only an entry at rest can fade.
+    it.each([
+      ["keep a symbol at rest on an entry that is marked abnormal", true],
+      ["fade a symbol at rest on an entry that is not", false],
+    ])("should %s under the active lens", async (_, abnormal) => {
+      const { factory, sources } = TelemTest.createChannels();
+      const { key, client, Wrapper } = await createCustomSymbol(
+        MARKUP,
+        { states: [{ type: "enumeration", key: "mode", name: "Mode" }] },
+        [factory],
+      );
+      const [channel] = await createChannels(client, 1);
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Interlock", 0, { abnormal }),
+        createEntry("Ready", 1),
+      ]);
+      const source = { type: "channel" as const, key: channel };
+      const { getByText } = renderNode(
+        {
+          spec: { type: "custom", key },
+          states: [{ key: "mode", enumeration, source }],
+        },
+        ({ children }) => (
+          <Wrapper>
+            <Lens.Provider lens="active">
+              {children}
+              <Probe />
+            </Lens.Provider>
+          </Wrapper>
+        ),
+      );
+      await waitFor(() => expect(sources.has(channel)).toBe(true));
+      // Data that has yet to arrive also keeps a part bright, for one second.
+      await act(async () => {
+        sources.get(channel)?.setValue(0);
+        await sleep.sleep(TimeSpan.milliseconds(2500));
+      });
+      getByText(String(!abnormal));
+    });
+
     it("should keep a symbol with no data bright", async () => {
       const { findByText } = renderLens("active", active("valve", live));
       await findByText("false");
@@ -327,7 +372,7 @@ describe("Symbol node", () => {
   });
 
   it("should close an open valve on a click", async () => {
-    const { sinks, factory } = createChannelTelem({ 5: 1 });
+    const { sinks, factory } = TelemTest.createChannels({ 5: 1 });
     const { container } = renderNode(
       {
         spec: { type: "builtin", name: "valve" },
@@ -344,13 +389,13 @@ describe("Symbol node", () => {
     const button = queryButton(container);
     assert(button != null);
     await act(async () => await vi.waitFor(() => expect(sinks.has(7)).toBe(true)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     fireEvent.click(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
 
   it("should write a command with no state to the channel of its binding", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const { key, client, Wrapper } = await createCustomSymbol(
       MARKUP,
       {
@@ -397,7 +442,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { ...symbolNode.REGISTRY, ...control.registry },
-      telemFactories: [createChannelTelem().factory],
+      telemFactories: [TelemTest.createChannels().factory],
     });
     const InSchematic = ({ children }: PropsWithChildren): ReactElement => (
       <Wrapper>
@@ -653,7 +698,7 @@ describe("Symbol node", () => {
     });
 
     it("should change no class of a part shape on a value update", async () => {
-      const { sources, factory } = createChannelTelem();
+      const { sources, factory } = TelemTest.createChannels();
       const [level, command] = await createChannels(createTestClient(), 2);
       const { queryByRole, shape } = await renderParts(
         PART_CLICKS,
@@ -781,7 +826,7 @@ describe("Symbol node", () => {
     );
     // The light theme shows #00ff00 as #00e800.
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(
         "rgb(0, 232, 0)",
       ),
     );
@@ -848,11 +893,11 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each(["valve", "normally_open_solenoid_valve"])(
-    "should draw a %s with no source and no default of its own hollow",
+    "should not draw a %s with no source and no default of its own as open",
     async (name) => {
       const { container } = renderNode({
         spec: { type: "builtin", name },
@@ -860,9 +905,9 @@ describe("Symbol node", () => {
         states: [{ key: "active" }],
       });
       await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+        expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
       );
-      expect(container.querySelector(FILLED)).toBeNull();
+      expect(container.querySelector(OPENED)).toBeNull();
     },
   );
 
@@ -872,9 +917,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 0 }],
     });
-    await vi.waitFor(() =>
-      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
-    );
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
@@ -898,9 +941,9 @@ describe("Symbol node", () => {
     await act(
       async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should show the stale indicator while a state reads a stale channel", async () => {
@@ -935,7 +978,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Stale" })).toBeNull();
   });
 
@@ -964,7 +1007,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Unknown" })).toBeNull();
   });
 
@@ -1140,7 +1183,7 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
     const parsed = parse.mock.calls.length;
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
@@ -1193,7 +1236,7 @@ describe("Symbol node", () => {
         />
       </LocalWrapper>,
     );
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should draw the preview of a valve with no source in its color", async () => {
@@ -1209,9 +1252,9 @@ describe("Symbol node", () => {
       </LocalWrapper>,
     );
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
   });
 
   it.each([

@@ -14,6 +14,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
@@ -22,9 +23,10 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { telem } from "@/telem/aether";
+import { Command } from "@/vis/command";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Value as BaseValue } from "@/vis/value";
 
@@ -64,7 +66,6 @@ const useReadback = ({
   const valueRef = useResize<HTMLParagraphElement>((_, el) =>
     setCellWidth(el.offsetWidth),
   );
-  const telem = BaseValue.stringSource({ channel });
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = BaseValue.use({
     aetherKey: `${nodeKey}-readback`,
@@ -78,7 +79,7 @@ const useReadback = ({
       width: textInset + cellWidth,
     }),
     clip: true,
-    telem,
+    telem: BaseValue.stringSource({ channel }),
     minWidth: 0,
     stalenessTimeout,
   });
@@ -109,10 +110,10 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.SetpointNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.numberSink(commandChannel);
-  const source = Telem.numberSource(commandChannel);
+  const sink = Command.numberSink(commandChannel);
+  const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Deleted.useEither(stateChannel, commandChannel);
+  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

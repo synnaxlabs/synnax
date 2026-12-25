@@ -132,6 +132,12 @@ func response(
 			cfg.Keys, cfg.Bounds, cfg.Contiguous = keys, bounds, contiguous
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
+		StoredTypes: func(
+			ctx context.Context,
+			key svcchannel.Key,
+		) ([]telem.DataType, error) {
+			return channelSvc.DataTypes(ctx, key, readBounds)
+		},
 		Name: func(_ context.Context, err error) error { return err },
 	}
 }

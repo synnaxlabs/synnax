@@ -147,7 +147,8 @@ so a new install has the tool to say why its first start failed. The installer,
 
 The Core waits until it serves because the old binary drives the first update. When the
 new Core fails, the old updater puts the old Core back, and leaves no tool that the old
-Core cannot answer.
+Core cannot answer. The restart after an error (§4.3) is the exception: a Core turns it
+on before it starts, so that Windows also starts a new Core again that has never served.
 
 An undo on Windows to a Core from before the tool removes the tool and the state folder
 as its last step, and the window says so first. The start right and the restart setting
@@ -163,6 +164,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, restart, update, go back, settings     | No               | Yes           |
 | Cancel an update that waits                  | No               | Yes           |
+| Finish the first setup, uninstall            | No               | Yes           |
 | Log and support file                         | No               | Yes           |
 
 - **Windows**: The service gives interactive users the start right (`RP`) and no other
@@ -220,8 +222,9 @@ service gets that flag, and two changes that it needs:
 - For codes 65 and 78 it reports a clean stop and puts the cause in `core.json`, so
   Windows does not try again and again.
 
-Microsoft says that the flag counts from the next start of the computer, so the docs
-tell an existing install to restart the computer once. macOS uses `KeepAlive` with
+Microsoft says that the flag counts from the next start of the computer. Windows applies
+it at once: the installer test in CI updates a 0.62 install, and the new Core starts
+again after an error with no restart of the computer. macOS uses `KeepAlive` with
 `SuccessfulExit: false` in the same way.
 
 ### 4.4 The macOS service
@@ -231,8 +234,9 @@ tell an existing install to restart the computer once. macOS uses `KeepAlive` wi
 `/Library/LaunchDaemons`, run as root, with the binary, `config.yaml`, data, and logs
 under `/Library/Application Support/synnax-core`. `ExitTimeOut` is 120 s, because
 launchd otherwise kills a Core that still flushes. `/usr/local/bin/synnax` links to the
-binary. `synnax update` then works on macOS with no other change, because it goes
-through `service.Stop`, `Start`, and `Lookup`.
+binary, unless another program is at that path: a script can start that program, so the
+install keeps it and prints a warning. `synnax update` then works on macOS with no other
+change, because it goes through `service.Stop`, `Start`, and `Lookup`.
 
 FileVault stops a Mac at its login screen after a power loss, before any service runs.
 The tool says so in the window when FileVault is on, and the docs say how to turn on a
@@ -277,8 +281,9 @@ image or effect. A question, such as a stop, takes over the window.
 - The icon can be hidden by the user or the system, so the window also opens from the
   Start menu or Applications.
 - "Just installed" shows only while the password in the `root-password` file still logs
-  in, which the Core checks at start. An old install that changed the password but kept
-  the file never shows it.
+  in, which the Core checks at start and after each change of that password. `core.json`
+  then names the username. An old install that changed the password but kept the file
+  never shows it.
 - The demo's "Data folder" button goes: Windows Explorer would offer that user lasting
   access to the folder. The window shows the path with a copy button.
 
@@ -302,18 +307,30 @@ second, offline installer was rejected: the user who needs it finds out too late
 `synnax update` brings no WebView2, so on such a computer the icon still shows the
 state, and a click opens a system message that names the installer.
 
+The macOS installer is a package that holds the signed Core and one script. The script
+calls `synnax service install` and `synnax service start`, so it repeats none of their
+logic. When a service exists, it gives the Core of the package to the update that waits
+until nothing records (§5.4). The job of §4.2 installs that update, because macOS stops
+the script of a package after 10 minutes. Installer refuses an Intel processor and an
+older package before the script starts. An install with the `installer` command opens
+nothing.
+
 ### 5.3 First setup
 
 1. The installer ends by opening the tool, which shows "Finish setup".
 2. The window asks for a password for the `synnax` user. An administrator approves.
 3. `synnax service setup` logs in to the Core with the `root-password` file, sets the
    new password through the API, and deletes the file. The password never stands on a
-   command line (§4.2).
+   command line (§4.2). The Core has no license yet, so the license gate of RFC 0062
+   §5.3 lets a logged in user set a password.
 4. The Console opens in the browser at the login form, then shows the license screen of
    RFC 0062 §5.5.
 
 The demo let the Console ask for the password. That needs a one-time login code, a new
 way into the Core, so the tool asks instead.
+
+A person with no terminal uninstalls a Mac Core in the window of the tool, since macOS
+lists no packages in its settings. The data and the settings stay.
 
 ### 5.4 Updates
 
@@ -322,7 +339,10 @@ The tool reads the feed behind the Console's notice
 updates".
 
 - **Now**: `synnax update <version>`, with its checks, backup, and undo of RFC 0102. The
-  updater writes its step to `update.json`, and the window shows it.
+  updater writes its step to `update.json`, and the window shows it. The new Core
+  commits the update before it opens its port. When another program holds the port, the
+  update stays, because the old Core needs the same port. The updater names the program,
+  and the service starts the Core again until the port is free.
 - **From a file**: "Update from a file…" needs no internet. `synnax update --file`
   executes the binary it gets with no signature check. The tool adds `--signed`: the
   updater then checks its own copy for the code signature of Synnax (Authenticode, or
@@ -451,25 +471,26 @@ PR description names.
   on it. It adds the verbs of the control job that need an administrator.
 - **Phase 4** comes before phase 5, so that phase 5 changes both installers at once.
 
-| Phase | Scope                                               | Touches                                                                                                                                                          | Depends on |
-| ----- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas` | -          |
-| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                               | 1          |
-| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                        | 2          |
-| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `manager`                                                                                                       | 2          |
-| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                 | 4          |
-| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                      | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                   | 3, 5, 6    |
+| Phase | Scope                                               | Touches                                                                                                                                                             | Depends on |
+| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas`    | -          |
+| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                  | 1          |
+| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                           | 2          |
+| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site` | 3          |
+| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                    | 4          |
+| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                         | 2          |
+| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                      | 3, 5, 6    |
 
 ### 8.0 Compatibility
 
-An existing Windows install gets the start right and the restart setting from phase 1,
-and the tool from phase 2, each once the new version serves. Its port, data, encryption,
-and start type do not change. No stored record changes shape. `config.yaml` gains
-optional keys, which an older Core ignores after an undo: it then redirects plain
-connections from the same computer to TLS, as today. Phase 5 pins that with a spec.
-Phase 2 tests three paths against the last stable release: an update, an update that
-fails, and an undo. Linux gains only the Console page.
+An existing Windows install gets the restart setting from phase 1 when the new version
+starts. Once that version serves, the install also gets the start right from phase 1 and
+the tool from phase 2. Its port, data, encryption, and start type do not change. No
+stored record changes shape. `config.yaml` gains optional keys, which an older Core
+ignores after an undo: it then redirects plain connections from the same computer to
+TLS, as today. Phase 5 pins that with a spec. Phase 2 tests three paths against the last
+stable release: an update, an update that fails, and an undo. Linux gains only the
+Console page.
 
 ## 9 What this RFC does not cover
 

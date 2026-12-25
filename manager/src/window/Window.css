@@ -30,9 +30,25 @@
     min-height: 0;
 }
 
+/* The parts stand in the window itself, so the spaces between them can shrink. */
 .manager-window__hero {
-    flex: 1 0 auto;
-    padding: 5rem 3rem 3rem;
+    display: contents;
+
+    & > * {
+        flex-shrink: 0;
+        align-self: center;
+        max-width: calc(100% - 6rem);
+    }
+
+    & > .manager-window__space {
+        flex: 0 9999 5rem;
+        min-height: 3rem;
+    }
+
+    &::after {
+        content: "";
+        flex: 1 0 3rem;
+    }
 }
 
 .manager-window__mark {
@@ -45,8 +61,17 @@
     }
 }
 
-.manager-window__mark--stop > svg {
+:is(.manager-window__mark--stop, .manager-window__mark--uninstall) > svg {
     color: var(--pluto-error-z);
+}
+
+:is(
+        .manager-window__mark--update,
+        .manager-window__mark--update_file,
+        .manager-window__mark--resume_update
+    )
+    > svg {
+    color: var(--pluto-secondary-z);
 }
 
 .manager-window__detail {
@@ -58,12 +83,24 @@
     width: 20rem;
 }
 
+.manager-window__setup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3rem;
+}
+
+.manager-window__password {
+    width: 40rem;
+}
+
 .manager-window__summary {
     width: 100%;
     padding: 0 3rem;
 }
 
-/* The state and the buttons above keep their place, whatever stands here. */
+/* The spaces above give way first, then the list of recordings, then all of it scrolls.
+   The state and the buttons always stay in view. */
 .manager-window__groups {
     display: flex;
     flex-direction: column;
@@ -77,10 +114,10 @@
     border-top: var(--pluto-border);
 }
 
-/* A line cut in half shows that more follow. */
+/* At its smallest, a line cut in half shows that more follow. */
 .manager-window__group--scrolls {
     flex-shrink: 1;
-    min-height: 17rem;
+    min-height: 7.5rem;
     overflow-y: auto;
 }
 
@@ -96,8 +133,15 @@
     flex-shrink: 0;
 }
 
-.manager-window__value {
+/* A long value gives up its own width, never that of the label or of a button. */
+.manager-window__values {
     min-width: 0;
+}
+
+/* The word of the button ends where the other values end. */
+.manager-window__update {
+    margin-right: -1rem;
+    padding: 0 1rem;
 }
 
 .manager-window__check {

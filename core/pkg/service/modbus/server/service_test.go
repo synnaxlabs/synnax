@@ -195,6 +195,9 @@ var _ = Describe("Service", func() {
 			Entry("a host with a path", func(s *server.Server) {
 				s.Connection = tcp("plc/1")
 			}),
+			Entry("a host that ends in a number and a dot", func(s *server.Server) {
+				s.Connection = tcp("300.1.1.1.")
+			}),
 			Entry("a host that ends in a number", func(s *server.Server) {
 				s.Connection = tcp("10.0.0.256")
 			}),
@@ -285,14 +288,13 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("address 65535")))
 		})
 
-		It("Should keep a channel that a server binds from being deleted", func(
-			ctx SpecContext,
-		) {
+		It("Should drop the binding of a deleted channel", func(ctx SpecContext) {
 			s := newServer()
-			s.Reads = []server.Read{read(5, ch[2])}
+			kept := read(6, ch[3])
+			s.Reads = []server.Read{read(5, ch[2]), kept}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads[1:]))
 		})
 
 		DescribeTable("Should accept a host",
@@ -305,6 +307,8 @@ var _ = Describe("Service", func() {
 			Entry("hostname with an underscore", "modbus_sim"),
 			Entry("IPv4", "10.0.0.5"),
 			Entry("IPv6", "fe80::1"),
+			Entry("IPv6 with a zone", "fe80::1%eth0"),
+			Entry("hostname with a final dot", "plc.local."),
 		)
 
 		It("Should accept two reads of one address as different values",

@@ -16,6 +16,8 @@ export const conditionZ = z.enum([
   "running",
   "starting",
   "stopping",
+  // The updater changes the version of the Core.
+  "updating",
   // An administrator stopped the Core, so only an administrator can start it.
   "held",
   "stopped",
@@ -47,6 +49,14 @@ export const snapshotZ = z.object({
    */
   state: readable(installation.stateZ),
   hold: readable(installation.holdZ),
+  /** The last update, while it waits, goes on, or has an error to show. */
+  update: readable(installation.updateZ),
+  /** The version of the newest release, when it is newer than the Core. */
+  latest: z.string().optional(),
+  /** How the check for a new release goes, when a person asked for it. */
+  check: z.enum(["checking", "done", "failed"]).optional(),
+  /** The name of the file for an update that the person chose last. */
+  file: z.string().optional(),
   /** Absent once the change is done, or when the person declined it. */
   request: requestZ.optional(),
   /** Whether the user hid the icon of the tool. */
@@ -56,6 +66,10 @@ export const snapshotZ = z.object({
 });
 /** What the tool knows about the Core on this computer. */
 export interface Snapshot extends z.infer<typeof snapshotZ> {}
+
+/** @returns whether a Core that works still has the password that it made itself. */
+export const isSetupLeft = ({ condition, state }: Snapshot): boolean =>
+  condition === "running" && state?.setup != null;
 
 /** @returns whether the system works on a change, so that another one must wait. */
 export const isWaiting = ({ request }: Snapshot): boolean =>

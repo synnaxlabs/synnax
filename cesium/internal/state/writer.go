@@ -420,10 +420,7 @@ func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 			w.unclaimed[k.Key] = held
 		}
 	}
-	if w.pre.missing {
-		return errMissing
-	}
-	return nil
+	return s.missingFirst(w, nil)
 }
 
 // missingFirst returns errMissing in place of err, the refusal of a step of w, when the
@@ -2225,11 +2222,8 @@ func (s *State) takeClock(
 	if err == nil {
 		err = held
 	}
-	if err != nil {
-		return nil, s.missingFirst(w, err)
-	}
-	if w.pre.missing {
-		return nil, errMissing
+	if err = s.missingFirst(w, err); err != nil {
+		return nil, err
 	}
 	w.pin = w.claims[w.cfg.Clock]
 	c := &claim{w: w, start: start, end: end, bounded: w.cfg.Bounded}

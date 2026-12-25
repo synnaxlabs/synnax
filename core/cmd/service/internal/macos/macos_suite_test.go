@@ -12,15 +12,21 @@
 package macos_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/pkg/manager"
+	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -49,6 +55,30 @@ func readContract() contract {
 		&contracts,
 	)).To(Succeed())
 	return contracts.MacOS
+}
+
+// bundle is the folder of the management tool.
+const bundle = "Synnax Core.app"
+
+// newTool returns the management tool of a computer whose files are in root. The tool
+// refuses each call while root holds the file "refuse".
+func newTool(root string, host macos.Host) manager.Tool {
+	GinkgoHelper()
+	return manager.Tool{
+		FS: testutil.PackTool("0.64.0", fmt.Appendf(nil, `#!/bin/sh
+if [ -e '%s/refuse' ]; then echo no rights; exit 1; fi
+`, root)),
+		Dir:     filepath.Join(root, "Applications"),
+		Staging: filepath.Join(host.Dir(), "manager"),
+	}
+}
+
+// held returns a function that keeps the file or folder at path in its place until the
+// function that it returns.
+func held(path func() string) func(SpecContext) (func(), context.Context) {
+	return func(ctx SpecContext) (func(), context.Context) {
+		return Hold(path()), ctx
+	}
 }
 
 // launchctlScript acts like launchctl for the jobs that the specs use. A file "slow"
@@ -103,6 +133,16 @@ func newLaunchctl() launchctl {
 
 func (l launchctl) path() string { return filepath.Join(l.dir, "launchctl") }
 
+// loaded returns the path of the file that says that launchd has the job with label.
+func (l launchctl) loaded(label string) string {
+	return filepath.Join(l.dir, label+".loaded")
+}
+
+// disabled returns the path of the file that says that the job with label is off.
+func (l launchctl) disabled(label string) string {
+	return filepath.Join(l.dir, label+".disabled")
+}
+
 // set makes the file name, which changes what the fake does.
 func (l launchctl) set(name string) {
 	GinkgoHelper()
@@ -118,10 +158,49 @@ func (l launchctl) calls() []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
+// coreScript acts like a Core whose updates always work. It writes its arguments and
+// what it reads to files, and whether launchd would end it with the job that started
+// it.
+const coreScript = `#!/bin/sh
+state='%s'
+[ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo "own group" > "$state/group"
+cat > "$state/input"
+case "$*" in *"--answer -") echo ok >&0 ;; esac
+echo "$*" > "$state/args.new"
+mv "$state/args.new" "$state/args"
+`
+
+// core is a fake Core in dir.
+type core struct{ dir string }
+
+// newCore replaces the Core at binary with a fake one.
+func newCore(binary string) core {
+	GinkgoHelper()
+	c := core{dir: GinkgoT().TempDir()}
+	Expect(os.WriteFile(binary, fmt.Appendf(nil, coreScript, c.dir), 0o755)).
+		To(Succeed())
+	return c
+}
+
+// args waits until the fake ends, returns its arguments, and forgets them.
+func (c core) args() string {
+	GinkgoHelper()
+	path := filepath.Join(c.dir, "args")
+	Eventually(path).WithTimeout(time.Minute).Should(BeAnExistingFile())
+	args := strings.TrimSpace(c.read("args"))
+	Expect(os.Remove(path)).To(Succeed())
+	return args
+}
+
+// read returns the content of the file name of the fake.
+func (c core) read(name string) string {
+	GinkgoHelper()
+	return string(MustSucceed(os.ReadFile(filepath.Join(c.dir, filepath.Clean(name)))))
+}
+
 // securityScript acts like the security program for the right that the management tool
 // asks for. It gives the right to an authorization of 32 times the letter "a", and
-// waits
-// for the rest of a shorter one.
+// waits for the rest of a shorter one.
 const securityScript = `#!/bin/sh
 state='%s' right='%s'
 case "$*" in

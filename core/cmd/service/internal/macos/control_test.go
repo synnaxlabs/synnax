@@ -67,7 +67,7 @@ var _ = Describe("Control job", func() {
 			Security:    newSecurity().path(),
 			StopTimeout: 5 * time.Second,
 		}
-		Expect(host.Install(binary)).To(Succeed())
+		Expect(host.Install(io.Discard, binary)).To(Succeed())
 	})
 	job := func() string {
 		return filepath.Join(root, "Library", "LaunchDaemons", controlLabel+".plist")
@@ -136,10 +136,10 @@ var _ = Describe("Control job", func() {
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
 
-		It("Should remove the job with the service", func() {
+		It("Should remove the job with the service", func(ctx SpecContext) {
 			launchctl.calls()
 			Expect(os.WriteFile(socket, nil, 0o600)).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(launchctl.calls()).To(ContainElement("bootout " + controlTarget))
 			Expect(job()).ToNot(BeAnExistingFile())
 			Expect(socket).ToNot(BeAnExistingFile())
@@ -176,11 +176,19 @@ var _ = Describe("Control job", func() {
 				Expect(filepath.Join(launchctl.dir, "calls")).
 					ToNot(BeAnExistingFile())
 			},
-			Entry("another verb", "uninstall\n"),
+			Entry("another verb", "install\n"),
+			Entry("a password on the line", "setup secret\n"),
+			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
 			Entry("a setting with no value", "set port\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
+			Entry("an update with no version", "update\n"),
+			Entry("an update to a path", "update /tmp/evil\n"),
+			Entry("an update with a flag", "update --file=/tmp/evil\n"),
+			Entry("an update with a second argument", "update 0.64.0 --file\n"),
+			Entry("a file with a path", "update-file /tmp/evil\n"),
+			Entry("an undo to a backup", "undo 1793000000-0.60.1\n"),
 			Entry("a space", " start\n"),
 			Entry("other letters", "START\n"),
 			Entry("a zero byte", "start\x00\n"),
@@ -197,8 +205,14 @@ var _ = Describe("Control job", func() {
 			},
 			Entry("no bytes", ""),
 			Entry("no end of the line", "start"),
-			Entry("too many bytes", strings.Repeat("start", 1000)+"\n"),
 		)
+
+		It("Should not answer a request that is too long", func() {
+			answer, err := ask(strings.Repeat("start", 1000) + "\n")
+			Expect(err).To(MatchError("the request is too long"))
+			Expect(answer).To(BeEmpty())
+			Expect(filepath.Join(launchctl.dir, "calls")).ToNot(BeAnExistingFile())
+		})
 	})
 
 	Describe("RequestStart", func() {
@@ -251,10 +265,48 @@ var _ = Describe("Control job", func() {
 				To(MatchError(ContainSubstring("failed to ask macOS to start the Core")))
 		})
 
-		It("Should tell when there is no service", func() {
-			Expect(host.Uninstall()).To(Succeed())
+		It("Should tell when there is no service", func(ctx SpecContext) {
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
+		})
+	})
+
+	Describe("RequestResume", func() {
+		// answerOnce answers one connection to the socket.
+		answerOnce := func() {
+			GinkgoHelper()
+			listener := MustSucceed(net.Listen("unix", socket))
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				conn := MustSucceed(listener.Accept())
+				Expect(host.Answer(conn, macos.Actions{})).To(Succeed())
+				Expect(conn.Close()).To(Succeed())
+			}()
+			DeferCleanup(func() {
+				Eventually(done).Should(BeClosed())
+				Expect(listener.Close()).To(Succeed())
+			})
+		}
+
+		It("Should ask for the update as the Core", func() {
+			core := newCore(host.Binary())
+			answerOnce()
+			if os.Geteuid() != 0 {
+				Expect(host.RequestResume()).
+					To(MatchError("only the Core can ask for this"))
+				return
+			}
+			Expect(host.RequestResume()).To(Succeed())
+			Expect(core.args()).To(Equal("update resume --when-idle"))
+		})
+
+		It("Should fail when nothing listens", func() {
+			Expect(host.RequestResume()).To(MatchError(
+				ContainSubstring("failed to ask macOS to start the update"),
+			))
 		})
 	})
 })

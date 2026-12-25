@@ -136,4 +136,56 @@ var _ = Describe("Files", func() {
 			Expect(installation.RemoveHold(dir)).To(Succeed())
 		})
 	})
+
+	Describe("Update", func() {
+		update := installation.Update{
+			From:     "0.63.0",
+			To:       new("0.64.0"),
+			Phase:    installation.UpdatePhaseRunning,
+			Step:     installation.UpdateStepStop,
+			WhenIdle: true,
+		}
+
+		It("Should keep an update", func() {
+			Expect(installation.ReadUpdate(dir)).To(BeNil())
+			before := telem.NewTimeStamp(time.Now())
+			Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+			read := *MustSucceed(installation.ReadUpdate(dir))
+			Expect(read.Process).To(BeEquivalentTo(os.Getpid()))
+			Expect(read.Updated).To(BeNumerically(">=", before))
+			want := update
+			want.Process, want.Started, want.Updated = read.Process, read.Started,
+				read.Updated
+			Expect(read).To(Equal(want))
+		})
+
+		It("Should replace the last update", func() {
+			Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+			next := update
+			next.Phase, next.Error = installation.UpdatePhaseFailed, new("disk full")
+			Expect(installation.WriteUpdate(dir, next)).To(Succeed())
+			Expect(MustSucceed(installation.ReadUpdate(dir)).Error).
+				To(HaveValue(Equal("disk full")))
+		})
+
+		It("Should keep the form that the management tool reads", func() {
+			sample := MustSucceed(os.ReadFile("../../testdata/manager/update.json"))
+			put("update.json", string(sample))
+			read := MustSucceed(installation.ReadUpdate(dir))
+			Expect(json.Marshal(read)).To(MatchJSON(sample))
+		})
+
+		It("Should reject an update with no phase", func() {
+			Expect(installation.WriteUpdate(dir, installation.Update{
+				Step: installation.UpdateStepStop,
+			})).To(MatchError(validate.ErrValidation))
+			Expect(dir).ToNot(BeADirectory())
+		})
+
+		It("Should fail on a step that it does not know", func() {
+			put("update.json", `{"phase": "running", "step": "verify"}`)
+			Expect(installation.ReadUpdate(dir)).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
 })

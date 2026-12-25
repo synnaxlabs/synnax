@@ -883,13 +883,10 @@ var _ = Describe("Cutover", func() {
 			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
 		})
 		Expect(pre.Close()).To(Succeed())
-		keys := createChannels(ctx, 1)
 		createLegacy(ctx, legacy.Device{
-			Key:   "440010001",
-			Model: "LJM_dtT4",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-			},
+			Key:        "440010001",
+			Model:      "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{"identifier": []any{1}},
 		})
 		svc := openLabJack(ctx)
 		Expect(svc.Devices.NewRetrieve().
@@ -979,20 +976,47 @@ var _ = Describe("Cutover", func() {
 		}),
 	)
 
-	It("Should drop a device with a port its model does not have", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key:   "440010001",
-			Model: "LJM_dtT4",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-			},
-		})
-		svc := openLabJack(ctx)
-		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
-	})
+	// The 0.62.1 Console stored the port of a task before the Driver checked it.
+	DescribeTable("Should leave out and report a port that the model does not have",
+		func(ctx SpecContext, model, kind, port string) {
+			keys := createChannels(ctx, 2)
+			ports := map[string]map[string]any{"AI": {}, "DI": {}, "DO": {}}
+			ports["AI"]["AIN0"] = keys[0]
+			ports[kind][port] = keys[1]
+			if kind == "DO" {
+				ports[kind][port] = map[string]any{"command": keys[1]}
+			}
+			d := legacy.Device{
+				Key:        "440010001",
+				Name:       uuid.New().String(),
+				Model:      model,
+				Properties: msgpack.EncodedJSON{},
+			}
+			for k, v := range ports {
+				d.Properties[k] = map[string]any{"channels": v}
+			}
+			createLegacy(ctx, d)
+			var moved []device.Device
+			Expect(openLabJack(ctx).Devices.NewRetrieve().
+				Entries(&moved).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(moved).To(HaveLen(1))
+			Expect(device.PortChannels(moved[0].Ports.Variant)).
+				To(HaveExactElements(HaveField("Port", "AIN0")))
+			var all []status.Status[any]
+			Expect(
+				stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB),
+			).To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", d.Name),
+				HaveField("Message", "Removed ports in the update"),
+				HaveField("Description", ContainSubstring("`"+port+"`")),
+			)))
+		},
+		Entry("DIO0 on a T4", "LJM_dtT4", "DI", "DIO0"),
+		Entry("AIN20 on a T4", "LJM_dtT4", "AI", "AIN20"),
+		Entry("DIO21 on a T8", "LJM_dtT8", "DO", "DIO21"),
+	)
 
 	DescribeTable("Should refuse to delete a moved device that a task config uses",
 		func(ctx SpecContext, store func(*labjack.Service) config.Store) {

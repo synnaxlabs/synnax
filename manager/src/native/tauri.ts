@@ -55,8 +55,12 @@ export const tauri = (): Bridge => ({
     watch("question", (value) => {
       if (value != null) onAsk(Core.questionZ.parse(value));
     }),
-  change: (change) => send("change", { change }),
+  change: (change, password) =>
+    send("change", { change: caseconv.camelToSnake(change), password }),
   check: () => send("check"),
+  checkRelease: () => send("check_release"),
+  chooseFile: () => send("choose_file"),
+  dismissUpdate: () => send("dismiss_update"),
   openConsole: () => send("open_console"),
   openWindow: (question) => send("open_window", { question }),
   closeWindow: () => void getCurrentWindow().close().catch(console.error),

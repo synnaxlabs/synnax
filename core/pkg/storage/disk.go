@@ -10,6 +10,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sync/atomic"
@@ -48,7 +49,8 @@ func (DiskFullError) Unwrap() error { return ErrDiskFull }
 
 // DiskLowError reports that the disk fills soon. It wraps ErrDiskLow.
 type DiskLowError struct {
-	// Days is the number of whole days until the disk is full at the current rate.
+	// Days is the number of whole days until the disk is full at the current rate. It
+	// can be one day low, because a rise of one day keeps the last report.
 	Days int
 }
 
@@ -128,7 +130,6 @@ type disk struct {
 	readings []diskReading
 	// lowDays is the DiskLowError.Days of the last report, or -1 for none.
 	lowDays int
-	failed  bool
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
@@ -147,7 +148,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		ins:     cfg.Instrumentation,
 		fs:      fs,
 		dir:     dir,
-		clock:   cfg.Clock,
+		clock:   cmp.Or(cfg.Clock, xtime.Real),
 		reserve: min(maxDiskReserve, usage.TotalBytes/diskReserveShare),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
@@ -155,9 +156,6 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 	}
 	if cfg.DiskReserve != nil {
 		d.reserve = uint64(*cfg.DiskReserve)
-	}
-	if d.clock == nil {
-		d.clock = xtime.Real
 	}
 	if d.onError == nil {
 		d.onError = func(err error) { d.ins.L.Error("storage fault", zap.Error(err)) }
@@ -172,6 +170,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 // run reads the free space on an interval until ctx ends.
 func (d *disk) run(ctx context.Context) error {
 	due := make(chan struct{}, 1)
+	failed := false
 	for {
 		timer := d.clock.RunAt(
 			d.clock.Now().Add(diskReadInterval),
@@ -187,16 +186,16 @@ func (d *disk) run(ctx context.Context) error {
 		if err != nil {
 			// The last state stays: one failed read does not tell that room came or
 			// went.
-			if !d.failed {
+			if !failed {
 				d.ins.L.Error(
 					"failed to read the free space of the disk",
 					zap.Error(err),
 				)
 			}
-			d.failed = true
+			failed = true
 			continue
 		}
-		d.failed = false
+		failed = false
 		d.update(usage.AvailBytes)
 	}
 }
@@ -242,13 +241,13 @@ func (d *disk) updateRate(r diskReading) {
 	rate := float64(oldest.free-r.free) / r.at.Sub(oldest.at).Hours()
 	days := int(float64(r.free-d.reserve) / rate / 24)
 	switch {
-	case days < diskLowDays || (d.lowDays >= 0 && days == diskLowDays):
-		if days != d.lowDays {
-			d.lowDays = days
-			d.onError(DiskLowError{Days: days})
-		}
-	default:
+	case days > diskLowDays || (d.lowDays < 0 && days == diskLowDays):
 		d.clearLow()
+	// One day more is not news: an uneven rate moves the count back and forth.
+	case d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1):
+	default:
+		d.lowDays = days
+		d.onError(DiskLowError{Days: days})
 	}
 }
 

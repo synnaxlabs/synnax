@@ -62,6 +62,9 @@ place a new fact, or review such a design. The principles behind it are in
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in
       TypeScript and C++.
+    - A setting that means the same on a schematic symbol and in a table cell, such as
+      the channels and the actuation of a button, is written once, in `vis`. Each view
+      extends it with only its own layout and style.
   - Schematic symbols:
     - Writes to several channels, interlocks, and pulses belong in Arc or the Driver,
       never in a schematic.

@@ -120,6 +120,7 @@ var _ = Describe("Change", func() {
 		Entry("a host", "listen: localhost:%d\n"),
 		Entry("an IPv6 host", "listen: \"[::1]:%d\"\n"),
 		Entry("a key in capital letters", "Listen: localhost:%d\n"),
+		Entry("a file with a byte order mark", "\ufefflisten: localhost:%d\n"),
 		Entry("a list with one listener",
 			"listen:\n  - address: localhost:%d\n    loopback: true\n    cert:\n"+
 				"      source: file\n"),
