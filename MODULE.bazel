@@ -120,6 +120,15 @@ local_path_override(
     path = "vendor/boringssl",
 )
 
+single_version_override(
+    module_name = "openssl",
+    patch_strip = 1,
+    patches = [
+        # When its registry key is missing, OpenSSL closes a handle that it never set.
+        "//patches:openssl-windows-registry-handle.patch",
+    ],
+)
+
 # ESI registry blob from GitHub releases
 esi = use_extension("//vendor:esi.bzl", "esi")
 use_repo(esi, "esi_registry_blob")
