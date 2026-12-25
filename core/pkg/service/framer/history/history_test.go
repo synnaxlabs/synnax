@@ -16,10 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -50,7 +51,9 @@ func openPublisher(ctx context.Context) (
 	}))
 	clock = timetestutil.NewClock(time.Now())
 	pub = MustOpen(history.NewPublisher(ctx, history.Config{
+		DB:            db,
 		Framer:        distFramer,
+		Calculation:   calcSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
@@ -58,14 +61,10 @@ func openPublisher(ctx context.Context) (
 	return sigs, pub, clock
 }
 
-// openStreamer streams sy_history_change. next flushes the publisher on clock, then
-// reads published lists until one holds a change to key and returns that change.
-func openStreamer(
-	ctx context.Context,
-	key channel.Key,
-	clock *timetestutil.Clock,
-) (
-	next func() distframer.HistoryChange,
+// openListStreamer streams sy_history_change. next flushes the publisher on clock, then
+// returns the next published list.
+func openListStreamer(ctx context.Context, clock *timetestutil.Clock) (
+	next func() []distframer.HistoryChange,
 ) {
 	GinkgoHelper()
 	var sigCh channel.Channel
@@ -87,25 +86,37 @@ func openStreamer(
 		cancel()
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	return func() distframer.HistoryChange {
+	return func() []distframer.HistoryChange {
 		GinkgoHelper()
 		Eventually(clock.Pending).Should(Equal(1))
 		clock.Advance(flushInterval.Duration())
-		var change distframer.HistoryChange
-		Eventually(func(g Gomega) {
-			var res framer.StreamerResponse
-			g.Expect(responses.Outlet()).To(Receive(&res))
-			lists := MustSucceed(
-				SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
-			)
-			var found bool
-			change, found = lo.Find(
-				slices.Concat(lists...),
-				func(c distframer.HistoryChange) bool { return c.Key == key },
-			)
-			g.Expect(found).To(BeTrue())
-		}).Should(Succeed())
-		return change
+		var res framer.StreamerResponse
+		Eventually(responses.Outlet()).Should(Receive(&res))
+		return slices.Concat(MustSucceed(
+			SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
+		)...)
+	}
+}
+
+// openStreamer streams sy_history_change. next flushes the publisher on clock, and
+// returns the change to key in the next published list.
+func openStreamer(
+	ctx context.Context,
+	key channel.Key,
+	clock *timetestutil.Clock,
+) (
+	next func() distframer.HistoryChange,
+) {
+	GinkgoHelper()
+	nextList := openListStreamer(ctx, clock)
+	return func() distframer.HistoryChange {
+		GinkgoHelper()
+		changes := nextList()
+		i := slices.IndexFunc(changes, func(c distframer.HistoryChange) bool {
+			return c.Key == key
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		return changes[i]
 	}
 }
 
@@ -235,6 +246,93 @@ var _ = Describe("History", func() {
 		Expect(next()).To(Equal(distframer.HistoryChange{Key: key, TimeRange: tr}))
 	})
 
+	Describe("Calculations", func() {
+		var (
+			creator calctestutil.Creator
+			input   channel.Key
+			name    string
+		)
+		calculate := func(ctx SpecContext, expression string) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + expression,
+			}))
+		}
+		whole := func(key channel.Key) distframer.HistoryChange {
+			return distframer.HistoryChange{Key: key, TimeRange: telem.TimeRangeMax}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			creator = calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calcSvc,
+			}
+			input = createChannel(ctx)
+			var ch channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(input)).
+				Entry(&ch).
+				Exec(ctx, db),
+			).To(Succeed())
+			name = ch.Name
+		})
+
+		It("Should publish the whole history of a calculation that changes", func(
+			ctx SpecContext,
+		) {
+			calc := calculate(ctx, name+" / 2")
+			next := openStreamer(ctx, calc.Key(), clock)
+			Expect(next()).To(Equal(whole(calc.Key())))
+			Expect(creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{
+					Expression: "return " + name + " + 1000",
+				},
+			))).To(Succeed())
+			Expect(next()).To(Equal(whole(calc.Key())))
+		})
+
+		It(
+			"Should publish the calculations that read a changed one, and no others",
+			func(
+				ctx SpecContext,
+			) {
+				calc := calculate(ctx, name+" * 2")
+				direct := calculate(ctx, calc.Name+" + 1")
+				indirect := calculate(ctx, direct.Name+" + 1")
+				other := calculate(ctx, name+" * 5")
+				next := openListStreamer(ctx, clock)
+				Expect(next()).To(ContainElement(whole(other.Key())))
+				Expect(
+					creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return " + name + " * 3",
+						},
+					),
+					),
+				).To(Succeed())
+				Expect(next()).To(ConsistOf(
+					whole(calc.Key()), whole(direct.Key()), whole(indirect.Key()),
+				))
+			},
+		)
+
+		It("Should not publish a rename or a delete of a calculation", func(
+			ctx SpecContext,
+		) {
+			calc := calculate(ctx, name+" * 2")
+			next := openStreamer(ctx, calc.Key(), clock)
+			next()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					Rename(ctx, calc.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
+			})).To(Succeed())
+			Consistently(clock.Pending).Should(BeZero())
+		})
+	})
+
 	DescribeTable(
 		"Should reject an invalid config",
 		func(ctx SpecContext, cfg history.Config, msg string) {
@@ -243,12 +341,14 @@ var _ = Describe("History", func() {
 		Entry(
 			"without a framer or signals",
 			history.Config{},
-			"framer: must be non-nil\nsignals: must be non-nil",
+			"framer: must be non-nil\ndb: must be non-nil\n"+
+				"calculation: must be non-nil\nsignals: must be non-nil",
 		),
 		Entry(
 			"with a negative flush interval",
 			history.Config{FlushInterval: -telem.Millisecond},
-			"framer: must be non-nil\nsignals: must be non-nil\n"+
+			"framer: must be non-nil\ndb: must be non-nil\n"+
+				"calculation: must be non-nil\nsignals: must be non-nil\n"+
 				"flush_interval: must be positive",
 		),
 	)
