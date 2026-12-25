@@ -771,8 +771,8 @@ func (s *source) rewrite(
 	return head + out, edits, head
 }
 
-// move puts each site of the results from index n on, which are places in the text of
-// s, at their places in out, the text of s with edits and head at its top.
+// move puts each site of the results from index n on that is a place in the text of s
+// at its place in out, the text of s with edits and head at its top.
 func (s *source) move(
 	res *Result,
 	n counts,
@@ -784,7 +784,7 @@ func (s *source) move(
 	outRunes := []rune(out)
 	outStarts := lineStarts(outRunes)
 	at := func(site *Site) {
-		if site.Line < 1 || site.Line > len(starts) {
+		if site.Source != s.index || site.Line < 1 || site.Line > len(starts) {
 			return
 		}
 		old := starts[site.Line-1] + site.Column
