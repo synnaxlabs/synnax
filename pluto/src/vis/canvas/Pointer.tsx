@@ -110,9 +110,9 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
  * Sends the pointer over an element to the canvas's worker, for the component at the
  * Aether path target and its children. Listens on the element itself, so a leave fires
  * when the pointer moves onto a menu or a dialog over the element. The elements of two
- * targets must not nest: a move bubbles to both, and the outer target wins. A child that
- * takes the pointer, such as a floating toolbar, covers the element: a move onto it is a
- * leave.
+ * targets must not nest: a move bubbles to both, and the outer target wins. A child
+ * that takes the pointer, such as a floating toolbar, covers the element: a move onto
+ * it is a leave.
  * @param enabled - Whether to send moves. When it turns false, the hook clears the
  * pointer it sent.
  * @returns a ref callback for the element.
