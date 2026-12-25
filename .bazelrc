@@ -113,6 +113,11 @@ build:windows --@openssl//:use-no-asm-fallback=true
 # provider on. Without this, defltprov.c references a store nothing defines.
 build:windows --@openssl//:no-winstore=true
 
+# On Windows, OpenSSL takes its config, certificate, and module folders from the registry
+# key HKLM\SOFTWARE\WOW6432Node\OpenSSL-<version>-Synnax, which only an administrator can
+# write. Without the key, it has no default folders and loads no config file.
+build:windows --per_file_copt=external/openssl.*,-.*\\.[sS]$,-.*\\.asm$@/DOSSL_WINCTX=Synnax
+
 # Allow protobuf deprecation warnings without treating them as errors
 build:windows --copt=/wd4996  # disables warning C4996 (deprecated declarations) for MSVC
 
