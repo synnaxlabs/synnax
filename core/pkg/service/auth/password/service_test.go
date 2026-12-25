@@ -229,7 +229,8 @@ var _ = Describe("Service", func() {
 				}
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).SetHash(ctx, alice, hash(svc, "other"))
+				return svc.NewWriter(tx).
+					SetHash(ctx, alice, hash(svc, "another-password"))
 			})).To(Succeed())
 			var p password.Password
 			Expect(svc.NewRetrieve().Where(password.MatchSubjects(alice)).Entry(&p).
