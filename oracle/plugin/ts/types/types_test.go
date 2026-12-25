@@ -1365,7 +1365,7 @@ var _ = Describe("TS Types Plugin", func() {
 			Expect(content).To(MatchRegexp(`token: zod\.sensitive\(.+\),`))
 		})
 
-		It("Should not wrap a field that a child struct unmarks", func() {
+		It("Should not wrap a field when a child struct removes its mark", func() {
 			resp := MustGenerate(`
 				@ts output "out"
 

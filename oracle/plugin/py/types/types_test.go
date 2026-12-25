@@ -5107,16 +5107,19 @@ var _ = Describe("Sensitive Fields", func() {
 			ToNotContain("SensitiveModel")
 	})
 
-	It("Should show a field that a child struct unmarks in its repr", func() {
-		resp := MustGenerate(`
+	It(
+		"Should show a field in the repr of a child struct that removes its mark",
+		func() {
+			resp := MustGenerate(`
 			@py output "out"
 
 			Login struct { code string { @sensitive } }
 			Shown struct extends Login { code -@sensitive }
 		`, "login", loader, p)
-		ExpectContent(resp, "types_gen.py").
-			ToContain("class Shown(SensitiveModel):\n    code: str\n")
-	})
+			ExpectContent(resp, "types_gen.py").
+				ToContain("class Shown(SensitiveModel):\n    code: str\n")
+		},
+	)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
