@@ -658,6 +658,7 @@ secretversions
 sedosaur
 seldon
 selectables
+sels
 selsrc
 serverpb
 servicecolor
@@ -746,6 +747,7 @@ teardowns
 tedsai
 tedsairtd
 telempb
+telemtestutil
 temurin
 ternaryf
 tescom
