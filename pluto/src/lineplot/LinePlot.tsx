@@ -231,6 +231,8 @@ interface Hover {
 
 interface HoverContextValue {
   hover: Hover | null;
+  /** Whether a relative x axis draws at most one range, so channels are told apart. */
+  byChannel?: boolean;
   hiddenRanges?: Set<string>;
   hiddenTraces?: Set<string>;
 }
@@ -293,7 +295,7 @@ const Line = ({
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
-  const { hover, hiddenRanges, hiddenTraces } = use(HoverContext);
+  const { hover, byChannel, hiddenRanges, hiddenTraces } = use(HoverContext);
   if (!relative) {
     const hovered = hover?.line === line.key;
     return (
@@ -329,6 +331,8 @@ const Line = ({
           hover != null &&
           hover.range === range.key &&
           (hover.line == null || hover.line === line.key);
+        const dimmed =
+          hover != null && (byChannel === true ? !hovered : hover.range !== range.key);
         const c = color.construct(range.color ?? line.color);
         return (
           <Trace
@@ -344,7 +348,7 @@ const Line = ({
             tooltipGroup={line.key}
             tooltipLabel={range.label ?? range.key}
             color={c}
-            opacity={hover != null && hover.range !== range.key ? DIMMED_OPACITY : 1}
+            opacity={dimmed ? DIMMED_OPACITY : 1}
             raised={hovered}
           />
         );
@@ -844,12 +848,10 @@ const parseHover = (
   return hover;
 };
 
-// dropLoneColor drops the range colors when at most one range draws on a relative axis,
-// as there is nothing to compare. A hidden range counts, so an eye recolors no line.
-const dropLoneColor = (ranges: RangeSpec[]): RangeSpec[] =>
-  ranges.filter((r) => r.zero != null).length > 1
-    ? ranges
-    : ranges.map((r) => ({ ...r, color: undefined }));
+// isCompared returns whether two or more ranges draw on a relative axis. A hidden range
+// counts, so an eye recolors no line.
+const isCompared = (ranges: RangeSpec[]): boolean =>
+  ranges.filter((r) => r.zero != null).length > 1;
 
 const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
   ranges.map((r) => ({
@@ -903,7 +905,11 @@ export const LinePlot = ({
   const xAxisKeys = useXAxisKeys({ key });
   const x1 = useXAxis({ key, axisKey: "x1" });
   const relative = isRelative(x1);
-  const ranges = relative ? dropLoneColor(propsRanges) : propsRanges;
+  // With no ranges to compare, the color and the hover tell the channels apart.
+  const byChannel = relative && !isCompared(propsRanges);
+  const ranges = byChannel
+    ? propsRanges.map((r) => ({ ...r, color: undefined }))
+    : propsRanges;
   const viewportRef = useViewportReset({ key, relative });
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const handleTooltipHover = (found: tooltip.Hovered | null): void => {
@@ -932,7 +938,7 @@ export const LinePlot = ({
       tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
-      <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
+      <HoverContext value={{ hover, byChannel, hiddenRanges, hiddenTraces }}>
         {xAxisKeys.map((xAxisKey) => (
           <XAxis
             key={xAxisKey}

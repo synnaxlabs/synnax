@@ -628,6 +628,53 @@ describe("LinePlot", () => {
       expect(trace("line/r2").state.raised).toBe(false);
     });
 
+    describe("hover of a channel", () => {
+      const LABELS = { labels: ["pressure", "flow"] };
+      const [RANGE_1, RANGE_2, ROLLING] = RANGES;
+
+      const expectHover = async (raised: string[], dimmed: string[]): Promise<void> =>
+        await waitFor(() => {
+          const states = [...traces()].map(([key, { state }]) => ({ key, ...state }));
+          expect(states.filter((s) => s.raised).map((s) => s.key)).toEqual(raised);
+          expect(states.filter((s) => s.opacity === 0.25).map((s) => s.key)).toEqual(
+            dimmed,
+          );
+          expect(states.filter((s) => s.opacity === 1)).toHaveLength(
+            states.length - dimmed.length,
+          );
+        });
+
+      it.each([
+        { name: "one range", ranges: [RANGE_1] },
+        { name: "one range next to a live span", ranges: [RANGE_1, ROLLING] },
+      ])("should dim the other channels with $name, until it ends", async (props) => {
+        await renderTraces({ ranges: props.ranges }, LABELS);
+        const label = await screen.findByText("pressure");
+        fireEvent.pointerEnter(label);
+        await expectHover(["line/r1"], ["line1/r1"]);
+        fireEvent.pointerLeave(label);
+        await expectHover([], []);
+      });
+
+      it("should dim no channel on the hover of the name of one range", async () => {
+        await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        fireEvent.pointerEnter(await screen.findByText("Range 1"));
+        await expectHover(["line/r1", "line1/r1"], []);
+      });
+
+      it.each([
+        { name: "two ranges", hiddenRanges: undefined },
+        { name: "a hidden second range", hiddenRanges: new Set(["r2"]) },
+      ])("should dim only the other range with $name", async ({ hiddenRanges }) => {
+        await renderTraces({ ranges: [RANGE_1, RANGE_2], hiddenRanges }, LABELS);
+        const [label] = await screen.findAllByText("pressure");
+        fireEvent.pointerEnter(label);
+        await expectHover(["line/r1"], ["line/r2", "line1/r2"]);
+        fireEvent.pointerLeave(label);
+        await expectHover([], []);
+      });
+    });
+
     it("should raise a hovered line and dim the others on an absolute axis", async () => {
       await renderTraces({}, { relative: false, labels: ["pressure", "flow"] });
       fireEvent.pointerEnter(await screen.findByText("pressure"));

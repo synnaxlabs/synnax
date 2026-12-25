@@ -88,9 +88,11 @@ the range's own color. Absolute mode keeps the color by channel.
   the time and the offset from the start.
 - **Hover**: Hovering a channel in the legend draws its line wider and on top, and draws
   the lines of the other ranges at 25 percent over the background until the pointer
-  leaves. Hovering a range heading does the same for each channel of the range. A line
-  on the plot does not dim the others; the tooltip names it. The range strip dims on
-  hover in the same way (`docs/agents/ux/plots.md`, "Plot ranges").
+  leaves. Hovering a range heading does the same for each channel of the range. With one
+  range (§2.3), hovering a channel dims the other channels, as in absolute mode, and
+  hovering the range heading dims nothing. A line on the plot does not dim the others;
+  the tooltip names it. The range strip dims on hover in the same way
+  (`docs/agents/ux/plots.md`, "Plot ranges").
 - **Tooltip**: The heading is the time from zero, such as "T+1.250 s". Entries group by
   channel. Inside a channel, each range shows its color, name, and value, sorted by
   value from high to low. The hovered line's entry is bold. The tooltip lists as many

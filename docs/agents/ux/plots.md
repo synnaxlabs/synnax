@@ -173,9 +173,11 @@
   and 24rem, which cut common channel names after about 20 characters.
 - The pointer on a legend entry draws its lines twice as wide and on top. The other
   lines draw at 25 percent over the background: the other ranges in relative time, and
-  the other channels in absolute time. The pointer on a line of the plot only makes its
-  tooltip entry bold. Rejected: a dim from the plot, which flickers as the pointer
-  crosses lines to read values.
+  the other channels in absolute time and in relative time with one range. This is the
+  count of ranges that picks the color, so the color and the dim always change together.
+  The name of the only range dims nothing, because each line belongs to it. The pointer
+  on a line of the plot only makes its tooltip entry bold. Rejected: a dim from the
+  plot, which flickers as the pointer crosses lines to read values.
 - The tooltip groups by channel. Under each channel, each range shows its color, name,
   and value, from high to low. Rejected: channels under each range, and one flat list.
 - The tooltip lists as many entries as fit inside the plot, and stays inside it. The
