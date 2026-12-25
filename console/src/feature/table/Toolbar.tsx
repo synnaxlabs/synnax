@@ -52,13 +52,8 @@ const Internal = (): ReactElement => {
   const singleSelectedKey =
     liveCellCount === 1 ? (cellsByKey.keys().next().value ?? null) : null;
   const selectedCellPos = Table.useCellPosition({ cellKey: singleSelectedKey ?? "" });
-  const rows = Table.useRows();
-  const columns = Table.useColumns();
-  const dispatch = Table.useSingleDispatch();
   const variants = new Set(Array.from(cellsByKey.values(), ({ variant }) => variant));
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
-  const handleVariantChange = (next: Table.Cell.Variant): void =>
-    dispatch(buildVariantSwapActions(cellsByKey, next, rows, columns));
   return (
     <Base.Content>
       <Base.Header>
@@ -79,7 +74,7 @@ const Internal = (): ReactElement => {
             )}
           </Breadcrumb.Breadcrumb>
           {canEdit && liveCellCount > 0 && (
-            <Variant value={variant} onChange={handleVariantChange} />
+            <Variant value={variant} cells={cellsByKey} />
           )}
         </Flex.Box>
         <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
@@ -109,10 +104,16 @@ const Internal = (): ReactElement => {
 interface VariantProps {
   /** The shared variant of the selected cells, or undefined when they disagree. */
   value?: Table.Cell.Variant;
-  onChange: (variant: Table.Cell.Variant) => void;
+  /** The selected cells by key. */
+  cells: ReadonlyMap<string, Table.Cell.Config>;
 }
 
-const Variant = ({ value, onChange }: VariantProps): ReactElement => {
+const Variant = ({ value, cells }: VariantProps): ReactElement => {
+  const rows = Table.useRows();
+  const columns = Table.useColumns();
+  const dispatch = Table.useSingleDispatch();
+  const handleChange = (next: Table.Cell.Variant): void =>
+    dispatch(buildVariantSwapActions(cells, next, rows, columns));
   const spec = value == null ? null : Table.Cell.REGISTRY[value];
   return (
     <Flex.Box x align="center" gap="small" className={CSS.BE("table", "variant")}>
@@ -126,7 +127,7 @@ const Variant = ({ value, onChange }: VariantProps): ReactElement => {
           </>
         )}
       </Text.Text>
-      <Table.Cell.ChangeVariant value={value} onChange={onChange} />
+      <Table.Cell.ChangeVariant value={value} onChange={handleChange} />
     </Flex.Box>
   );
 };

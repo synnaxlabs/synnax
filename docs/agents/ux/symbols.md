@@ -274,8 +274,7 @@
 
 ## Control cells of a table
 
-- Four cells send commands: Button, Switch, Setpoint, and Select. Rejected: symbols in
-  cells, because a symbol needs lines and space around it to say more than its name.
+- Four cells send commands: Button, Switch, Setpoint, and Select.
 - A setpoint and a select show the last command in the field, and the state that the
   device reports beside it. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
