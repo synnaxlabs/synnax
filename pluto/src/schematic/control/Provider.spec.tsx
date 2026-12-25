@@ -77,6 +77,8 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     actions: () => UseActionsReturn;
     /** lost holds whether another took the valve and the bypass from the schematic. */
     lost: () => boolean[];
+    /** everLost returns whether any render showed the valve as taken. */
+    everLost: () => boolean;
   }
 
   /**
@@ -114,9 +116,11 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
         </WorkerClient>
       </Synnax>
     );
+    let everLost = false;
     const { result } = renderHook(
       () => {
         const { guard, lost } = usePart("valve", "XV-1", [ch.key]);
+        everLost ||= lost;
         const bypass = usePart("bypass", "XV-2", [ch.key]);
         usePart("pump", "P-1", other == null ? [] : [other.key]);
         return {
@@ -142,6 +146,7 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
       send: () => result.current.guard(() => {})(),
       actions: () => result.current.actions,
       lost: () => result.current.lost,
+      everLost: () => everLost,
     };
   };
 
@@ -218,6 +223,20 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
       actions().returnParts(["valve"]);
       await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
       expect(lost()).toEqual([false, false]);
+    });
+
+    it("should not count the last part it returns as taken", async () => {
+      const ch = await newStoredChannel(client, DataType.FLOAT32);
+      const key = await holdElsewhere(ch.key, 100);
+      const { controller, holder, actions, lost, everLost } = await mount(ch);
+      await expect.poll(holder, POLL).toMatchObject({ key });
+      actions().takeParts(["valve"]);
+      await expect.poll(holder, POLL).toMatchObject({ mine: true });
+      actions().returnParts(["valve"]);
+      await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      expect(lost()).toEqual([false, false]);
+      expect(everLost()).toBe(false);
     });
 
     it("should count a part as taken after the return of it failed", async () => {
