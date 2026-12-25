@@ -11,20 +11,26 @@ package calculation_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -35,15 +41,28 @@ var _ = Describe("Recomputed", func() {
 		db       *gorp.DB
 		channels *channel.Service
 		svc      *calculation.Service
+		faulty   *fstestutil.FaultyFS
+		// failed holds the errors that svc reported.
+		failed []error
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = testutil.NewNode(ctx)
+		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
+		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname: "data",
+			Version: "0.0.0",
+			KVFS:    vfs.NewMem(),
+			TSFS:    faulty,
+		}))
+		StartRun(store.Run)
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		db = node.DB
+		failed = nil
 		channels = openChannels(ctx, node)
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			Framer:  node.Framer,
+			DB:           db,
+			Channel:      channels,
+			Framer:       node.Framer,
+			ErrorHandler: func(err error) { failed = append(failed, err) },
 		}))
 	})
 	// create creates a channel with no calculation.
@@ -483,13 +502,25 @@ var _ = Describe("Recomputed", func() {
 				Expect(rangeOf(ctx, calc)).To(Equal(from(70 * telem.SecondTS)))
 			})
 
-			It("Should have no end when the read of the samples fails", func(
+			It("Should have no end for a channel that stores nothing", func(
 				ctx SpecContext,
 			) {
 				missing := create(ctx, telem.Float64T)
 				calc := timedBy(ctx, b, "return "+missing.Name+" + "+b.Name)
 				Expect(dependents(ctx, tr, missing.Key())[calc.Key()]).
 					To(Equal(from(tr.Start)))
+				Expect(failed).To(BeEmpty())
+			})
+
+			It("Should have no end and report a failed read", func(ctx SpecContext) {
+				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				faulty.SetOptions(fstestutil.WithFailReadAt())
+				defer faulty.SetOptions()
+				Expect(rangeOf(ctx, calc)).To(Equal(from(tr.Start)))
+				Expect(failed).To(ConsistOf(SatisfyAll(
+					MatchError(fstestutil.ErrFault),
+					MatchError(ContainSubstring(fmt.Sprintf("channel %d ", a.Key()))),
+				)))
 			})
 		})
 	})

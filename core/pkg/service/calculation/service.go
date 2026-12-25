@@ -43,9 +43,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Framer *framer.Service
 	// ErrorHandler gets each failed read of stored samples that the upgrade or
-	// Dependents counts as no data, other than one of the upgrade that finds no
-	// channel.
-	// It must not block.
+	// Dependents counts as no data, other than a read that finds no channel. It must
+	// not block.
 	//
 	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
 	ErrorHandler func(error)
