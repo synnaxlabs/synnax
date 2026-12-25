@@ -335,9 +335,9 @@ export const Table = ({
     setEnteredCell(cellKeyOf(e.target) ?? null);
     onDragEnter(e);
   };
-  // While the table can take a drag, the cells that take a channel and a placeholder row
-  // and column show the light drop highlight. The one under the drag shows the strong
-  // one.
+  // During a drag that the table can take, each cell that takes a channel and a
+  // placeholder row and column show the light drop highlight. The one under the drag
+  // shows the strong one.
   const dragOverCell = dragOver === true ? enteredCell : null;
   const dragOverSurface = dragOver === true && enteredCell == null;
   const dropRow = dragOverSurface && area === "rows";
