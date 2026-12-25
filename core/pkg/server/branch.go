@@ -32,8 +32,7 @@ type BranchContext struct {
 	// insecure mode.
 	TLS *tls.Config
 	// PlainLoopback is true when Lis accepts the connections that a Core that serves
-	// TLS
-	// takes without it: see the PlainLoopback of Listener.
+	// TLS takes without it: see the PlainLoopback of Listener.
 	PlainLoopback bool
 	// Debug is a flag to enable debugging endpoints and utilities.
 	Debug bool

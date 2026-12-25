@@ -338,8 +338,7 @@ var _ = Describe("PlainLoopback", func() {
 
 	Describe("The gRPC branch of a Core that uses TLS", func() {
 		// serveBranch hands the branch the connections of a multiplexer that has no
-		// TLS,
-		// and returns its address.
+		// TLS, and returns its address.
 		serveBranch := func(plainLoopback bool) string {
 			GinkgoHelper()
 			branch := &server.GRPCBranch{Transports: []fgrpc.BindableTransport{
