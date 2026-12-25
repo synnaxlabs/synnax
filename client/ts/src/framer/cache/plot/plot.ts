@@ -246,10 +246,10 @@ export class Plot {
     if (!moved && deep.equal(limit, this.limit)) return;
     const prev = this.limit;
     const slid = !moved && deep.equal(slideKey(prev), slideKey(limit));
-    const prevKeys = slid ? (this.tileKeys ?? this.tilesOf(prev)) : null;
+    const prevKeys = slid ? (this.tileKeys ?? this.tilesOf()) : null;
     this.window = window;
     this.limit = limit;
-    this.tileKeys = slid ? this.tilesOf(limit) : null;
+    this.tileKeys = slid ? this.tilesOf() : null;
     if (prevKeys != null && prevKeys === this.tileKeys) return;
     this.memo = null;
     if (
@@ -473,8 +473,8 @@ export class Plot {
   // Returns the view of the limit, or the home view when it has none. Tiles stop at
   // the commit point, so a static window that streams sizes them by its span up to
   // now.
-  private view(home: TimeRange, limit: PlotLimit = this.limit): TimeRange {
-    const { view } = limit;
+  private view(home: TimeRange): TimeRange {
+    const { view } = this.limit;
     if (view != null && view.start.before(view.end)) return view;
     if (this.dynamic || !this.streaming) return home;
     const now = this.props.now();
@@ -484,9 +484,9 @@ export class Plot {
 
   // Returns the keys of the tiles a rebuild draws and advances to under the view of the
   // limit, which is all a rebuild takes from the view.
-  private tilesOf(limit: PlotLimit): string {
+  private tilesOf(): string {
     const home = this.home();
-    const view = this.view(home, limit);
+    const view = this.view(home);
     const extremesKept = this.limit.extremesKept === true;
     const targets = this.targets(view, home, extremesKept);
     const near = this.near(targets, home);
@@ -497,8 +497,8 @@ export class Plot {
       ].map((spec) => cacheTile.requestKey(spec)),
       keyOf(near.before),
       keyOf(near.after),
-      inBound(this.before.sampleIn(near.before), limit.bound),
-      inBound(this.after.sampleIn(near.after), limit.bound),
+      inBound(this.before.sampleIn(near.before), this.limit.bound),
+      inBound(this.after.sampleIn(near.after), this.limit.bound),
     ].join();
   }
 
@@ -1100,7 +1100,7 @@ export class Plot {
 
   // Returns the end of the newest sample's span: the newest drawn, or the newest stored
   // when a window that streams has a newer one.
-  private end(tail: Series[] = []): TimeStamp | undefined {
+  private end(tail: Series[]): TimeStamp | undefined {
     const drawn = this.drawnTime(tail);
     const stored = this.streaming ? this.stored : null;
     if (stored == null) return drawn;

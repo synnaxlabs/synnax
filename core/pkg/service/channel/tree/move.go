@@ -136,11 +136,7 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return nil, err
 	}
-	holders, err := s.checkTexts(ctx, tx, c, pass)
-	if err != nil {
-		return nil, err
-	}
-	_, t, err := mergeTexts(nil, holders, nil)
+	_, t, err := s.mergeTexts(ctx, tx, c, pass, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -267,11 +263,7 @@ func (s *Service) planMove(
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	entries, t, err := mergeTexts(h.entries, holders, &chosen)
+	entries, t, err := s.mergeTexts(ctx, snap, c, pass, h.entries, &chosen)
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}
