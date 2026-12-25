@@ -353,6 +353,8 @@ TEST(TypesTest, NodeIdToStringByteString) {
     EXPECT_EQ(nodeIdStr, "NS=4;B=3q2+7w==");
 }
 
+// cspell:ignore AAEA AAEC
+
 /// @brief it should decode a base64 ByteString identifier byte for byte.
 TEST(TypesTest, ParseByteStringNodeId) {
     auto node_id = ASSERT_NIL_P(NodeId::parse("NS=2;B=AAEAAg=="));

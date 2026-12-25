@@ -332,6 +332,7 @@ TEST(RangerTests, testRetrieveSearchTerm) {
         x::telem::Timestamp(20)
     );
     const auto range = ASSERT_NIL_P(client.ranges.create(name, tr));
+    // cspell:ignore zqxv
     const auto other = ASSERT_NIL_P(client.ranges.create("zqxv", tr));
     const auto only_match = [&] {
         const auto [got, err] = client.ranges.retrieve(Where{}, {.search_term = name});
