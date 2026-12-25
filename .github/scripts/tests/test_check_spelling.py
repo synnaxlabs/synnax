@@ -35,54 +35,54 @@ def base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Moves to a new repository with one file, and returns its commit."""
     monkeypatch.chdir(tmp_path)
     git("init", "-q")
-    Path("a.md").write_text("one\noldd\nthree\n")
+    Path("a.md").write_text("one\nbad old\nthree\n")
     return commit()
 
 
 def lint(paths: list[str]) -> subprocess.CompletedProcess[str]:
-    """Reports each line that ends in a doubled d, in the format of CSpell."""
+    """Reports each line that starts with bad, in the format of CSpell."""
     issues = [
         f"{path}:{number}:1 - Unknown word ({line})"
         for path in paths
         for number, line in enumerate(Path(path).read_text().splitlines(), 1)
-        if line.endswith("dd")
+        if line.startswith("bad")
     ]
     return subprocess.CompletedProcess([], 1 if issues else 0, "\n".join(issues))
 
 
 def test_reports_a_word_on_an_added_line(base: str) -> None:
     """It should report an unknown word on a line that the change adds."""
-    Path("a.md").write_text("one\noldd\nthree\nneww\nbadd\n")
+    Path("a.md").write_text("one\nbad old\nthree\ntwo\nbad new\n")
     commit()
-    assert check(base, lint) == ["a.md:5:1 - Unknown word (badd)"]
+    assert check(base, lint) == ["a.md:5:1 - Unknown word (bad new)"]
 
 
 def test_reports_a_word_on_an_edited_line(base: str) -> None:
     """It should report an unknown word on a line that the change edits."""
-    Path("a.md").write_text("badd\noldd\nthree\n")
+    Path("a.md").write_text("bad new\nbad old\nthree\n")
     commit()
-    assert check(base, lint) == ["a.md:1:1 - Unknown word (badd)"]
+    assert check(base, lint) == ["a.md:1:1 - Unknown word (bad new)"]
 
 
 def test_leaves_out_a_word_that_was_there(base: str) -> None:
     """It should not report a word on a line that only moved down."""
-    Path("a.md").write_text("zero\none\noldd\nthree\n")
+    Path("a.md").write_text("zero\none\nbad old\nthree\n")
     commit()
     assert check(base, lint) == []
 
 
 def test_leaves_out_the_line_after_a_removal(base: str) -> None:
     """It should not report a word next to a line that the change only removes."""
-    Path("a.md").write_text("oldd\nthree\n")
+    Path("a.md").write_text("bad old\nthree\n")
     commit()
     assert check(base, lint) == []
 
 
 def test_reports_each_line_of_a_new_file(base: str) -> None:
     """It should report the unknown words of a file that the change adds."""
-    Path("b c.md").write_text("badd\n")
+    Path("b c.md").write_text("bad new\n")
     commit()
-    assert check(base, lint) == ["b c.md:1:1 - Unknown word (badd)"]
+    assert check(base, lint) == ["b c.md:1:1 - Unknown word (bad new)"]
 
 
 def test_does_not_lint_a_removed_file(base: str) -> None:

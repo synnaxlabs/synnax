@@ -30,8 +30,7 @@ Lint = Callable[[list[str]], subprocess.CompletedProcess[str]]
 def added_lines(base: str, path: str) -> set[int]:
     """Returns the numbers of the lines of path in HEAD that base does not have."""
     diff = subprocess.run(
-        ["git", "diff", "--unified=0", "--no-color", "--no-ext-diff"]
-        + [base, "HEAD", "--", path],
+        ["git", "diff", "--unified=0", "--no-color", base, "HEAD", "--", path],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -48,8 +47,7 @@ def added_lines(base: str, path: str) -> set[int]:
 def changed_files(base: str) -> list[str]:
     """Returns the files of HEAD that differ from base."""
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z"]
-        + [base, "HEAD"],
+        ["git", "diff", "--name-only", "--diff-filter=d", "-z", base, "HEAD"],
         capture_output=True,
         text=True,
         check=True,
