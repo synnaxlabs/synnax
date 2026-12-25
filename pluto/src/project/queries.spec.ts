@@ -20,6 +20,7 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -118,17 +119,7 @@ describe("queries", () => {
       });
 
       const newName = `newName-${id.create()}`;
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Project.use({ key: proj.key }),
-          rename: Project.useRename(),
-        }),
-        { wrapper },
-      );
-      await act(async () => {
-        await result.current.rename.updateAsync({ key: proj.key, name: newName });
-      });
-      await waitFor(() => expect(result.current.retrieve?.name).toEqual(newName));
+      await expectRename(Project, wrapper, proj.key, proj.name, newName);
     });
 
     it("should hold the new name in the cache once the rename resolves", async () => {
