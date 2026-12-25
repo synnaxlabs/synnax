@@ -29,7 +29,7 @@ func CursorToPB(r status.Cursor) (*Cursor, error) {
 		pb.Name = r.Name
 	}
 	if r.Variant != nil {
-		val, err := VariantToPB(*r.Variant)
+		val, err := statuspb.VariantToPB(*r.Variant)
 		if err != nil {
 			return nil, err
 		}
@@ -53,7 +53,7 @@ func CursorFromPB(pb *Cursor) (status.Cursor, error) {
 		r.Name = pb.Name
 	}
 	if pb.Variant != nil {
-		val, err := VariantFromPB(*pb.Variant)
+		val, err := statuspb.VariantFromPB(*pb.Variant)
 		if err != nil {
 			return status.Cursor{}, err
 		}
@@ -332,45 +332,5 @@ func OrderFieldFromPB(v OrderField) (status.OrderField, error) {
 		return status.OrderFieldTime, nil
 	default:
 		return status.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
-	}
-}
-
-// VariantToPB converts status.Variant to Variant.
-func VariantToPB(v status.Variant) (Variant, error) {
-	switch v {
-	case status.VariantSuccess:
-		return Variant_VARIANT_SUCCESS, nil
-	case status.VariantInfo:
-		return Variant_VARIANT_INFO, nil
-	case status.VariantWarning:
-		return Variant_VARIANT_WARNING, nil
-	case status.VariantError:
-		return Variant_VARIANT_ERROR, nil
-	case status.VariantLoading:
-		return Variant_VARIANT_LOADING, nil
-	case status.VariantDisabled:
-		return Variant_VARIANT_DISABLED, nil
-	default:
-		return 0, errors.Newf("unrecognized status.Variant value: %v", v)
-	}
-}
-
-// VariantFromPB converts Variant to status.Variant.
-func VariantFromPB(v Variant) (status.Variant, error) {
-	switch v {
-	case Variant_VARIANT_SUCCESS:
-		return status.VariantSuccess, nil
-	case Variant_VARIANT_INFO:
-		return status.VariantInfo, nil
-	case Variant_VARIANT_WARNING:
-		return status.VariantWarning, nil
-	case Variant_VARIANT_ERROR:
-		return status.VariantError, nil
-	case Variant_VARIANT_LOADING:
-		return status.VariantLoading, nil
-	case Variant_VARIANT_DISABLED:
-		return status.VariantDisabled, nil
-	default:
-		return status.Variant(""), errors.Newf("unrecognized Variant value: %v", v)
 	}
 }

@@ -881,7 +881,7 @@ var _ = Describe("Service.Retrieve", func() {
 		Entry(
 			"from a cursor with a variant that does not exist",
 			apistatus.Cursor{Variant: new(status.Variant("bogus")), Name: new("a")},
-			"after.variant: invalid variant: bogus: validation error",
+			"after.variant: invalid variant: bogus",
 		),
 	)
 
