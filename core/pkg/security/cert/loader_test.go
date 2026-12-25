@@ -74,6 +74,20 @@ var _ = Describe("Loader", func() {
 		})
 	})
 
+	It("Should load files that start with a byte order mark", func() {
+		testutil.GenerateCerts(fs)
+		cfg := cert.DefaultLoaderConfig
+		for _, name := range []string{cfg.CACertPath, cfg.NodeCertPath, cfg.NodeKeyPath} {
+			file := path.Join(cfg.CertsDir, name)
+			data := MustSucceed(xfs.ReadFile(fs, file))
+			Expect(xfs.WriteFile(fs, file, append([]byte("\ufeff"), data...))).
+				To(Succeed())
+		}
+		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+		Expect(l.LoadCAs()).To(HaveLen(1))
+		Expect(l.LoadNodeTLS()).ToNot(BeNil())
+	})
+
 	Describe("ErrInvalid", func() {
 		// MatchError uses the standard errors.Is, which does not see a mark.
 		beInvalid := MatchError(

@@ -27,6 +27,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
@@ -245,6 +246,21 @@ var _ = Describe("Core", func() {
 			})
 		})
 
+		It("Should report a full disk", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Eventually(installation.ReadState).WithArguments(dir).Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("DiskFull", BeTrue()),
+			))
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		})
+
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
 			// bound on one interface only.
@@ -322,11 +338,45 @@ var _ = Describe("Root password", func() {
 		viper.SetConfigFile(config)
 		Expect(viper.ReadInConfig()).To(Succeed())
 		viper.Set(start.FlagMem, false)
-		core := newCore()
+		dir := filepath.Join(GinkgoT().TempDir(), "state")
+		reporter := MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+			Dir:      dir,
+			Version:  "0.63.0",
+			Data:     data,
+			Interval: time.Millisecond,
+		}))
+		DeferCleanup(func() { reporter.Close(nil) })
+		log := &installation.LogBuffer{}
+		service := MustSucceed(installation.NewService(installation.ServiceConfig{
+			Reporter:   reporter,
+			ConfigPath: config,
+			LogBuffer:  log,
+			Restart:    func() error { return nil },
+		}))
+		core := newCore(start.CoreConfig{
+			Instrumentation: JSONInstrumentation(log),
+			Reporter:        reporter,
+			Installation:    service,
+		})
 		errs := runCore(ctx, core)
 		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 		file := filepath.Clean(filepath.Join(data, "root-password"))
-		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
+		password := MustSucceed(os.ReadFile(file))
+		Expect(password).To(HaveLen(26))
+
+		By("Keeping it out of the log and the support file")
+		Eventually(installation.ReadState).WithArguments(dir).
+			Should(HaveField("Setup", HaveValue(HaveField("Username", "synnax"))))
+		files := MustSucceed(service.SupportFile())
+		Expect(files).To(And(
+			HaveLen(4),
+			HaveKey("config.yaml"),
+			HaveKey("summary.json"),
+			HaveKeyWithValue("logs/synnax.log",
+				ContainSubstring("generated the root password")),
+			HaveKeyWithValue("state/core.json", ContainSubstring(`"setup"`)),
+			HaveEach(Not(ContainSubstring(string(password)))),
+		))
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})

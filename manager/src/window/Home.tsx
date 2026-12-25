@@ -54,7 +54,8 @@ const Uptime = ({ host, started }: UptimeProps): ReactElement => {
 const State = (): ReactElement => {
   const core = Native.useCore();
   const { host, condition, state } = core;
-  if (condition === "running" && state != null && !Core.isSetupLeft(core))
+  const healthy = !Core.isDiskFull(core) && !Core.isSetupLeft(core);
+  if (condition === "running" && state != null && healthy)
     return <Uptime host={host} started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
   return (
@@ -252,6 +253,22 @@ const Notes = (): ReactElement | null => {
   );
 };
 
+// It stands below the groups that scroll, so a long error never hides it.
+const Help = (): ReactElement => (
+  <Group>
+    <Flex.Box x gap="small" justify="center">
+      <Change.Button change={{ type: "log" }} size="small">
+        <Icon.Log />
+        Log
+      </Change.Button>
+      <Change.Button change={{ type: "support_file" }} size="small">
+        <Icon.Export />
+        Save support file
+      </Change.Button>
+    </Flex.Box>
+  </Group>
+);
+
 /** The state of the Core, what to do now, and the facts behind it. */
 export const Home = ({ onAsk }: HomeProps): ReactElement => {
   const core = Native.useCore();
@@ -287,7 +304,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         )}
         <UpdateFailure />
         {condition === "running" && state != null && !setupLeft && (
-          <Recordings activities={state.activities} />
+          <Recordings activities={state.activities} diskFull={Core.isDiskFull(core)} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
         {condition === "failed" && error == null && state != null && (
@@ -303,6 +320,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         {!setupLeft && <Connections onAsk={onAsk} />}
         <Notes />
       </Groups>
+      <Help />
     </>
   );
 };

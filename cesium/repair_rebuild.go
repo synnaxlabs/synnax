@@ -636,7 +636,7 @@ func (rp *repairer) spans(
 	}
 	for _, id := range slices.Sorted(maps.Keys(segs)) {
 		h := segs[id]
-		if h.seg.Sealed || h.seg.Version != segmentVersion {
+		if h.seg.Sealed || h.seg.Version != segment.VersionOf(h.seg.DataType) {
 			continue
 		}
 		prev := telem.TimeStampMin

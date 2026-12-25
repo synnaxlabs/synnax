@@ -46,6 +46,7 @@ import {
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -508,7 +509,7 @@ const ControlForm = (): ReactElement => {
             label="Clickable"
             padHelpText={false}
           />
-          <NodeForm.ActivationDelayField />
+          <Command.DelayField />
         </Base.Section>
       )}
     </Base.Sections>

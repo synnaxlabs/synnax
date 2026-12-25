@@ -71,7 +71,7 @@ type StatusInfo struct {
 func (i *StatusInfo) readFiles(dir string) (err error) {
 	v := viper.New()
 	v.SetConfigFile(i.ConfigPath)
-	if i.ConfigError = v.ReadInConfig(); i.ConfigError == nil {
+	if i.ConfigError = cmdstart.ReadConfigFile(v); i.ConfigError == nil {
 		i.DataDir = v.GetString(cmdstart.FlagData)
 		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 		i.CertsDir = v.GetString(cert.FlagCertsDir)
@@ -154,7 +154,7 @@ func formatUpdate(c *cobra.Command, update *installation.Update) {
 	c.Printf(
 		"Update:  Core %s waits until nothing records. `synnax update cancel` ends "+
 			"the wait.\n",
-		launch.Printable(*update.To),
+		installation.Printable(*update.To),
 	)
 }
 
@@ -170,7 +170,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Step:    %s\n", launch.StepText(core.Step))
 	}
 	if core.Cause != nil {
-		c.Printf("Cause:   %s\n", launch.Printable(core.Cause.Base().Message))
+		c.Printf("Cause:   %s\n", installation.Printable(core.Cause.Base().Message))
 	}
 	if !running {
 		return
@@ -187,20 +187,33 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
 	formatAuthority(c, core.Ca)
-	if core.Phase != installation.PhaseRunning {
-		return
+	if core.Phase == installation.PhaseRunning {
+		formatActivities(c, core)
+	}
+}
+
+// formatActivities prints what the Core records, and whether it saves that.
+func formatActivities(c *cobra.Command, core installation.State) {
+	title := "Recording:"
+	if core.DiskFull {
+		title = "Not saved:"
+		c.Printf(
+			"Disk:    Full. Data is not being saved. Free space on the disk that holds "+
+				"%s.\n",
+			core.Data,
+		)
 	}
 	if len(core.Activities) == 0 {
 		c.Println("Recording: Nothing")
 		return
 	}
-	c.Println("Recording:")
+	c.Println(title)
 	for _, activity := range core.Activities {
 		kind := "Client"
 		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
+		c.Printf("  %s  %s\n", kind, installation.Printable(activity.Base().Name))
 	}
 }
 

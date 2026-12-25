@@ -489,25 +489,14 @@ var _ = Describe("Writer", func() {
 				},
 			)
 
-			It("Should refuse a stored video channel", func(ctx SpecContext) {
+			DescribeTable("Should create a video channel", func(
+				ctx SpecContext,
+				virtual bool,
+			) {
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.VideoT,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("0.data_type")),
-					MatchError(ContainSubstring("a video channel must be virtual")),
-				))
-			})
-
-			It("Should create a virtual video channel", func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.VideoT,
-					Virtual:  true,
+					Virtual:  virtual,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
@@ -518,7 +507,11 @@ var _ = Describe("Writer", func() {
 					Entry(&stored).
 					Exec(ctx, db)).To(Succeed())
 				Expect(stored.DataType).To(Equal(telem.VideoT))
-			})
+				Expect(stored.Virtual).To(Equal(virtual))
+			},
+				Entry("that stores its samples", false),
+				Entry("that is virtual", true),
+			)
 		})
 		Context("Updating a channel", func() {
 			var ch channel.Channel

@@ -266,7 +266,26 @@
   the color picker.
 - The context menu of a symbol holds Take control, Take absolute control, and Return
   control. The control button of the schematic takes everything. While the schematic has
-  control of any symbol, the button shows that, and a click releases all of them.
+  control of any symbol, the button shows that, and a click releases all of them. The
+  button hides while no symbol sends commands and the schematic has no control.
+- A control cell of a table follows these rules. Its icon keeps its room beside the
+  control, and the same room on the other side, so the control stays still in the middle
+  of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Control cells of a table
+
+- Four cells send commands: Button, Switch, Setpoint, and Select.
+- A setpoint and a select show the last command in the field, and the state that the
+  device reports beside it. A command never shows as the state.
+- A cell too narrow for the state or the units leaves them out, because a cut number can
+  read as another number. A change of type widens a column that is too narrow.
+- Units step aside while a person types, so the number has the room.
+- Set shows only while an edit waits, also an edit that repeats the last command, so a
+  person can send it again. It sends the number that the person typed or saw at the
+  press, and nothing when the text is not a number.
+- A switch rests its knob in the middle while its state is not known, and a click asks
+  for Off or On. During a hold, the knob moves across, and a release before the end
+  moves it back.
 
 ## Readouts
 
@@ -313,6 +332,18 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. The cell keeps its height, and the number stays level with the number of a cell
+  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
+  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
+  number is hard to read on it, and the strip of a readout, because many of them in one
+  table hide the values past a limit.
+- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
+  stale value fades it to 40%. The name and the units stay level with a number until
+  they would touch the bar. A visible sparkline hides the units, because the number then
+  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
+  entry shows as its number.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
@@ -410,7 +441,10 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had. One port
+  feeds the manifold, so once a pipe holds either one, the spare port closes. Its handle
+  stays, so a pipe can still open it; a wire does not. With no pipe on either, both draw
+  open.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
@@ -1045,9 +1079,19 @@
 - A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
   or the average gap when Mixed. Each gap eases to that value over the first three grid
   steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
-- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
-  It moves a selected symbol to its partner, else the end with fewer lines. A locked
-  symbol never moves. It has no key.
+- Arrange › Straighten lines shows when the selection holds a line, or a symbol that a
+  line joins to another. It first lines up the ports of two symbols that face each
+  other. Then it removes each step of 12 px or less left in the line. A step that takes
+  a line around a symbol or a label, or clear of another line, stays. With nothing to
+  straighten, a status says so. It has no key.
+- Straighten lines moves one side of a line: the symbol at that end and each symbol that
+  straight lines join to it, so a straight line stays straight. The side with the fewest
+  symbols outside the selection moves, then the smaller side, then the end with fewer
+  lines. A group moves whole, except to straighten a selected line inside it. A locked
+  symbol never moves.
+- Straighten lines moves a symbol by up to 12 px, or by less than the size of the
+  smaller of the two symbols. Over 12 px, a side moves only when it is a single symbol
+  or is all selected. When the other end is selected too, it must be both.
 - Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste

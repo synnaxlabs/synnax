@@ -717,7 +717,8 @@ class Schematic(ConsolePage):
     def has_control_toggle(self) -> bool:
         """Report whether the control acquisition toggle is offered.
 
-        The toggle is gated on framer create, so a user without it never sees one.
+        The toggle is gated on framer create, so a user without it never sees one. It
+        also needs a symbol with a command channel.
 
         :returns: True when the toggle is present in either state.
         """
@@ -732,13 +733,15 @@ class Schematic(ConsolePage):
 
     def acquire_control(self) -> None:
         """Acquire control of the schematic if not already acquired."""
-        acquire = self.page.get_by_role("button", name="Acquire control", exact=True)
-        if acquire.count() > 0:
-            acquire.click()
-            self.page.get_by_role(
-                "button", name="Release control", exact=True
-            ).wait_for(state="visible", timeout=2000)
-            sy.sleep(0.1)  # Wait for Core update
+        if self.get_control_status():
+            return
+        # The button shows only once the Console knows the command channels, so the
+        # click waits for it.
+        self.page.get_by_role("button", name="Acquire control", exact=True).click()
+        self.page.get_by_role("button", name="Release control", exact=True).wait_for(
+            state="visible", timeout=2000
+        )
+        sy.sleep(0.1)  # Wait for Core update
 
     def release_control(self) -> None:
         """Release control of the schematic if currently acquired."""

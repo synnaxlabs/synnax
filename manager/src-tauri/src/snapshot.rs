@@ -44,7 +44,7 @@ pub enum Condition {
     Unknown,
 }
 
-/// A change of the Core that a person can ask for.
+/// What a person can ask of the Core: a change, or a copy of its log or a support file.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Change {
@@ -62,6 +62,8 @@ pub enum Change {
     SetOtherComputers {
         on: bool,
     },
+    Log,
+    SupportFile,
     /// Installs a release now, or once nothing records.
     Update {
         version: Version,
@@ -93,7 +95,7 @@ pub enum Check {
     Failed,
 }
 
-/// The last change that a person asked for.
+/// What a person asked for last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Request {
     pub change: Change,
@@ -156,6 +158,16 @@ impl Snapshot {
     /// Returns the certificate that other computers must trust, in PEM.
     pub fn certificate(&self) -> Option<&str> {
         self.state.as_ref()?["ca"]["certificate"].as_str()
+    }
+
+    /// Returns the data folder of a Core that works but saves nothing, because the disk
+    /// of that folder is full. None for each other Core.
+    pub fn full_disk(&self) -> Option<&str> {
+        let state = self.state.as_ref()?;
+        if self.condition != Condition::Running || state["disk_full"] != true {
+            return None;
+        }
+        state["data"].as_str()
     }
 
     /// Returns whether a Core that works still has the password that it made itself.
@@ -670,6 +682,10 @@ mod tests {
         assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----\n"));
         snapshot.state = Some(state.clone());
         assert_eq!(snapshot.certificate(), Some(certificate));
+        assert_eq!(
+            snapshot.full_disk(),
+            Some("/Library/Application Support/synnax-core/data")
+        );
 
         let update: Value =
             serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
@@ -679,6 +695,34 @@ mod tests {
         assert_eq!(update.updated, 1_766_500_360_000_000_000);
         assert_eq!(update.to.as_deref(), Some("0.64.0"));
         assert!(update.is_on());
+    }
+
+    #[test]
+    fn knows_a_full_disk_only_while_the_core_runs() {
+        for (condition, state, disk) in [
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": true }),
+                Some("/data"),
+            ),
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": false }),
+                None,
+            ),
+            // A Core from before the field.
+            (Condition::Running, json!({ "data": "/data" }), None),
+            (
+                Condition::Crashed,
+                json!({ "data": "/data", "disk_full": true }),
+                None,
+            ),
+        ] {
+            let mut snapshot = Snapshot::new(condition);
+            assert_eq!(snapshot.full_disk(), None);
+            snapshot.state = Some(state);
+            assert_eq!(snapshot.full_disk(), disk);
+        }
     }
 
     #[test]

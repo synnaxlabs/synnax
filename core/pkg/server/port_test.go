@@ -59,6 +59,27 @@ var _ = Describe("Listener", func() {
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should check a listener with no host like one on every interface",
+			func(ctx SpecContext, network, address string) {
+				if network == "tcp6" {
+					skipWithoutIPv6()
+				}
+				held := DeferClose(MustSucceed(net.Listen(network, address)))
+				addr, ok := held.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				listener := server.Listener{
+					Address: xnet.Address{Port: new(uint16(addr.Port))},
+				}
+				inUse := MustBeOK(
+					errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+				)
+				Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			},
+			Entry("on the IPv4 loopback interface", "tcp4", "127.0.0.1:0"),
+			Entry("on the IPv6 loopback interface", "tcp6", "[::1]:0"),
+		)
 	})
 
 	DescribeTable(
@@ -124,24 +145,64 @@ var _ = Describe("Listener", func() {
 		),
 	)
 
+	It(
+		"Should refuse a port that a program holds at the address of the listener",
+		func(ctx SpecContext) {
+			external := externalIPv4()
+			if external == "" {
+				Skip("no non-loopback IPv4 interface")
+			}
+			free := MustSucceed(net.Listen("tcp", external+":0"))
+			addr, ok := free.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			Expect(free.Close()).To(Succeed())
+			listener := server.Listener{
+				Address: xnet.Address{Host: external, Port: new(uint16(addr.Port))},
+			}
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			DeferClose(MustSucceed(net.Listen("tcp", addr.String())))
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
+		},
+	)
+
+	expectSilentRefusal := func(ctx SpecContext, host string, ip net.IP) {
+		GinkgoHelper()
+		port := bindSilently(ip)
+		listener := server.Listener{Address: xnet.Address{Host: host, Port: &port}}
+		inUse := MustBeOK(
+			errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+		)
+		Expect(inUse.Port).To(Equal(port))
+		Expect(server.Serve(server.Config{
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{listener},
+		})).Error().To(MatchError(
+			HavePrefix("port %d is in use by another program", port),
+		))
+	}
+
+	It(
+		"Should refuse a port that a silent program keeps at the address of the listener",
+		func(ctx SpecContext) {
+			external := externalIPv4()
+			if external == "" {
+				Skip("no non-loopback IPv4 interface")
+			}
+			expectSilentRefusal(ctx, external, net.ParseIP(external))
+		},
+	)
+
 	DescribeTable(
 		"Should refuse a port that a silent program keeps for itself",
 		func(ctx SpecContext, host string, ip net.IP) {
 			if ip.To4() == nil {
 				skipWithoutIPv6()
 			}
-			port := bindSilently(ip)
-			listener := server.Listener{Address: xnet.Address{Host: host, Port: &port}}
-			inUse := MustBeOK(
-				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
-			)
-			Expect(inUse.Port).To(Equal(port))
-			Expect(server.Serve(server.Config{
-				Security:  server.SecurityConfig{Insecure: new(true)},
-				Listeners: []server.Listener{listener},
-			})).Error().To(MatchError(
-				HavePrefix("port %d is in use by another program", port),
-			))
+			expectSilentRefusal(ctx, host, ip)
 		},
 		Entry("on the IPv4 loopback interface", "localhost", net.IPv4(127, 0, 0, 1)),
 		Entry("on the IPv6 loopback interface", "localhost", net.IPv6loopback),
@@ -269,26 +330,32 @@ var _ = Describe("Listener", func() {
 		}))
 	})
 
-	It("Should serve at the name of this computer on a network while a program holds "+
-		"the port on the loopback interface", func() {
-		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
-		addr, ok := held.Addr().(*net.TCPAddr)
-		Expect(ok).To(BeTrue())
-		MustOpen(server.Serve(server.Config{
-			Security: server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: xnet.Address{
-				Host: "core.example.com",
-				Port: new(uint16(addr.Port)),
-			}}},
-			// Linux refuses the port that the spec holds.
-			Listen: func(
-				ctx context.Context,
-				network, _ string,
-			) (net.Listener, error) {
-				return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
-			},
-		}))
-	})
+	DescribeTable(
+		"Should serve on a network while a program holds the port on the loopback "+
+			"interface",
+		func(host string) {
+			held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			MustOpen(server.Serve(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{Address: xnet.Address{
+					Host: host,
+					Port: new(uint16(addr.Port)),
+				}}},
+				// Linux refuses the port that the spec holds.
+				Listen: func(
+					ctx context.Context,
+					network, _ string,
+				) (net.Listener, error) {
+					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+				},
+			}))
+		},
+		Entry("at the name of this computer", "core.example.com"),
+		// RFC 5737 keeps this address for documents.
+		Entry("at an address that a router has for this computer", "192.0.2.1"),
+	)
 })
 
 var _ = Describe("PortInUseError", func() {

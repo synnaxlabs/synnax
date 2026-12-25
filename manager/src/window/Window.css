@@ -42,7 +42,7 @@
 
     & > .manager-window__space {
         flex: 0 9999 5rem;
-        min-height: 3rem;
+        min-height: 2.5rem;
     }
 
     &::after {

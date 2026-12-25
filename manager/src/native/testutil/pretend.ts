@@ -153,6 +153,7 @@ export const pretendSnapshot = (
       },
     ],
     activities: RECORDINGS,
+    diskFull: false,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],
     ...state,
@@ -222,6 +223,7 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         activities: [],
       },
     }),
+  disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
   other: () =>
     pretendSnapshot("failed", {
       state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
@@ -243,6 +245,10 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           error: "Choose a password that is not the one that the Core made.",
         },
       },
+    }),
+  setup_disk_full: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], diskFull: true, setup: { username: "synnax" } },
     }),
   no_details: () => ({ ...pretendSnapshot(), state: undefined }),
   waiting: () =>

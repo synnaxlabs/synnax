@@ -136,10 +136,10 @@ var _ = Describe("Control job", func() {
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
 
-		It("Should remove the job with the service", func() {
+		It("Should remove the job with the service", func(ctx SpecContext) {
 			launchctl.calls()
 			Expect(os.WriteFile(socket, nil, 0o600)).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(launchctl.calls()).To(ContainElement("bootout " + controlTarget))
 			Expect(job()).ToNot(BeAnExistingFile())
 			Expect(socket).ToNot(BeAnExistingFile())
@@ -181,6 +181,8 @@ var _ = Describe("Control job", func() {
 			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
+			Entry("a path for the log", "log /tmp/evil\n"),
+			Entry("a path for the support file", "support-file /tmp/evil\n"),
 			Entry("a setting with no value", "set port\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("an update with no version", "update\n"),
@@ -265,8 +267,8 @@ var _ = Describe("Control job", func() {
 				To(MatchError(ContainSubstring("failed to ask macOS to start the Core")))
 		})
 
-		It("Should tell when there is no service", func() {
-			Expect(host.Uninstall()).To(Succeed())
+		It("Should tell when there is no service", func(ctx SpecContext) {
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
 		})

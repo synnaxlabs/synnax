@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::release::{self, Version};
-use crate::service::{self, Input, Refusal};
+use crate::service::{self, Answer, Input, Refusal};
 use crate::snapshot::{
     Address, Change, Check, Condition, Files, Observation, Report, Request, Service, Snapshot,
     UpdateFile, judge,
@@ -51,7 +51,7 @@ struct Source {
     /// The folder with its state.
     dir: PathBuf,
     observe: fn(Option<&Report>) -> Result<Observation, String>,
-    change: fn(Change, bool, Input) -> Result<(), Refusal>,
+    change: fn(Change, bool, Input) -> Answer,
 }
 
 impl Source {
@@ -261,7 +261,7 @@ impl Watcher {
             .and_then(|report| report.addresses.first())
             .map(console_url)
             .ok_or("the Core serves no address")?;
-        service::open_url(&url).map_err(|e| e.to_string())
+        service::show(url.as_ref()).map_err(|e| e.to_string())
     }
 
     /// Reads the state of the Core now.
@@ -298,8 +298,14 @@ impl Watcher {
     }
 
     /// Asks the system for the change, unless it works on another one. `password` is for
-    /// a setup, and goes nowhere else.
-    pub fn change(&self, app: &AppHandle, change: Change, password: Option<String>) {
+    /// a setup, and goes nowhere else. `deliver` gets the data that the Core answers.
+    pub fn change(
+        &self,
+        app: &AppHandle,
+        change: Change,
+        password: Option<String>,
+        deliver: impl FnOnce(&[u8]) -> Result<(), Refusal> + Send + 'static,
+    ) {
         let Some(before) = self.begin(change) else {
             return;
         };
@@ -311,7 +317,7 @@ impl Watcher {
                 file: before.file,
                 password,
             };
-            let result = make(change, before.held, input);
+            let result = make(change, before.held, input).and_then(|data| deliver(&data));
             let watcher = app.state::<Self>();
             let done = result.is_ok();
             match change {
@@ -531,7 +537,7 @@ mod tests {
                             disabled: None,
                         })
                     },
-                    change: |_, _, _| Ok(()),
+                    change: |_, _, _| Ok(Vec::new()),
                 },
                 wake: sync_channel(1).0,
                 wake_release: sync_channel(1).0,

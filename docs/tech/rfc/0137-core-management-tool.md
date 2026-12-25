@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                                     |
-| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                        |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                             |
+| File          | Writer           | Holds                                                                                                                |
+| ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                   |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                        |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -121,6 +121,10 @@ stops the Core. Nothing on the frame path touches it.
   when the config has no such setting: a wrong "starts again" would leave a recording
   off with nobody told. The scans of a Driver have no such setting, and they are
   internal, so they are not in the list.
+- **Full disk**: Whether the Core saves nothing because its disk is full. The storage
+  layer finds that out and reports it as a fault, and the reporter of faults passes it
+  on, so nothing reads the disk a second time. If the full disk has no room for a
+  temporary file, the Core writes this state over the old one.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
@@ -266,6 +270,7 @@ image or effect. A question, such as a stop, takes over the window.
 | ------------------- | ---------- | ----------------------------------------- |
 | Running             | None       | Open Console                              |
 | Running, update out | Arrow      | Open Console                              |
+| Running, disk full  | "!"        | Open Console                              |
 | Starting, stopping  | Three dots | None                                      |
 | Updating            | Three dots | None; the steps show                      |
 | Stopped on hold     | Square     | Start Core, with the administrator shield |
@@ -283,7 +288,7 @@ image or effect. A question, such as a stop, takes over the window.
 - "Just installed" shows only while the password in the `root-password` file still logs
   in, which the Core checks at start and after each change of that password. `core.json`
   then names the username. An old install that changed the password but kept the file
-  never shows it.
+  never shows it. A full disk shows first, above the field for the password.
 - The demo's "Data folder" button goes: Windows Explorer would offer that user lasting
   access to the folder. The window shows the path with a copy button.
 
@@ -368,8 +373,7 @@ which sees that root calls and asks for no Authorization right.
 0063): versions, the state folder, the service state, the last 10 MB of logs,
 `crash.log`, the update history, the free disk space, and `config.yaml` with every
 secret value replaced. The person chooses where to save it, and nothing is sent
-anywhere. "Log" opens a copy of the recent log in the same way. Phase 6 builds both, and
-the window has no button for them before that.
+anywhere. "Log" opens a copy of the recent log in the same way.
 
 ## 6 The Console
 
@@ -383,7 +387,8 @@ a Core that is down cannot serve them.
 
 Restart needs no new right. On Linux and macOS, the Core exits with code 1, and systemd
 or launchd starts it again. On Windows, it starts `synnax service restart` as a process
-of its own, because the failure flag may not count yet (§4.3).
+of its own, because Microsoft does not promise that the failure flag counts before the
+next start of the computer (§4.3).
 
 **Update the Core** appears on that page when three conditions hold:
 
@@ -503,15 +508,15 @@ PR description names.
   on it. It adds the verbs of the control job that need an administrator.
 - **Phase 4** comes before phase 5, so that phase 5 changes both installers at once.
 
-| Phase | Scope                                               | Touches                                                                                                                                                             | Depends on |
-| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas`    | -          |
-| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                  | 1          |
-| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                           | 2          |
-| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site` | 3          |
-| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                    | 4          |
-| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                         | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                      | 3, 5, 6    |
+| Phase | Scope                                               | Touches                                                                                                                                                                                                                  | Depends on |
+| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas`                                                         | -          |
+| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                                                                       | 1          |
+| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                                                                                | 2          |
+| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site`                                                      | 3          |
+| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
+| 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
+| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                                                           | 3, 5, 6    |
 
 ### 8.0 Compatibility
 
@@ -522,7 +527,7 @@ stored record changes shape. `config.yaml` gains optional keys, which an older C
 ignores after an undo: it then redirects plain connections from the same computer to
 TLS, as today. Phase 5 pins that with a spec. Phase 2 tests three paths against the last
 stable release: an update, an update that fails, and an undo. Linux gains only the
-Console page.
+Console page and `synnax service support-file`.
 
 ## 9 What this RFC does not cover
 

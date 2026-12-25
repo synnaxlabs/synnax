@@ -391,9 +391,9 @@ func skipWithoutIPv6() {
 	Expect(l.Close()).To(Succeed())
 }
 
-// externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
-// an empty string when it has none. It skips a link-local address, which an interface
-// with no network gives itself and which can refuse a connection.
+// externalIPv4 returns an IPv4 address of this machine on a network, or an empty string
+// when it has none. Windows gives an adapter with no network a link-local address, and
+// no program can bind it.
 func externalIPv4() string {
 	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())

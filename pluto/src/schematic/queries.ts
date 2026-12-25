@@ -248,6 +248,20 @@ const dropStillMoves = (
   });
 };
 
+const SHAPE_FIELDS = ["bends", "segments"];
+
+// Returns the keys of the edges whose path the batch sets itself.
+const reshapedOf = (actions: schematic.Action[]): Set<string> =>
+  new Set(
+    actions.flatMap((a) => {
+      if (a.type !== "set") return [];
+      const [root, key, , field] = a.set.path;
+      const sets = field == null || SHAPE_FIELDS.includes(field);
+      return root === "edges" && sets ? [key] : [];
+    }),
+  );
+
+// An edge that the batch reshapes already has its final path, so it keeps it.
 const augmentWithEdgePaths = (
   current: schematic.Schematic,
   actions: schematic.Action[],
@@ -279,9 +293,10 @@ const augmentWithEdgePaths = (
   for (const u of Edge.Pen.carry(current.edges, deltas))
     patch(u.key, { bends: u.bends });
   const edgeByKey = new Map(current.edges.map((e) => [e.key, e]));
+  const reshaped = reshapedOf(actions);
   const extra = [...next].flatMap(([key, p]) => {
     const existing = edgeByKey.get(key)?.config;
-    if (existing == null) return [];
+    if (existing == null || reshaped.has(key)) return [];
     return schematic.setChanged({ key, base: existing, next: { ...existing, ...p } });
   });
   return [...actions, ...extra];

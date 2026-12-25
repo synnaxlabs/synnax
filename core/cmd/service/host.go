@@ -41,22 +41,42 @@ func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,
 ) {
-	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
-	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	id := answerFlag(c)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if *id == "" {
 			return execute(c, args, nil)
 		}
-		c.SilenceUsage = true
-		conn, err := answer.Open(*id, c.InOrStdin())
-		if err != nil {
-			return err
-		}
-		if err = trustEnvironment(); err == nil {
-			err = execute(c, args, answer.NewFile(conn))
-		}
-		return errors.Combine(err, conn.Answer(err))
+		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
+			return nil, execute(c, args, tool)
+		})
 	}
+}
+
+// answerFlag gives c the hidden flag with the ID of the connection to the management
+// tool.
+func answerFlag(c *cobra.Command) *string {
+	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
+	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	return id
+}
+
+// answerRequest does the work of c for the management tool, which gets the data and the
+// error of do over the connection with the given ID.
+func answerRequest(
+	c *cobra.Command,
+	id string,
+	do func(tool io.Reader) ([]byte, error),
+) error {
+	c.SilenceUsage = true
+	conn, err := answer.Open(id, c.InOrStdin())
+	if err != nil {
+		return err
+	}
+	var data []byte
+	if err = trustEnvironment(); err == nil {
+		data, err = do(answer.NewFile(conn))
+	}
+	return errors.Combine(err, conn.Answer(data, err))
 }
 
 // startAndWait ends a hold, starts the service, and waits until the Core serves. It
@@ -187,7 +207,7 @@ func Lookup() (installation.Installation, bool, error) {
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
-	if err = v.ReadInConfig(); err != nil {
+	if err = cmdstart.ReadConfigFile(v); err != nil {
 		return installation.Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",

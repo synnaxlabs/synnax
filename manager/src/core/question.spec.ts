@@ -36,7 +36,7 @@ const writer: installation.Activity = {
 const ask = (
   question: Core.Question,
   activities: installation.Activity[],
-): Core.Prompt =>
+): installation.Prompt =>
   Core.describeQuestion(
     question,
     pretendSnapshot("running", { state: { activities } }),
@@ -52,6 +52,11 @@ describe("questions", () => {
       ["restart", [writer], "Interrupt 1 recording to restart the Core?"],
       ["uninstall", [], "Uninstall the Core?"],
       ["uninstall", [writer], "Stop 1 recording and uninstall the Core?"],
+      [
+        "uninstall",
+        [writer, task("A", true)],
+        "Stop 2 recordings and uninstall the Core?",
+      ],
     ])("should count what a %s interrupts", (question, activities, message) => {
       expect(ask(question, activities).message).toBe(message);
     });
@@ -110,7 +115,7 @@ describe("questions", () => {
         question: Core.Question,
         state: Partial<installation.State>,
         snapshot?: Partial<Core.Snapshot>,
-      ): Core.Prompt =>
+      ): installation.Prompt =>
         Core.describeQuestion(
           question,
           pretendSnapshot("running", { state: { activities: [], ...state }, snapshot }),
@@ -185,7 +190,7 @@ describe("questions", () => {
     });
 
     describe("go back", () => {
-      const askGoBack = (goBack: Partial<installation.GoBack>): Core.Prompt =>
+      const askGoBack = (goBack: Partial<installation.GoBack>): installation.Prompt =>
         Core.describeQuestion(
           "go_back",
           pretendSnapshot("running", {

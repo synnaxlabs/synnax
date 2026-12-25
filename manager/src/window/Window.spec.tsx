@@ -91,7 +91,7 @@ describe("Window", () => {
       ["unknown", ["Check again", "Open Console"]],
     ])("should offer what fits a Core that is %s", (condition, names) => {
       renderWindow(pretendSnapshot(condition));
-      expect(buttonNames()).toEqual(names);
+      expect(buttonNames()).toEqual([...names, "Log", "Save support file"]);
     });
 
     it.each<[Core.Condition, boolean]>([
@@ -120,6 +120,23 @@ describe("Window", () => {
       ).toBeTruthy();
     });
 
+    it("should say that a full disk saves nothing until it has room", () => {
+      const { setCore } = renderWindow(
+        pretendSnapshot("running", { state: { diskFull: true } }),
+      );
+      expect(screen.getByText("Data is not being saved")).toBeTruthy();
+      expect(screen.getByText(/^The disk that holds/).textContent).toContain(
+        "The disk that holds /Library/Application Support/synnax-core/data is full.",
+      );
+      expect(screen.getAllByText("Not saved")).toHaveLength(3);
+      expect(screen.queryByText("Running")).toBeNull();
+      expect(buttonNames().slice(0, 3)).toEqual(["Restart", "Stop", "Open Console"]);
+      setCore(pretendSnapshot());
+      expect(screen.getByText("Running")).toBeTruthy();
+      expect(screen.queryByText(/^The disk that holds/)).toBeNull();
+      expect(screen.queryByText("Not saved")).toBeNull();
+    });
+
     it("should leave out a data folder that the Core does not know", () => {
       renderWindow(pretendSnapshot("running", { state: { data: "" } }));
       expect(screen.getByText("Version")).toBeTruthy();
@@ -136,7 +153,7 @@ describe("Window", () => {
       const locked = screen
         .queryAllByLabelText("Needs an administrator")
         .map((lock) => lock.closest("button")?.textContent.trim());
-      expect(locked).toEqual(names);
+      expect(locked).toEqual([...names, "Log", "Save support file"]);
     });
 
     it("should show the start steps of a Core that cannot start", () => {
@@ -173,6 +190,28 @@ describe("Window", () => {
       );
       fireEvent.click(button(/^Restart/));
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it.each<[string, Core.Change]>([
+      ["Log", { type: "log" }],
+      ["Save support file", { type: "support_file" }],
+    ])("should ask for a copy on %s", (name, copy) => {
+      const { change } = renderWindow(pretendSnapshot("failed"));
+      fireEvent.click(button(new RegExp(`^${name}`)));
+      expect(change).toHaveBeenCalledExactlyOnceWith(copy);
+    });
+
+    it.each<[Core.Change, string]>([
+      [{ type: "log" }, "Failed to open the log"],
+      [{ type: "support_file" }, "Failed to save the support file"],
+    ])("should say why the tool has no copy (%#)", (change, message) => {
+      renderWindow(
+        pretendSnapshot("running", {
+          snapshot: { request: { change, error: "the disk is full" } },
+        }),
+      );
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.getByText("The disk is full.")).toBeTruthy();
     });
 
     it("should bring back an icon that the user hid", () => {
@@ -214,6 +253,17 @@ describe("Window", () => {
       const items = screen.getAllByRole("listitem").map((el) => el.textContent);
       expect(items[0]).toBe("Load cellsStays stopped");
       expect(items.filter((text) => text.includes("Stays stopped"))).toHaveLength(1);
+    });
+
+    it("should not list what a full disk does not save as a recording", () => {
+      renderWindow(pretendSnapshot("running", { state: { diskFull: true } }));
+      fireEvent.click(button(/^Restart/));
+      const question = within(screen.getByRole("alertdialog"));
+      expect(question.getByText("Not being saved")).toBeTruthy();
+      expect(question.queryByText("Recording now")).toBeNull();
+      const items = question.getAllByRole("listitem").map((el) => el.textContent);
+      expect(items[0]).toBe("Load cellsStays stopped");
+      expect(items[1]).toBe("Tank pressuresNot saved");
     });
 
     it.each([
@@ -350,9 +400,26 @@ describe("Window", () => {
 
     it("should ask for a password, and offer nothing else to do first", () => {
       renderWindow(left);
-      expect(buttonNames()).toEqual(["Finish setup"]);
+      expect(buttonNames()).toEqual(["Finish setup", "Log", "Save support file"]);
       expect(screen.getByText("synnax")).toBeTruthy();
       expect(screen.queryByText("Nothing recording")).toBeNull();
+    });
+
+    it("should warn of a full disk, and still ask for the password of the user", () => {
+      const state = {
+        activities: [],
+        diskFull: true,
+        setup: { username: "ana" },
+      };
+      const { setCore } = renderWindow(pretendSnapshot("running", { state }));
+      expect(screen.getByText("Data is not being saved")).toBeTruthy();
+      expect(screen.queryByText("Running")).toBeNull();
+      expect(screen.queryByText("Nothing recording")).toBeNull();
+      const field = screen.getByLabelText("New password for the user ana");
+      fireEvent.change(field, { target: { value: "secret" } });
+      setCore(pretendSnapshot("running", { state: { ...state, diskFull: false } }));
+      expect(screen.queryByText("Data is not being saved")).toBeNull();
+      expect(screen.getByLabelText("New password")).toHaveProperty("value", "secret");
     });
 
     it("should first help with a port that another program holds", () => {
@@ -360,7 +427,7 @@ describe("Window", () => {
         pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),
       );
       expect(screen.getAllByText(/port 9090/i).length).toBeGreaterThan(0);
-      expect(buttonNames()).toEqual(["Use another port", "Try again"]);
+      expect(buttonNames().slice(0, 2)).toEqual(["Use another port", "Try again"]);
       expect(screen.queryByLabelText("New password")).toBeNull();
       setCore(left);
       expect(screen.getByLabelText("New password")).toBeTruthy();

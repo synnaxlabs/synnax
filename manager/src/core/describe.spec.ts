@@ -56,6 +56,19 @@ describe("Core.describe", () => {
     expect(Core.describe(pretendSnapshot(condition))).toMatchObject({ variant, title });
   });
 
+  it("should say what to do about a full disk while the Core runs", () => {
+    const state = { data: "/data", diskFull: true };
+    const { variant, title, detail } = Core.describe(
+      pretendSnapshot("running", { state }),
+    );
+    expect(variant).toBe("error");
+    expect(title).toBe("Data is not being saved");
+    expect(detail).toContain("The disk that holds `/data` is full.");
+    expect(Core.describe(pretendSnapshot("crashed", { state })).title).toBe(
+      "Stopped by itself",
+    );
+  });
+
   it("should say which step of the setup is left, and for which user", () => {
     const snapshot = pretendSnapshot("running", {
       state: { setup: { username: "ana" } },
@@ -66,6 +79,14 @@ describe("Core.describe", () => {
       reason: "One step left: finish the setup",
       detail:
         "One step left: choose a password for the user `ana`. Then the Console opens in your browser, where you log in and add your license.",
+    });
+  });
+
+  it("should first tell of a full disk when a step of the setup is left", () => {
+    const state = { diskFull: true, setup: { username: "ana" } };
+    expect(Core.describe(pretendSnapshot("running", { state }))).toMatchObject({
+      variant: "error",
+      title: "Data is not being saved",
     });
   });
 

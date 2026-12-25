@@ -67,6 +67,15 @@ var _ = Describe("Reporter", func() {
 		Expect(state).ToNot(BeNil())
 		return *state
 	}
+	// now returns the state that a Service gets from the Reporter.
+	now := func(r *installation.Reporter) installation.State {
+		GinkgoHelper()
+		s := MustSucceed(installation.NewService(installation.ServiceConfig{
+			Reporter: r,
+			Restart:  func() error { return nil },
+		}))
+		return MustSucceed(s.Info()).State
+	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
 	current := func() (installation.State, error) {
@@ -137,9 +146,6 @@ var _ = Describe("Reporter", func() {
 					To(MatchError(ContainSubstring(message)))
 				Expect(dir).ToNot(BeADirectory())
 			},
-			Entry("with no folder", func(c *installation.ReporterConfig) {
-				c.Dir = ""
-			}, "dir: required"),
 			Entry("with no version", func(c *installation.ReporterConfig) {
 				c.Version = ""
 			}, "version: required"),
@@ -216,6 +222,55 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(BeZero())
 		r.Activities(activities("Script"))
 		Expect(clock.Pending()).To(Equal(1))
+	})
+
+	It("Should write that the disk is full until it has room", func() {
+		r := open()
+		r.DiskFull(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		r.DiskFull(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(false)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeFalse()))
+	})
+
+	It("Should not say after a stop that the disk is full", func() {
+		r := open()
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		r.Close(cause)
+		Expect(read().DiskFull).To(BeFalse())
+	})
+
+	It("Should give a Service its state before it writes the file", func() {
+		r := open()
+		clock.Advance(time.Millisecond)
+		r.Step(installation.StepData)
+		state := now(r)
+		Expect(state.Step).To(Equal(installation.StepData))
+		Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
+		Expect(read().Step).To(Equal(installation.StepConfig))
+	})
+
+	Describe("With no folder", func() {
+		It("Should keep the state in memory and write nothing", func() {
+			GinkgoT().Chdir(GinkgoT().TempDir())
+			cfg.Dir = ""
+			r := open()
+			r.Running([]installation.Address{{Host: "localhost", Port: 9090}})
+			Expect(now(r).Phase).To(Equal(installation.PhaseRunning))
+			Expect(clock.Pending()).To(BeZero())
+			r.Close(cause)
+			Expect(now(r).Phase).To(Equal(installation.PhaseFailed))
+			Expect(now(r).Cause).To(Equal(cause))
+			Expect(os.ReadDir(".")).To(BeEmpty())
+			Expect(logs.Len()).To(BeZero())
+		})
 	})
 
 	Describe("Idle", func() {
@@ -331,6 +386,7 @@ var _ = Describe("Reporter", func() {
 		r.Step(installation.StepData)
 		r.Running(nil)
 		r.Activities(nil)
+		r.DiskFull(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

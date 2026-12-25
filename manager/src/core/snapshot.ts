@@ -72,6 +72,10 @@ export const snapshotZ = z.object({
 /** What the tool knows about the Core on this computer. */
 export interface Snapshot extends z.infer<typeof snapshotZ> {}
 
+/** @returns whether the Core works but saves nothing, because its disk is full. */
+export const isDiskFull = ({ condition, state }: Snapshot): boolean =>
+  condition === "running" && state?.diskFull === true;
+
 /** @returns whether a Core that works still has the password that it made itself. */
 export const isSetupLeft = ({ condition, state }: Snapshot): boolean =>
   condition === "running" && state?.setup != null;

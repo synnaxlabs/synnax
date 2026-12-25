@@ -69,6 +69,8 @@ var _ = Describe("Authorization", func() {
 			Set: func(setting, value string) error {
 				return call("set " + setting + " to " + value)
 			},
+			Log:         func() ([]byte, error) { return []byte("one\n"), call("log") },
+			SupportFile: func() ([]byte, error) { return []byte("PK"), call("support") },
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
@@ -110,7 +112,7 @@ var _ = Describe("Authorization", func() {
 		Expect(host.Install(io.Discard, binary)).To(Succeed())
 		core := newCore(host.Binary())
 		for _, request := range readContract().Requests {
-			Expect(ask(request+"\n"+approved)).To(Equal("ok\n"), request)
+			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
 			case request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
@@ -127,8 +129,18 @@ var _ = Describe("Authorization", func() {
 			"set encryption to off",
 			"set other-computers to on",
 			"set other-computers to off",
+			"log",
+			"support",
 		))
 	})
+
+	DescribeTable("Should send the bytes of a file to an administrator",
+		func(line, want string) {
+			Expect(ask(line + "\n" + approved)).To(Equal(want))
+		},
+		Entry("the log", "log", "ok 4\none\n"),
+		Entry("the support file", "support-file", "ok 2\nPK"),
+	)
 
 	DescribeTable("Should give another process the rest of the request",
 		func(line, args string) {
@@ -189,6 +201,8 @@ var _ = Describe("Authorization", func() {
 		Entry("stop", "stop"),
 		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
+		Entry("read the log", "log"),
+		Entry("read the support file", "support-file"),
 		Entry("update", "update 0.64.0"),
 		Entry("update from a file", "update-file"),
 		Entry("update now", "update-resume"),
@@ -261,16 +275,16 @@ var _ = Describe("Authorization", func() {
 			))).To(BeEmpty())
 		})
 
-		It("Should go with the service", func() {
+		It("Should go with the service", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(security.rule()).ToNot(BeAnExistingFile())
 		})
 
-		It("Should let the service go when it is gone already", func() {
+		It("Should let the service go when it is gone already", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(os.Remove(security.rule())).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 		})
 	})
 })

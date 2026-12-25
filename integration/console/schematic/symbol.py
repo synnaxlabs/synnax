@@ -32,7 +32,7 @@ class Properties(TypedDict, total=False):
     command_channel: str
     activation_delay: float
     show_control_icon: bool
-    mode: sy.schematic.ButtonMode
+    mode: sy.vis.ButtonMode
     notation: Notation
     precision: int
     averaging_window: int

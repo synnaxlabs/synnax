@@ -165,6 +165,21 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
+				"unary installation log retrieve",
+				http.MethodPost,
+				"/api/v1/installation/log/retrieve",
+			),
+			Entry(
+				"unary installation support file",
+				http.MethodPost,
+				"/api/v1/installation/support-file",
+			),
+			Entry(
+				"unary installation restart",
+				http.MethodPost,
+				"/api/v1/installation/restart",
+			),
+			Entry(
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
@@ -747,6 +762,11 @@ var _ = Describe("HTTP", func() {
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
+			),
+			Entry(
+				"installation retrieve",
+				"/api/v1/installation/retrieve",
+				func() any { return struct{}{} },
 			),
 			Entry(
 				"license activate",

@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -29,11 +30,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 const (
-	// loopback is an interface that each listener of a Core binds.
-	loopback = "127.0.0.1"
 	// callTimeout is far over the time of a password check on a slow computer.
 	callTimeout = 30 * time.Second
 	// maxResponse is far over the size of a session.
@@ -48,38 +48,42 @@ type client struct {
 }
 
 // connect returns a client of the Core that runs now. The client connects only to this
-// computer, whatever the host of the Core is, so no name lookup, proxy, or redirect can
-// lead a password to another one.
+// computer, so no name, proxy, or redirect can lead a password to another one.
 //
 // Another program of this computer can hold the port. The client uses TLS whenever the
 // Core does, also when the Core serves this computer without TLS, and trusts only the
 // certificates on the disk of the Core, so it sends that program nothing. A Core with
 // --insecure cannot prove itself.
-func connect(cfg Config) (client, error) {
+func connect(ctx context.Context, cfg Config) (client, error) {
 	address, err := serving(cfg.StateDir)
 	if err != nil {
 		return client{}, err
 	}
-	port := strconv.Itoa(int(address.Port))
 	host := address.Host
-	if ip, err := netip.ParseAddr(host); host == "" ||
-		(err == nil && ip.IsUnspecified()) {
+	if host == "" || net.ParseIP(host).IsUnspecified() {
 		host = "localhost"
 	}
+	ip, err := findLocal(ctx, host)
+	if err != nil {
+		return client{}, errors.Newf(
+			"The address of the Core, %s, does not lead to this computer: %s. The "+
+				"setup sends no password to another one. Log in to the Console with "+
+				"the password in %s, and change it there.",
+			host,
+			err.Error(),
+			filepath.Join(cfg.DataDir, start.RootPasswordFilename),
+		)
+	}
 	c := client{
-		base:   url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)},
+		base: url.URL{
+			Scheme: "http",
+			Host:   net.JoinHostPort(host, strconv.Itoa(int(address.Port))),
+		},
 		errors: api.NewErrorCodec(),
 	}
-	transport := &http.Transport{DialContext: func(
-		ctx context.Context,
-		network, _ string,
-	) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(
-			ctx,
-			network,
-			net.JoinHostPort(loopback, port),
-		)
-	}}
+	transport := &http.Transport{
+		DialContext: dialLocal(netip.AddrPortFrom(ip, address.Port)),
+	}
 	if address.Secure {
 		c.base.Scheme = "https"
 		roots, err := trust(cfg)
@@ -100,6 +104,42 @@ func connect(cfg Config) (client, error) {
 		},
 	}
 	return c, nil
+}
+
+// findLocal returns the address of host that belongs to this computer. A Core accepts
+// connections at 127.0.0.1 too, but another program can hold the port there.
+func findLocal(ctx context.Context, host string) (netip.Addr, error) {
+	if host == "localhost" {
+		return netip.AddrFrom4([4]byte{127, 0, 0, 1}), nil
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	for _, ip := range ips {
+		local, err := xnet.IsLocal(ip)
+		if err != nil {
+			return netip.Addr{}, err
+		}
+		if local {
+			return ip, nil
+		}
+	}
+	return netip.Addr{}, errors.New("no network interface has it")
+}
+
+// dialLocal returns a dial function that connects to address, whatever address its
+// caller gives, from the same IP address. This computer can lose that IP address while
+// a person types a password, and the system then refuses the connection.
+func dialLocal(
+	address netip.AddrPort,
+) func(ctx context.Context, network, _ string) (net.Conn, error) {
+	dialer := net.Dialer{
+		LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(address.Addr(), 0)),
+	}
+	return func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, address.String())
+	}
 }
 
 func trust(cfg Config) (*x509.CertPool, error) {

@@ -15,6 +15,7 @@ package macos
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
@@ -168,31 +170,57 @@ func (h Host) Update() error {
 	return h.updateControl()
 }
 
-// Uninstall stops the Core and removes the service, its binaries, a hold, and the last
-// update. It keeps the config, the data, and the logs. After a failure, the service is
-// still installed, and another Uninstall finishes the work.
-func (h Host) Uninstall() error {
-	if installed, err := h.Installed(); err != nil {
+// Uninstall stops the Core and removes the service, its management tool, its binaries,
+// a hold, and the last update. It keeps the config, the data, and the logs. It writes
+// each warning to out. After a failure, another Uninstall finishes the work. The tool
+// can ask for it as long as its files are there, and the synnax command always can.
+func (h Host) Uninstall(ctx context.Context, out io.Writer, tool manager.Tool) error {
+	if left, err := h.anythingLeft(tool); err != nil {
 		return err
-	} else if !installed {
+	} else if !left {
 		return errNotInstalled
 	}
 	// No user can start the Core again after the stop.
 	err := h.removeControl()
 	if err == nil {
-		err = h.removeCore()
+		err = h.removeCore(ctx, out, tool)
 	}
 	if err == nil {
 		return nil
 	}
-	// The management tool stays, and needs the control job to try again.
-	return errors.Combine(err, h.updateControl())
+	// The tool needs the control job to ask again.
+	return errors.Wrap(
+		errors.Combine(err, h.updateControl()),
+		"the uninstall did not finish. Fix the cause, then uninstall again",
+	)
+}
+
+// anythingLeft reports whether Uninstall has something to remove.
+func (h Host) anythingLeft(tool manager.Tool) (bool, error) {
+	for _, path := range []string{h.jobPath(coreLabel), h.Binary()} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return err == nil, err
+		}
+	}
+	return tool.Installed()
 }
 
 // removeCore does the part of Uninstall after the control job. Each step also works
-// when an earlier try did it already.
-func (h Host) removeCore() error {
+// when an earlier try did it already. The tool goes after each step that can keep it
+// open for another try. A hold goes after the job of the Core, because each user can
+// start a Core that has a job and no hold. The binary goes last, because each try
+// starts it.
+func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	if err := h.Stop(); err != nil {
+		return err
+	}
+	if err := h.removeUpdate(); err != nil {
+		return err
+	}
+	if err := tool.Remove(ctx, out); err != nil {
+		return err
+	}
+	if err := os.Remove(h.jobPath(coreLabel)); errors.Skip(err, os.ErrNotExist) != nil {
 		return err
 	}
 	// launchd keeps the label off after its job file is gone.
@@ -202,19 +230,24 @@ func (h Host) removeCore() error {
 	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
-	if err := h.removeUpdate(); err != nil {
-		return err
-	}
-	// The job goes last, because it is what tells the next try that a service is left.
-	if err := os.Remove(h.Binary()); errors.Skip(err, os.ErrNotExist) != nil {
-		return err
-	}
-	if target, err := os.Readlink(h.linkPath()); err == nil && target == h.Binary() {
+	return h.removeBinary()
+}
+
+// removeBinary removes the binary of the service and the link to it.
+func (h Host) removeBinary() error {
+	target, err := os.Readlink(h.linkPath())
+	linked := err == nil && target == h.Binary()
+	if linked {
 		if err = os.Remove(h.linkPath()); err != nil {
 			return err
 		}
 	}
-	return os.Remove(h.jobPath(coreLabel))
+	err = errors.Skip(os.Remove(h.Binary()), os.ErrNotExist)
+	if err != nil && linked {
+		// A person tries again with the synnax command.
+		return errors.Combine(err, os.Symlink(h.Binary(), h.linkPath()))
+	}
+	return err
 }
 
 // removeUpdate removes the last update, and each binary that an update keeps beside the

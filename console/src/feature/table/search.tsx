@@ -20,7 +20,7 @@ const ICON = <Icon.Table />;
 
 // The channels that the cell shows. A hidden sparkline draws none.
 const channelsOf = (config: Table.Cell.Config): channel.Key[] => {
-  if (config.variant !== "value") return [];
+  if (config.variant !== "readout") return [];
   const { channel, sparkline } = config;
   if (!sparkline.visible) return [channel];
   return [channel, ...sparkline.channels.slice(0, Value.MAX_SPARKLINE_CHANNELS)];

@@ -45,9 +45,9 @@ type Listener struct {
 	// Loopback binds the Listener to the loopback interface only. A Listener with the
 	// host localhost also binds the IPv6 loopback interface when the machine has one,
 	// because clients can resolve localhost to ::1 first. When false, the Listener
-	// binds the port on every interface. On macOS and Windows it then binds the
-	// loopback addresses that it serves on their own too, because another program could
-	// take their connections.
+	// binds the port on every interface. On macOS and Windows it then also binds the
+	// addresses of this computer that Address stands for on their own, because another
+	// program could take their connections.
 	Loopback bool
 	// PlainLoopback also serves a connection from a loopback address without TLS. The
 	// address of the peer decides, never what the client sends. Every other connection
@@ -217,13 +217,7 @@ func (s *Server) start() (err error) {
 		return err
 	}
 	for i, l := range s.Listeners {
-		bound, kept, err := listen(
-			sCtx,
-			s.Listen,
-			l,
-			s.keptAddresses(l),
-			taken[i],
-		)
+		bound, kept, err := s.bind(sCtx, l, taken[i])
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.
@@ -254,16 +248,33 @@ func (s *Server) start() (err error) {
 	return nil
 }
 
+// bind binds the port of l, and the addresses that the Server keeps for itself with it.
+func (s *Server) bind(
+	ctx context.Context,
+	l Listener,
+	taken bool,
+) (bound net.Listener, kept []net.Listener, err error) {
+	addresses, err := s.keptAddresses(l)
+	if err != nil {
+		return nil, nil, err
+	}
+	return listen(ctx, s.Listen, l, addresses, taken)
+}
+
 // keptAddresses returns the keptAddresses of l that no other Listener of the Server
 // binds itself.
-func (s *Server) keptAddresses(l Listener) []string {
-	return lo.Filter(l.keptAddresses(), func(address string, _ int) bool {
-		return !slices.ContainsFunc(s.Listeners, func(other Listener) bool {
+func (s *Server) keptAddresses(l Listener) ([]string, error) {
+	addresses, err := l.keptAddresses()
+	if err != nil {
+		return nil, err
+	}
+	return lo.Reject(addresses, func(address string, _ int) bool {
+		return slices.ContainsFunc(s.Listeners, func(other Listener) bool {
 			return other.Loopback && (other.bindAddress() == address ||
 				(other.bindsIPv6Loopback() &&
 					ipv6LoopbackAddress(int(*other.Address.Port)) == address))
 		})
-	})
+	}), nil
 }
 
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound

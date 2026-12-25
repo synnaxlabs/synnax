@@ -16,12 +16,12 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    change, host, is_file_vault_on, is_firewall_open, observe, open_url, process_start, state_dir,
+    change, host, is_file_vault_on, is_firewall_open, observe, process_start, show, state_dir,
 };
 #[cfg(windows)]
 pub use windows::{
-    change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, open_url,
-    process_start, state_dir,
+    change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
+    show, state_dir,
 };
 
 use std::fs::File;
@@ -44,6 +44,10 @@ impl<E: std::error::Error> From<E> for Refusal {
         Self::Failed(e.to_string())
     }
 }
+
+/// The bytes that a change returns, such as the log, or why the system did not make it.
+/// Most changes return no bytes.
+pub type Answer = Result<Vec<u8>, Refusal>;
 
 /// What a person gives for a change. No page and no log gets it back.
 #[derive(Default)]
@@ -100,12 +104,25 @@ fn on_or_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-/// Reads the answer of a `synnax` command: "ok", or why it failed.
-fn read_answer(answer: &str) -> Result<(), Refusal> {
-    match answer.strip_suffix('\n') {
-        Some("ok") => Ok(()),
-        Some(reason) => Err(Refusal::Failed(reason.to_owned())),
-        None => Err(Refusal::Failed("the Core service gave no answer".into())),
+/// Reads the answer of a `synnax` command, and returns the data in it. The first
+/// line is "ok", "ok" and the size of the data that follows, or why the command failed.
+fn read_answer(answer: &[u8]) -> Answer {
+    let Some(end) = answer.iter().position(|byte| *byte == b'\n') else {
+        return Err(Refusal::Failed("the Core service gave no answer".into()));
+    };
+    let line = String::from_utf8_lossy(&answer[..end]);
+    let data = &answer[end + 1..];
+    let size = match line.strip_prefix("ok") {
+        Some("") => Some(0),
+        Some(size) => size.strip_prefix(' ').and_then(|size| size.parse().ok()),
+        None => None,
+    };
+    match size {
+        Some(size) if size == data.len() => Ok(data.to_vec()),
+        Some(_) => Err(Refusal::Failed(
+            "the Core service sent a part of its answer".into(),
+        )),
+        None => Err(Refusal::Failed(line.into_owned())),
     }
 }
 
@@ -126,6 +143,8 @@ pub mod testutil {
             Change::SetEncryption { on: false },
             Change::SetOtherComputers { on: true },
             Change::SetOtherComputers { on: false },
+            Change::Log,
+            Change::SupportFile,
             Change::Update {
                 version,
                 when_idle: false,
@@ -207,14 +226,23 @@ mod tests {
     }
 
     #[test]
-    fn reads_an_answer() {
-        assert!(read_answer("ok\n").is_ok());
+    fn reads_the_data_of_an_answer() {
+        for (answer, want) in [("ok\n", ""), ("ok 4\na\nb\n", "a\nb\n")] {
+            assert_eq!(read_answer(answer.as_bytes()).unwrap(), want.as_bytes());
+        }
+    }
+
+    #[test]
+    fn reads_why_a_command_failed() {
         for (answer, want) in [
             ("no license\n", "no license"),
+            ("ok, but no license\n", "ok, but no license"),
             ("ok", "the Core service gave no answer"),
             ("", "the Core service gave no answer"),
+            ("ok 4\na\n", "the Core service sent a part of its answer"),
+            ("ok\na\n", "the Core service sent a part of its answer"),
         ] {
-            let Err(Refusal::Failed(reason)) = read_answer(answer) else {
+            let Err(Refusal::Failed(reason)) = read_answer(answer.as_bytes()) else {
                 panic!("{answer:?} is a failure");
             };
             assert_eq!(reason, want);

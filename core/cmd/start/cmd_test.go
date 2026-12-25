@@ -12,6 +12,7 @@ package start_test
 import (
 	"encoding/base64"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
+	"github.com/onsi/gomega/gexec"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -643,6 +646,16 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				))
 		})
 
+		It("Should read a license file with a byte order mark", func() {
+			file := filepath.Join(GinkgoT().TempDir(), "synnax.lic")
+			Expect(os.WriteFile(file, []byte("\ufeffa.b.c\r\n"), 0o600)).To(Succeed())
+			viper.Set(start.FlagLicenseFile, file)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("licenseKey:a.b.c "))
+		})
+
 		It("Should not read the license file when the key flag is set", func() {
 			viper.Set(start.FlagLicenseKey, "key")
 			viper.Set(start.FlagLicenseFile, missing)
@@ -714,4 +727,17 @@ var _ = Describe("AddDataFlag", func() {
 		Expect(flag.Shorthand).To(Equal("d"))
 		Expect(flag.DefValue).To(Equal("synnax-data"))
 	})
+})
+
+var _ = Describe("Start", func() {
+	It(
+		"Should shut down cleanly on the stop keyword followed by a closed stdin",
+		func() {
+			session, stdin, _ := startCore("--stop-on-stdin-close")
+			MustSucceed(io.WriteString(stdin, "stop\n"))
+			Expect(stdin.Close()).To(Succeed())
+			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
+			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
+		},
+	)
 })

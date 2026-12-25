@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use std::time::Duration;
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Content, Input, Refusal, on_or_off, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, on_or_off, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
@@ -93,9 +94,9 @@ pub fn process_start(process: u32) -> std::io::Result<Option<i64>> {
     Ok(Some(milliseconds * 1_000_000))
 }
 
-/// Makes the change. It blocks until the change is done, and asks for an administrator
-/// first when the change needs one.
-pub fn change(change: Change, held: bool, input: Input) -> Result<(), Refusal> {
+/// Makes the change, and returns the data that the Core answers. It blocks until the
+/// change is done, and asks for an administrator first when the change needs one.
+pub fn change(change: Change, held: bool, input: Input) -> Answer {
     let line = line(change, held);
     let timeout = answer_timeout(change);
     if change == Change::Start && !held {
@@ -134,6 +135,8 @@ fn line(change: Change, held: bool) -> String {
         Change::SetOtherComputers { on } => {
             format!("set other-computers {}", on_or_off(on))
         }
+        Change::Log => "log".to_owned(),
+        Change::SupportFile => "support-file".to_owned(),
         Change::Update { version, when_idle } => {
             format!("update{} {version}", when_idle_suffix(when_idle))
         }
@@ -162,6 +165,8 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::SetPort { .. }
         | Change::SetEncryption { .. }
         | Change::SetOtherComputers { .. }
+        | Change::Log
+        | Change::SupportFile
         | Change::Setup
         | Change::Uninstall => Some(ANSWER_TIMEOUT),
         Change::Update { .. }
@@ -178,7 +183,7 @@ fn request(
     authorization: &[u8],
     content: Option<Content>,
     timeout: Option<Duration>,
-) -> Result<(), Refusal> {
+) -> Answer {
     let mut socket = UnixStream::connect(SOCKET)
         .map_err(|e| Refusal::Failed(format!("the Core service does not answer: {e}")))?;
     socket.set_write_timeout(Some(SEND_TIMEOUT))?;
@@ -194,8 +199,8 @@ fn request(
             eprintln!("failed to send the content: {e}");
         }
     }
-    let mut answer = String::new();
-    socket.read_to_string(&mut answer)?;
+    let mut answer = Vec::new();
+    socket.read_to_end(&mut answer)?;
     read_answer(&answer)
 }
 
@@ -224,10 +229,14 @@ pub fn is_firewall_open() -> Option<bool> {
     None
 }
 
-/// Opens the address in the browser of the user.
-pub fn open_url(url: &str) -> std::io::Result<()> {
-    Command::new("/usr/bin/open").arg(url).status()?;
-    Ok(())
+/// Opens an address or a file in the program that the user has for it.
+pub fn show(target: &OsStr) -> std::io::Result<()> {
+    let status = Command::new("/usr/bin/open").arg(target).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("no program can open it"))
+    }
 }
 
 #[cfg(test)]
