@@ -7,10 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import socket
 import threading
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -51,6 +54,34 @@ def silent_port() -> Iterator[int]:
         thread.join(10)
 
 
+@pytest.fixture
+def busy_port() -> Iterator[int]:
+    """A port where each request gets the error of a Core too busy to check a
+    password."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = json.dumps({"type": "sy.auth.busy", "data": "busy"}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield int(server.server_address[1])
+    server.shutdown()
+    server.server_close()
+    thread.join(10)
+
+
 @pytest.mark.cli
 class TestPromptedConnection:
     def test_connects_to_prompted_address(
@@ -72,6 +103,17 @@ class TestPromptedConnection:
         assert not connect.log_in(user.prompt, clusters)
         assert user.err.getvalue().splitlines()[-1] == (
             f"No response from Core at 127.0.0.1:{silent_port}"
+        )
+        assert clusters.get() is None
+
+    def test_busy_core(self, clusters: Clusters, busy_port: int) -> None:
+        """Should say that the Core is busy, not that the credentials are wrong, when
+        the Core checks no password."""
+        user = Scripted("127.0.0.1", busy_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
+        assert user.err.getvalue().splitlines()[-1] == (
+            f"The Core at 127.0.0.1:{busy_port} is too busy to check the credentials. "
+            "Try again later."
         )
         assert clusters.get() is None
 

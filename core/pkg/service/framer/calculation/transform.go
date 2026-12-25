@@ -11,11 +11,11 @@ package calculation
 
 import (
 	"context"
+	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -26,6 +26,8 @@ type transform struct {
 	calculators      calculator.Group
 	// opened closes on the source streamer's open ack, the first response.
 	opened chan struct{}
+	// start closes when the calculators can run.
+	start <-chan struct{}
 }
 
 var _ confluence.Segment[framer.StreamerResponse, framer.WriterRequest] = (*transform)(
@@ -33,41 +35,68 @@ var _ confluence.Segment[framer.StreamerResponse, framer.WriterRequest] = (*tran
 )
 
 func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
-	opts = append(opts, confluence.DeferErr(func() error {
-		return g.calculators.Close(sCtx)
-	}))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(g.Out)
-	writeTo := set.New(g.calculators.WriteTo()...)
 	sCtx.Go(func(ctx context.Context) error {
+		timer := time.NewTimer(time.Hour)
+		defer timer.Stop()
 		for {
+			var (
+				due <-chan time.Time
+				req framer.StreamerResponse
+				ok  bool
+			)
+			// Another transform can still run the calculators until start closes.
+			if g.opened == nil {
+				if wait, waits := g.calculators.Wait(); waits {
+					timer.Reset(wait.Duration())
+					due = timer.C
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case req, ok := <-g.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if g.opened != nil {
-					close(g.opened)
-					g.opened = nil
+			case <-due:
+				// A frame that waits can hold samples of the input that seems to have
+				// stopped, so it goes first.
+				select {
+				case req, ok = <-g.In.Outlet():
+				default:
+					if err := g.step(ctx, framer.Frame{}); err != nil {
+						return err
+					}
 					continue
 				}
-				output, changed := g.calculators.Next(ctx, req.Frame, g.report)
-				if !changed {
-					continue
+			case req, ok = <-g.In.Outlet():
+			}
+			if !ok {
+				return nil
+			}
+			if g.opened != nil {
+				close(g.opened)
+				g.opened = nil
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-g.start:
 				}
-				if err := signal.SendUnderContext(
-					ctx,
-					g.Out.Inlet(),
-					framer.WriterRequest{
-						Command: framer.WriterCommandWrite,
-						Frame:   output.KeepKeys(writeTo),
-					},
-				); err != nil {
-					return err
-				}
+				continue
+			}
+			if err := g.step(ctx, req.Frame); err != nil {
+				return err
 			}
 		}
 	}, o.Signal...)
+}
+
+// step runs the calculators on input and sends what they wrote.
+func (g *transform) step(ctx context.Context, input framer.Frame) error {
+	output, changed := g.calculators.Next(ctx, input, g.report)
+	if !changed {
+		return nil
+	}
+	return signal.SendUnderContext(ctx, g.Out.Inlet(), framer.WriterRequest{
+		Command: framer.WriterCommandWrite,
+		Frame:   output,
+	})
 }

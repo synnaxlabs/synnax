@@ -37,11 +37,9 @@ const CASE = 17;
  * draws over the end of its pipe with no seam.
  */
 const LAP = 1;
-/** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
+/** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
+ * out from a line at rest. */
 const CASING_FILL = 0.4;
-/** LIQUID_FILL is how strong a liquid ring fills, the tint of a liquid's bore. */
-const LIQUID_FILL = 0.3;
 /** KEPT is how many drawings each pump keeps. */
 const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
@@ -283,17 +281,16 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
   };
 };
 
-/** casing paints the inside of a shell with the ground, then the medium while the pump
- * runs, and strokes its walls. */
+/** filled paints the inside d of a casing with the medium, and fills it over that while
+ * the pump runs. */
+const filled = (d: string): string =>
+  `${Sketch.inside(d)}<path class="${CASING}" d="${d}" ` +
+  `fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`;
+
+/** casing fills the inside of a shell and strokes its walls. */
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
-  const d = `${path(outline)}Z`;
-  return (
-    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-    `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-    `stroke="none" />${walls
-      .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
-      .join("")}`
-  );
+  const strokes = walls.map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`));
+  return filled(`${path(outline)}Z`) + strokes.join("");
 };
 
 /** clip trims the segment from a to b to where each bound is zero or more. */
@@ -504,7 +501,7 @@ const liquidRing = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${LIQUID_FILL}" stroke="none" />${ring(
+      `fill-opacity="${Flow.TINT.rest}" stroke="none" />${ring(
         surface,
         1,
       )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
@@ -739,9 +736,7 @@ const axial = (m: Mouths): Pump => {
       // The drum's fills sit between its rotor's two groups, so the running look
       // strokes only the blades and the drum's outline.
       `${casing(sh)}<g class="${ROTOR}">${stroke(blades(0), width(1.2))}</g>` +
-      `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-      `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-      `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
+      `${filled(d)}<g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -805,11 +800,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   },
 });
 
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
+const RUNNING = Custom.whenActive(1);
 
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",
@@ -870,9 +861,10 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
       position: at(pump.ports[side]),
       orientation: side,
     })),
-    parts: [CASING_PART, rotor],
+    parts: [Custom.SOLID_PART, CASING_PART, rotor],
     looks: [
       Custom.STROKE_LOOK,
+      Custom.createSolidLook(Custom.ENTRY),
       Custom.createFillLook(1, CASING_PART.key),
       ...(jet ? [{ key: "still", part: rotor.key, hidden: true }] : []),
       {

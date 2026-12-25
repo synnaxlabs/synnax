@@ -26,7 +26,7 @@ const mkText = (value?: string): table.CellConfig =>
   );
 const mkValue = (units?: string): table.CellConfig =>
   table.cellConfigZ.parse(
-    units == null ? { variant: "value" } : { variant: "value", units },
+    units == null ? { variant: "readout" } : { variant: "readout", units },
   );
 
 // row builds a row whose cells each hold the config that configs gives under its key.
@@ -126,7 +126,7 @@ describe("Table", () => {
               {
                 key: "a",
                 config: {
-                  variant: "value",
+                  variant: "readout",
                   channel: ch.key,
                   rollingAverage: 5,
                   precision: 3,
@@ -154,14 +154,22 @@ describe("Table", () => {
       });
       const retrieved = await client.tables.retrieve(t.key);
       const cfg = configOf(retrieved, "a");
-      expect(cfg?.variant).toEqual("value");
-      if (cfg?.variant !== "value") return;
+      expect(cfg?.variant).toEqual("readout");
+      if (cfg?.variant !== "readout") return;
       expect(cfg.channel).toEqual(ch.key);
       expect(cfg.rollingAverage).toEqual(5);
       expect(cfg.precision).toEqual(3);
       expect(cfg.notation).toEqual("scientific");
       expect(cfg.redline).toEqual({
-        bands: [{ key: "hi", threshold: 90, color: [255, 0, 0, 255], flashing: true }],
+        bands: [
+          {
+            key: "hi",
+            threshold: 90,
+            color: [255, 0, 0, 255],
+            flashing: true,
+            normal: false,
+          },
+        ],
         smooth: true,
       });
       expect(cfg.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });
@@ -186,7 +194,7 @@ describe("Table", () => {
             },
           ],
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("at rows[0].cells[0].config");
     });
   });
 
@@ -387,15 +395,46 @@ describe("Table", () => {
       });
 
       test("addRow inverse removes the added row by its key", () => {
-        const { inverse } = table.reduceAll(emptyState(), [
+        const { inverse } = table.reduceAll(createTable2x2(), [
           table.addRow({
             index: 0,
             key: "n",
             size: 30,
-            cells: [{ key: "x", config: mkText() }],
+            cells: [
+              { key: "x", config: mkText() },
+              { key: "y", config: mkText() },
+            ],
           }),
         ]);
         expect(inverse).toEqual([table.removeRow({ key: "n" })]);
+      });
+
+      test.for<{ name: string; action: table.Action }>([
+        {
+          name: "addRow",
+          action: table.addRow({
+            index: 0,
+            key: "n",
+            size: 30,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 30,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+        },
+      ])("$name on an empty table undoes to an empty table", ({ action }) => {
+        const { next, inverse } = table.reduceAll(emptyState(), [action]);
+        expect(next.rows).toHaveLength(1);
+        expect(next.columns).toHaveLength(1);
+        expect(table.reduceAll(next, inverse).next).toEqual(emptyState());
       });
 
       test("setCell inverse restores the previous cell value", () => {
@@ -411,7 +450,7 @@ describe("Table", () => {
             }),
           ],
         );
-        expect(configOf(next, "a")?.variant).toEqual("value");
+        expect(configOf(next, "a")?.variant).toEqual("readout");
         expect(inverse).toHaveLength(1);
         expect(inverse[0].type).toEqual("set_cell");
         if (inverse[0].type === "set_cell")
@@ -721,7 +760,17 @@ describe("Table", () => {
             size: 36,
             cells: [{ key: "x", config: mkText() }],
           }),
-          targets: ["n", "x"],
+          targets: ["c0", "n", "x"],
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [{ key: "x", config: mkText() }],
+          }),
+          targets: ["n", "r0", "x"],
         },
         {
           name: "removeRow",
@@ -756,6 +805,34 @@ describe("Table", () => {
       ])("$name targets the keys it touches", ({ action, targets }) => {
         const result = table.reduceAll(createTable3x3(), [action]);
         expect([...result.targets].sort()).toEqual(targets);
+      });
+
+      test.for<{ name: string; action: table.Action; targets: string[] }>([
+        {
+          name: "addRow",
+          action: table.addRow({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+          targets: ["n", "n-0000", DERIVED_KEY_0],
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+          targets: ["n", "n-0000", DERIVED_KEY_0],
+        },
+      ])("$name on an empty table targets the axis it adds", ({ action, targets }) => {
+        const result = table.reduceAll(emptyState(), [action]);
+        expect([...result.targets].sort()).toEqual([...targets].sort());
       });
 
       test.for<{ name: string; action: table.Action }>([
@@ -824,7 +901,7 @@ describe("Table", () => {
         ]);
         expect(configOf(next, "b")?.variant).toEqual("text");
         expect(configOf(next, "e")?.variant).toEqual("text");
-        expect(configOf(next, "a")?.variant).toEqual("value");
+        expect(configOf(next, "a")?.variant).toEqual("readout");
       });
 
       test("drops the cells of a fully removed row", () => {
@@ -950,9 +1027,9 @@ describe("store", () => {
   });
 });
 
-describe("valueCellConfigZ", () => {
+describe("readoutCellConfigZ", () => {
   const parse = (fields: object) =>
-    table.valueCellConfigZ.safeParse({ variant: "value", ...fields }).success;
+    table.readoutCellConfigZ.safeParse({ variant: "readout", ...fields }).success;
 
   test.each([0, 17])("accepts a precision of %d", (precision) => {
     expect(parse({ precision })).toBe(true);

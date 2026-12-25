@@ -23,8 +23,18 @@
 #include "arc/cpp/graph/json.gen.h"
 #include "arc/cpp/program/json.gen.h"
 #include "arc/cpp/text/json.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/transport/grpc/arc/arc.pb.h"
+
+namespace api::arc::pb {
+class RetrieveResponse;
+}
+
+namespace grpc::arc {
+class CalculationsRequest;
+class CalculationsResponse;
+class CreateRequest;
+class CreateResponse;
+class RetrieveRequest;
+}
 
 namespace synnax::arc {
 /// @brief the name of the channel that carries the stored form of each calculation that
@@ -166,7 +176,7 @@ public:
     /// @param channels the keys of the channels that the program reads.
     /// @returns the calculations, and an error that matches access denied when the
     /// subject cannot retrieve a channel in them. That includes each nested calculated
-    /// channel and the index the Core creates for it, named `<channel>_time`.
+    /// channel.
     [[nodiscard]] std::pair<Calculations, x::errors::Error>
     calculations(const std::vector<channel::Key> &channels) const;
 

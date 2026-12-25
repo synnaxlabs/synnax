@@ -25,6 +25,7 @@ import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/index";
+import type { node } from "@/node";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -33,8 +34,6 @@ const RENAMED: channel.Payload = {
   name: "renamed",
   leaseholder: 1,
   dataType: DataType.FLOAT32,
-  isIndex: false,
-  index: 0,
   virtual: true,
   builtin: false,
   calculated: false,
@@ -48,27 +47,23 @@ const G1 = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
 const G2 = "7e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 const CREATED_KEY = channel.keyZ.parse((3 << 20) | 7);
 const CREATED: channel.Stored = {
+  key: CREATED_KEY,
   name: "created",
-  leaseholder: 3,
   dataType: "float32",
-  isIndex: false,
-  localKey: 7,
-  localIndex: 5,
   virtual: false,
-  concurrency: control.Concurrency.exclusive,
-  group: undefined,
   description: "",
+  group: undefined,
 };
 
 /** Returns a frame of another client's create of the channel. */
-const createdFrame = (seq: number) =>
+const createdFrame = (seq: number, created: channel.Stored = CREATED) =>
   new framer.Frame({
     [channel.ACTION_CHANNEL_NAME]: new Series([
       {
-        key: CREATED_KEY,
+        key: created.key,
         dispatchKey: `create-${seq}`,
         seq,
-        actions: [{ type: "create", create: { channel: CREATED } }],
+        actions: [{ type: "create", create: { channel: created } }],
       },
     ]),
   });
@@ -83,12 +78,18 @@ interface StreamedClientParams {
   /** Settles before the Core answers a dispatch. */
   answered?: Promise<void>;
   retrieve?: (q: channel.RetrieveRequest) => Promise<channel.Payload[]>;
+  /** Channels that a retrieve by key returns beside the cached ones. */
+  stored?: channel.Payload[];
+  /** The node that the client is connected to, or null before it knows. */
+  host?: node.Key | null;
 }
 
 const createStreamedClient = async ({
   added = [],
   answered,
   retrieve,
+  stored = [],
+  host = 1,
 }: StreamedClientParams = {}) => {
   const dispatchKeys: string[] = [];
   const usesRetrieves: channel.Key[][] = [];
@@ -115,7 +116,7 @@ const createStreamedClient = async ({
           const used = [RENAMED, OTHER, SENTINEL].filter((p) => keys.includes(p.key));
           return resSchema.parse({ channels: used.map((p) => ({ ...p, uses: [] })) });
         }
-        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL] });
+        return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL, ...stored] });
       }
       if (target === "/channel/dispatch") {
         dispatchKeys.push(channel.dispatchReqZ.parse(req).dispatchKey);
@@ -149,6 +150,7 @@ const createStreamedClient = async ({
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
   });
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");
@@ -165,6 +167,7 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
+    node: () => host ?? undefined,
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -1252,10 +1255,8 @@ describe("channel.Client", () => {
   describe("the calculated flag", () => {
     const RENAMED_STORED: channel.Stored = {
       ...CREATED,
+      key: RENAMED.key,
       name: RENAMED.name,
-      leaseholder: 0,
-      localKey: RENAMED.key,
-      localIndex: 0,
       virtual: true,
     };
     // pushActions pushes acts as another client's dispatch on key, then a rename of
@@ -1330,11 +1331,41 @@ describe("channel.Client", () => {
   });
 
   describe("a channel another client creates", () => {
-    it("should cache the channel with the keys its stored form encodes", async () => {
-      const { stream, channels } = await createStreamedClient();
+    it.each([
+      ["the node of the client", 3, 2],
+      ["no node when its key is free", 4095, 4095],
+    ])("should lease the channel to %s", async (_, prefix, leaseholder) => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      const key = channel.keyZ.parse(prefix * 2 ** 20 + 7);
+      stream.push(createdFrame(1, { ...CREATED, key }));
+      await expect.poll(() => channels.store.get(key)?.name).toEqual("created");
+      expect(channels.store.get(key)?.leaseholder).toEqual(leaseholder);
+    });
+
+    it("should read the channel from the Core before the client knows its node", async () => {
+      const { stream, channels } = await createStreamedClient({
+        host: null,
+        stored: [{ ...RENAMED, key: CREATED_KEY, name: "created", leaseholder: 2 }],
+      });
       stream.push(createdFrame(1));
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.leaseholder).toEqual(2);
+    });
+
+    it("should keep the leaseholder of a cached channel", async () => {
+      const { stream, channels } = await createStreamedClient({ host: 2 });
+      stream.push(createdFrame(1, { ...CREATED, key: RENAMED.key }));
+      await expect.poll(() => channels.store.get(RENAMED.key)?.name).toEqual("created");
+      expect(channels.store.get(RENAMED.key)?.leaseholder).toEqual(RENAMED.leaseholder);
+    });
+
+    it.each([
+      ["share a virtual channel", true, control.Concurrency.shared],
+      ["not share a stored channel", false, control.Concurrency.exclusive],
+    ])("should %s between writers", async (_, virtual, concurrency) => {
+      const { stream, channels } = await createStreamedClient();
+      stream.push(createdFrame(1, { ...CREATED, virtual }));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
-      expect(channels.store.get(CREATED_KEY)?.index).toEqual((3 << 20) | 5);
+      expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
     it("should cache a channel whose stored form holds the internal flag of a 0.62 Core", async () => {

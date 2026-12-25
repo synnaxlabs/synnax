@@ -98,7 +98,7 @@ interface MoreProps {
   name: string;
   python: string;
   typescript: string;
-  onCSV: () => void;
+  onDownload: () => void;
 }
 
 const MoreMenu = ({
@@ -106,7 +106,7 @@ const MoreMenu = ({
   name,
   python,
   typescript,
-  onCSV,
+  onDownload,
 }: MoreProps): ReactElement => {
   const { close } = Dialog.useContext();
   const copyLink = Core.useCopyLinkToClipboard();
@@ -117,9 +117,9 @@ const MoreMenu = ({
       onChange={{
         python: close,
         typescript: close,
-        csv: () => {
+        download: () => {
           close();
-          onCSV();
+          onDownload();
         },
         link: () => {
           close();
@@ -143,9 +143,9 @@ const MoreMenu = ({
         <Icon.TypeScript />
         Copy TypeScript code
       </Menu.CopyItem>
-      <Menu.Item itemKey="csv">
-        <Icon.CSV />
-        Download as CSV
+      <Menu.Item itemKey="download">
+        <Icon.DownloadData />
+        Download data
       </Menu.Item>
       {!Session.Runtime.LINKS_DISABLED && (
         <Menu.Item itemKey="link">
@@ -213,11 +213,11 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
   const plot = Range.useAddToNewPlot();
-  const openCSV = Framer.useDownloadCSVModal();
+  const openDownload = Framer.useDownloadModal();
   const python = Range.pythonCode(rangeKey);
   const typescript = Range.typescriptCode(rangeKey);
-  const handleCSV = (): void =>
-    openCSV({
+  const handleDownload = (): void =>
+    openDownload({
       timeRanges: [range.timeRange],
       name,
       channels: [],
@@ -275,13 +275,13 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
               <Icon.TypeScript />
             </Button.Copy>
             <Button.Button
-              tooltip="Download as CSV"
+              tooltip="Download data"
               tooltipLocation="bottom"
               variant="text"
               textColor={9}
-              onClick={handleCSV}
+              onClick={handleDownload}
             >
-              <Icon.CSV />
+              <Icon.DownloadData />
             </Button.Button>
             <Core.CopyLinkToolbarButton
               name={name}
@@ -296,7 +296,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
             name={name}
             python={python}
             typescript={typescript}
-            onCSV={handleCSV}
+            onDownload={handleDownload}
           />
           <Range.FavoriteButton range={range} size="medium" />
         </Flex.Box>

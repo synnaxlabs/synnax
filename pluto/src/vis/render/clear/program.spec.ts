@@ -27,7 +27,7 @@ const create = (returns: Record<string, () => unknown> = {}) => {
     getAttribLocation: () => POSITION_LOC,
     ...returns,
   });
-  const prog = new clear.Program({ gl } as unknown as render.Context);
+  const prog = new clear.Program({ gl } as unknown as render.GLContext);
   return { prog, calls };
 };
 

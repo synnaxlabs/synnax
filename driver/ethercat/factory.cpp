@@ -209,6 +209,7 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
     const synnax::task::Task &task
 ) {
     common::ConfigureResult result;
+    if (!task.rack.has_value()) return {std::move(result), common::NO_RACK};
     x::json::Parser parser(task.config);
     ScanTaskConfig cfg(parser);
     if (parser.error()) return {std::move(result), parser.error()};

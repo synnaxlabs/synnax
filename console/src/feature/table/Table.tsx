@@ -11,13 +11,16 @@ import "@/feature/table/Table.css";
 
 import { table } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Controller } from "@/feature/table/Controller";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Framer } from "@/platform/framer";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -29,7 +32,9 @@ const Internal: Panel.Content = () => {
   const selected = Session.Table.useSelectSelectedCellKeys();
   const centered = Session.Table.useSelectCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
   const canEdit = hasUpdatePermission && editable;
+  const canCommand = Framer.useCanCommand();
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
 
@@ -62,11 +67,14 @@ const Internal: Panel.Content = () => {
         onSelectionChange={handleSelectionChange}
         editable={canEdit}
         visible={visible}
-        onEditableChange={hasUpdatePermission ? handleEditableChange : undefined}
+        onEditableChange={
+          hasUpdatePermission && !isAcquired ? handleEditableChange : undefined
+        }
         showIndicators={showIndicators}
         onShowIndicatorsChange={handleShowIndicatorsChange}
         centered={centered}
         onCenteredChange={handleCenteredChange}
+        canCommand={canCommand}
         onDoubleClick={handleDoubleClick}
         extraMenuItems={<ContextMenu.ReloadConsoleItem />}
       />
@@ -90,6 +98,7 @@ const TableControls = (): ReactElement => {
   // Hide-indicators only matters outside edit mode; the toggle is irrelevant
   // while editing because indicators are forced visible.
   const showHideToggle = !canEdit;
+  const isAcquired = Session.Table.useSelectControlIsAcquired();
   return (
     <Vis.Controls x>
       <Button.Toggle
@@ -112,17 +121,21 @@ const TableControls = (): ReactElement => {
           {hideIndicators ? <Icon.Visible /> : <Icon.Hidden />}
         </Button.Toggle>
       )}
-      {hasUpdatePermission && (
-        <Button.Toggle
-          value={canEdit}
-          onChange={handleEdit}
-          size="small"
-          tooltipLocation={location.BOTTOM_LEFT}
-          tooltip={`${canEdit ? "Disable" : "Enable"} editing`}
-        >
-          {canEdit ? <Icon.EditOff /> : <Icon.Edit />}
-        </Button.Toggle>
-      )}
+      <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>
+        {hasUpdatePermission && (
+          <Button.Toggle
+            value={canEdit}
+            onChange={handleEdit}
+            size="small"
+            tooltipLocation={location.BOTTOM_LEFT}
+            tooltip={`${canEdit ? "Disable" : "Enable"} editing`}
+            disabled={isAcquired}
+          >
+            {canEdit ? <Icon.EditOff /> : <Icon.Edit />}
+          </Button.Toggle>
+        )}
+        <Vis.ControlToggle />
+      </Flex.Box>
     </Vis.Controls>
   );
 };
@@ -132,7 +145,9 @@ export const Table: Panel.Content = () => {
   return (
     <Vis.GPUBoundary name="Tables">
       <Base.Suspended tableKey={key}>
-        <Internal />
+        <Controller>
+          <Internal />
+        </Controller>
       </Base.Suspended>
     </Vis.GPUBoundary>
   );

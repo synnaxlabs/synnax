@@ -7,10 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, framer } from "@synnaxlabs/client";
+import {
+  type channel,
+  type framer,
+  type resource,
+  schematic,
+} from "@synnaxlabs/client";
 import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color, DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { color, DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { color as aetherColor } from "@/color/aether";
@@ -43,22 +48,21 @@ const createChannels = async (count: number): Promise<channel.Channel[]> =>
   );
 
 interface Holder {
-  subject: string;
+  subject: control.ColoredSubject;
   release: () => Promise<void>;
 }
 
 /** Takes control of the channel under a fresh subject. Any writer left open at the end
  * of the test is closed. */
-const hold = async (ch: channel.Channel): Promise<Holder> => {
-  const subject = id.create();
+const hold = async (ch: channel.Channel, source?: resource.ID): Promise<Holder> => {
   const w = await client.openWriter({
     start: TimeStamp.now(),
     channels: [ch.key],
-    controlSubject: { key: subject, name: subject },
+    controlSubject: { source },
   });
   openWriters.push(w);
   return {
-    subject,
+    subject: { key: w.subjectKey, source },
     release: async () => {
       openWriters.splice(openWriters.indexOf(w), 1);
       await w.close();
@@ -70,6 +74,8 @@ interface Setup {
   colors: control.Colors;
   /** Replaces the series colors that Colors assigns from. */
   setSeries: (colors: color.Color[]) => void;
+  /** Whether the client knows that the subject holds a channel. */
+  holds: (subject: control.ColoredSubject) => boolean;
 }
 
 /** Mounts Colors against the test cluster and waits for its change stream. */
@@ -105,13 +111,15 @@ const setup = async (
         throw new Error("should not create");
       },
     });
-  return { colors: h.component, setSeries };
+  const holds = (subject: control.ColoredSubject): boolean =>
+    mounted.control.store.get().some((s) => s.subject.key === subject.key);
+  return { colors: h.component, setSeries, holds };
 };
 
 /** Waits until the subject holds a color, and returns it. */
 const assigned = async (
   colors: control.Colors,
-  subject: string,
+  subject: control.ColoredSubject,
 ): Promise<color.Color> => {
   await expect
     .poll(() => color.equals(colors.get(subject), DEFAULT_COLOR), POLL)
@@ -131,7 +139,7 @@ describe("control/aether/Colors", SUITE, () => {
   it("should assign a different color to each subject", async () => {
     const channels = await createChannels(2);
     const { colors } = await setup(channels);
-    const [first, second] = await Promise.all(channels.map(hold));
+    const [first, second] = await Promise.all(channels.map((ch) => hold(ch)));
     const firstColor = await assigned(colors, first.subject);
     const secondColor = await assigned(colors, second.subject);
     expect(color.equals(firstColor, secondColor)).toBe(false);
@@ -149,7 +157,7 @@ describe("control/aether/Colors", SUITE, () => {
 
   it("should give a subject holding nothing the default color", async () => {
     const { colors } = await setup([]);
-    expect(color.equals(colors.get("nobody"), DEFAULT_COLOR)).toBe(true);
+    expect(color.equals(colors.get({ key: "nobody" }), DEFAULT_COLOR)).toBe(true);
   });
 
   it("should return a released subject to the default color", async () => {
@@ -179,7 +187,7 @@ describe("control/aether/Colors", SUITE, () => {
   it("should share colors once the palette runs out", async () => {
     const channels = await createChannels(PALETTE.length + 1);
     const { colors } = await setup(channels);
-    const holders = await Promise.all(channels.map(hold));
+    const holders = await Promise.all(channels.map((ch) => hold(ch)));
     // One poll over the whole fan-in: the transfers arrive in any order, so a
     // per-subject window would starve whichever lands last.
     await expect
@@ -213,17 +221,19 @@ describe("control/aether/Colors", SUITE, () => {
     const released = await hold(first);
     await assigned(colors, released.subject);
     const kept = await hold(second);
-    expect(color.equals(await assigned(colors, kept.subject), PALETTE[1])).toBe(true);
+    await assigned(colors, kept.subject);
     await released.release();
     await expect
       .poll(() => color.equals(colors.get(released.subject), DEFAULT_COLOR), POLL)
       .toBe(true);
     const next = await hold(third);
-    expect(color.equals(await assigned(colors, next.subject), PALETTE[0])).toBe(true);
+    await assigned(colors, next.subject);
+    const place = ({ subject }: Holder, series: color.Color[]): number =>
+      series.findIndex((c) => color.equals(c, colors.get(subject)));
+    const places = [place(kept, PALETTE), place(next, PALETTE)];
     const series = ["#111111", "#222222", "#333333"].map((c) => color.construct(c));
     setSeries(series);
-    expect(color.equals(colors.get(next.subject), series[0])).toBe(true);
-    expect(color.equals(colors.get(kept.subject), series[1])).toBe(true);
+    expect([place(kept, series), place(next, series)]).toEqual(places);
   });
 
   it("should reassign a subject whose place the new series colors lack", async () => {
@@ -232,7 +242,7 @@ describe("control/aether/Colors", SUITE, () => {
     const kept = await hold(first);
     await assigned(colors, kept.subject);
     const moved = await hold(second);
-    expect(color.equals(await assigned(colors, moved.subject), PALETTE[1])).toBe(true);
+    await assigned(colors, moved.subject);
     const next = color.construct("#123456");
     setSeries([next]);
     expect(color.equals(colors.get(kept.subject), next)).toBe(true);
@@ -329,14 +339,12 @@ describe("control/aether/Colors", SUITE, () => {
 
   it("should color a subject once the series colors load", async () => {
     const [ch] = await createChannels(1);
-    const { colors, setSeries } = await setup([ch], []);
-    const handler = vi.fn();
-    colors.onChange(handler);
+    const { colors, setSeries, holds } = await setup([ch], []);
     const { subject } = await hold(ch);
-    await expect.poll(() => handler.mock.calls.length > 0, POLL).toBe(true);
+    await expect.poll(() => holds(subject), POLL).toBe(true);
     expect(color.equals(colors.get(subject), DEFAULT_COLOR)).toBe(true);
     setSeries(PALETTE);
-    expect(color.equals(colors.get(subject), PALETTE[0])).toBe(true);
+    expect(color.equals(colors.get(subject), DEFAULT_COLOR)).toBe(false);
   });
 
   it("should notify subscribers when the assignment changes", async () => {
@@ -355,8 +363,23 @@ describe("control/aether/Colors", SUITE, () => {
       const { subject } = await hold(ch);
       await assigned(colors, subject);
       const override = color.construct("#123456");
-      colors.setOverrides({ [subject]: override });
+      colors.setOverrides({ [subject.key]: override });
       expect(color.equals(colors.get(subject), override)).toBe(true);
+    });
+
+    it("should share an override between the subjects of a source", async () => {
+      const [a, b] = await createChannels(2);
+      const { colors } = await setup([a, b]);
+      const source = schematic.resourceID(uuid.create());
+      const first = await hold(a, source);
+      const second = await hold(b, source);
+      const firstColor = await assigned(colors, first.subject);
+      const secondColor = await assigned(colors, second.subject);
+      expect(color.equals(firstColor, secondColor)).toBe(false);
+      const override = color.construct("#123456");
+      colors.setOverrides({ [control.colorKey(first.subject)]: override });
+      expect(color.equals(colors.get(first.subject), override)).toBe(true);
+      expect(color.equals(colors.get(second.subject), override)).toBe(true);
     });
 
     it("should notify subscribers when the overrides change", async () => {

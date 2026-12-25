@@ -46,8 +46,9 @@ If your Core runs on this computer on port 9090, skip to [log in](#log-in).
 5. Click **Connect**.
 
 The Core shows in the list. **Connected** means the Core answered. **Unreachable** means
-it did not answer, and **Unlicensed** means it has no active license. To see the reason,
-hover over the status.
+it did not answer, **Unauthenticated** means it did not accept the login,
+**Incompatible** means its version cannot work with the Console, and **Unlicensed**
+means it has no active license. To see the reason, hover over the status.
 
 To change a Core, right-click it in the list and select **Edit**, **Rename**, **Refresh
 connection**, or **Remove**. To change the order of the list, drag a Core to a new
@@ -65,10 +66,10 @@ place.
    you can click **Log in with** _provider_ instead, and log in through the provider. A
    Core that accepts only provider login shows no username or password.
 
-The root user of a new Core is `synnax` with the password `seldon`, unless the Core
-started with other
-[`--username` and `--password`](/reference/enterprise/cli-reference#start) values. Other
-users get their credentials or an invite from the person who
+The root user of a new Core is `synnax`. Its password is the
+[`--password`](/reference/enterprise/cli-reference#start) value, or the random password
+in the `root-password` file of the Core's data directory. Other users get their
+credentials or an invite from the person who
 [registered them](/reference/enterprise/users).
 
 To use an invite, click **I have an invite code** and enter the code. An invite link

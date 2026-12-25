@@ -58,11 +58,11 @@ func newStreamServer() *streamServer {
 	}
 }
 
-func newStreamClient(pool *fgrpc.Pool) *fgrpc.StreamClient[
+func newStreamClient(pool *Pool) *StreamClient[
 	testutil.Request, *v1.Request,
 	testutil.Response, *v1.Response,
 ] {
-	return &fgrpc.StreamClient[
+	return &StreamClient[
 		testutil.Request, *v1.Request,
 		testutil.Response, *v1.Response,
 	]{
@@ -74,7 +74,7 @@ func newStreamClient(pool *fgrpc.Pool) *fgrpc.StreamClient[
 		ClientFunc: func(
 			ctx context.Context,
 			conn grpc.ClientConnInterface,
-		) (fgrpc.GRPCClientStream[*v1.Request, *v1.Response], error) {
+		) (GRPCClientStream[*v1.Request, *v1.Response], error) {
 			return v1.NewTestStreamServiceClient(conn).Exec(ctx)
 		},
 	}
@@ -90,7 +90,7 @@ func startPair() (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
 		client freighter.StreamClient[testutil.Request, testutil.Response]
 	)
-	addr := StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
+	addr := StartServer(func(reg grpc.ServiceRegistrar, pool *Pool) {
 		sServer := newStreamServer()
 		sServer.BindTo(reg)
 		server = &sServer.StreamServerCore

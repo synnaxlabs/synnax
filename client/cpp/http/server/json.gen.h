@@ -59,10 +59,12 @@ inline HealthCheck HealthCheck::parse(x::json::Parser parser) {
             std::vector<::x::http::QueryParam>{}
         ),
         .body = parser.field<std::string>("body", ""),
-        .response = parser.has("response") ? std::optional<Response>(parse_response(
-                                                 parser.child("response")
-                                             ))
-                                           : std::nullopt,
+        .response = parser.has("response") &&
+                            !parser.field<x::json::json>("response").is_null()
+                      ? std::optional<Response>(
+                            parse_response(parser.child("response"))
+                        )
+                      : std::nullopt,
     };
 }
 
@@ -121,7 +123,6 @@ inline Read Read::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .request = parser.field<ReadRequest>("request"),
         .pointer = parser.field<::x::payload::Pointer>("pointer", ""),
-        .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
 }
@@ -131,7 +132,6 @@ inline x::json::json Read::to_json() const {
     j["key"] = this->key;
     j["request"] = this->request.to_json();
     j["pointer"] = this->pointer;
-    j["index"] = this->index;
     j["channel"] = this->channel;
     return j;
 }

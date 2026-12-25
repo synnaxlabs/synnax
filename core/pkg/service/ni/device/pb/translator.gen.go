@@ -619,10 +619,6 @@ func WheresFromPB(pbs []*Where) ([]device.Where, error) {
 // AnalogInputPortsToPB converts AnalogInputPorts to AnalogInputPorts.
 func AnalogInputPortsToPB(r device.AnalogInputPorts) (*AnalogInputPorts, error) {
 	pb := &AnalogInputPorts{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Temperature != nil {
 		v := uint32(*r.Temperature)
 		pb.Temperature = &v
@@ -646,10 +642,6 @@ func AnalogInputPortsFromPB(pb *AnalogInputPorts) (device.AnalogInputPorts, erro
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
 	if pb.Temperature != nil {
 		v := channel.Key(*pb.Temperature)
 		r.Temperature = &v
@@ -697,10 +689,6 @@ func AnalogInputPortsListFromPB(pbs []*AnalogInputPorts) ([]device.AnalogInputPo
 // AnalogOutputChannelsToPB converts AnalogOutputChannels to AnalogOutputChannels.
 func AnalogOutputChannelsToPB(r device.AnalogOutputChannels) (*AnalogOutputChannels, error) {
 	pb := &AnalogOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
 	if r.Command != nil {
 		v := uint32(*r.Command)
 		pb.Command = &v
@@ -717,10 +705,6 @@ func AnalogOutputChannelsFromPB(pb *AnalogOutputChannels) (device.AnalogOutputCh
 	var r device.AnalogOutputChannels
 	if pb == nil {
 		return r, nil
-	}
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
 	}
 	if pb.Command != nil {
 		v := channel.Key(*pb.Command)
@@ -762,10 +746,6 @@ func AnalogOutputChannelsListFromPB(pbs []*AnalogOutputChannels) ([]device.Analo
 // CounterInputChannelsToPB converts CounterInputChannels to CounterInputChannels.
 func CounterInputChannelsToPB(r device.CounterInputChannels) (*CounterInputChannels, error) {
 	pb := &CounterInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Channel != nil {
 		v := uint32(*r.Channel)
 		pb.Channel = &v
@@ -778,10 +758,6 @@ func CounterInputChannelsFromPB(pb *CounterInputChannels) (device.CounterInputCh
 	var r device.CounterInputChannels
 	if pb == nil {
 		return r, nil
-	}
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
 	}
 	if pb.Channel != nil {
 		v := channel.Key(*pb.Channel)
@@ -819,10 +795,6 @@ func CounterInputChannelsListFromPB(pbs []*CounterInputChannels) ([]device.Count
 // DigitalInputChannelsToPB converts DigitalInputChannels to DigitalInputChannels.
 func DigitalInputChannelsToPB(r device.DigitalInputChannels) (*DigitalInputChannels, error) {
 	pb := &DigitalInputChannels{}
-	if r.Index != nil {
-		v := uint32(*r.Index)
-		pb.Index = &v
-	}
 	if r.Lines != nil {
 		pb.Lines = make(map[uint32]uint32, len(r.Lines))
 		for k, v := range r.Lines {
@@ -842,10 +814,6 @@ func DigitalInputChannelsFromPB(pb *DigitalInputChannels) (device.DigitalInputCh
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.Index != nil {
-		v := channel.Key(*pb.Index)
-		r.Index = &v
-	}
 	if pb.Lines != nil {
 		r.Lines = make(map[uint8]channel.Key, len(pb.Lines))
 		for k, v := range pb.Lines {
@@ -889,10 +857,6 @@ func DigitalInputChannelsListFromPB(pbs []*DigitalInputChannels) ([]device.Digit
 // DigitalOutputChannelsToPB converts DigitalOutputChannels to DigitalOutputChannels.
 func DigitalOutputChannelsToPB(r device.DigitalOutputChannels) (*DigitalOutputChannels, error) {
 	pb := &DigitalOutputChannels{}
-	if r.StateIndex != nil {
-		v := uint32(*r.StateIndex)
-		pb.StateIndex = &v
-	}
 	if r.Lines != nil {
 		pb.Lines = make(map[uint32]*channelpb.CommandStatePair, len(r.Lines))
 		for k, v := range r.Lines {
@@ -916,10 +880,6 @@ func DigitalOutputChannelsFromPB(pb *DigitalOutputChannels) (device.DigitalOutpu
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	if pb.StateIndex != nil {
-		v := channel.Key(*pb.StateIndex)
-		r.StateIndex = &v
-	}
 	if pb.Lines != nil {
 		r.Lines = make(map[uint8]channel.CommandStatePair, len(pb.Lines))
 		for k, v := range pb.Lines {

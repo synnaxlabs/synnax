@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan } from "@synnaxlabs/x";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
-import { group } from "@/group";
+import { createPathFixtures, readsAncestors } from "@/channel/testutil";
 import {
   createTestClient,
   delayResponses,
@@ -20,30 +20,18 @@ import {
 } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(800);
-
-const sleep = async (span: TimeSpan) =>
-  await new Promise((resolve) => setTimeout(resolve, span.milliseconds));
-
-const readsAncestors = (req: unknown): boolean =>
-  (req as group.RetrieveRequest).where?.ancestorsOf != null;
 
 describe("channel paths when the folders above a folder come back late", () => {
   beforeAll(async () => await remote.connect());
 
   it("should read the folders above a folder once when the folder comes back before them", async () => {
-    const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
-    const inner = await remote.groups.create({
-      name: id.create(),
-      parent: group.resourceID(outer.key),
-    });
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-    });
+    const outer = await createFolder();
+    const inner = await createFolder(outer);
+    const ch = await createChannel();
     const client = createTestClient();
     await client.connect();
     const send = delayResponses(
@@ -64,7 +52,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     await expect
       .poll(() => latest[0]?.path)
       .toEqual(`${outer.name}.${inner.name}.${ch.name}`);
-    await sleep(SETTLE);
+    await sleep.sleep(SETTLE);
     const reads = requestsTo(send, "/group/retrieve").filter(
       (req) => readsAncestors(req) && JSON.stringify(req).includes(inner.key),
     );
@@ -73,24 +61,12 @@ describe("channel paths when the folders above a folder come back late", () => {
 
   it("should read the folders above a folder once when a read of it and another folder is in flight", async () => {
     const createInner = async () => {
-      const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
-      const inner = await remote.groups.create({
-        name: id.create(),
-        parent: group.resourceID(outer.key),
-      });
+      const outer = await createFolder();
+      const inner = await createFolder(outer);
       return { outer, inner };
     };
     const [cached, other] = await Promise.all([createInner(), createInner()]);
-    const [a, b] = await Promise.all(
-      [0, 1].map(
-        async () =>
-          await remote.channels.create({
-            name: `path_${id.create()}`,
-            dataType: DataType.FLOAT32,
-            virtual: true,
-          }),
-      ),
-    );
+    const [a, b] = await Promise.all([0, 1].map(async () => await createChannel()));
     const client = createTestClient();
     await client.connect();
     const send = delayResponses(
@@ -118,7 +94,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     await expect
       .poll(() => latest.map(({ path }) => path).sort())
       .toEqual([pathOf(cached, a), pathOf(other, b)].sort());
-    await sleep(SETTLE);
+    await sleep.sleep(SETTLE);
     const reads = requestsTo(send, "/group/retrieve").filter(
       (req) => readsAncestors(req) && JSON.stringify(req).includes(other.inner.key),
     );

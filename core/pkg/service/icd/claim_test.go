@@ -95,10 +95,10 @@ var _ = Describe("JSONClaims", func() {
 		})
 
 		It("Should find the message of a string and of a boolean", func() {
-			Expect(MustBeOk(claims.Text([]byte("status")))).To(Equal(0))
+			Expect(MustBeOK(claims.Text([]byte("status")))).To(Equal(0))
 			_, ok := claims.Text([]byte("event"))
 			Expect(ok).To(BeFalse())
-			Expect(MustBeOk(claims.Boolean(false))).To(Equal(1))
+			Expect(MustBeOK(claims.Boolean(false))).To(Equal(1))
 			_, ok = claims.Boolean(true)
 			Expect(ok).To(BeFalse())
 		})
@@ -173,6 +173,16 @@ var _ = Describe("CANClaims", func() {
 			icd.CANIdentifier{ID: 0x00F, Mask: new(uint32(0x00F))},
 			uint32(0x10F),
 		),
+		Entry(
+			"a J1939 group at two priorities",
+			icd.CANIdentifier{
+				ID:        0x18FECA00,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.J1939Transport{}},
+			},
+			icd.CANIdentifier{ID: 0x0CFECA00, Extended: true},
+			uint32(0x0CFECA00),
+		),
 	)
 
 	DescribeTable(
@@ -200,6 +210,19 @@ var _ = Describe("CANClaims", func() {
 			},
 			icd.CANIdentifier{ID: 0x2FF},
 		),
+		Entry(
+			"a fast packet at two priorities",
+			icd.CANIdentifier{
+				ID:        0x0DF80500,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.FastPacketTransport{}},
+			},
+			icd.CANIdentifier{
+				ID:        0x09F80500,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.FastPacketTransport{}},
+			},
+		),
 	)
 
 	It("Should return the earliest of several messages that meet a frame", func() {
@@ -216,4 +239,28 @@ var _ = Describe("CANClaims", func() {
 		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x800}, 0)).To(BeFalse())
 		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x800}, 1)).To(BeFalse())
 	})
+})
+
+var _ = Describe("Unclaimed", func() {
+	DescribeTable("Should report whether a payload has no identifier, prefix, or "+
+		"match rule", func(p icd.Payload, unclaimed bool) {
+		Expect(icd.Unclaimed(p)).To(Equal(unclaimed))
+	},
+		Entry("a binary payload with no identifier",
+			icd.Payload{Variant: icd.BinaryPayload{}}, true),
+		Entry("a binary payload with an identifier", icd.Payload{
+			Variant: icd.BinaryPayload{Identifier: &icd.Identifier{
+				Variant: icd.CANIdentifier{ID: 0x100},
+			}},
+		}, false),
+		Entry("a text payload with no prefix",
+			icd.Payload{Variant: icd.TextPayload{}}, true),
+		Entry("a text payload with a prefix",
+			icd.Payload{Variant: icd.TextPayload{Prefix: "T"}}, false),
+		Entry("a JSON payload with no match rule",
+			icd.Payload{Variant: icd.JSONPayload{}}, true),
+		Entry("a JSON payload with a match rule",
+			icd.Payload{Variant: icd.JSONPayload{Match: new(stringRule("status"))}},
+			false),
+	)
 })

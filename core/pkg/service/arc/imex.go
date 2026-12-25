@@ -16,7 +16,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -76,15 +74,26 @@ func (s *Service) Export(
 	return env, nil
 }
 
+// RetiredIndexes are the index channels of v0.62 that the upgrade removed and that an
+// Arc of a v0.62 file can still use.
+type RetiredIndexes struct {
+	// Names holds each one that no channel stands for any more, with its old name and
+	// key.
+	Names []channel.Channel
+	// Convert moves the Arc off the index channels, once its texts name each other
+	// channel by its path. Nil when there is nothing to move.
+	Convert func(ctx context.Context, a *Arc) error
+}
+
 // Decode decodes env into an Arc that its Write persists. The key on the wire is
 // discarded so every import mints a new resource. Each channel input of a graph node
 // decodes with the envelope's decode options, so a path in the file reads as the key
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
-// The Write ignores opts: the writer puts every new Arc in the root directory.
+// The Write ignores the place in opts: the writer puts every new Arc in the root
+// directory.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	a, err := versions.DecodeImExEnvelope(ctx, env, cfg)
+	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -94,18 +103,33 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
-		_ imex.ImportOptions,
+		opts imex.ImportOptions,
 	) (resource.ID, error) {
+		var reads, writes []channel.Key
+		if env.Version < versions.PathVersion {
+			var (
+				retired RetiredIndexes
+				err     error
+			)
+			if s.cfg.ImportRetired != nil && opts.Move != nil {
+				if retired, err = s.cfg.ImportRetired(ctx, tx, a, opts); err != nil {
+					return resource.ID{}, err
+				}
+			}
+			if reads, writes, err = s.writePaths(
+				ctx, tx, &a, retired.Names, opts,
+			); err != nil {
+				return resource.ID{}, err
+			}
+			if retired.Convert != nil {
+				if err = retired.Convert(ctx, &a); err != nil {
+					return resource.ID{}, err
+				}
+			}
+		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
-		}
-		var reads, writes []channel.Key
-		if env.Version < versions.PathVersion {
-			var err error
-			if reads, writes, err = s.writePaths(ctx, tx, &a); err != nil {
-				return resource.ID{}, err
-			}
 		}
 		w := s.NewWriter(tx)
 		if err := w.Create(ctx, &a); err != nil {
@@ -125,22 +149,28 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 // returns the lists of a: the channels in folders that the texts still read and write
 // by a bare name (channelv1.Rewriter.Held). For each name that several channels hold
 // and that a text reads or writes, it writes a warning status. Of a text that does not
-// analyze, each bare name counts.
+// analyze, each bare name counts. Each channel of retired holds its name too, and a
+// name that only it holds stays.
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
+	retired []channel.Channel,
+	opts imex.ImportOptions,
 ) (reads, writes []channel.Key, err error) {
-	var channels []channel.Channel
-	if err = s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
+	var live []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().Entries(&live).Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	renames, err := channel.ImportRename(ctx, tx, channels, cfg)
+	channels := slices.Concat(live, retired)
+	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+		return nil, nil, err
+	}
+	renames, err := channel.ImportRename(ctx, tx, channels)
 	if err != nil {
 		return nil, nil, err
 	}
-	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
+	w := channelv1.Rewriter{Renames: renames, Ambient: standardSymbols()}
 	used := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
 		r, wr, err := w.Held(ctx, src, res)
@@ -165,7 +195,9 @@ func (s *Service) writePaths(
 		return nil, nil, err
 	}
 	a.SetBase(b)
-	if err = s.reportRepeats(ctx, tx, b.Name, used, channels); err != nil {
+	if err = s.reportRepeats(
+		ctx, tx, b.Name, used, channels, retired, opts,
+	); err != nil {
 		return nil, nil, err
 	}
 	slices.Sort(reads)
@@ -173,31 +205,92 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
+// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
+// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
+// second reading.
+func (s *Service) quoteDashes(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	channels []channel.Channel,
+	opts imex.ImportOptions,
+) error {
+	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+	}
+	renames, err := channelv1.DashRename(tx, texts)
+	if err != nil {
+		return err
+	}
+	b := a.Base()
+	ambient := standardSymbols()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
+	}
+	report := func(src channelv1.Source, res channelv1.Result) error {
+		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
+			message, description := site.Report(b.Name)
+			st := status.Status[any]{
+				Name:        b.Name,
+				Variant:     status.VariantWarning,
+				Message:     message,
+				Description: description,
+			}
+			if err := s.report(ctx, tx, opts, st); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
+		return err
+	}
+	a.SetBase(b)
+	return nil
+}
+
 // reportRepeats writes a warning status for each channel of used whose name more than
 // one of channels holds, for the text of the Arc named name. It gives the count of the
-// channels of that name and names none of them.
+// channels of that name and names none of them. No text can read one of retired, which
+// are among channels.
 func (s *Service) reportRepeats(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
 	used set.Set[channel.Key],
-	channels []channel.Channel,
+	channels, retired []channel.Channel,
+	opts imex.ImportOptions,
 ) error {
+	gone := set.New(lo.Map(retired, func(c channel.Channel, _ int) channel.Key {
+		return c.Key()
+	})...)
 	holders := make(map[string][]channel.Channel)
 	for _, c := range channels {
 		holders[c.Name] = append(holders[c.Name], c)
 	}
-	w := s.cfg.Status.NewWriter(tx)
 	for _, c := range channels {
 		repeated := holders[c.Name]
 		if !used.Contains(c.Key()) || len(repeated) < 2 {
 			continue
 		}
+		live := lo.Reject(repeated, func(h channel.Channel, _ int) bool {
+			return gone.Contains(h.Key())
+		})
 		reads := "It reads the top-level channel, as a bare name now does. To read " +
 			"another, use its path."
-		if lo.NoneBy(repeated, func(h channel.Channel) bool { return h.Group == nil }) {
+		if lo.NoneBy(live, func(h channel.Channel) bool { return h.Group == nil }) {
 			reads = "No top-level channel holds the name, so the Arc does not " +
 				"compile until its text reads one of them by its path."
+		}
+		if len(live) == 0 {
+			reads = "Each of them was a time channel that is gone, so the Arc does not " +
+				"compile until its text reads the time of a data channel, such as " +
+				"`time.of(ai_0)`."
+		} else if len(live) < len(repeated) {
+			reads += " One of them was a time channel that is gone. If the text means " +
+				"it, write `time.of` and a data channel, such as `time.of(ai_0)`."
 		}
 		st := status.Status[any]{
 			Name:    name,
@@ -212,11 +305,20 @@ func (s *Service) reportRepeats(
 				len(repeated),
 				reads,
 			),
-			Time: telem.Now(),
 		}
-		if err := w.Set(ctx, &st); err != nil {
+		if err := s.report(ctx, tx, opts, st); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// report stores or logs st as opts.Report does.
+func (s *Service) report(
+	ctx context.Context,
+	tx gorp.Tx,
+	opts imex.ImportOptions,
+	st status.Status[any],
+) error {
+	return opts.Report(ctx, tx, s.cfg.Status, s.cfg.Instrumentation, st)
 }

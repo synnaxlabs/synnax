@@ -15,7 +15,8 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { color, deep, uuid, type xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -49,7 +50,6 @@ import {
 } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
-const display = deep.path<schematic.StringDisplayNodeConfig>();
 const element = deep.path<z.infer<typeof schematic.elementConfigZ>>();
 const pipePath = deep.path<schematic.PipeEdgeConfig>();
 
@@ -426,6 +426,66 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("useElementName", () => {
+    it("should return the name of a node or a line and follow a rename", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          node: Schematic.useElementName({ key: schem.key, elKey: "n1" }),
+          line: Schematic.useElementName({ key: schem.key, elKey: "e1" }),
+          gone: Schematic.useElementName({ key: schem.key, elKey: "nope" }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(result.current.gone).toBe("");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [
+            Schematic.renameElement("nodes", "n1", "TK-1"),
+            Schematic.renameElement("edges", "e1", "FUEL-1"),
+          ],
+        });
+      });
+      await waitFor(() => {
+        const { node, line } = result.current;
+        expect({ node, line }).toEqual({ node: "TK-1", line: "FUEL-1" });
+      });
+    });
+
+    it("should render only the element that a rename changes", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const Name = ({ elKey }: { elKey: string }): ReactElement => (
+        <span>{Schematic.useElementName({ key: schem.key, elKey })}</span>
+      );
+      const { Counted, counts } = createRenderCounter();
+      const names = render(
+        <>
+          {["n1", "n2", "e1"].map((k) => (
+            <Counted key={k} id={k}>
+              <Name elKey={k} />
+            </Counted>
+          ))}
+        </>,
+        { wrapper: Wrapper },
+      );
+      const { result } = renderHook(() => Schematic.useDispatch(), {
+        wrapper: Wrapper,
+      });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key: schem.key,
+          actions: [Schematic.renameElement("nodes", "n1", "TK-1")],
+        });
+      });
+      await within(names.container).findByText("TK-1");
+      expect([...counts.keys()]).toEqual(["n1"]);
+    });
+  });
+
   describe("useCreate", () => {
     it("creates a schematic and caches it", async () => {
       const { result } = renderHook(() => Schematic.useCreate(), {
@@ -571,7 +631,7 @@ describe("schematic queries", () => {
             key: "g",
             position: { x: -20, y: -40 },
             zIndex: -1,
-            config: { variant: "group_box", name: "" },
+            config: { variant: "group_box" },
           },
         }),
         schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
@@ -584,6 +644,67 @@ describe("schematic queries", () => {
       );
       await waitFor(() => expect(at("n2")?.position).toEqual({ x: 110, y: 10 }));
       expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
+    });
+
+    it("should refit a group box when heal removes a junction in it", async () => {
+      const tank = (
+        key: string,
+        x: number,
+        y: number,
+        parent?: string,
+      ): z.input<typeof schematic.nodeZ> => ({
+        key,
+        position: { x, y },
+        ...(parent == null ? {} : { parent }),
+        config: { variant: "tank" },
+      });
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+      ): z.input<typeof schematic.edgeZ> => ({
+        key,
+        source: { node: source, param: "1" },
+        target: { node: target, param: "1" },
+        config: pipe(),
+      });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: "test_schematic",
+        nodes: [
+          { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "j",
+            position: { x: 0, y: 0 },
+            parent: "g",
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "cross_junction" },
+            },
+          },
+          tank("a", -200, 0),
+          tank("b", 100, 100, "g"),
+          tank("c", 0, -200),
+        ],
+        edges: [line("p", "a", "j"), line("q", "j", "b"), line("r", "c", "j")],
+      });
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [schematic.removeEdge({ key: "r" })],
+        });
+      });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await waitFor(() => expect(at("j")).toBeUndefined());
+      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
     });
 
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
@@ -624,6 +745,7 @@ describe("schematic queries", () => {
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
       zIndex: 0,
+      name: "",
       config,
     });
     const greenTank = schematic.setNode({
@@ -720,6 +842,7 @@ describe("schematic queries", () => {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
       segments?: Schematic.Edge.Segmented.connector.Segment[];
+      bends?: xy.XY[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
     const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
@@ -840,6 +963,49 @@ describe("schematic queries", () => {
         expect(getNode("n2")?.position).toEqual({ x: 30, y: 15 });
       });
       expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
+    });
+
+    describe("a batch that reshapes a line and moves its symbols", () => {
+      const BENDS = [
+        { x: 4, y: 0 },
+        { x: 4, y: 10 },
+      ];
+      const setBends = (value: xy.XY[]) =>
+        schematic.set({ path: ["edges", "e1", "config", "bends"], value });
+      const moveBoth = () => [
+        schematic.setNodePosition({ key: "n1", position: { x: 20, y: 5 } }),
+        schematic.setNodePosition({ key: "n2", position: { x: 30, y: 15 } }),
+      ];
+
+      it("should carry the corners of a line that the batch does not reshape", async () => {
+        await dispatch(setBends(BENDS));
+        await dispatch(...moveBoth());
+        await waitFor(() =>
+          expect(getEdgeCfg()?.bends).toEqual([
+            { x: 24, y: 5 },
+            { x: 24, y: 15 },
+          ]),
+        );
+      });
+
+      it("should keep the corners that the batch sets", async () => {
+        await dispatch(setBends(BENDS));
+        const bends = [{ x: 25, y: 5 }];
+        await dispatch(...moveBoth(), setBends(bends));
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 5 }));
+        expect(getEdgeCfg()?.bends).toEqual(bends);
+      });
+
+      it("should keep the segments that the batch clears when one symbol moves", async () => {
+        await dispatch(setSegments(SEGMENTS));
+        await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+        await dispatch(
+          schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
+          setSegments([]),
+        );
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+        expect(getEdgeCfg()?.segments).toEqual([]);
+      });
     });
 
     it("preserves non-segment edge config fields when a connected node moves", async () => {
@@ -1129,11 +1295,11 @@ describe("schematic queries", () => {
     it("should replace the config when a whole write changes its variant", async () => {
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key);
-      const next = schematic.elementConfigZ.parse({ variant: "value" });
+      const next = schematic.elementConfigZ.parse({ variant: "readout" });
       act(() => result.current.form.set(element, next));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        variant: "value",
+        variant: "readout",
       });
     });
 
@@ -1239,23 +1405,12 @@ describe("schematic queries", () => {
     });
 
     it("should set the first entry of an empty list without keys", async () => {
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "test_schematic",
-        nodes: [
-          {
-            key: "n1",
-            position: { x: 0, y: 0 },
-            config: { variant: "string_display" },
-          },
-        ],
-      });
-      const { result } = await renderForm(schem.key);
-      act(() => result.current.form.set(display.tooltip[0], "line"));
+      const schem = await createTestSchematic(proj.key);
+      const { result } = await renderForm(schem.key, "e1");
+      const bend = { x: 5, y: 10 };
+      act(() => result.current.form.set(pipePath.bends[0], bend));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        tooltip: ["line"],
-      });
+      expect(await fetchStoredConfig(schem.key, "e1")).toMatchObject({ bends: [bend] });
     });
 
     it("should throw when the element is not in the schematic", async () => {

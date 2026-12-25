@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/oracle/internal/casing"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -250,34 +251,8 @@ func (w *refWalker) walkField(
 			at,
 		)
 	}
-	isMap := isMapType(f.Type)
 	if refdomain.Declares(f) {
-		w.declared.Add(fieldDecl{typ: declarer(owner, f.Name, w.table), field: f.Name})
-		site := refSite{
-			steps: append(slices.Clone(steps), refStep{
-				kind:  stepLeaf,
-				field: naming.GetFieldName(f),
-				name:  f.Name,
-			}),
-			field:     f,
-			mode:      leafModeOf(f, isSlice),
-			direction: w.direction,
-		}
-		if isMap {
-			if value := f.Type.TypeArgs[1]; value.Name == "Array" || isMapType(value) {
-				return errors.Newf(
-					"%s: @ref field %s needs a map of keys, not a map of %s",
-					owner.QualifiedName,
-					f.Name,
-					value.Name,
-				)
-			}
-			site.field.Type = f.Type.TypeArgs[1]
-			site.field.Default = nil
-			site.mode = leafMap
-		}
-		w.add(at, site)
-		return nil
+		return w.addLeaf(owner, f, steps, at, isSlice)
 	}
 	if dir == refdomain.None {
 		return w.walkBelow(f, steps, path, isSlice)
@@ -296,6 +271,42 @@ func (w *refWalker) walkField(
 			at,
 		)
 	}
+	return nil
+}
+
+// addLeaf adds the site of f, a field of owner that declares a @ref, at the path at.
+func (w *refWalker) addLeaf(
+	owner resolution.Type,
+	f resolution.Field,
+	steps []refStep,
+	at string,
+	isSlice bool,
+) error {
+	w.declared.Add(fieldDecl{typ: declarer(owner, f.Name, w.table), field: f.Name})
+	site := refSite{
+		steps: append(slices.Clone(steps), refStep{
+			kind:  stepLeaf,
+			field: naming.GetFieldName(f),
+			name:  f.Name,
+		}),
+		field:     f,
+		mode:      leafModeOf(f, isSlice),
+		direction: w.direction,
+	}
+	if isMapType(f.Type) {
+		if value := f.Type.TypeArgs[1]; value.Name == "Array" || isMapType(value) {
+			return errors.Newf(
+				"%s: @ref field %s needs a map of keys, not a map of %s",
+				owner.QualifiedName,
+				f.Name,
+				value.Name,
+			)
+		}
+		site.field.Type = f.Type.TypeArgs[1]
+		site.field.Default = nil
+		site.mode = leafMap
+	}
+	w.add(at, site)
 	return nil
 }
 
@@ -322,7 +333,7 @@ func (w *refWalker) walkBelow(
 		kind:     stepField,
 		field:    naming.GetFieldName(f),
 		name:     f.Name,
-		optional: f.Optional && !isSlice,
+		optional: isPointer(f, w.table),
 	}
 	next := append(slices.Clone(steps), fieldStep)
 	switch {
@@ -492,6 +503,12 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 	return typ.QualifiedName
 }
 
+// isPointer reports whether Go holds the field f as a pointer, which can be nil: an
+// optional field of a type that has no nil of its own, such as a fixed-size array.
+func isPointer(f resolution.Field, table *resolution.Table) bool {
+	return f.Optional && !typemap.Nilable(f.Type, table)
+}
+
 func isMapType(ref resolution.TypeRef) bool {
 	return ref.Name == "Map" && len(ref.TypeArgs) == 2
 }
@@ -658,55 +675,93 @@ func (rd *renderer) walk(
 			}
 			rd.walk(b, n.children, next, mode, children, leaf)
 		case stepArray:
-			switch mode {
-			case walkWrite:
-				i := rd.nextVar("i")
-				fmt.Fprintf(b, "for %s := range %s {\n", i, expr)
-				next := fmt.Sprintf("%s[%s]", expr, i)
-				rd.walk(b, n.children, next, mode, nil, leaf)
-			case walkLocate:
-				rd.usesStrconv = true
-				i, v := rd.nextVar("i"), rd.nextVar("v")
-				fmt.Fprintf(b, "for %s, %s := range %s {\n", i, v, expr)
-				rd.walk(b, n.children, v, mode, at("strconv.Itoa("+i+")"), leaf)
-			case walkRead:
-				v := rd.nextVar("v")
-				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
-				rd.walk(b, n.children, v, mode, nil, leaf)
-			default:
-				panic(fmt.Sprintf("unknown walk mode %d", mode))
-			}
-			b.WriteString("}\n")
+			rd.walkArray(b, n, expr, mode, path, leaf)
 		case stepMap:
-			switch mode {
-			case walkWrite:
-				v, k := rd.nextVar("v"), rd.nextVar("k")
-				fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
-				rd.walk(b, n.children, v, mode, nil, leaf)
-				fmt.Fprintf(b, "%s[%s] = %s\n}\n", expr, k, v)
-			case walkLocate:
-				rd.usesFmt = true
-				k, v := rd.nextVar("k"), rd.nextVar("v")
-				fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
-				rd.walk(b, n.children, v, mode, at("fmt.Sprint("+k+")"), leaf)
-				b.WriteString("}\n")
-			case walkRead:
-				v := rd.nextVar("v")
-				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
-				rd.walk(b, n.children, v, mode, nil, leaf)
-				b.WriteString("}\n")
-			default:
-				panic(fmt.Sprintf("unknown walk mode %d", mode))
-			}
+			rd.walkMap(b, n, expr, mode, path, leaf)
 		case stepVariant:
 			variants = append(variants, n)
 		default:
 			panic(fmt.Sprintf("unknown step kind %d", n.step.kind))
 		}
 	}
-	if len(variants) == 0 {
-		return
+	if len(variants) > 0 {
+		rd.walkVariants(b, variants, expr, mode, path, leaf)
 	}
+}
+
+// walkArray writes the loop that reaches every leaf under n, an array at expr.
+func (rd *renderer) walkArray(
+	b *strings.Builder,
+	n *stepNode,
+	expr string,
+	mode walkMode,
+	path []string,
+	leaf func(b *strings.Builder, expr string, path []string),
+) {
+	switch mode {
+	case walkWrite:
+		i := rd.nextVar("i")
+		fmt.Fprintf(b, "for %s := range %s {\n", i, expr)
+		next := fmt.Sprintf("%s[%s]", expr, i)
+		rd.walk(b, n.children, next, mode, nil, leaf)
+	case walkLocate:
+		rd.usesStrconv = true
+		i, v := rd.nextVar("i"), rd.nextVar("v")
+		fmt.Fprintf(b, "for %s, %s := range %s {\n", i, v, expr)
+		at := append(slices.Clone(path), "strconv.Itoa("+i+")")
+		rd.walk(b, n.children, v, mode, at, leaf)
+	case walkRead:
+		v := rd.nextVar("v")
+		fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
+		rd.walk(b, n.children, v, mode, nil, leaf)
+	default:
+		panic(fmt.Sprintf("unknown walk mode %d", mode))
+	}
+	b.WriteString("}\n")
+}
+
+// walkMap writes the loop that reaches every leaf under n, a map at expr.
+func (rd *renderer) walkMap(
+	b *strings.Builder,
+	n *stepNode,
+	expr string,
+	mode walkMode,
+	path []string,
+	leaf func(b *strings.Builder, expr string, path []string),
+) {
+	switch mode {
+	case walkWrite:
+		v, k := rd.nextVar("v"), rd.nextVar("k")
+		fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
+		rd.walk(b, n.children, v, mode, nil, leaf)
+		fmt.Fprintf(b, "%s[%s] = %s\n}\n", expr, k, v)
+	case walkLocate:
+		rd.usesFmt = true
+		k, v := rd.nextVar("k"), rd.nextVar("v")
+		fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
+		at := append(slices.Clone(path), "fmt.Sprint("+k+")")
+		rd.walk(b, n.children, v, mode, at, leaf)
+		b.WriteString("}\n")
+	case walkRead:
+		v := rd.nextVar("v")
+		fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
+		rd.walk(b, n.children, v, mode, nil, leaf)
+		b.WriteString("}\n")
+	default:
+		panic(fmt.Sprintf("unknown walk mode %d", mode))
+	}
+}
+
+// walkVariants writes the type switch that reaches every leaf under variants, the
+// variants of the union at expr.
+func (rd *renderer) walkVariants(
+	b *strings.Builder,
+	variants []*stepNode,
+	expr string,
+	mode walkMode,
+	path []string,
+	leaf func(b *strings.Builder, expr string, path []string),
+) {
 	v := rd.nextVar("v")
 	fmt.Fprintf(b, "switch %s := %s.Variant.(type) {\n", v, expr)
 	for _, n := range variants {

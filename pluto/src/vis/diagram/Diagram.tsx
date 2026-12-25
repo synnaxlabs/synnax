@@ -654,11 +654,10 @@ export const create = ({
       zoomActivationKeyCode: keyCodeOf(gestures.zoom),
     };
 
-    const containerRef = useRef<HTMLDivElement>(null);
-    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, setContainer);
     // The focus is on the diagram when it is in the container, outside a text field.
     const handleHasFocus = (): boolean => {
-      const container = containerRef.current;
       const active = document.activeElement;
       if (container == null || active == null || !container.contains(active))
         return false;
@@ -680,6 +679,7 @@ export const create = ({
     };
 
     const ctxValue = {
+      container,
       visible,
       editable,
       onEditableChange,
@@ -699,7 +699,7 @@ export const create = ({
       setResizePosition,
     };
 
-    const defautlViewport = diagram.translateViewportForward(viewport);
+    const defaultViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
 
@@ -805,7 +805,7 @@ export const create = ({
                 connectionLineComponent={
                   connectionLineRenderer != null ? ConnectionLine : undefined
                 }
-                defaultViewport={defautlViewport}
+                defaultViewport={defaultViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
                 minZoom={minZoom}

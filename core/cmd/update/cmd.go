@@ -11,10 +11,13 @@
 package update
 
 import (
-	"context"
+	"bufio"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -22,19 +25,25 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/update/internal/codesign"
+	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
 const (
-	flagFile    = "file"
-	flagTimeout = "timeout"
+	flagFile     = "file"
+	flagSigned   = "signed"
+	flagWhenIdle = "when-idle"
+	flagTimeout  = "timeout"
+	flagYes      = "yes"
+	// toolFile is the value of flagFile for a file that the management tool sends.
+	toolFile = "-"
 )
 
 // NewCmd returns the command that updates the Core, with the subcommands that list the
@@ -49,10 +58,13 @@ func NewCmd(cfg release.Config) *cobra.Command {
 			"and ML-DSA signatures, " +
 			"or with the Core binary that --file names. For a Core service, the " +
 			"command stops the service, replaces the binary, starts the service, " +
-			"and waits until the new Core commits the update. If the new Core fails " +
-			"and undoes the update, the command puts the old Core back and starts " +
-			"it. Without a service, stop the Core before the update and start it " +
-			"after. Run the command as an administrator.\n\nBefore a new version " +
+			"and waits until the new Core commits the update. If the new Core " +
+			"fails, the command puts the old Core back and starts it. Without a " +
+			"service, stop the Core before the update and start it after. Run the " +
+			"command as an administrator.\n\nWith --when-idle, the command " +
+			"downloads and checks the new Core, and the Core service of Windows and " +
+			"macOS installs it once nothing records for 30 seconds. `synnax update " +
+			"cancel` ends the wait.\n\nBefore a new version " +
 			"first opens the data, the Core backs up its metadata. The subcommands " +
 			"list the backups, undo an update, and allow a failed update to run " +
 			"again. A backup holds no telemetry. Without --data, the subcommands use " +
@@ -60,48 +72,229 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		Example: "sudo synnax update 0.61.0\n" +
 			"sudo synnax update --file ./synnax-v0.61.0-linux",
 		Args: cobra.MaximumNArgs(1),
-		RunE: runUpdate(cfg),
 	}
+	service.AnswerTool(group, runUpdate(cfg))
 	group.Flags().String(flagFile, "", "Path of the Core binary to update to")
+	group.Flags().Bool(
+		flagSigned,
+		false,
+		"Refuse a --file without the code signature of Synnax (Windows and macOS)",
+	)
+	group.Flags().Bool(
+		flagWhenIdle,
+		false,
+		"Install the update once nothing records (Windows and macOS)",
+	)
 	duration.AddFlag(
 		group.Flags(),
 		flagTimeout,
 		10*time.Minute,
-		"How long to wait for the new Core service to commit the update",
+		"How long to wait for the new Core service to commit the update (Linux)",
 	)
-	group.AddCommand(newUndoCmd(), newHistoryCmd(), newRetryCmd())
+	group.AddCommand(
+		newCancelCmd(),
+		newResumeCmd(),
+		newUndoCmd(),
+		newHistoryCmd(),
+		newRetryCmd(),
+	)
+	customize(group)
 	return group
 }
 
-// runUpdate returns the RunE of the update command, which downloads releases as cfg
-// sets.
-func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
-	return func(cmd *cobra.Command, args []string) error {
-		file, err := cmd.Flags().GetString(flagFile)
-		if err != nil {
-			return err
-		}
-		timeout, err := duration.Parse(cmd.Flags().Lookup(flagTimeout).Value.String())
-		if err != nil {
-			return err
-		}
-		ctx, w := cmd.Context(), cmd.OutOrStdout()
-		switch {
-		case len(args) == 1 && file != "":
-			return errors.Mark(
-				errors.New("Give a version or --file, not both."),
-				validate.ErrValidation,
-			)
-		case len(args) == 1:
-			cmd.SilenceUsage = true
-			return fromRelease(ctx, w, cfg, args[0], timeout)
-		case file != "":
-			cmd.SilenceUsage = true
-			return fromFile(ctx, w, file, timeout)
-		default:
-			return cmd.Help()
-		}
+// updateFlags are the flags of the update command.
+type updateFlags struct {
+	file             string
+	signed, whenIdle bool
+	timeout          time.Duration
+}
+
+func parseUpdate(c *cobra.Command) (f updateFlags, err error) {
+	flags := c.Flags()
+	if f.file, err = flags.GetString(flagFile); err != nil {
+		return f, err
 	}
+	if f.signed, err = flags.GetBool(flagSigned); err != nil {
+		return f, err
+	}
+	if f.whenIdle, err = flags.GetBool(flagWhenIdle); err != nil {
+		return f, err
+	}
+	f.timeout, err = duration.Parse(flags.Lookup(flagTimeout).Value.String())
+	return f, err
+}
+
+// runUpdate returns the work of the update command, which downloads releases as cfg
+// sets. tool gives the content of the file that the management tool sends, and is nil
+// for a person.
+func runUpdate(
+	cfg release.Config,
+) func(c *cobra.Command, args []string, tool io.Reader) error {
+	return func(c *cobra.Command, args []string, tool io.Reader) error {
+		flags, err := parseUpdate(c)
+		if err != nil {
+			return err
+		}
+		switch {
+		case len(args) == 1 && flags.file != "":
+			return invalid("Give a version or --file, not both.")
+		case len(args) == 0 && flags.file == "":
+			return c.Help()
+		case flags.signed && flags.file == "":
+			return invalid("Give --signed only with --file. Each release is signed.")
+		// This process has more rights than the tool, so it opens no file for it.
+		case tool != nil && flags.file != "" && flags.file != toolFile:
+			return invalid("The management tool sends a file, and not its path.")
+		}
+		c.SilenceUsage = true
+		// The update ends with a start of the service, which a hold blocks.
+		if err = service.CheckHold(); err != nil {
+			return err
+		}
+		inst, err := lookup(tool != nil)
+		if err != nil {
+			return err
+		}
+		u := newUpdater(c.OutOrStdout(), inst, cfg, flags.timeout)
+		if len(args) == 1 {
+			return u.Release(c.Context(), args[0], flags.whenIdle)
+		}
+		if tool != nil {
+			return u.File(c.Context(), updater.File{
+				Name:    "The file",
+				Content: tool,
+				Signed:  true,
+			}, flags.whenIdle)
+		}
+		return updateFromPath(c, u, flags)
+	}
+}
+
+// updateFromPath updates to the file that a person names.
+func updateFromPath(
+	c *cobra.Command,
+	u updater.Updater,
+	flags updateFlags,
+) (err error) {
+	in, err := os.Open(filepath.Clean(flags.file))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, in.Close()) }()
+	return u.File(c.Context(), updater.File{
+		Name:    flags.file,
+		Content: in,
+		Signed:  flags.signed,
+	}, flags.whenIdle)
+}
+
+func invalid(message string) error {
+	return errors.Mark(errors.New(message), validate.ErrValidation)
+}
+
+// newUpdater returns the Updater of the Core inst, which writes its steps to w.
+func newUpdater(
+	w io.Writer,
+	inst installation.Installation,
+	cfg release.Config,
+	timeout time.Duration,
+) updater.Updater {
+	// A restore of the data must not give other users access to it.
+	start.DisablePermissionBits()
+	u := updater.Config{
+		Installation:   inst,
+		CheckSignature: codesign.Check,
+		Release:        cfg,
+		Timeout:        timeout,
+		Out:            w,
+	}
+	if inst.Data != "" {
+		u.StateDir = service.StateDir()
+		u.Stop, u.Start = service.Stop, service.Launch
+		u.FinishUndo = service.FinishUndo
+	}
+	return updater.New(u)
+}
+
+// lookup returns the Core service on this host. Without a service, the Data of the
+// result is empty and its Binary is the running binary, unless the caller needs a
+// service.
+func lookup(needsService bool) (installation.Installation, error) {
+	inst, installed, err := service.Lookup()
+	if err != nil || installed {
+		return inst, err
+	}
+	if needsService {
+		return inst, errors.New("the Core service is not installed")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return inst, errors.Wrap(err, "failed to get executable path")
+	}
+	inst.Binary, err = filepath.EvalSymlinks(exe)
+	return inst, err
+}
+
+// newCancelCmd returns the command that ends the wait of an update.
+func newCancelCmd() *cobra.Command {
+	cancelCmd := &cobra.Command{
+		Use:   "cancel",
+		Short: "Cancel an update that waits",
+		Long: "Cancels an update with --when-idle that waits until nothing records, " +
+			"and removes its files. The Core keeps running. Run the command as an " +
+			"administrator.",
+		Example: "sudo synnax update cancel",
+		Args:    cobra.NoArgs,
+	}
+	service.AnswerTool(
+		cancelCmd,
+		func(c *cobra.Command, _ []string, _ io.Reader) error {
+			c.SilenceUsage = true
+			inst, err := lookup(false)
+			if err != nil {
+				return err
+			}
+			return newUpdater(c.OutOrStdout(), inst, release.Config{}, 0).Cancel()
+		},
+	)
+	return cancelCmd
+}
+
+// newResumeCmd returns the command that installs an update that waits. The Core service
+// starts it with --when-idle, and the management tool starts it to end the wait.
+func newResumeCmd() *cobra.Command {
+	resumeCmd := &cobra.Command{
+		Use:    "resume",
+		Short:  "Install the update that waits",
+		Args:   cobra.NoArgs,
+		Hidden: true,
+	}
+	whenIdle := resumeCmd.Flags().Bool(
+		flagWhenIdle,
+		false,
+		"Do nothing while something records",
+	)
+	service.AnswerTool(
+		resumeCmd,
+		func(c *cobra.Command, _ []string, _ io.Reader) error {
+			c.SilenceUsage = true
+			if err := service.CheckHold(); err != nil {
+				return err
+			}
+			inst, err := lookup(false)
+			if err != nil {
+				return err
+			}
+			u := newUpdater(c.OutOrStdout(), inst, release.Config{}, 0)
+			err = u.Resume(c.Context(), *whenIdle)
+			if *whenIdle {
+				// The wait can end after the Core asked for the update.
+				return errors.Skip(err, updater.ErrNotWaiting)
+			}
+			return err
+		},
+	)
+	return resumeCmd
 }
 
 // newUndoCmd returns the command that undoes an update.
@@ -110,29 +303,32 @@ func newUndoCmd() *cobra.Command {
 		Use:   "undo [backup]",
 		Short: "Undo the last update, or go back to an older backup",
 		Long: "Puts back the metadata of the newest backup, or of the named one, " +
-			"and prints the Core version to run on the data. Stop the Core first. " +
+			"and the Core binary that synnax update replaced when that one belongs " +
+			"to the backup. For a Core service, the command stops the service, and " +
+			"starts it again with the old Core. Without a service, stop the Core " +
+			"first. When the old binary is not on this computer, the command prints " +
+			"the Core version to run on the data, and the Core stays stopped. " +
 			"When an earlier undo stopped before it finished, an undo with no name " +
 			"finishes that undo instead, so it can put back an older backup and " +
-			"print an older Core version. Telemetry stays, but the telemetry of " +
-			"channels created after the backup moves to an orphaned directory in " +
-			"the cesium directory. When the binary that synnax update replaced is " +
-			"the Core version to run, the command puts it back.",
-		Example: "synnax update undo --data /mnt/ssd1\n" +
+			"an older Core version. Telemetry stays. On the old storage " +
+			"layout, the telemetry of channels created after the backup moves to an " +
+			"orphaned directory in the cesium directory. On the pointer log, it " +
+			"stays in place with no channel, and synnax purge lists it. An undo to " +
+			"before the update that converted the telemetry files loses the " +
+			"telemetry written after that update, so it asks first, and --yes skips " +
+			"the question. With no terminal, it stops unless --yes is given.",
+		Example: "sudo synnax update undo\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),
 		PreRunE: bindFlags,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-			start.DisablePermissionBits()
-			ins := instrumentation.Configure()
-			dir, err := service.DataDir()
-			if err != nil {
-				return err
-			}
-			return undo(cmd.Context(), cmd.OutOrStdout(), ins, dir, args)
-		},
 	}
+	service.AnswerTool(undoCmd, undo)
 	addFlags(undoCmd)
+	undoCmd.Flags().Bool(
+		flagYes,
+		false,
+		"Undo with no question when the undo loses telemetry",
+	)
 	return undoCmd
 }
 
@@ -149,20 +345,21 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				failed, err := b.Retry()
 				if err != nil {
 					return err
 				}
-				return printLines(cmd.OutOrStdout(), fmt.Sprintf(
-					"Core %s updates the data again at its next start.",
+				_, err = fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"Core %s updates the data again at its next start.\n",
 					failed,
-				))
+				)
+				return err
 			})
 		},
 	}
@@ -181,12 +378,11 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				return history(cmd.OutOrStdout(), b)
 			})
 		},
@@ -199,140 +395,101 @@ func bindFlags(cmd *cobra.Command, _ []string) error {
 	return viper.BindPFlags(cmd.Flags())
 }
 
-func undo(
-	ctx context.Context,
-	w io.Writer,
-	ins alamos.Instrumentation,
-	dir string,
-	args []string,
-) error {
-	inst, installed, err := installation()
+// undo is the work of the undo command. For the management tool, it always undoes an
+// update of the Core service, and follows no setting of the user.
+func undo(c *cobra.Command, args []string, tool io.Reader) error {
+	c.SilenceUsage = true
+	// Only the flag skips the question, never an environment variable or a
+	// configuration file.
+	yes, err := c.Flags().GetBool(flagYes)
 	if err != nil {
 		return err
 	}
-	// Without a Core service, or with one that uses dir, the binary belongs to dir.
-	owned := !installed || filepath.Clean(inst.Data) == dir
-	var (
-		res storage.Restored
-		// restored tells that the data is back at res.Backup, and undone holds
-		// ErrUndone when an earlier undo put it there.
-		restored bool
-		undone   error
-	)
-	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
-		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
-			undone, err = err, nil
-		}
-		restored = err == nil
+	inst, dir, err := toUndo(tool != nil)
+	if err != nil {
 		return err
-	}); err != nil {
-		if restored {
-			return errors.Wrapf(
+	}
+	if inst.Data != "" {
+		if err = service.CheckHold(); err != nil {
+			return errors.Wrap(
 				err,
-				"restored backup %s, but did not put back its Core. %s Cause",
-				res.Backup.Name,
-				coreToRun(res.Backup),
+				"an undo starts the Core again, which a hold blocks. Run `synnax "+
+					"service start` as an administrator to end the hold, and undo "+
+					"again. Cause",
 			)
 		}
-		return err
 	}
-	if undone != nil && !owned {
-		return undone
+	w := c.OutOrStdout()
+	request := updater.Undo{
+		Open: func(f func(*storage.Backups) error) error {
+			if tool != nil {
+				return withBackups(alamos.Instrumentation{}, dir, f)
+			}
+			return withLoggedBackups(dir, f)
+		},
+		Confirm: func() error { return confirmLoss(c.InOrStdin(), w, yes) },
 	}
-	if undone != nil {
-		// The data is back, but the binary of the update may still be in place.
-		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
+	if len(args) == 1 {
+		request.Backup = args[0]
 	}
-	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
-	if res.OrphanedDir != "" {
-		lines = append(lines, fmt.Sprintf(
-			"Moved the telemetry of channels created after the backup to %s.",
-			res.OrphanedDir,
-		))
-	}
-	if err = printLines(w, lines...); err != nil {
-		return err
-	}
-	run := coreToRun(res.Backup)
-	if !owned {
-		return printLines(w, run)
-	}
-	back, err := putBackFor(ctx, inst.Binary, res.Backup.Version)
-	if err != nil {
-		return errors.Combine(
-			errors.Wrapf(err, "failed to put back the binary at %s", inst.Binary),
-			printLines(w, run),
-		)
-	}
-	if back != "" {
-		return printLines(w, fmt.Sprintf(
-			"Put back Core %s at %s. Start the Core.",
-			back,
-			inst.Binary,
-		))
-	}
-	return printLines(w, run)
+	return newUpdater(w, inst, release.Config{}, 0).Undo(c.Context(), request)
 }
 
-// restore restores the backup that args names, or undoes the last update when it names
-// none.
-func restore(backups *storage.Backups, args []string) (storage.Restored, error) {
-	if len(args) == 0 {
-		return backups.Undo()
+// toUndo returns the data directory of an undo, and the Core that uses it. The Core is
+// empty when the data belongs to no Core of this host.
+func toUndo(needsService bool) (inst installation.Installation, dir string, err error) {
+	if !needsService {
+		if dir, err = service.DataDir(); err != nil {
+			return inst, "", err
+		}
 	}
-	res, err := backups.Restore(args[0])
-	return res, errors.Wrapf(err, "failed to restore backup %s", args[0])
+	inst, err = lookup(needsService)
+	switch {
+	case needsService:
+		return inst, filepath.Clean(inst.Data), err
+	// A user who cannot read the config of the service cannot open its data either, so
+	// dir holds other data.
+	case errors.Is(err, fs.ErrPermission),
+		err == nil && inst.Data != "" && filepath.Clean(inst.Data) != dir:
+		return installation.Installation{}, dir, nil
+	default:
+		return inst, dir, err
+	}
 }
 
-// coreToRun tells which Core opens the data after a restore of b.
-func coreToRun(b storage.Backup) string {
-	if b.Version == storage.UnknownVersion {
-		return "The backup does not record its Core version. Run the Core version " +
-			"that ran on the data before the update."
-	}
-	return fmt.Sprintf("Run Core %s on the data.", b.Version)
-}
-
-// putBackUndone puts back the binary that an undone update replaced, as putBackFor does
-// for a backup of Core v. Without such a binary, it returns undone.
-func putBackUndone(
-	ctx context.Context,
-	w io.Writer,
-	binary, v string,
-	undone error,
-) error {
-	back, err := putBackFor(ctx, binary, v)
-	if err != nil || back == "" {
-		return errors.Combine(undone, err)
-	}
-	return printLines(
+// confirmLoss warns that the undo loses the telemetry written after the update that
+// converted the telemetry files, and asks to go on. It returns an error that names
+// --yes when the answer is not yes, when there is no answer, or when in is a file that
+// is not a terminal. With yes, it only warns.
+func confirmLoss(in io.Reader, w io.Writer, yes bool) error {
+	if _, err := fmt.Fprintln(
 		w,
-		"The Core already undid the update.",
-		fmt.Sprintf("Put back Core %s at %s. Start the Core.", back, binary),
+		"This undo goes back to before the update that converted the telemetry files.\n"+
+			"The telemetry written after that update is lost: the Core of the backup "+
+			"does not read it, and the undo moves its files aside with the suffix "+
+			".undone.",
+	); err != nil || yes {
+		return err
+	}
+	stopped := errors.New(
+		"stopped the undo. To undo anyway, run the command again with --yes",
 	)
-}
-
-// putBackFor swaps binary with the binary that an update replaced, when that binary is
-// Core version v of a restored backup. For a backup with no version, that binary must
-// be older than binary. putBackFor returns the version it put back, or an empty string
-// when it put back nothing.
-func putBackFor(ctx context.Context, binary, v string) (string, error) {
-	if v == storage.UnknownVersion {
-		old, err := oldVersion(ctx, binary)
-		if err != nil || old == "" {
-			return "", err
+	if f, ok := in.(*os.File); ok {
+		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return stopped
 		}
-		current, err := binaryVersion(ctx, binary)
-		if err != nil || version.Compare(old, current) >= 0 {
-			return "", err
-		}
-		v = old
 	}
-	putBack, err := putBackOld(ctx, binary, v)
-	if err != nil || !putBack {
-		return "", err
+	if _, err := fmt.Fprint(w, "Undo anyway? [y/N] "); err != nil {
+		return err
 	}
-	return v, nil
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return stopped
+	}
+	return nil
 }
 
 func history(w io.Writer, backups *storage.Backups) error {

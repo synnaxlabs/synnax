@@ -29,11 +29,12 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors } from "@synnaxlabs/x";
+import { deep, errors, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -47,7 +48,6 @@ import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
@@ -559,14 +559,7 @@ export const Login = (): ReactElement => {
   );
   return (
     <Shell.Frame
-      className={CSS.cls(
-        CSS.B("login"),
-        CSS.M(`step-${step}`),
-        step === "login" &&
-          passwordAccepted &&
-          (providersShown || inviteRevealed || providersFailed) &&
-          CSS.M("tall"),
-      )}
+      className={CSS.cls(CSS.B("login"), CSS.M(`step-${step}`))}
       connection={step === "login" ? target : undefined}
     >
       {step === "cores" ? (
@@ -597,7 +590,19 @@ export const Login = (): ReactElement => {
               gap="huge"
               className={CSS.BE("login", "content")}
             >
-              <PlatformShell.Mark />
+              <Flex.Box y align="center" gap="medium" full="x">
+                <Logo.Mark />
+                {target != null && (
+                  <Flex.Box y align="center" gap="tiny" full="x">
+                    <Text.Text level="h5" weight={500} color={11} overflow="fade">
+                      {target.name}
+                    </Text.Text>
+                    <Text.Text level="small" color={9} overflow="fade">
+                      {url.formatAddress(target.host, Number(target.port))}
+                    </Text.Text>
+                  </Flex.Box>
+                )}
+              </Flex.Box>
               <Flex.Box y align="center" gap="medium" full="x">
                 {inviteShown && (
                   <Input.Item label="Invite code" full="x" padHelpText>

@@ -10,14 +10,14 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { kafka } from "@/kafka";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -153,11 +153,6 @@ describe("Kafka cluster", async () => {
   describe("dispatch", () => {
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({
@@ -167,29 +162,16 @@ describe("Kafka cluster", async () => {
       );
       await other.kafka.clusters.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.kafka.clusters.watch(b.key);
-      const remote = other.kafka.clusters.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.kafka.clusters.dispatch(
-          b.key,
-          kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.kafka.clusters.dispatch(
+            b.key,
+            kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.kafka.clusters.watch(b.key),
+        remote: other.kafka.clusters.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
@@ -330,24 +312,14 @@ describe("Kafka cluster", async () => {
 
   describe("group", () => {
     it("should move a cluster into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = kafka.cluster.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.kafka.clusters.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.kafka.clusters.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.kafka.clusters,
+        key,
+        id: kafka.cluster.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.kafka.clusters.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.kafka.clusters.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

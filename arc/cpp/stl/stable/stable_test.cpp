@@ -60,47 +60,29 @@ struct TestSetup {
 
 private:
     static ir::IR build_ir(const int64_t duration_ns, const types::Kind kind) {
-        types::Param source_output;
-        source_output.name = ir::default_output_param;
-        source_output.type = types::Type{.kind = kind};
-
-        ir::Node source_node;
-        source_node.key = "source";
-        source_node.type = "producer";
-        source_node.outputs.push_back(source_output);
-
-        types::Param stable_input;
-        stable_input.name = ir::default_input_param;
-        stable_input.type = types::Type{.kind = kind};
-
-        types::Param stable_output;
-        stable_output.name = ir::default_output_param;
-        stable_output.type = types::Type{.kind = kind};
-
-        types::Param duration_param;
-        duration_param.name = "duration";
-        duration_param.type = types::Type{.kind = types::Kind::I64};
-        duration_param.value = duration_ns;
-
-        ir::Node stable_node;
-        stable_node.key = "stable";
-        stable_node.type = "stable_for";
-        stable_node.inputs.push_back(stable_input);
-        stable_node.outputs.push_back(stable_output);
-        stable_node.inputs.push_back(duration_param);
-
-        ir::Edge edge;
-        edge.source = ir::Handle("source", ir::default_output_param);
-        edge.target = ir::Handle("stable", ir::default_input_param);
-
-        ir::Function fn;
-        fn.key = "test";
-
         ir::IR ir;
-        ir.nodes.push_back(source_node);
-        ir.nodes.push_back(stable_node);
-        ir.edges.push_back(edge);
-        ir.functions.push_back(fn);
+        ir.nodes.push_back(
+            testutil::make_node(
+                "source",
+                "producer",
+                {},
+                {testutil::param(ir::default_output_param, kind)}
+            )
+        );
+        ir.nodes.push_back(
+            testutil::make_node(
+                "stable",
+                "stable_for",
+                {testutil::param(ir::default_input_param, kind),
+                 testutil::param("duration", types::Kind::I64, duration_ns)},
+                {testutil::param(ir::default_output_param, kind)}
+            )
+        );
+        ir.edges.emplace_back(
+            ir::Handle("source", ir::default_output_param),
+            ir::Handle("stable", ir::default_input_param)
+        );
+        ir.functions.push_back(ir::Function{.key = "test"});
         return ir;
     }
 };
@@ -130,23 +112,15 @@ void write_source_at(
 }
 
 TEST(StableForInputsTest, CreatesInputsFromValidParams) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(duration_param);
+    const types::Params params{
+        testutil::param("duration", types::Kind::I64, x::telem::SECOND.nanoseconds())
+    };
     const auto inputs = ASSERT_NIL_P(StableForInputs::create(params));
     EXPECT_EQ(inputs.duration, x::telem::SECOND);
 }
 
 TEST(StableForInputsTest, ReturnsErrorForNullDuration) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = nullptr;
-    types::Params params;
-    params.push_back(duration_param);
+    const types::Params params{testutil::param("duration", types::Kind::I64)};
     ASSERT_OCCURRED_AS_P(StableForInputs::create(params), x::errors::VALIDATION);
 }
 
@@ -931,14 +905,19 @@ TEST_P(StableForTypePreservationTest, DebouncesAndEmitsFullWidthValue) {
     StableFor node(inputs, setup.make_stable_node(), 0);
 
     auto source = setup.make_source_node();
-    auto input = x::telem::Series(p.dt, 1);
-    input.resize(1);
-    std::memcpy(input.data(), p.bytes.data(), p.bytes.size());
-    source.output(0) = x::mem::make_local_shared<x::telem::Series>(std::move(input));
-    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::vector<int64_t>{x::telem::SECOND.nanoseconds()}
-    );
-    source.mark_fresh(0);
+    const auto write = [&](const int64_t ts) {
+        auto series = x::telem::Series(p.dt, 1);
+        series.resize(1);
+        std::memcpy(series.data(), p.bytes.data(), p.bytes.size());
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::move(series)
+        );
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>{ts}
+        );
+        source.mark_fresh(0);
+    };
+    write(x::telem::SECOND.nanoseconds());
 
     bool fired = false;
     auto ctx = make_context();
@@ -947,14 +926,7 @@ TEST_P(StableForTypePreservationTest, DebouncesAndEmitsFullWidthValue) {
     EXPECT_FALSE(fired);
 
     ctx.cycle.now = x::telem::Timestamp(2 * x::telem::SECOND);
-    auto held = x::telem::Series(p.dt, 1);
-    held.resize(1);
-    std::memcpy(held.data(), p.bytes.data(), p.bytes.size());
-    source.output(0) = x::mem::make_local_shared<x::telem::Series>(std::move(held));
-    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::vector<int64_t>{2 * x::telem::SECOND.nanoseconds()}
-    );
-    source.mark_fresh(0);
+    write(2 * x::telem::SECOND.nanoseconds());
     ASSERT_NIL(node.next(ctx));
     EXPECT_TRUE(fired);
 

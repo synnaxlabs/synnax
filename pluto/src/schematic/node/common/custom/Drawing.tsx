@@ -98,7 +98,6 @@ const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 
 /** Placement is where a drawing sits in its frame, in pixels, as a symbol shows it. */
 export interface Placement {
-  /** frame is the size of the frame. */
   frame: dimensions.Dimensions;
   /** padded passes presses outside the body through to the canvas while editing. */
   padded?: boolean;

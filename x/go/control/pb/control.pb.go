@@ -83,24 +83,85 @@ func (Concurrency) EnumDescriptor() ([]byte, []int) {
 	return file_x_go_control_pb_control_proto_rawDescGZIP(), []int{0}
 }
 
-// Subject is an entity that can hold control authority over a resource. Typically
-// represents a user, process, or service.
+// Reference names a record that a subject points at, by its type and key.
+type Reference struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// type is the type of the record, such as task or user.
+	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// key is the key of the record.
+	Key           string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Reference) Reset() {
+	*x = Reference{}
+	mi := &file_x_go_control_pb_control_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Reference) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Reference) ProtoMessage() {}
+
+func (x *Reference) ProtoReflect() protoreflect.Message {
+	mi := &file_x_go_control_pb_control_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Reference.ProtoReflect.Descriptor instead.
+func (*Reference) Descriptor() ([]byte, []int) {
+	return file_x_go_control_pb_control_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Reference) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Reference) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// Subject is an entity that can hold control authority over a resource.
 type Subject struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is a unique identifier for the subject.
+	// key identifies the subject. The Core makes it when a writer opens, and it only
+	// tells subjects apart.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is a human-readable name for the subject.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
-	Group         uint32 `protobuf:"varint,3,opt,name=group,proto3" json:"group,omitempty"`
+	Group uint32 `protobuf:"varint,3,opt,name=group,proto3" json:"group,omitempty"`
+	// source is what opened the writer, such as a schematic or a task, as the writer
+	// tells it. A script has none.
+	Source *Reference `protobuf:"bytes,4,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	// owner is the user or rack that logged in to open the writer. The Core fills it in,
+	// and leaves it out for a writer of its own.
+	Owner         *Reference `protobuf:"bytes,5,opt,name=owner,proto3,oneof" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Subject) Reset() {
 	*x = Subject{}
-	mi := &file_x_go_control_pb_control_proto_msgTypes[0]
+	mi := &file_x_go_control_pb_control_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -112,7 +173,7 @@ func (x *Subject) String() string {
 func (*Subject) ProtoMessage() {}
 
 func (x *Subject) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_control_pb_control_proto_msgTypes[0]
+	mi := &file_x_go_control_pb_control_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -125,7 +186,7 @@ func (x *Subject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Subject.ProtoReflect.Descriptor instead.
 func (*Subject) Descriptor() ([]byte, []int) {
-	return file_x_go_control_pb_control_proto_rawDescGZIP(), []int{0}
+	return file_x_go_control_pb_control_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Subject) GetKey() string {
@@ -149,15 +210,109 @@ func (x *Subject) GetGroup() uint32 {
 	return 0
 }
 
+func (x *Subject) GetSource() *Reference {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *Subject) GetOwner() *Reference {
+	if x != nil {
+		return x.Owner
+	}
+	return nil
+}
+
+// WriterSubject is what a writer tells about its control subject when it opens. The
+// Core adds the key and the owner.
+type WriterSubject struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name is a human-readable name for the subject. When it is empty, the Core names the
+	// subject after the login that opens the writer.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// group is an optional identifier shared by subjects from the same logical group
+	// (e.g., all writers from the same Driver rack).
+	Group uint32 `protobuf:"varint,2,opt,name=group,proto3" json:"group,omitempty"`
+	// source is what opens the writer, such as a schematic or a task. A script has none.
+	// The Core lets one writer of a task control a channel at a time.
+	Source        *Reference `protobuf:"bytes,3,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriterSubject) Reset() {
+	*x = WriterSubject{}
+	mi := &file_x_go_control_pb_control_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriterSubject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriterSubject) ProtoMessage() {}
+
+func (x *WriterSubject) ProtoReflect() protoreflect.Message {
+	mi := &file_x_go_control_pb_control_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriterSubject.ProtoReflect.Descriptor instead.
+func (*WriterSubject) Descriptor() ([]byte, []int) {
+	return file_x_go_control_pb_control_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *WriterSubject) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WriterSubject) GetGroup() uint32 {
+	if x != nil {
+		return x.Group
+	}
+	return 0
+}
+
+func (x *WriterSubject) GetSource() *Reference {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
 var File_x_go_control_pb_control_proto protoreflect.FileDescriptor
 
 const file_x_go_control_pb_control_proto_rawDesc = "" +
 	"\n" +
-	"\x1dx/go/control/pb/control.proto\x12\fx.control.pb\"E\n" +
+	"\x1dx/go/control/pb/control.proto\x12\fx.control.pb\"1\n" +
+	"\tReference\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\"\xc4\x01\n" +
 	"\aSubject\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
-	"\x05group\x18\x03 \x01(\rR\x05group*]\n" +
+	"\x05group\x18\x03 \x01(\rR\x05group\x124\n" +
+	"\x06source\x18\x04 \x01(\v2\x17.x.control.pb.ReferenceH\x00R\x06source\x88\x01\x01\x122\n" +
+	"\x05owner\x18\x05 \x01(\v2\x17.x.control.pb.ReferenceH\x01R\x05owner\x88\x01\x01B\t\n" +
+	"\a_sourceB\b\n" +
+	"\x06_owner\"z\n" +
+	"\rWriterSubject\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05group\x18\x02 \x01(\rR\x05group\x124\n" +
+	"\x06source\x18\x03 \x01(\v2\x17.x.control.pb.ReferenceH\x00R\x06source\x88\x01\x01B\t\n" +
+	"\a_source*]\n" +
 	"\vConcurrency\x12\x1b\n" +
 	"\x17CONCURRENCY_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15CONCURRENCY_EXCLUSIVE\x10\x01\x12\x16\n" +
@@ -177,17 +332,22 @@ func file_x_go_control_pb_control_proto_rawDescGZIP() []byte {
 }
 
 var file_x_go_control_pb_control_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_x_go_control_pb_control_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_x_go_control_pb_control_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_x_go_control_pb_control_proto_goTypes = []any{
-	(Concurrency)(0), // 0: x.control.pb.Concurrency
-	(*Subject)(nil),  // 1: x.control.pb.Subject
+	(Concurrency)(0),      // 0: x.control.pb.Concurrency
+	(*Reference)(nil),     // 1: x.control.pb.Reference
+	(*Subject)(nil),       // 2: x.control.pb.Subject
+	(*WriterSubject)(nil), // 3: x.control.pb.WriterSubject
 }
 var file_x_go_control_pb_control_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: x.control.pb.Subject.source:type_name -> x.control.pb.Reference
+	1, // 1: x.control.pb.Subject.owner:type_name -> x.control.pb.Reference
+	1, // 2: x.control.pb.WriterSubject.source:type_name -> x.control.pb.Reference
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_x_go_control_pb_control_proto_init() }
@@ -195,13 +355,15 @@ func file_x_go_control_pb_control_proto_init() {
 	if File_x_go_control_pb_control_proto != nil {
 		return
 	}
+	file_x_go_control_pb_control_proto_msgTypes[1].OneofWrappers = []any{}
+	file_x_go_control_pb_control_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_control_pb_control_proto_rawDesc), len(file_x_go_control_pb_control_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   1,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

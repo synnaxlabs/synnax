@@ -54,7 +54,7 @@ describe("serverZ", () => {
         ...SERVER.connection,
         auth: { type: "username", username: "op" },
       },
-      reads: [{ key: "2", node: "nsu=urn:plc;s=Temp", index: 1, channel: 2 }],
+      reads: [{ key: "2", node: "nsu=urn:plc;s=Temp", channel: 2 }],
       writes: [{ key: "3", node: "nsu=urn:plc;s=Valve", channel: 3 }],
     });
     expect(server.connection.auth).toEqual({ type: "username", username: "op" });
@@ -111,7 +111,6 @@ describe("serverZ", () => {
       "a negative read node timeout",
       { connection: { ...SERVER.connection, readNodeTimeout: -1 } },
     ],
-    ["a read without an index", { reads: [{ key: "2", node: "i=85", channel: 2 }] }],
     ["a write without a node", { writes: [{ key: "3", node: "", channel: 3 }] }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
