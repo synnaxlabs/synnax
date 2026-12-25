@@ -364,7 +364,9 @@ httpv
 icds
 icdtestutil
 icdv
+iconstop
 idents
+idok
 iepe
 imager
 imds
@@ -376,6 +378,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -442,6 +445,7 @@ lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
