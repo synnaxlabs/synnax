@@ -99,8 +99,8 @@ FunctionEnd
     nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service stop'
     Pop $0
 
-    ; This also removes the management tool. Its exit code is the same for no service and
-    ; for one that it cannot remove, so the delete after it finds out which.
+    ; This also removes the management tool. Its exit code is the same for no service
+    ; and for one that it cannot remove, so the delete after it finds out which.
     DetailPrint "Removing the Synnax service..."
     nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service uninstall'
     Pop $0
