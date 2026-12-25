@@ -437,9 +437,10 @@
   A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
   its state and fills while it runs, as a pump's does.
 - A quick disconnect and an axial fan are line parts. A quick disconnect reads the
-  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
-  its poppets stand open. Demated, the halves stand apart and each poppet seals its
-  face.
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet, its
+  poppets stand open, and it fills at 40%, as an open valve does. Demated, the halves
+  stand apart, each poppet seals its face, and its medium tints it at 10%, as in a pipe
+  at rest.
 - A linear actuator holds its position in a number state. Its piston, rod, and rod eye
   move 9 px each way from the middle with it.
 - Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.

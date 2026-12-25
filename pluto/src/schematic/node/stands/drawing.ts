@@ -24,9 +24,9 @@ const LIQUID = 0.3;
 const GAS = 0.1;
 /** HOT is how strongly burning gas tints a chamber. */
 const HOT = 0.22;
-/** CASING_FILL is how strongly a running machine fills a casing that is its pipe, as a
- * running pump does. */
-const CASING_FILL = 0.4;
+/** ACTIVE_FILL is how strongly a casing that is its pipe fills while its machine runs,
+ * and a quick disconnect while it is mated, as a running pump and an open valve do. */
+const ACTIVE_FILL = 0.4;
 /** GRAIN is how strongly a motor's propellant grain fills in its color. */
 const GRAIN = 0.45;
 
@@ -107,7 +107,7 @@ const tint = (d: string, opacity: number, className: string = Custom.SOLID): str
  * fills it over that while its machine runs. */
 const casingFill = (d: string): string =>
   `${tint(d, Flow.TINT.rest, `${Custom.SOLID} ${REST}`)}<path class="${FILL}" ` +
-  `d="${d}" fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`;
+  `d="${d}" fill-opacity="${Sketch.overTint(ACTIVE_FILL)}" stroke="none" />`;
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
@@ -1059,7 +1059,7 @@ const climate = (): Sketch.Sketch => {
         0.9,
         { extra: ' opacity="0.7"' },
       ) +
-      tint(feed, LIQUID) +
+      tint(feed, Flow.TINT.rest) +
       wall(`M${nx + 2} ${n(ny - ln2)}H${W}M${nx + 2} ${n(ny + ln2)}H${W}`) +
       Sketch.fill(
         `M${nx + 4} ${ny - 3}H${nx - 2}L${nx - 5} ${ny}L${nx - 2} ${ny + 3}H${nx + 4}Z`,
@@ -1343,9 +1343,9 @@ const ends = (a: number, px: number, tubes?: Custom.Tubes) => {
 /**
  * disconnect draws a quick disconnect cut away, from the ground side on the left to the
  * vehicle side on the right: a coupler with a release collar and a nipple, each with a
- * poppet. Mated, the halves meet, and the poppets stand open in the brightest ink.
- * Demated, the halves stand apart, each poppet seals its face, and the ground shows
- * between them.
+ * poppet. Mated, the halves meet and fill, and the poppets stand open in the brightest
+ * ink. Demated, the halves stand apart, each poppet seals its face, and the ground
+ * shows between them.
  */
 const disconnect: LineKind = (a, px, tubes) => {
   const { leftWall, rightWall } = ends(a, px, tubes);
@@ -1377,7 +1377,7 @@ const disconnect: LineKind = (a, px, tubes) => {
             Sketch.GROUND,
           )
         : "") +
-      tint(inside, LIQUID) +
+      tint(inside, mated ? ACTIVE_FILL : Flow.TINT.rest) +
       Sketch.fill(
         poppet(l(mated ? -16 : -3), -1) + poppet(r(mated ? 9 : 0), 1),
         mated ? Sketch.KEY : Sketch.REST,
