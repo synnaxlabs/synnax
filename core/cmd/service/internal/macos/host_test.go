@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
-	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -154,7 +154,7 @@ var _ = Describe("Host", func() {
 					Expect(read(job)).ToNot(ContainSubstring(link))
 				}
 				By("Keeping it when the service goes")
-				Expect(host.Uninstall(ctx, tool)).To(Succeed())
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(read(link)).To(Equal("other"))
 			},
 		)
@@ -200,7 +200,7 @@ var _ = Describe("Host", func() {
 				const message = "the Core service is not installed. Run " +
 					"`sudo synnax service install`"
 				Expect(host.Start()).To(MatchError(message))
-				Expect(host.Uninstall(ctx, tool)).To(MatchError(message))
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(MatchError(message))
 			},
 		)
 
@@ -399,7 +399,7 @@ var _ = Describe("Host", func() {
 				Expect(os.WriteFile(host.ConfigPath(), nil, 0o600)).To(Succeed())
 				Expect(host.Start()).To(Succeed())
 				Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
-				Expect(host.Uninstall(ctx, tool)).To(Succeed())
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(host.Installed()).To(BeFalse())
 				Expect(host.Binary()).ToNot(BeAnExistingFile())
 				Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
@@ -416,7 +416,7 @@ var _ = Describe("Host", func() {
 				Phase: installation.UpdatePhaseWaiting,
 				Step:  installation.UpdateStepDownload,
 			})).To(Succeed())
-			Expect(host.Uninstall(ctx, tool)).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 			Expect(installation.ReadUpdate(host.StateDir())).To(BeNil())
 		})
 
@@ -425,7 +425,7 @@ var _ = Describe("Host", func() {
 				Expect(host.Install(io.Discard, core)).To(Succeed())
 				binary := path(installation.Installation{Binary: host.Binary()})
 				Expect(os.WriteFile(binary, nil, 0o755)).To(Succeed())
-				Expect(host.Uninstall(ctx, tool)).To(Succeed())
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(binary).ToNot(BeAnExistingFile())
 			},
 			Entry("the replaced one", installation.Installation.Old),
@@ -457,8 +457,12 @@ var _ = Describe("Host", func() {
 				}
 				Expect(tool.Update(ctx)).To(Succeed())
 				repair, uninstallCtx := fail(ctx)
-				Expect(host.Uninstall(uninstallCtx, tool)).
-					To(MatchError(ContainSubstring(message)))
+				Expect(host.Uninstall(uninstallCtx, GinkgoWriter, tool)).
+					To(MatchError(SatisfyAll(
+						HavePrefix("the uninstall did not finish. Fix the cause, then "+
+							"uninstall again: "),
+						ContainSubstring(message),
+					)))
 
 				By("Keeping the window and what answers it")
 				if toolStays {
@@ -467,12 +471,17 @@ var _ = Describe("Host", func() {
 				}
 				Expect(control).To(BeAnExistingFile())
 				Expect(launchctl.loaded(coreLabel + ".control")).To(BeAnExistingFile())
+				if MustSucceed(host.Installed()) {
+					By("Keeping the hold of a Core that is still there")
+					Expect(installation.ReadHold(host.StateDir())).ToNot(BeNil())
+					Expect(launchctl.disabled(coreLabel)).To(BeAnExistingFile())
+				}
 				By("Keeping the synnax command")
 				Expect(os.Readlink(link)).To(Equal(host.Binary()))
 				Expect(read(host.Binary())).To(Equal("core 1"))
 
 				repair()
-				Expect(host.Uninstall(ctx, tool)).To(Succeed())
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(tool.Installed()).To(BeFalse())
 				for _, path := range append(
 					binaries[:],
@@ -480,6 +489,7 @@ var _ = Describe("Host", func() {
 					plist,
 					control,
 					launchctl.loaded(coreLabel+".control"),
+					launchctl.disabled(coreLabel),
 					filepath.Join(tool.Dir, bundle),
 				) {
 					Expect(path).ToNot(BeAnExistingFile())
@@ -487,7 +497,7 @@ var _ = Describe("Host", func() {
 				Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
 				Expect(installation.ReadHold(host.StateDir())).To(BeNil())
 				Expect(installation.ReadUpdate(host.StateDir())).To(BeNil())
-				Expect(host.Uninstall(ctx, tool)).
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).
 					To(MatchError(ContainSubstring("is not installed")))
 			},
 			Entry("to remove the control job", true, "not permitted", held(
@@ -510,18 +520,6 @@ var _ = Describe("Host", func() {
 					}, ctx
 				},
 			),
-			Entry("to end what keeps the Core off", true, "Could not enable service",
-				func(ctx SpecContext) (func(), context.Context) {
-					launchctl.set("user")
-					return func() {
-						Expect(os.Remove(filepath.Join(launchctl.dir, "user"))).
-							To(Succeed())
-					}, ctx
-				},
-			),
-			Entry("to remove a hold", true, "hold.json", held(
-				func() string { return filepath.Join(host.StateDir(), "hold.json") },
-			)),
 			Entry("to remove the last update", true, "update.json", held(
 				func() string { return filepath.Join(host.StateDir(), "update.json") },
 			)),
@@ -534,16 +532,6 @@ var _ = Describe("Host", func() {
 			Entry("to remove the binary that waits", true, "synnax.waiting", held(
 				func() string { return host.Binary() + ".waiting" },
 			)),
-			Entry(
-				"to unregister the tool",
-				true,
-				"did not unregister itself: no rights",
-				func(ctx SpecContext) (func(), context.Context) {
-					refusal := filepath.Join(root, "refuse")
-					Expect(os.WriteFile(refusal, nil, 0o600)).To(Succeed())
-					return func() { Expect(os.Remove(refusal)).To(Succeed()) }, ctx
-				},
-			),
 			Entry("to move the tool", true, "rename", held(
 				func() string { return filepath.Join(tool.Dir, bundle) },
 			)),
@@ -553,7 +541,7 @@ var _ = Describe("Host", func() {
 					stuck := filepath.Join(tool.Staging, "stuck")
 					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
 					Expect(os.WriteFile(stuck, nil, 0o600)).To(Succeed())
-					release := testutil.Hold(stuck)
+					release := Hold(stuck)
 					// The spec does not wait as long as an open tool can need.
 					uninstallCtx, cancel := context.WithCancel(ctx)
 					installed := filepath.Join(tool.Dir, bundle)
@@ -569,6 +557,18 @@ var _ = Describe("Host", func() {
 			Entry("to remove the job of the Core", false, "not permitted", held(
 				func() string { return plist },
 			)),
+			Entry("to end what keeps the Core off", false, "Could not enable service",
+				func(ctx SpecContext) (func(), context.Context) {
+					launchctl.set("user")
+					return func() {
+						Expect(os.Remove(filepath.Join(launchctl.dir, "user"))).
+							To(Succeed())
+					}, ctx
+				},
+			),
+			Entry("to remove a hold", false, "hold.json", held(
+				func() string { return filepath.Join(host.StateDir(), "hold.json") },
+			)),
 			Entry("to remove the link", false, "not permitted", held(
 				func() string { return filepath.Dir(link) },
 			)),
@@ -577,16 +577,32 @@ var _ = Describe("Host", func() {
 			)),
 		)
 
+		It("Should go on with a warning when the tool cannot start", func(
+			ctx SpecContext,
+		) {
+			Expect(host.Install(io.Discard, core)).To(Succeed())
+			Expect(tool.Update(ctx)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(root, "refuse"), nil, 0o600)).
+				To(Succeed())
+			out := gbytes.NewBuffer()
+			Expect(host.Uninstall(ctx, out, tool)).To(Succeed())
+			Expect(out).
+				To(gbytes.Say("Warning: .* did not unregister itself: no rights"))
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(host.Installed()).To(BeFalse())
+			Expect(host.Binary()).ToNot(BeAnExistingFile())
+		})
+
 		It("Should remove a tool whose service is gone", func(ctx SpecContext) {
 			Expect(tool.Update(ctx)).To(Succeed())
-			Expect(host.Uninstall(ctx, tool)).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 			Expect(tool.Installed()).To(BeFalse())
 		})
 
 		It("Should remove a service whose Core is gone", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
 			Expect(os.Remove(host.Binary())).To(Succeed())
-			Expect(host.Uninstall(ctx, tool)).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 			Expect(host.Installed()).To(BeFalse())
 			Expect(control).ToNot(BeAnExistingFile())
 		})
@@ -597,7 +613,7 @@ var _ = Describe("Host", func() {
 				Expect(host.Install(io.Discard, core)).To(Succeed())
 				Expect(os.Remove(link)).To(Succeed())
 				Expect(os.WriteFile(link, []byte("other"), 0o755)).To(Succeed())
-				Expect(host.Uninstall(ctx, tool)).To(Succeed())
+				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(read(link)).To(Equal("other"))
 			},
 		)

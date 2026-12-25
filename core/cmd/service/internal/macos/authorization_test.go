@@ -272,14 +272,14 @@ var _ = Describe("Authorization", func() {
 
 		It("Should go with the service", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
-			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(security.rule()).ToNot(BeAnExistingFile())
 		})
 
 		It("Should let the service go when it is gone already", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(os.Remove(security.rule())).To(Succeed())
-			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 		})
 	})
 })

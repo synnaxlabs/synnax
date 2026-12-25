@@ -144,6 +144,30 @@ var _ = Describe("Listener", func() {
 		),
 	)
 
+	It(
+		"Should refuse a port that a program holds at the address of the listener",
+		func(ctx SpecContext) {
+			external := externalIPv4()
+			if external == "" {
+				Skip("no non-loopback IPv4 interface")
+			}
+			free := MustSucceed(net.Listen("tcp", external+":0"))
+			addr, ok := free.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			Expect(free.Close()).To(Succeed())
+			listener := server.Listener{
+				Address: xnet.Address{Host: external, Port: new(uint16(addr.Port))},
+			}
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			DeferClose(MustSucceed(net.Listen("tcp", addr.String())))
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
+		},
+	)
+
 	DescribeTable(
 		"Should serve on every interface again right after a stop",
 		func(host string) {
@@ -215,26 +239,32 @@ var _ = Describe("Listener", func() {
 		}))
 	})
 
-	It("Should serve at the name of this computer on a network while a program holds "+
-		"the port on the loopback interface", func() {
-		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
-		addr, ok := held.Addr().(*net.TCPAddr)
-		Expect(ok).To(BeTrue())
-		MustOpen(server.Serve(server.Config{
-			Security: server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: xnet.Address{
-				Host: "core.example.com",
-				Port: new(uint16(addr.Port)),
-			}}},
-			// Linux refuses the port that the spec holds.
-			Listen: func(
-				ctx context.Context,
-				network, _ string,
-			) (net.Listener, error) {
-				return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
-			},
-		}))
-	})
+	DescribeTable(
+		"Should serve on a network while a program holds the port on the loopback "+
+			"interface",
+		func(host string) {
+			held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			MustOpen(server.Serve(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{Address: xnet.Address{
+					Host: host,
+					Port: new(uint16(addr.Port)),
+				}}},
+				// Linux refuses the port that the spec holds.
+				Listen: func(
+					ctx context.Context,
+					network, _ string,
+				) (net.Listener, error) {
+					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+				},
+			}))
+		},
+		Entry("at the name of this computer", "core.example.com"),
+		// RFC 5737 keeps this address for documents.
+		Entry("at an address that a router has for this computer", "192.0.2.1"),
+	)
 })
 
 var _ = Describe("PortInUseError", func() {

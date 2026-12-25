@@ -790,7 +790,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should keep a table cell and its key when its channel is deleted", func(
 			ctx SpecContext,
 		) {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
 			cell.Sparkline.Channels = []channel.Key{ch.Key()}
@@ -816,7 +816,7 @@ var _ = Describe("References", Ordered, func() {
 				Where(table.MatchKeys(t.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(stored.Channel).To(Equal(ch.Key()))
 			Expect(stored.Sparkline.Channels).To(Equal([]channel.Key{ch.Key()}))

@@ -16,6 +16,8 @@ package manager
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -113,7 +115,11 @@ func (t Tool) Installed() (bool, error) {
 // Remove removes the tool from the computer, and waits until an open tool closes. It
 // does nothing when FS has no tool. After a failure, another Remove finishes the work.
 // An open tool stays open until its files are gone, so a person can ask it for that.
-func (t Tool) Remove(ctx context.Context) error {
+//
+// A tool that cannot start cannot take itself off the programs that start at a login.
+// Remove then writes a warning to out and removes the files, because the Core never
+// waits for the tool.
+func (t Tool) Remove(ctx context.Context, out io.Writer) error {
 	if ok, err := t.hasArchive(); !ok || err != nil {
 		return err
 	}
@@ -122,30 +128,33 @@ func (t Tool) Remove(ctx context.Context) error {
 		return err
 	}
 	if err = t.call(ctx, staged, verbUnregister); err != nil {
-		return err
+		if _, err = fmt.Fprintf(
+			out,
+			"Warning: the management tool can still be in the list of programs that "+
+				"start at a login: %v\n",
+			err,
+		); err != nil {
+			return err
+		}
 	}
-	if err = t.moveAside(staged); err != nil {
+	if err = t.moveAside(); err != nil {
 		return err
 	}
 	return t.removeStaging(ctx)
 }
 
-// moveAside moves the installed file or folder of each entry in the folder staged to
-// Staging, and removes Dir when it is empty then. The version comes after the program,
-// so an open tool stays open when a move fails.
-func (t Tool) moveAside(staged string) error {
-	entries, err := os.ReadDir(staged)
-	if err != nil {
-		return err
-	}
+// moveAside moves the installed parts to Staging, and removes Dir when it is empty
+// then. The version comes after the program, so an open tool stays open when a move
+// fails.
+func (t Tool) moveAside() error {
 	aside, err := os.MkdirTemp(t.Staging, "old")
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
+	for _, part := range parts {
 		if err = errors.Skip(os.Rename(
-			filepath.Join(t.Dir, entry.Name()),
-			filepath.Join(aside, entry.Name()),
+			filepath.Join(t.Dir, part),
+			filepath.Join(aside, part),
 		), fs.ErrNotExist); err != nil {
 			return err
 		}
@@ -168,10 +177,10 @@ func (t Tool) removeStaging(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Wrapf(
+			return errors.Wrap(
 				err,
-				"the management tool is still open. Close it, then delete %s",
-				t.Staging,
+				"failed to delete the files of the management tool. Close it if it is "+
+					"open",
 			)
 		case <-time.After(quitPollInterval):
 		}
@@ -217,7 +226,8 @@ func (t Tool) call(ctx context.Context, staged, verb string) error {
 	)
 }
 
-// replace moves the files in the folder staged to Dir. It moves each old file aside
+// replace moves the parts in the folder staged to Dir. When an antivirus program took
+// one of them, replace puts its old one back and fails. It moves each old file aside
 // first, because Windows can rename a program that is open but not replace it. The
 // version comes after the program, so an open tool that sees a new version starts the
 // new program.
@@ -229,17 +239,13 @@ func (t Tool) replace(staged string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(staged)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		installed := filepath.Join(t.Dir, entry.Name())
-		old := filepath.Join(aside, entry.Name())
+	for _, part := range parts {
+		installed := filepath.Join(t.Dir, part)
+		old := filepath.Join(aside, part)
 		if err = errors.Skip(os.Rename(installed, old), fs.ErrNotExist); err != nil {
 			return err
 		}
-		if err = os.Rename(filepath.Join(staged, entry.Name()), installed); err != nil {
+		if err = os.Rename(filepath.Join(staged, part), installed); err != nil {
 			return errors.Combine(
 				err,
 				errors.Skip(os.Rename(old, installed), fs.ErrNotExist),

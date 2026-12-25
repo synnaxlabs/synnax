@@ -347,7 +347,15 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	); err != nil {
 		return err
 	}
-	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
+	return errors.Combine(
+		errors.Wrapf(
+			tool.Remove(ctx, w),
+			"fix the cause, then delete %s and %s",
+			tool.Dir,
+			tool.Staging,
+		),
+		os.RemoveAll(installation.StateDir()),
+	)
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves.

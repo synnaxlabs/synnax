@@ -171,10 +171,10 @@ func (h Host) Update() error {
 }
 
 // Uninstall stops the Core and removes the service, its management tool, its binaries,
-// a hold, and the last update. It keeps the config, the data, and the logs. After a
-// failure, another Uninstall finishes the work. The tool can ask for it as long as its
-// files are there, and the synnax command always can.
-func (h Host) Uninstall(ctx context.Context, tool manager.Tool) error {
+// a hold, and the last update. It keeps the config, the data, and the logs. It writes
+// each warning to out. After a failure, another Uninstall finishes the work. The tool
+// can ask for it as long as its files are there, and the synnax command always can.
+func (h Host) Uninstall(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	if left, err := h.anythingLeft(tool); err != nil {
 		return err
 	} else if !left {
@@ -183,13 +183,16 @@ func (h Host) Uninstall(ctx context.Context, tool manager.Tool) error {
 	// No user can start the Core again after the stop.
 	err := h.removeControl()
 	if err == nil {
-		err = h.removeCore(ctx, tool)
+		err = h.removeCore(ctx, out, tool)
 	}
 	if err == nil {
 		return nil
 	}
 	// The tool needs the control job to ask again.
-	return errors.Combine(err, h.updateControl())
+	return errors.Wrap(
+		errors.Combine(err, h.updateControl()),
+		"the uninstall did not finish. Fix the cause, then uninstall again",
+	)
 }
 
 // anythingLeft reports whether Uninstall has something to remove.
@@ -204,9 +207,20 @@ func (h Host) anythingLeft(tool manager.Tool) (bool, error) {
 
 // removeCore does the part of Uninstall after the control job. Each step also works
 // when an earlier try did it already. The tool goes after each step that can keep it
-// open for another try, and the binary goes last, because each try starts it.
-func (h Host) removeCore(ctx context.Context, tool manager.Tool) error {
+// open for another try. A hold goes after the job of the Core, because each user can
+// start a Core that has a job and no hold. The binary goes last, because each try
+// starts it.
+func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	if err := h.Stop(); err != nil {
+		return err
+	}
+	if err := h.removeUpdate(); err != nil {
+		return err
+	}
+	if err := tool.Remove(ctx, out); err != nil {
+		return err
+	}
+	if err := os.Remove(h.jobPath(coreLabel)); errors.Skip(err, os.ErrNotExist) != nil {
 		return err
 	}
 	// launchd keeps the label off after its job file is gone.
@@ -214,15 +228,6 @@ func (h Host) removeCore(ctx context.Context, tool manager.Tool) error {
 		return err
 	}
 	if err := installation.RemoveHold(h.StateDir()); err != nil {
-		return err
-	}
-	if err := h.removeUpdate(); err != nil {
-		return err
-	}
-	if err := tool.Remove(ctx); err != nil {
-		return err
-	}
-	if err := os.Remove(h.jobPath(coreLabel)); errors.Skip(err, os.ErrNotExist) != nil {
 		return err
 	}
 	return h.removeBinary()

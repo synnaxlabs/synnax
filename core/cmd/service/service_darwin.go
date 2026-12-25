@@ -173,11 +173,11 @@ func install(ctx context.Context, out io.Writer) error {
 	return installTool(ctx, out, tool())
 }
 
-func uninstall(ctx context.Context, _ io.Writer) error {
+func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	return core().Uninstall(ctx, tool())
+	return core().Uninstall(ctx, out, tool())
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves. For

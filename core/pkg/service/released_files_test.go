@@ -165,7 +165,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			Where(table.MatchKeys(key)).
 			Entry(&tbl).
 			Exec(ctx, db)).To(Succeed())
-		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		return cell.Channel
 	}

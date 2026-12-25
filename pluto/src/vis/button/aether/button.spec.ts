@@ -7,14 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { TelemTest } from "@/telem/testutil";
 import { renderAether } from "@/testutil/internal";
-import { Button } from "@/vis/button";
 import { button } from "@/vis/button/aether";
 
 // Mounts the Aether Button under the real provider stack with a registered test sink.
@@ -115,27 +111,6 @@ describe("button/aether/Button", () => {
       const cleanupSpy = vi.spyOn(sink, "cleanup");
       h.unmount();
       expect(cleanupSpy).toHaveBeenCalled();
-    });
-  });
-
-  // The Aether Button carries the behavior above; Button.use is a thin React
-  // adapter over its RPC methods. These tests cover only that adapter wiring.
-  describe("Button.use (React adapter)", () => {
-    const TestWrapper = TelemTest.createTestWrapper({ registry: button.REGISTRY });
-
-    it("should expose handlers with onClick aliasing mouse up", () => {
-      const { result } = renderHook(
-        () =>
-          Button.use({
-            aetherKey: "btn",
-            sink: telem.noopBooleanSinkSpec,
-            mode: "fire",
-          }),
-        { wrapper: TestWrapper },
-      );
-      expect(result.current.onMouseDown).toBeDefined();
-      expect(result.current.onMouseUp).toBeDefined();
-      expect(result.current.onClick).toBe(result.current.onMouseUp);
     });
   });
 });

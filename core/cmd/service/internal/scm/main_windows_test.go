@@ -42,9 +42,9 @@ func bindDefaults() error {
 const envRefuse = "SYNNAX_TEST_SCM_REFUSE"
 
 // TestMain acts as the management tool when a Tool starts a copy of the test binary. It
-// runs the Core when Windows starts the test binary as a service, so a spec
-// can install a real service without a Core binary. The arguments are the name of the
-// service, its config file, and its state folder.
+// runs the Core when Windows starts the test binary as a service, so a spec can install
+// a real service without a Core binary. The arguments are the name of the service, its
+// config file, and its state folder.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && slices.Contains(
 		[]string{"register", "unregister"},

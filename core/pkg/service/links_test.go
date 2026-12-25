@@ -169,7 +169,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 			cfg := defaults.Fill(table.CellConfig{
-				Variant: table.ValueCellConfig{Channel: k},
+				Variant: table.ReadoutCellConfig{Channel: k},
 			})
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  fmt.Sprintf("c%d", i),
@@ -216,7 +216,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Exec(ctx, c.db)).To(Succeed())
 		keys := make([]channel.Key, len(tbl.Rows[0].Cells))
 		for i, cell := range tbl.Rows[0].Cells {
-			value, ok := cell.Config.Variant.(table.ValueCellConfig)
+			value, ok := cell.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			keys[i] = value.Channel
 		}

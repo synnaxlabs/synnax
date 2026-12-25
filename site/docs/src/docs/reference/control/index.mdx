@@ -24,9 +24,9 @@ write tasks also write what the device did to a
 back. For how commands and state work, see
 [write tasks](/reference/hardware/tasks#write-tasks).
 
-An operator writes commands by hand from a schematic. An Arc automation or a Python
-script writes them for you. All three write to channels, not to hardware, so you can
-change a device or a task without a change to the schematic or the code.
+An operator writes commands by hand from a schematic or a table. An Arc automation or a
+Python script writes them for you. All three write to channels, not to hardware, so you
+can change a device or a task without a change to the schematic or the code.
 
 <Diagram.Block
   title="A schematic, an Arc automation, and a Python script write to a command channel. A write task sends each command to the valve and writes the valve state to a state channel."
@@ -68,8 +68,8 @@ change a device or a task without a change to the schematic or the code.
 ### Open a valve by hand
 
 An operator clicks a valve on a schematic, and the schematic writes to the command
-channel of the valve. See
-[control hardware from a schematic](/reference/control/manual).
+channel of the valve. See [control hardware by hand](/reference/control/manual). Cells
+in a table do the same.
 
 ### Start a test from a button
 
@@ -107,7 +107,7 @@ the Python client has this control API.
 
 | Way                                                        | Who acts      | Where it runs         | Timing                   | Use it to                                                                                                                |
 | ---------------------------------------------------------- | ------------- | --------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| [Schematic](/reference/control/manual)                     | An operator   | The Console           | When the operator clicks | [Command hardware by hand](#open-a-valve-by-hand), and [take over](#hand-control-between-an-operator-and-an-automation). |
+| [Schematic or table](/reference/control/manual)            | An operator   | The Console           | When the operator clicks | [Command hardware by hand](#open-a-valve-by-hand), and [take over](#hand-control-between-an-operator-and-an-automation). |
 | [Arc automation](/reference/control/arc)                   | Your Arc code | A Driver, or the Core | Steady, next to the data | [Run sequences](#run-a-test-sequence-with-aborts), [control loops](#hold-a-value-in-a-band), and checks.                 |
 | [Python script](/reference/control/python/write-sequences) | Your script   | Your computer         | Depends on the network   | [Use Python libraries](#script-a-sequence-in-python), or connect to other software.                                      |
 

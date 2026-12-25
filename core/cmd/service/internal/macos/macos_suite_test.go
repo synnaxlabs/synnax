@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -76,7 +77,7 @@ if [ -e '%s/refuse' ]; then echo no rights; exit 1; fi
 // function that it returns.
 func held(path func() string) func(SpecContext) (func(), context.Context) {
 	return func(ctx SpecContext) (func(), context.Context) {
-		return testutil.Hold(path()), ctx
+		return Hold(path()), ctx
 	}
 }
 
@@ -135,6 +136,11 @@ func (l launchctl) path() string { return filepath.Join(l.dir, "launchctl") }
 // loaded returns the path of the file that says that launchd has the job with label.
 func (l launchctl) loaded(label string) string {
 	return filepath.Join(l.dir, label+".loaded")
+}
+
+// disabled returns the path of the file that says that the job with label is off.
+func (l launchctl) disabled(label string) string {
+	return filepath.Join(l.dir, label+".disabled")
 }
 
 // set makes the file name, which changes what the fake does.

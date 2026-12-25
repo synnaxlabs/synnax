@@ -43,7 +43,7 @@ describe("the pane of a table", () => {
       name: uniqueName("table"),
       ...createCellRow({
         a: {
-          variant: "value",
+          variant: "readout",
           channel: value.key,
           sparkline: { visible, channels: extras.map(({ key }) => key) },
         },

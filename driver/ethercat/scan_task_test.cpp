@@ -840,6 +840,29 @@ TEST_F(EtherCATScanStatusTest, GivesANewSlaveToASlaveWithNoSerialOnAnotherNetwor
     EXPECT_NE(this->slave_at(1).key, stored.key);
 }
 
+/// @brief it should move a slave from the master with no network, which the Core makes
+/// for an old device with none, to the network that has its serial number.
+TEST_F(EtherCATScanStatusTest, MovesASlaveWithNoNetworkToItsNetwork) {
+    const auto stored = this->store(identity(1, 0x2, 12345, "none"));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto moved = this->slave_at(1);
+    EXPECT_EQ(moved.key, stored.key);
+    EXPECT_EQ(moved.master, this->master_on().key);
+    EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should leave the master with no network and its slave in place, with no
+/// error in any scan.
+TEST_F(EtherCATScanStatusTest, LeavesTheMasterWithNoNetwork) {
+    const auto stored = this->store(identity(1, 0x2, 0, "none"));
+    for (size_t i = 0; i < 13; ++i)
+        ASSERT_NIL(this->scanner->scan({.count = i}));
+    const auto left = this->slave_at(1, "none");
+    EXPECT_EQ(left.key, stored.key);
+    EXPECT_EQ(left.master, stored.master);
+    EXPECT_EQ(this->slaves().size(), 2);
+}
+
 /// @brief it should give the slave of a serial number to one slave when slaves on two
 /// networks have the serial number.
 TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
