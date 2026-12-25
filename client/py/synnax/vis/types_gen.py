@@ -113,11 +113,9 @@ class SettableConfig(CommandConfig, StalenessConfig):
     Attributes:
         state_channel: Is the channel that reports the value the device holds, or 0 when
             none does.
-        disabled: Is true when the control takes no input.
     """
 
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    disabled: bool = False
 
 
 class SelectConfig(SettableConfig):

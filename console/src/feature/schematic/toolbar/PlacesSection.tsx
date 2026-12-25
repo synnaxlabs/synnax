@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { OS, Schematic } from "@synnaxlabs/pluto";
+import { Channel, OS, Schematic } from "@synnaxlabs/pluto";
 import {
   bounds,
   box,
@@ -349,12 +349,20 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     isLabeled(base) ? [{ key, base }] : [],
   );
   const specOf = useSpecOf(labeled.map(({ base }) => base));
+  const nodes = Schematic.useNodes({ keys: labeled.map(({ key }) => key) });
+  const names = new Map(nodes.map(({ key, name }) => [key, name]));
+  const deleted = Channel.useDeletedKeys(
+    labeled.flatMap(({ base }) => [
+      ...Schematic.Node.channelsOf(base),
+      ...Schematic.Node.commandChannelsOf(base),
+    ]),
+  );
   const symbols = labeled
-    .map(({ key, base }) => ({
-      key,
-      base,
-      items: Schematic.Node.itemsOf(base, specOf),
-    }))
+    .map(({ key, base }) => {
+      const name = names.get(key) ?? "";
+      const items = Schematic.Node.itemsOf(base, { specOf, name, deleted });
+      return { key, base, items };
+    })
     .filter(({ items }) => items.length > 0);
   if (symbols.length === 0) return null;
 

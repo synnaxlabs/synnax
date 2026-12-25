@@ -204,8 +204,9 @@ matches no channel throws no error.
   writes. Remove the channel from the task, or delete the task, first. The Console can
   do this in the delete dialog. See
   [the error](/reference/channels/reference#task-uses-channel).
-- **Open channels** -> Synnax does not delete a channel while a writer or a reader has
-  it open. Stop the tasks and scripts that use the channel first.
+- **Open writers** -> Synnax does not delete a channel while a writer has it open. Stop
+  the tasks and scripts that write to the channel first. A read of the channel does not
+  stop the delete.
 - **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
   channels before a delete. After the delete, they fail or show an error, so update them
   first.

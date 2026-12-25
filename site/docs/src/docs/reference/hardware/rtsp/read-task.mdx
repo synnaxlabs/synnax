@@ -16,8 +16,10 @@ An RTSP read task reads one stream of a camera into a video channel. Before you 
 
 - **One stream** -> a task reads one stream. To read a second stream, such as a small
   one for a tablet, create a second task on the camera.
-- **Live only** -> the channel must be virtual. Synnax sends each frame to the viewers
-  that are open, and does not store it.
+- **Saved by default** -> the Core stores each frame in the channel, with the time that
+  the frame arrived. A stream of 10 Mbit/s fills about 108 GB a day. To only watch the
+  camera live, turn off [Data saving](/reference/hardware/tasks#data-saving). The
+  Console does not play back stored video yet.
 - **No sound** -> the task reads only the video of the stream.
 
 <Divider.Divider x />
@@ -61,7 +63,6 @@ camera = client.rtsp.cameras.retrieve(name="Test stand camera")
 video = client.channels.create(
     name="test_stand_camera_video",
     data_type="video",
-    virtual=True,
     retrieve_if_name_exists=True,
 )
 task = rtsp.ReadTask(
@@ -88,7 +89,6 @@ const [camera] = await client.rtsp.cameras.retrieve({
 const video = await client.channels.create({
   name: "test_stand_camera_video",
   dataType: "video",
-  virtual: true,
 });
 const path = "/Streaming/Channels/101";
 await client.rtsp.cameras.dispatch(
@@ -115,11 +115,14 @@ await task.start();
 
 ## Configuration
 
-| Field        | Default | Notes                                                               |
-| ------------ | ------- | ------------------------------------------------------------------- |
-| `device`     |         | The key of the camera.                                              |
-| `path`       |         | The path of the stream. The camera must bind it to a video channel. |
-| `auto_start` | `false` | Starts the task each time the Core starts.                          |
+| Field                  | Default | Notes                                                                                        |
+| ---------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `device`               |         | The key of the camera.                                                                       |
+| `path`                 |         | The path of the stream. The camera must bind it to a video channel that is not virtual.      |
+| `data_saving_disabled` | `false` | Streams the video and stores none. See [Data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Core starts.                                                   |
+
+To delete video that a task still records, stop the task first.
 
 <Divider.Divider x />
 
@@ -202,6 +205,22 @@ The stream uses another encoding, such as Motion JPEG.
 
 On the web page of the camera, set the encoding of the stream to H.264 or H.265. Then
 start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Core clock went back"}>
+<Problem.Cause>
+
+The clock of the computer that runs the Core moved to an earlier time. No frame is lost,
+but each new frame gets a time just after the frame before it, until the clock catches
+up.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the date and time of the computer that runs the Core, and set it to synchronize
+with a time server.
 
 </Problem.Fix>
 </Problem.Item>

@@ -1750,7 +1750,9 @@ var typeParamMappings = map[string]typeParamMapping{
 	"int32":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"int64":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint8":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint12":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint16":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint20":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint32":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint64":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"float32":   {zodType: "z.ZodNumber", zodValue: "z.number()"},
@@ -4019,22 +4021,11 @@ type resourceData struct {
 }
 
 func primitiveZeroValue(primitive string) string {
-	switch primitive {
-	case "uuid", "string":
-		return `""`
-	case "bool":
-		return "false"
-	case "int8",
-		"int16",
-		"int32",
-		"int64",
-		"uint8",
-		"uint16",
-		"uint32",
-		"uint64",
-		"float32",
-		"float64":
+	switch primitiveToTS(primitive) {
+	case "number":
 		return "0"
+	case "boolean":
+		return "false"
 	default:
 		return `""`
 	}

@@ -13,6 +13,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { primitive, type xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
@@ -88,7 +89,7 @@ export const Symbol = ({
   const sink = Command.stringSink(commandChannel);
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Deleted.useEither(stateChannel, commandChannel);
+  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

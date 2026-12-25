@@ -28,7 +28,9 @@ different minor version, it shows the two versions in place of the workspace.
 1. Check the version of your Core with `synnax --version`. You can upgrade in one step
    from v0.47.0 or later to the current release. Upgrades from v0.46 or earlier are not
    supported.
-2. Read the [release notes](/releases) of each version after yours.
+2. Read the [release notes](/releases) of each version after yours. An update from v0.62
+   or earlier to v0.63 or later stops some Arc automations until you edit them, and the
+   breaking changes of v0.63 say how to find them first.
 3. Check that your license covers the new version. Core 0.60 and later accept only
    signed license keys from the portal, so get one before you upgrade from 0.59. See
    [numeric license keys](/reference/enterprise/license#numeric-license-keys). After the
@@ -89,7 +91,8 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 <UpdateCommand os="macos" target="release" />
 
 The command works as it does for a
-[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade).
+[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade), but `--timeout`
+has no effect. The command waits as long as the new Core shows progress.
 
 You can also download and open the new installer. It installs the update once nothing
 records, and the Synnax Core window shows each step:

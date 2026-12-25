@@ -139,7 +139,7 @@ const EnumerationFields = ({
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
-  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
     { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },

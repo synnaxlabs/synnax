@@ -73,4 +73,30 @@ describe("the pane of a table", () => {
     // The cell shows its own channel and four extra ones. The pane names four of them.
     expect(await screen.findByText("and 1 more")).toBeTruthy();
   });
+
+  it("should name the channels that a control cell commands and shows", async () => {
+    const [command, state] = await Promise.all([createChannel(), createChannel()]);
+    const { key, name } = await client.tables.create({
+      project: await project(),
+      name: uniqueName("table"),
+      ...createCellRow({
+        a: {
+          variant: "switch",
+          commandChannel: command.key,
+          stateChannel: state.key,
+        },
+      }),
+    });
+    await renderPane({
+      client,
+      listItem: Table.SEARCH_LIST_ITEMS.table,
+      item: createResource(table.resourceID(key), name),
+    });
+    const controls = await screen.findByText("Controls");
+    const reads = await screen.findByText("Reads");
+    expect(await screen.findByText(command.name)).toBeTruthy();
+    expect(await screen.findByText(state.name)).toBeTruthy();
+    expect(controls.parentElement?.textContent).toContain(command.name);
+    expect(reads.parentElement?.textContent).toContain(state.name);
+  });
 });

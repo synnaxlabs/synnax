@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
-import { mountCanvas } from "@/testutil/internal";
+import { mountCanvas, specTextRedraws } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -87,28 +87,12 @@ const numberSource = () => {
 };
 
 describe("diagram render counts", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({
-      toFake: ["requestAnimationFrame", "setInterval", "clearInterval"],
-    });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("should draw only the changed value when one value changes", () => {
-    const m = mount();
-    m.sources[0].setValue("1");
-    m.frame();
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
-    expect(requests[KEY].passes).toEqual({
-      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
-    });
-    // Each value is one glyph, which the text atlas copies onto the canvas.
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+  specTextRedraws({
+    mount,
+    key: KEY,
+    count: VALUES,
+    noun: "value",
+    resized: box.construct(0, 0, 1200, 1000),
   });
 
   it("should draw every value when the diagram pans", () => {
@@ -182,46 +166,6 @@ describe("diagram render counts", () => {
     expect(box.contains(box.construct(0, 0, 80, 20), cleared[0])).toBe(true);
   });
 
-  it("should draw every value again when the 2D canvases restore", () => {
-    const m = mount();
-    m.restore();
-    m.recorder.clear();
-    m.frame();
-    const { requests } = m.stats();
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
-  });
-
-  it("should ask for no render when the 2D canvases restore while hidden", () => {
-    const m = mount();
-    m.hide();
-    m.frame();
-    m.stats();
-    m.restore();
-    m.frame();
-    expect(m.stats().requests[KEY]).toBeUndefined();
-  });
-
-  it("should ask for no render when the 2D canvases restore after a delete", () => {
-    const m = mount();
-    m.remove();
-    m.frame();
-    m.stats();
-    m.restore();
-    m.frame();
-    expect(m.stats().requests[KEY]).toBeUndefined();
-  });
-
-  it("should draw every value once when the canvas resizes", () => {
-    const m = mount();
-    m.resize(box.construct(0, 0, 1200, 1000));
-    m.frame();
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
-  });
-
   it("should draw a value in its stale color when it turns stale with no new data", () => {
     vi.useFakeTimers({
       toFake: ["requestAnimationFrame", "setInterval", "clearInterval", "performance"],
@@ -236,13 +180,5 @@ describe("diagram render counts", () => {
     const { requests } = m.stats();
     expect(requests[KEY]).toMatchObject({ renders: 1 });
     expect(fillStyles(m.recorder.upper2d.calls)).toContain(color.hex(STALE));
-  });
-
-  it("should draw no frame and ask for none while nothing changes", () => {
-    const m = mount();
-    vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);
-    const { frames, idleFrames } = m.stats();
-    expect(frames).toHaveLength(0);
-    expect(idleFrames).toBe(0);
   });
 });
