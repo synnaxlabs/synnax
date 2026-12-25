@@ -1673,7 +1673,7 @@ sequence {
 	DescribeTable("Should keep the level when expressions make calls",
 		func(ctx SpecContext, sequence uint64) {
 			// Each program holds many runtimes until the end of its spec.
-			programs := uint64(Sweep(4, 20))
+			programs := uint64(Sweep(8, 20))
 			Expect(check(ctx, sequence, programs, true)).To(BeNumerically(">", 0))
 		},
 		entries,
