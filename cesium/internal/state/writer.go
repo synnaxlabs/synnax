@@ -420,10 +420,7 @@ func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 			w.unclaimed[k.Key] = held
 		}
 	}
-	if w.pre.missing {
-		return errMissing
-	}
-	return nil
+	return s.missingFirst(w, nil)
 }
 
 // missingFirst returns errMissing in place of err, the refusal of a step of w, when the
@@ -570,7 +567,7 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 	var taken *segEntry
 	for _, seg := range s.core.channels[key].segs {
 		if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
-			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version ||
+			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version(t) ||
 			!seg.dur.created || seg.dur.length != seg.vis.Length ||
 			!endsBefore(seg.vis, start) ||
 			(!clocked && s.core.channels[key].storesAfter(seg.vis, start)) {
@@ -723,7 +720,7 @@ func (s *State) newSegment(r *segmentRequest) {
 	seg := &segEntry{key: r.key, holder: r.w, vis: Segment{
 		ID:       id,
 		Clock:    r.w.cfg.Clock,
-		Version:  s.cfg.Version,
+		Version:  s.cfg.Version(r.dataType),
 		DataType: r.dataType,
 	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
 	s.core.addSegment(seg)
@@ -2225,11 +2222,8 @@ func (s *State) takeClock(
 	if err == nil {
 		err = held
 	}
-	if err != nil {
-		return nil, s.missingFirst(w, err)
-	}
-	if w.pre.missing {
-		return nil, errMissing
+	if err = s.missingFirst(w, err); err != nil {
+		return nil, err
 	}
 	w.pin = w.claims[w.cfg.Clock]
 	c := &claim{w: w, start: start, end: end, bounded: w.cfg.Bounded}

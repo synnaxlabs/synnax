@@ -29,11 +29,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -78,7 +76,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	valueTable := func(keys ...channel.Key) table.Table {
 		cells := make([]table.Cell, len(keys))
 		for i, k := range keys {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = k
 			cells[i] = table.Cell{
@@ -128,7 +126,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		channelOf := func(c table.Cell) channel.Key {
 			GinkgoHelper()
-			v, ok := c.Config.Variant.(table.ValueCellConfig)
+			v, ok := c.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			return v.Channel
 		}
@@ -150,18 +148,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
-			tsk := task.Task{
-				Name: "modbus_read",
-				Type: "modbus_read",
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": ch.Key(),
-					}},
-				},
-			}
+			tsk := modbustestutil.NewReadTask(dev.Key, ch.Key())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Modbus.Servers.NewWriter(tx).
 					Create(ctx, &dev); err != nil {
@@ -220,6 +207,30 @@ var _ = Describe("References across holders", Ordered, func() {
 		},
 	)
 
+	It(
+		"Should list a control cell as a reader of its state and a writer of its command",
+		func(ctx SpecContext) {
+			state, command := createChannel(ctx), createChannel(ctx)
+			var sw table.SwitchCellConfig
+			sw.SetDefaults()
+			sw.StateChannel, sw.CommandChannel = state.Key(), command.Key()
+			t := valueTable(0)
+			t.Rows[0].Cells[0].Config = table.CellConfig{Variant: sw}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			holder := gorp.NewTarget("table", t.Key)
+			Expect(layer.Channel.Uses(
+				ctx,
+				db,
+				[]channel.Key{state.Key(), command.Key()},
+			)).To(Equal([][]channel.Use{
+				{{Holder: holder, Direction: channel.DirectionRead}},
+				{{Holder: holder, Direction: channel.DirectionWrite}},
+			}))
+		},
+	)
+
 	It("Should match the channels that a record reads or writes as used", func(
 		ctx SpecContext,
 	) {
@@ -266,18 +277,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		read, unused := createChannel(ctx), createChannel(ctx)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": read.Key(),
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, read.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err

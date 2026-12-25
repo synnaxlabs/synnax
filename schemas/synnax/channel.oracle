@@ -151,13 +151,13 @@ CommandStatePair struct {
         @doc value     "is the channel that commands the port."
         @ref direction read
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
     state   Key? {
         @doc value     "is the channel that holds the state of the port."
         @ref direction write
         @ref kind      use
-        @ref on_delete restrict
+        @ref on_delete detach
     }
 
     @doc value  "is the pair of channels that writes to one port."

@@ -12,7 +12,6 @@ package json
 import (
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -55,7 +54,7 @@ func (p *Plugin) processUnion(
 
 	dispatch := unionDispatchData{
 		Name:      name,
-		SnakeName: lo.SnakeCase(name),
+		SnakeName: casing.FieldSnake(name),
 		DiscJSON:  casing.FieldSnake(form.Discriminator),
 	}
 	discField := resolution.Field{
@@ -86,7 +85,15 @@ func (p *Plugin) processUnion(
 				for _, f := range fields {
 					s.Fields = append(s.Fields, p.processField(f, payload, data))
 				}
-				s.Checks = ruleChecks(variantChecked(form, pform, declared, data), data)
+				checked := variantChecked(form, pform, declared, data)
+				s.Checks = append(
+					lessThans(
+						checked,
+						resolution.UnifiedVariantFields(u, v, data.table),
+						resolution.InheritedFields(inherited, data.table),
+					),
+					ruleChecks(checked, data)...,
+				)
 			} else {
 				s.ParentTypes = append(s.ParentTypes, parentTypeData{
 					QualifiedName: p.resolveExtendsType(v.Type, payload, data),

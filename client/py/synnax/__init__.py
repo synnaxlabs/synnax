@@ -80,6 +80,7 @@ from synnax import (
     tls,
     udp,
     video,
+    vis,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -103,6 +104,7 @@ from synnax.exceptions import (
     Busy,
     ConfigurationError,
     ControlError,
+    DiskFullError,
     ExpiredLicense,
     ExpiredToken,
     InProgressError,
@@ -225,6 +227,7 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
+    "DiskFullError",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -335,5 +338,6 @@ __all__ = [
     "tls",
     "udp",
     "video",
+    "vis",
     "websocket",
 ]

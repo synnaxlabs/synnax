@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -28,6 +29,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -934,6 +936,62 @@ var _ = Describe("Framer", func() {
 			return res.Clocks[0]
 		}
 
+		// activities returns the first report of Watch.
+		activities := func(ctx SpecContext) (first []installation.Activity) {
+			GinkgoHelper()
+			wCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(svc.Activity.Watch(wCtx, func(a []installation.Activity) {
+				first = a
+				cancel()
+			})).To(Succeed())
+			return first
+		}
+
+		DescribeTable(
+			"Should list only an open writer that saves data",
+			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
+				c := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  virtual,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				name := c.Name + " writer"
+				entry := HaveField("Variant", And(
+					BeAssignableToTypeOf(installation.WriterActivity{}),
+					HaveField("Name", name),
+				))
+				client, server := newStreams(ctx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						Keys:           channel.Keys{c.Key()},
+						Start:          telem.SecondTS,
+						ControlSubject: control.WriterSubject{Name: name},
+						Mode:           mode,
+					},
+				})).To(Succeed())
+				Expect(client.Receive()).
+					To(HaveField("Command", svcframer.WriterCommandOpen))
+				want := Not(ContainElement(entry))
+				if listed {
+					want = ContainElement(entry)
+				}
+				Expect(activities(ctx)).To(want)
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+				Expect(activities(ctx)).ToNot(ContainElement(entry))
+			},
+			Entry("on a stored channel", false, svcframer.WriterMode(0), true),
+			Entry("that only persists", false, svcframer.WriterModePersistOnly, true),
+			Entry("that only streams", false, svcframer.WriterModeStreamOnly, false),
+			Entry("on a virtual channel", true, svcframer.WriterMode(0), false),
+		)
+
 		It("Should acknowledge a commit", func(ctx SpecContext) {
 			data := createStored(ctx, telem.Float32T)
 			client, server := newStreams(ctx)
@@ -1036,6 +1094,7 @@ var _ = Describe("Framer", func() {
 				Password:    svc.Password,
 				Rack:        svc.Rack,
 				Task:        svc.Task,
+				Activity:    svc.Activity,
 			}))
 		}
 
@@ -1295,6 +1354,7 @@ var _ = Describe("Framer", func() {
 							Password:    l.Password,
 							Rack:        l.Rack,
 							Task:        l.Task,
+							Activity:    l.Activity,
 						}))
 						data = channel.Channel{
 							Name:     UniqueChannelName(),
@@ -1669,6 +1729,7 @@ var _ = Describe("Framer", func() {
 				Password:    svc.Password,
 				Rack:        svc.Rack,
 				Task:        svc.Task,
+				Activity:    svc.Activity,
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
@@ -1985,6 +2046,46 @@ var _ = Describe("Framer", func() {
 			})
 			Expect(fr.KeysSlice()).
 				To(ConsistOf(clock, data.Key(), other.Key()))
+		})
+
+		It("Should give the types of the stored samples in the time ranges", func(
+			ctx SpecContext,
+		) {
+			write(ctx, telem.SecondTS)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          10 * telem.SecondTS,
+				Keys:           channel.Keys{data.Key()},
+				ControlSubject: testSubject,
+				DataTypes: map[channel.Key]telem.DataType{
+					data.Key(): telem.StringT,
+				},
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[data.Key()], data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV("a", "b"),
+				},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			types := func(ranges ...telem.TimeRange) []telem.DataType {
+				GinkgoHelper()
+				res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
+					Keys: channel.Keys{data.Key()}, TimeRanges: ranges,
+				}))
+				return MustSucceed(res.StoredTypes(ctx, data.Key()))
+			}
+			first := telem.TimeRange{End: 5 * telem.SecondTS}
+			second := telem.TimeRange{
+				Start: 10 * telem.SecondTS,
+				End:   telem.TimeStampMax,
+			}
+			Expect(types(first)).To(ConsistOf(telem.Float32T))
+			Expect(types(second)).To(ConsistOf(telem.StringT))
+			Expect(types(first, second)).To(ConsistOf(telem.Float32T, telem.StringT))
+			Expect(types(telem.TimeRange{
+				Start: 5 * telem.SecondTS, End: 6 * telem.SecondTS,
+			})).To(BeEmpty())
 		})
 
 		It("Should iterate the time of a channel for a subject that may read only the "+

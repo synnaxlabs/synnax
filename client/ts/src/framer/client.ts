@@ -210,6 +210,8 @@ export class Client {
    * the `time` option is given for a write of more than one channel, or if `time` in
    * the data is the time of no channel in the write, or if a property of a record
    * reads as a key and is also the name of a top-level channel with another key.
+   * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
+   * later.
    */
   async write(
     start: CrudeTimeStamp,
@@ -393,7 +395,8 @@ export class Client {
 
   /**
    * Deletes every sample in the time range from the given channels. Deletion is
-   * permanent.
+   * permanent. In a video channel, a delete keeps the frames that the first frame after
+   * the time range needs, back to its keyframe.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
     const lookups = channel.lookups(channels);

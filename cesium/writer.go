@@ -25,10 +25,10 @@ import (
 // or SyncClock can run beside one other call.
 //
 // Commit neither syncs a file nor waits for the log. When a commit seals a full
-// segment, a write of earlier stamps seals one, or the records of a commit fill a log
-// entry, SyncDue fires. A caller whose writes can seal a segment must then call Sync:
-// until a Sync, the files of the sealed segments stay open and the full entries stay in
-// memory, up to Close.
+// segment, a write of earlier stamps or of a keyframe seals one, or the records of a
+// commit fill a log entry, SyncDue fires. A caller whose writes can seal a segment must
+// then call Sync: until a Sync, the files of the sealed segments stay open and the full
+// entries stay in memory, up to Close.
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
@@ -412,7 +412,9 @@ func (w *Writer) commitGroups(
 // skip skips nothing. After a write that skipped a channel and landed in no channel of
 // its index, the next commit commits nothing of that index, unless a later write landed
 // in one of its channels. When the commit of a group fails, the groups before it stay
-// committed, and the groups after it do not commit.
+// committed, and the groups after it do not commit. A group commits the samples from a
+// keyframe that starts a new file after its other samples, so a failure there keeps the
+// others committed.
 //
 // A commit of samples on the stored stamps of a clock fails when the clock no longer
 // stores those stamps, since a failed sync takes them back.

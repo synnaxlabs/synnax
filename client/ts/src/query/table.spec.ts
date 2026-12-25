@@ -1612,7 +1612,7 @@ describe("Table", () => {
       );
       const table = fetchTable(fetch);
       const pending = table.retrieve(["a"]);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      await expect.poll(() => fetch).toHaveBeenCalled();
       table.reset();
       release([item("a", "old-cluster")]);
       const results = await pending;
@@ -1680,7 +1680,7 @@ describe("Table", () => {
       const table = fetchTable(fetch, "if-absent");
       const a = table.retrieve(["x"], { refresh: true });
       const b = table.retrieve(["y"]);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       // A local edit lands mid-fetch: the refresh caller must not clobber it
       // by setting the whole window's entries.
       table.set([item("y", "local-edit")]);
@@ -1703,7 +1703,7 @@ describe("Table", () => {
       const table = fetchTable(fetch);
       table.set([item("a", "old")]);
       const pending = table.retrieve(["a"], { refresh: true });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       table.set([item("a", "renamed")]);
       release([item("a", "old")]);
       await pending;
@@ -1715,7 +1715,7 @@ describe("Table", () => {
       const table = fetchTable(fetch);
       table.set([item("a", "old")]);
       const pending = table.retrieve(["a"], { refresh: true });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       release([item("a", "fresh")]);
       await pending;
       expect(table.get("a")).toEqual(item("a", "fresh"));
@@ -1726,7 +1726,7 @@ describe("Table", () => {
       const table = fetchTable(fetch);
       table.set([item("a", "old")]);
       const pending = table.retrieve(["a"], { refresh: true });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       table.set([item("a", "recreated")]);
       release([]);
       await pending;
@@ -1739,7 +1739,7 @@ describe("Table", () => {
       const table = fetchTable(fetch);
       table.set([item("a", "old")]);
       const pending = table.retrieve(["a"], { refresh: true });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       table.set([item("a", "renamed")]);
       table.delete("a")();
       release([item("a", "old")]);
@@ -3384,7 +3384,7 @@ describe("Tombstones", () => {
     );
     const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
     const read = table.retrieve(["k1"]);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await expect.poll(() => fetch).toHaveBeenCalled();
     table.set("k1", { key: "k1", name: "a" });
     table.delete("k1");
     release([{ key: "k1", name: "a" }]);
@@ -3400,7 +3400,7 @@ describe("Tombstones", () => {
     const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
     table.set("k1", { key: "k1", name: "a" });
     const read = table.retrieve(["k1"], { refresh: true });
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await expect.poll(() => fetch).toHaveBeenCalled();
     table.delete("k1");
     release([{ key: "k1", name: "a" }]);
     expect(await read).toEqual([]);

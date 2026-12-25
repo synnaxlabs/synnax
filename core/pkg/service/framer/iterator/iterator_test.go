@@ -44,6 +44,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openServices opens the iterator service and the services it depends on over node.
@@ -2224,6 +2225,46 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 			Expect(iter.Close()).To(Succeed())
 		})
+
+		DescribeTable("Should fail at stored video",
+			func(ctx SpecContext, name string, declared telem.DataType) {
+				ch := &channel.Channel{Name: name, DataType: declared}
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+				keys := []channel.Key{ch.Key()}
+				video := telem.Series{
+					DataType: telem.VideoT,
+					Data: telem.NewSeriesV(
+						telem.EncodeVideoSample(telem.VideoSample{
+							Codec:    telem.VideoCodecH264,
+							Keyframe: true,
+							Data:     []byte{1},
+						}),
+						telem.EncodeVideoSample(telem.VideoSample{
+							Codec: telem.VideoCodecH264, Data: []byte{2},
+						}),
+					).Data,
+				}
+				writeWith(ctx, node, framer.WriterConfig{
+					Keys:      keys,
+					DataTypes: map[channel.Key]telem.DataType{ch.Key(): telem.VideoT},
+				}, telem.NewSeriesSecondsTSV(1, 2), video)
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{
+						Variant: telem.StrideReduction{Factor: 2},
+					},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+				Expect(iter.Close()).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("a stride cannot read video samples")),
+				))
+			},
+			Entry("in a video channel", "stride_video", telem.VideoT),
+			Entry("in a channel of another type", "stride_retyped", telem.Float32T),
+		)
 
 		It("Should downsample a calculation after it runs", func(ctx SpecContext) {
 			dataCh := &channel.Channel{

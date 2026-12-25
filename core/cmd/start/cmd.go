@@ -33,8 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -196,7 +198,7 @@ func readLicenseKey() (string, error) {
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read the --%s file", FlagLicenseFile)
 	}
-	return strings.TrimSpace(string(b)), nil
+	return strings.TrimSpace(string(encoding.TrimBOM(b))), nil
 }
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
@@ -258,6 +260,12 @@ func GetCoreConfigFromViper(
 	cfg.taskPollInterval = durations[FlagTaskPollInterval]
 	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
 	cfg.taskWorkerCount = taskWorkerCount
+	// The default depends on the size of the disk, so only a set flag counts.
+	if viper.IsSet(FlagDiskReserve) {
+		cfg.diskReserve = new(
+			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
+		)
+	}
 	cfg.oidcProviders = oidcProviders
 	return defaultCoreConfig().Override(cfg), nil
 }

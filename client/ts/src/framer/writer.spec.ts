@@ -780,6 +780,19 @@ describe("Writer", () => {
         await failed;
       });
 
+      test("should say that the Core did not save samples", async () => {
+        const { writer, stream } = await openEndable();
+        const commit = async (reply: { unsaved?: boolean }) => {
+          const result = writer.commitResult();
+          await settle();
+          stream.reply({ command: framer.WriterCommand.Commit, ...reply });
+          return (await result).unsaved;
+        };
+        expect(await commit({ unsaved: true })).toBe(true);
+        expect(await commit({})).toBe(false);
+        await writer.close();
+      });
+
       test("should go on after a reply that no call waits for", async () => {
         const { writer, stream } = await openEndable();
         stream.reply({ command: framer.WriterCommand.Write });

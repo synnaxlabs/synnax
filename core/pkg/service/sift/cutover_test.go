@@ -124,6 +124,7 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("localhost", "http://localhost:50051"),
 		Entry("an IPv4 loopback", "127.0.0.1:50051"),
 		Entry("an IPv6 loopback", "[::1]:50051"),
+		Entry("an IPv4 loopback with leading zeros", "127.000.000.001:50051"),
 	)
 
 	It("Should carry the status of a device", func(ctx SpecContext) {

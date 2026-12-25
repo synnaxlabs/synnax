@@ -16,17 +16,22 @@ Each entry starts from what you see, then gives the cause and the fix.
 
 ## Schematics
 
-### The schematic has no control button
+### The schematic or the table has no control button
 
 <Problem.Body>
 <Problem.Cause>
 
-Your role is Viewer. A viewer cannot control hardware.
+One of these:
+
+- No symbol or cell has a command channel.
+- Your role is Viewer. A viewer cannot control hardware.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Ask an administrator for the Operator role or higher.
+- **No command channel** -> turn on editing, and set the command channel of each symbol
+  or cell.
+- **Viewer** -> ask an administrator for the Operator role or higher.
 
 </Problem.Fix>
 </Problem.Body>
@@ -50,7 +55,7 @@ One of these:
 1. Turn off editing, and take control.
 2. Look at the [control legend](/reference/control/manual#control-legend) to see which
    writer controls the channel. To take over, see
-   [take absolute control](/reference/control/manual#take-absolute-control-of-one-channel).
+   [take control of one symbol](/reference/control/manual#take-control-of-one-symbol).
 3. Check the channels of the symbol. See
    [what each symbol writes](/reference/control/manual#what-each-symbol-writes).
 

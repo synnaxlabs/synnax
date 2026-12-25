@@ -12,6 +12,7 @@
 package start
 
 import (
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/unix"
 )
@@ -24,4 +25,8 @@ func DisablePermissionBits() {
 	unix.Umask(mask)
 }
 
-func restrictServiceDirs(CoreConfig) {}
+// RestrictConfigDir does nothing, because the installation of the service sets the
+// access to its folders.
+func RestrictConfigDir(alamos.Instrumentation, string) {}
+
+func restrictDataDir(CoreConfig) {}
