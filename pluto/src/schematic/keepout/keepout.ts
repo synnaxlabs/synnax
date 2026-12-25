@@ -24,9 +24,9 @@ export interface Part {
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
   get: () => ReadonlyMap<string, Part[]>;
-  /** subscribeReadouts notifies when a readout or a placed control icon moves or
+  /** subscribeItems notifies when a readout or a placed control icon moves or
    * changes size. */
-  subscribeReadouts: (onChange: () => void) => () => void;
+  subscribeItems: (onChange: () => void) => () => void;
   /** readouts holds the box of the readout of each node, which lines may cross. */
   readouts: () => ReadonlyMap<string, box.Box>;
   /** icons holds the box of the control icon of each node that has it on a side, at a
@@ -120,7 +120,7 @@ export const createStore = (
   const readouts = new Map<string, box.Box>();
   const icons = new Map<string, box.Box>();
   const listeners = new observe.Observer<void>();
-  const readoutListeners = new observe.Observer<void>();
+  const itemListeners = new observe.Observer<void>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
   const publish = (next: Map<string, Part[]>): void => {
@@ -142,11 +142,11 @@ export const createStore = (
   const read = (): void => {
     scheduled = false;
     let next: Map<string, Part[]> | null = null;
-    let readoutChanged = false;
+    let itemChanged = false;
     for (const [node, el] of queued) {
       const { parts, readout, icon } = measure(el);
-      if (setBox(readouts, node, readout)) readoutChanged = true;
-      if (setBox(icons, node, icon)) readoutChanged = true;
+      if (setBox(readouts, node, readout)) itemChanged = true;
+      if (setBox(icons, node, icon)) itemChanged = true;
       const prev = current.get(node);
       if (prev != null && sameParts(prev, parts)) continue;
       next ??= new Map(current);
@@ -154,12 +154,12 @@ export const createStore = (
     }
     queued.clear();
     if (next != null) publish(next);
-    if (readoutChanged) readoutListeners.notify();
+    if (itemChanged) itemListeners.notify();
   };
   return {
     subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
-    subscribeReadouts: (onChange) => readoutListeners.onChange(onChange),
+    subscribeItems: (onChange) => itemListeners.onChange(onChange),
     readouts: () => readouts,
     icons: () => icons,
     report: (node, el) => {
@@ -171,7 +171,7 @@ export const createStore = (
     delete: (node) => {
       queued.delete(node);
       const [hadReadout, hadIcon] = [readouts.delete(node), icons.delete(node)];
-      if (hadReadout || hadIcon) readoutListeners.notify();
+      if (hadReadout || hadIcon) itemListeners.notify();
       if (!current.has(node)) return;
       const next = new Map(current);
       next.delete(node);

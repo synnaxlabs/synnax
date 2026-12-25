@@ -346,7 +346,7 @@ const useControlPlacement = (
     subscribe: (onChange) => {
       const unsubscribers = [
         lines.subscribeCommit(onChange),
-        keepouts.subscribeReadouts(onChange),
+        keepouts.subscribeItems(onChange),
       ];
       return () => unsubscribers.forEach((u) => u());
     },

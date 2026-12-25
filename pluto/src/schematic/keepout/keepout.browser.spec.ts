@@ -152,10 +152,10 @@ describe("Keepout.createStore", () => {
       };
       read();
       const onChange = vi.fn();
-      const onReadout = vi.fn();
+      const onItems = vi.fn();
       store.subscribe(onChange);
-      store.subscribeReadouts(onReadout);
-      return { store, readout, read, onChange, onReadout };
+      store.subscribeItems(onItems);
+      return { store, readout, read, onChange, onItems };
     };
 
     it("should hold a readout apart from the parts that lines avoid", () => {
@@ -167,19 +167,19 @@ describe("Keepout.createStore", () => {
     });
 
     it("should notify only the listeners of readouts when one moves", () => {
-      const { store, readout, read, onChange, onReadout } = setup();
+      const { store, readout, read, onChange, onItems } = setup();
       read();
-      expect(onReadout).not.toHaveBeenCalled();
+      expect(onItems).not.toHaveBeenCalled();
       readout.style.left = "20px";
       read();
-      expect(onReadout).toHaveBeenCalledTimes(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
       expect(onChange).not.toHaveBeenCalled();
       const b = store.readouts().get("a");
       expect(b != null && box.left(b)).toBe(20);
     });
 
     it("should forget a readout that hides or whose node is deleted", () => {
-      const { store, readout, read, onReadout } = setup();
+      const { store, readout, read, onItems } = setup();
       const slot = readout.parentElement;
       readout.remove();
       read();
@@ -189,7 +189,7 @@ describe("Keepout.createStore", () => {
       expect(store.readouts().has("a")).toBe(true);
       store.delete("a");
       expect(store.readouts().has("a")).toBe(false);
-      expect(onReadout).toHaveBeenCalledTimes(3);
+      expect(onItems).toHaveBeenCalledTimes(3);
     });
   });
 
@@ -205,14 +205,14 @@ describe("Keepout.createStore", () => {
       icon.style.cssText = `position: absolute; left: 15px; top: 60px; width: 20px; height: 20px; ${style}`;
       slot.append(icon);
       el.append(slot);
-      const onReadout = vi.fn();
-      store.subscribeReadouts(onReadout);
+      const onItems = vi.fn();
+      store.subscribeItems(onItems);
       const read = (): void => {
         store.report("a", el);
         frames.run();
       };
       read();
-      return { store, slot, icon, read, onReadout };
+      return { store, slot, icon, read, onItems };
     };
     const ICON = box.construct({ x: 15, y: 60 }, { width: 20, height: 20 });
 
@@ -223,12 +223,12 @@ describe("Keepout.createStore", () => {
     });
 
     it("should read a scaled icon at a scale of one", () => {
-      const { store, onReadout, icon, read } = setup("pluto-control-icon", "");
+      const { store, onItems, icon, read } = setup("pluto-control-icon", "");
       icon.style.transformOrigin = "top center";
       icon.style.scale = "1.8";
       read();
       expect(store.icons().get("a")).toEqual(ICON);
-      expect(onReadout).toHaveBeenCalledTimes(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
     });
 
     it("should read the room of an icon that does not show", () => {
@@ -237,18 +237,18 @@ describe("Keepout.createStore", () => {
     });
 
     it("should ignore an icon that is on no side", () => {
-      const { store, slot, icon, read, onReadout } = setup("pluto-control-icon", "");
+      const { store, slot, icon, read, onItems } = setup("pluto-control-icon", "");
       slot.replaceWith(icon);
       read();
       expect(store.icons().has("a")).toBe(false);
-      expect(onReadout).toHaveBeenCalledTimes(2);
+      expect(onItems).toHaveBeenCalledTimes(2);
     });
 
     it("should forget the icon of a deleted node", () => {
-      const { store, onReadout } = setup("pluto-control-icon", "");
+      const { store, onItems } = setup("pluto-control-icon", "");
       store.delete("a");
       expect(store.icons().has("a")).toBe(false);
-      expect(onReadout).toHaveBeenCalledTimes(2);
+      expect(onItems).toHaveBeenCalledTimes(2);
     });
   });
 
