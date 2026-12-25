@@ -497,7 +497,9 @@ A Core has five roles. **All** means create, read, change, and delete.
 - **Owner** -> runs the deployment and manages users.
 - **Engineer** -> sets up channels, hardware, automations, and visualizations.
 - **Operator** -> runs tests: writes live data to control hardware, and edits ranges. An
-  Operator cannot create visualizations.
+  Operator cannot create visualizations. An Operator also cannot switch an EtherCAT
+  module to Synnax, turn off the DewesoftX filter, regenerate the OPC UA certificate of
+  a Driver, or browse the files on the computer of a Driver.
 - **Driver** -> given to each Driver, so a Driver can log in. It can read and change
   every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.

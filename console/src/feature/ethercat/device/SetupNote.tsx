@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat, status } from "@synnaxlabs/client";
+import { type ethercat, status, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -15,6 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { useSetStandalone } from "@/feature/ethercat/device/queries";
@@ -58,8 +59,9 @@ interface SwitchNoteProps extends Omit<NoteBodyProps, "action"> {
 }
 
 /**
- * A note that offers the switch of the slave to Synnax only when switchable. Adds the
- * answer of the Driver to the statuses, and shows why a switch failed.
+ * A note that offers the switch of the slave to Synnax only when switchable and the user
+ * can update tasks. Adds the answer of the Driver to the statuses, and shows why a
+ * switch failed.
  */
 const SwitchNote = ({
   slave,
@@ -67,6 +69,7 @@ const SwitchNote = ({
   children,
   ...rest
 }: SwitchNoteProps): ReactElement => {
+  const canUpdate = Access.useUpdateGranted(task.TYPE_RESOURCE_ID);
   const addStatus = Status.useAdder();
   const {
     update,
@@ -84,7 +87,7 @@ const SwitchNote = ({
   // The note shows the setup of the last scan until the next one.
   const switched = variant === "success" && data != null;
   const action =
-    switchable && isConnected(slave) && !switched ? (
+    switchable && canUpdate && isConnected(slave) && !switched ? (
       <Button.Button
         size="small"
         status={status.keepVariants(variant, "loading")}

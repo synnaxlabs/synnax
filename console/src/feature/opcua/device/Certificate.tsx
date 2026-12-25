@@ -14,6 +14,7 @@ import {
   type rack,
   status,
   type Synnax as Client,
+  task,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
@@ -27,7 +28,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack, Synnax } from "@synnaxlabs/pluto";
+import { Access, Rack, Synnax } from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -259,6 +260,7 @@ const DriverCertificateModal = ({
   rackKey,
 }: Modals.ContentProps<DriverCertificateModalParams, void>): ReactElement => {
   const client = Synnax.use();
+  const canRegenerate = Access.useUpdateGranted(task.TYPE_RESOURCE_ID);
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();
   const [regenerating, setRegenerating] = useState(false);
@@ -328,15 +330,17 @@ const DriverCertificateModal = ({
       <Modal.Body gap="large">{body}</Modal.Body>
       <Modal.Footer>
         <Nav.Bar.End gap="small">
-          <Button.Button
-            variant="outlined"
-            disabled={current == null}
-            status={regenerating ? "loading" : undefined}
-            onClick={handleRegenerate}
-          >
-            <Icon.Refresh />
-            Regenerate
-          </Button.Button>
+          {canRegenerate && (
+            <Button.Button
+              variant="outlined"
+              disabled={current == null}
+              status={regenerating ? "loading" : undefined}
+              onClick={handleRegenerate}
+            >
+              <Icon.Refresh />
+              Regenerate
+            </Button.Button>
+          )}
         </Nav.Bar.End>
       </Modal.Footer>
     </Modal.Frame>
