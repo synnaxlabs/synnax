@@ -199,8 +199,7 @@ func (e *BinaryEncoder) addField(
 
 // newCheckedField returns the encode field of f, the field of binding of m, or -1 for
 // none. It passes each error to at, with the key of f for one of its binding. It
-// returns
-// a placeholder that every payload holds when the layout of f fails.
+// returns a placeholder that every payload holds when the layout of f fails.
 func newCheckedField(
 	f icd.BinaryField,
 	binding int,

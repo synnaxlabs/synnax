@@ -319,8 +319,7 @@ func boundChannel(
 }
 
 // groupOf returns the index of the group from first on that holds the stored channels
-// of
-// the selection of g. It adds g when there is none, or when g is virtual.
+// of the selection of g. It adds g when there is none, or when g is virtual.
 func (s *Source) groupOf(first int, g group) int {
 	if !g.Virtual {
 		if k := slices.IndexFunc(s.groups[first:], func(o group) bool {
