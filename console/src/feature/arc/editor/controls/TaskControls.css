@@ -12,31 +12,28 @@
 .console-arc {
     container-type: inline-size;
 
+    /* The controls take the height they need, and the editor ends above them, so its
+       horizontal scrollbar never crosses them. */
     .pluto-editor {
-        padding-bottom: 11rem;
+        position: relative;
+        min-height: 0;
+        padding-bottom: 0;
 
         &::after {
             content: "";
             position: absolute;
-            bottom: 10rem;
+            bottom: 0;
             left: 0;
             right: 0;
             height: 5rem;
             background: linear-gradient(to bottom, transparent, var(--pluto-gray-l0));
-
-            /* The fade covers Monaco's horizontal scrollbar. */
             pointer-events: none;
         }
     }
 
     .console-arc-editor__controls {
-        position: absolute;
-        max-height: min-content;
-        max-width: calc(100% - 4rem);
         flex-shrink: 0;
-        bottom: 2rem;
-        left: 2rem;
-        right: 2rem;
+        margin: 2rem;
         box-shadow: var(--pluto-shadow-overlay);
 
         /* The selects take these widths, not the widths of their names. The rack select
@@ -57,12 +54,6 @@
 /* The default Driver name, Node 1 Embedded Driver, fits in the list at every width. */
 .console-rack-select__dialog {
     min-width: min(40rem, var(--pluto-dialog-available-width, 100vw));
-}
-
-@container (max-width: 600px) {
-    .console-arc .pluto-editor {
-        padding-bottom: 21rem;
-    }
 }
 
 /* Below this width the rack name needs the room, so the performance select, auto start,
@@ -101,11 +92,5 @@
 
     .console-arc .console-rack-select__trigger {
         padding-inline: 0;
-    }
-}
-
-.console-arc:has(.console-task-controls--expanded) {
-    .pluto-editor {
-        padding-bottom: 19rem;
     }
 }
