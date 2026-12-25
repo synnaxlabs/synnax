@@ -22,7 +22,7 @@ const renderWindow = async (
   snapshot: Core.Snapshot,
   overrides?: Partial<Native.Bridge>,
 ) => {
-  await page.viewport(420, 540);
+  await page.viewport(420, 580);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Window />
@@ -175,6 +175,17 @@ describe("Window", () => {
     });
   });
 
+  it("should show all of what to do about a full disk, with the buttons in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", { state: { diskFull: true } }),
+    );
+    const text = getByText(/^The disk that holds/).element();
+    expect(isInView(text)).toBe(true);
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(isInView(getByRole("button", { name: /^Restart/ }).element())).toBe(true);
+    expect(isInView(getByText("Not saved").first().element())).toBe(true);
+  });
+
   describe("uninstall", () => {
     const openMenu = async (
       condition: Core.Condition,
@@ -223,10 +234,13 @@ describe("Window", () => {
   describe("first setup", () => {
     const setupLeft = { activities: [], setup: { username: "synnax" } };
 
-    it("should show in full, with no scroll", async () => {
+    it.each([
+      ["in full", false],
+      ["in full under a full disk", true],
+    ])("should show %s, with no scroll", async (_, diskFull) => {
       const { container, getByRole } = await renderWindow(
         pretendSnapshot("running", {
-          state: setupLeft,
+          state: { ...setupLeft, diskFull },
           snapshot: { fileVault: true },
         }),
       );
@@ -249,6 +263,29 @@ describe("Window", () => {
       const finish = getByRole("button", { name: /^Finish setup/ }).element();
       const error = getByText(/^The new Core did not start/).element();
       for (const el of [field, finish, error]) expect(isInView(el)).toBe(true);
+    });
+
+    it("should keep a full disk, the field, the buttons, and an error in view", async () => {
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...setupLeft, diskFull: true },
+          snapshot: {
+            fileVault: true,
+            request: { change: { type: "setup" }, error: UPDATE_ERROR },
+          },
+        }),
+      );
+      const text = getByText(/^The disk that holds/).element();
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+      for (const el of [
+        getByText("Data is not being saved"),
+        getByText(/^The disk that holds/),
+        getByLabelText(/^New password/),
+        getByRole("button", { name: /^Finish setup/ }),
+        getByText(/^The new Core did not start/),
+        getByRole("button", { name: /^Save support file/ }),
+      ])
+        expect(isInView(el.element())).toBe(true);
     });
 
     it("should send the password with Enter, hidden until the person shows it", async () => {
@@ -304,6 +341,7 @@ describe("Window", () => {
     expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
     expect(isInView(text)).toBe(true);
     expect(isInView(getByRole("button", { name: "Try again" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Log/ }).element())).toBe(true);
   });
 
   it("should give the width of a long name to the button beside it", async () => {

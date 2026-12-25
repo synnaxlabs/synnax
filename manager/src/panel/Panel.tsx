@@ -54,7 +54,7 @@ const Update = (): ReactElement | null => {
 
 const Header = (): ReactElement => {
   const core = Native.useCore();
-  const { variant, title, reason } = Core.describe(core);
+  const { variant, title, reason, detail } = Core.describe(core);
   const { host, condition, state } = core;
   const address = state?.addresses.at(0);
   return (
@@ -97,6 +97,11 @@ const Header = (): ReactElement => {
         >
           {reason}
         </Text.Text>
+      )}
+      {Core.isDiskFull(core) && (
+        <Status.Description level="small" color={9} overflow="wrap">
+          {detail}
+        </Status.Description>
       )}
       <Update />
       <Change.Failure hideError center={false} overflow="fade" />
@@ -242,6 +247,7 @@ export const Panel = (): ReactElement => {
                 <Menu.Divider />
                 <Activity.List
                   activities={state.activities}
+                  diskFull={Core.isDiskFull(core)}
                   className={CSS.BE("panel", "activities")}
                 />
               </>

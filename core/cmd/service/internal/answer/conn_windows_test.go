@@ -68,10 +68,20 @@ var _ = Describe("Conn", func() {
 		func() {
 			id, handle, pipe := listen(windows.PIPE_ACCESS_INBOUND)
 			conn := MustSucceed(answer.Open(id, nil))
-			Expect(conn.Answer(errors.New("no license"))).To(Succeed())
+			Expect(conn.Answer(nil, errors.New("no license"))).To(Succeed())
 			Expect(answer.Read(pipe)).To(MatchError("no license"))
 			expectNoRights(handle)
 		})
+
+	It("Should write the data of the command after a success", func() {
+		id, _, pipe := listen(windows.PIPE_ACCESS_INBOUND)
+		conn := MustSucceed(answer.Open(id, nil))
+		Expect(conn.Answer([]byte("one\ntwo\n"), nil)).To(Succeed())
+		// Windows returns an error in place of the end when the command closed a pipe.
+		data := make([]byte, len("ok 8\none\ntwo\n"))
+		MustSucceed(io.ReadFull(pipe, data))
+		Expect(string(data)).To(Equal("ok 8\none\ntwo\n"))
+	})
 
 	It("Should read a file, then write the answer, and give the pipe no rights",
 		func() {
@@ -94,7 +104,7 @@ var _ = Describe("Conn", func() {
 			}()
 			Expect(io.ReadAll(answer.NewFile(conn))).To(Equal([]byte("core")))
 			Eventually(sent).Should(Receive(BeNil()))
-			Expect(conn.Answer(nil)).To(Succeed())
+			Expect(conn.Answer(nil, nil)).To(Succeed())
 			Expect(answer.Read(pipe)).To(Succeed())
 			expectNoRights(handle)
 		})
@@ -113,7 +123,7 @@ var _ = Describe("Conn", func() {
 		_, err := io.ReadAll(answer.NewFile(conn))
 		Expect(err).To(MatchError(ContainSubstring("did not send the whole file")))
 		Eventually(disconnected).Should(Receive(BeNil()))
-		Expect(conn.Answer(err)).To(MatchError(windows.ERROR_PIPE_NOT_CONNECTED))
+		Expect(conn.Answer(nil, err)).To(MatchError(windows.ERROR_PIPE_NOT_CONNECTED))
 	})
 
 	const id = "0123456789abcdef0123456789abcdef"
@@ -133,7 +143,7 @@ var _ = Describe("Conn", func() {
 
 	It("Should return an error when there is no pipe", func() {
 		conn := MustSucceed(answer.Open("ffffffffffffffffffffffffffffffff", nil))
-		Expect(conn.Answer(nil)).
+		Expect(conn.Answer(nil, nil)).
 			To(MatchError(ContainSubstring("failed to open the pipe")))
 	})
 })

@@ -187,6 +187,12 @@ State struct {
     activities Activity[]      {
         @doc value "are the things that a stop of the Core interrupts now."
     }
+    disk_full  bool = false {
+        @doc value """
+            is whether the disk of the data folder is full, so that the Core saves
+            nothing.
+        """
+    }
     cause      Cause?          {
         @doc value """
             is why the last start failed or the Core stopped. A Core that starts again
@@ -290,4 +296,68 @@ Update struct {
     @doc value """
         is the last update or undo of an installed Core, or the update that waits.
     """
+}
+
+LogLevel enum {
+    debug = "debug"
+    info  = "info"
+    warn  = "warn"
+    error = "error"
+    fatal = "fatal"
+
+    @doc value "is how serious an entry of the log is."
+}
+
+LogEntry struct {
+    time    telem.TimeStamp {
+        @doc value "is when the Core wrote the entry."
+    }
+    level   LogLevel        {
+        @doc value "is how serious the entry is."
+    }
+    logger  string          {
+        @doc value "is the part of the Core that wrote the entry."
+    }
+    message string          {
+        @doc value "is what happened."
+    }
+    error   string?         {
+        @doc value "is the text of the error, if there is one."
+    }
+    fields  string?         {
+        @doc value "is the rest of the entry, if any, such as `path=/data count=3`."
+    }
+
+    @doc value "is one entry of the log of a Core."
+}
+
+Backup struct {
+    time    telem.TimeStamp {
+        @doc value "is when the Core made the backup, to the second."
+    }
+    version string          {
+        @doc value """
+            is the version of the Core that last opened the data before the backup, or
+            `before-0.61.0` when no Core recorded one.
+        """
+    }
+
+    @doc value "is a backup that a Core made of its data before an update."
+}
+
+Info struct {
+    state       State       {
+        @doc value "is what the Core reports about itself."
+    }
+    last_backup Backup?     {
+        @doc value "is the newest backup. It is absent when there is none."
+    }
+    free_space  telem.Size? {
+        @doc value """
+            is the free space on the disk that holds the data. It is absent for a Core
+            that keeps its data in memory.
+        """
+    }
+
+    @doc value "is what an administrator of a Core sees about its service."
 }
