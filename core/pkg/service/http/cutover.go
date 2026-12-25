@@ -194,7 +194,7 @@ func (m *move) run(ctx context.Context) error {
 	var dropped []string
 	loc.query, dropped = keepText(loc.query, "host")
 	notes = append(notes, dropped...)
-	notes = append(notes, addQuery(&next, loc.query)...)
+	notes = append(notes, addCheckQuery(&next, loc.query)...)
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {
@@ -268,9 +268,10 @@ func (m *move) create(
 	return false, m.dropDevice(ctx, err)
 }
 
-// addQuery adds the parameters of query to the health check of next. It keeps each one
+// addCheckQuery adds the parameters of query to the health check of next. It keeps each
+// one
 // that the check already has, with a note.
-func addQuery(next *server.Server, query []xhttp.QueryParam) []string {
+func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
 	var notes []string
 	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
 	for _, q := range lo.UniqBy(query, parameterOf) {
