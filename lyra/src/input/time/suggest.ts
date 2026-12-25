@@ -246,6 +246,9 @@ export const suggestTimeStamps = (
   const dates = shortUnit == null ? readDates(doc, now) : [shortUnit];
   for (const { start, end, calendar } of dates) {
     if (start == null) continue;
+    // An end field most likely wants the end of a span such as `next hour`.
+    if (!calendar && bound === "end" && end != null && !end.equals(start))
+      out.push(stamp(end, `end of ${phrase}`));
     out.push(stamp(start, calendar ? `start of ${phrase}` : phrase));
     if (calendar && bound === "end" && end != null && !end.equals(start))
       out.push(stamp(end.sub(TimeSpan.MILLISECOND), `end of ${phrase}`));

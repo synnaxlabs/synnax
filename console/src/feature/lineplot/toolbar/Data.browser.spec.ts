@@ -268,6 +268,17 @@ describe("lineplot/toolbar/Data", () => {
       expect(within(liveOption()).getByText(label(TimeSpan.MINUTE))).toBeDefined();
     });
 
+    it.each([
+      "previous hour",
+      "this past hour",
+      "in the last hour",
+      "within the past hour",
+    ])("lists a live option for %s", async (term) => {
+      await renderData([]);
+      search(term);
+      expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
+    });
+
     it("says no ranges match a search that finds none", async () => {
       await renderData([]);
       search(uniqueToken());
@@ -561,7 +572,7 @@ describe("lineplot/toolbar/Data", () => {
       await renderAtNow([]);
       search("this hour");
       const option = await fixedOption();
-      expect(within(option).getByText("Today 15:00 → 16:00")).toBeDefined();
+      expect(within(option).getByText("15:00 → 16:00")).toBeDefined();
     });
 
     it("keeps last week a fixed calendar week", async () => {

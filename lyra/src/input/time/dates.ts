@@ -136,7 +136,7 @@ const SHORT_UNITS: Record<string, TimeSpan> = {
 };
 
 const SHORT_UNIT_RE =
-  /^(?:(?:with)?in\s+)?(?:the\s+)?(last|past|this past|previous|next|this|current)\s+(hour|hr|minute|min|second|sec)$/i;
+  /^(?:(?:since|in|within)\s+)?(?:the\s+)?(?:(start|beginning|end)\s+of\s+)?(?:the\s+)?(last|past|this past|previous|next|this|current)\s+(hour|hr|minute|min|second|sec)$/i;
 
 // The start of the local clock unit that holds `now`. The fields of a Date cannot tell
 // the two passes of a repeated hour apart, so this rounds the instant itself.
@@ -155,8 +155,9 @@ export interface ShortUnitDate extends PhraseDate {
 }
 
 /**
- * Reads one hour, minute, or second named from now, which the parser puts at a wrong
- * time. `last hour` is the hour before now and `next hour` the hour after it, as
+ * Reads one hour, minute, or second named from now, or its start or end. The parser
+ * takes these from the clock of the machine in {@link PARSER_ZONE}, not from now.
+ * `last hour` is the hour before now and `next hour` the hour after it, as
  * `last 2 hours` and `next 2 hours` count from now. `this hour` is the hour of the
  * clock.
  * @returns the date, or null for any other text.
@@ -164,11 +165,15 @@ export interface ShortUnitDate extends PhraseDate {
 export const readShortUnit = (text: string, now: TimeStamp): ShortUnitDate | null => {
   const match = SHORT_UNIT_RE.exec(text.trim());
   if (match == null) return null;
-  const which = match[1].toLowerCase();
-  const unit = SHORT_UNITS[match[2].toLowerCase()];
-  if (which === "next") return { start: now, end: now.add(unit), calendar: false };
-  if (which !== "this" && which !== "current")
-    return { start: now.sub(unit), end: now, calendar: false };
-  const start = startOfUnit(now, unit);
-  return { start, end: start.add(unit), calendar: true };
+  const edge = match[1]?.toLowerCase();
+  const which = match[2].toLowerCase();
+  const unit = SHORT_UNITS[match[3].toLowerCase()];
+  const calendar = which === "this" || which === "current";
+  let start = now;
+  if (calendar) start = startOfUnit(now, unit);
+  else if (which !== "next") start = now.sub(unit);
+  const end = start.add(unit);
+  if (edge == null) return { start, end, calendar };
+  const instant = edge === "end" ? end : start;
+  return { start: instant, end: instant, calendar: false };
 };

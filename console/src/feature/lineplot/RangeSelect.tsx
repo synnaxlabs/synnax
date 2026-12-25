@@ -225,7 +225,8 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
   </Flex.Box>
 );
 
-const RECENT_RE = /^(?:the\s+)?(?:last|past)\s+(?:an?\s+)?(.+)$/i;
+const RECENT_RE =
+  /^(?:(?:with)?in\s+)?(?:the\s+)?(?:last|past|this\s+past|previous)\s+(?:an?\s+)?(.+)$/i;
 const SHORT_UNIT_RE = /^(?:hour|hr|minute|min|second|sec)$/i;
 
 // `last 2 hours` and `past hour` read as their duration. Only a short unit drops its

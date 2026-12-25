@@ -87,6 +87,18 @@ describe("Input.DateTime near a clock change", () => {
     expect(commit("last hour")).toBe(at("2026-11-03T19:00:00Z"));
   });
 
+  it.each([
+    ["next hour", "2026-11-03T21:00:00Z"],
+    ["next 2 hours", "2026-11-03T22:00:00Z"],
+    ["last hour", "2026-11-03T20:00:00Z"],
+    ["yesterday 1pm to 3pm", "2026-11-02T20:00:00Z"],
+  ])("should commit the end of %s for an end", (text, end) => {
+    const { field, onChange } = edit(text, "end");
+    expect(screen.getAllByText(new RegExp(text))).toHaveLength(2);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(at(end));
+  });
+
   it("should offer one reading for a phrase that names an instant", () => {
     edit("in 2 hours", "end");
     expect(screen.getAllByText(/in 2 hours/)).toHaveLength(1);

@@ -170,6 +170,7 @@ describe("Input.suggestTimeRange", () => {
       expect(read(`this ${unit}`)).toEqual(clock);
       expect(read(`the current ${unit}`)).toEqual(clock);
       expect(read(`since this ${unit}`)).toEqual(new TimeRange(start, now));
+      expect(read(`start of this ${unit} to end of this ${unit}`)).toEqual(clock);
     });
   });
 
