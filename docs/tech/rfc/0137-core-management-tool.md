@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                     |
-| ------------- | ---------------- | ----------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                        |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                             |
+| File          | Writer           | Holds                                                                                                     |
+| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, first password, go back |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                        |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                             |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -124,9 +124,9 @@ stops the Core. Nothing on the frame path touches it.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
-- **What it shows**: Names of tasks and client writers, versions, addresses, the path of
-  the data folder, and the administrator behind a hold. It holds no key, password, or
-  channel value.
+- **What it shows**: Names of tasks and client writers, versions, addresses, the CA
+  certificate with its SHA-256 and its last day, the path of the data folder, and the
+  administrator behind a hold. It holds no private key, password, or channel value.
 - **A stale file**: `core.json` counts only while its process ID and start time match
   the process of the service, which any user can read. If the service has no process and
   the file says `starting` or `running`, the Core "stopped by itself" at the last write.

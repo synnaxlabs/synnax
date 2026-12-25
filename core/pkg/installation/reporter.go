@@ -195,6 +195,11 @@ func (r *Reporter) GoBack(to *GoBack) {
 	r.update(func(s *State) { s.GoBack = to })
 }
 
+// Authority reports the certificate authority of the Core.
+func (r *Reporter) Authority(ca Authority) {
+	r.update(func(s *State) { s.Ca = &ca })
+}
+
 // Setup reports the first setup that is left, or that nothing is left when left is nil.
 func (r *Reporter) Setup(left *Setup) {
 	r.update(func(s *State) { s.Setup = left })

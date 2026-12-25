@@ -752,13 +752,16 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		return err
 	}
 	b.announce()
+	b.reportAuthority()
 	b.cfg.Reporter.Running(lo.Map(
 		b.addresses,
-		func(a net.Address, _ int) installation.Address {
+		func(a net.Address, i int) installation.Address {
 			return installation.Address{
-				Host:   a.Host,
-				Port:   lo.FromPtr(a.Port),
-				Secure: !*b.cfg.insecure,
+				Host:          a.Host,
+				Port:          lo.FromPtr(a.Port),
+				Secure:        !*b.cfg.insecure,
+				Loopback:      b.listeners[i].Loopback,
+				PlainLoopback: b.listeners[i].PlainLoopback,
 			}
 		},
 	))
@@ -768,6 +771,26 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// reportAuthority reports the CA that signs the certificates of the Core. The Core
+// serves without it, so an error only logs a warning.
+func (b *boot) reportAuthority() {
+	if b.ca == nil {
+		return
+	}
+	cas, err := b.ca.LoadCAs()
+	if err != nil {
+		b.cfg.L.Warn(
+			"failed to read the certificate authority, so the management tool "+
+				"cannot show its code",
+			zap.Error(err),
+		)
+		return
+	}
+	if len(cas) > 0 {
+		b.cfg.Reporter.Authority(installation.NewAuthority(cas[0]))
+	}
 }
 
 // warnRefusals logs what the next release refuses. With FIPS mode from --fips or the

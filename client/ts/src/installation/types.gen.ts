@@ -82,12 +82,38 @@ const addressZSchema = z.object({
   port: zod.uint16,
   /** secure is whether the address serves TLS. */
   secure: z.boolean(),
+  /** loopback is whether only programs on this computer can connect to the address. */
+  loopback: z.boolean(),
+  /**
+   * plainLoopback is whether the address also serves a program on this computer without
+   * TLS. It does not tell who can connect, as loopback does.
+   */
+  plainLoopback: z.boolean(),
 });
 type AddressZSchema = typeof addressZSchema;
 export interface AddressZ extends AddressZSchema {}
 /** Address is one address that the Core serves. */
 export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
+const authorityZSchema = z.object({
+  /** certificate is the certificate of the authority, in PEM. */
+  certificate: z.string(),
+  /**
+   * fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+   * letters.
+   */
+  fingerprint: z.string(),
+  /** expires is when the certificate ends. */
+  expires: telem.timeStampZ,
+});
+type AuthorityZSchema = typeof authorityZSchema;
+export interface AuthorityZ extends AuthorityZSchema {}
+/**
+ * Authority is the certificate authority that signs the certificates of a Core. A
+ * computer that trusts it trusts the Core.
+ */
+export const authorityZ: AuthorityZ = authorityZSchema;
+export interface Authority extends z.infer<typeof authorityZ> {}
 const goBackZSchema = z.object({
   /** version is the version of the Core before the last update. */
   version: z.string(),
@@ -370,6 +396,11 @@ const stateZSchema = z.object({
   cause: zod.nullToUndefined(causeZ),
   /** goBack is the undo of the last update, when this computer can do it. */
   goBack: goBackZ.optional(),
+  /**
+   * ca is the certificate authority of the Core, when the Core serves TLS and can read
+   * it.
+   */
+  ca: authorityZ.optional(),
   /**
    * setup is the first setup, while the password that the Core made at its first start
    * still logs in.

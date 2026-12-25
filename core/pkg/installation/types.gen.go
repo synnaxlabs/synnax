@@ -568,6 +568,23 @@ type Address struct {
 	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
 	Secure bool `json:"secure" msgpack:"secure"`
+	// Loopback is whether only programs on this computer can connect to the address.
+	Loopback bool `json:"loopback" msgpack:"loopback"`
+	// PlainLoopback is whether the address also serves a program on this computer
+	// without TLS. It does not tell who can connect, as loopback does.
+	PlainLoopback bool `json:"plain_loopback" msgpack:"plain_loopback"`
+}
+
+// Authority is the certificate authority that signs the certificates of a Core. A
+// computer that trusts it trusts the Core.
+type Authority struct {
+	// Certificate is the certificate of the authority, in PEM.
+	Certificate string `json:"certificate" msgpack:"certificate"`
+	// Fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+	// letters.
+	Fingerprint string `json:"fingerprint" msgpack:"fingerprint"`
+	// Expires is when the certificate ends.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // GoBack is the undo of the last update of a Core.
@@ -617,6 +634,9 @@ type State struct {
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`
 	// GoBack is the undo of the last update, when this computer can do it.
 	GoBack *GoBack `json:"go_back,omitzero" msgpack:"go_back,omitempty"`
+	// Ca is the certificate authority of the Core, when the Core serves TLS and can
+	// read it.
+	Ca *Authority `json:"ca,omitzero" msgpack:"ca,omitempty"`
 	// Setup is the first setup, while the password that the Core made at its first
 	// start still logs in.
 	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`

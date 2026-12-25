@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -186,6 +187,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		)
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
+	formatAuthority(c, core.Ca)
 	if core.Phase != installation.PhaseRunning {
 		return
 	}
@@ -201,6 +203,33 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		}
 		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
 	}
+}
+
+// formatAuthority prints the code of the certificate authority, and what to do when it
+// ends soon.
+func formatAuthority(c *cobra.Command, ca *installation.Authority) {
+	if ca == nil {
+		return
+	}
+	code, err := certificate.Code(ca.Fingerprint)
+	if err != nil {
+		code = "Not available: " + err.Error()
+	}
+	c.Printf("Certificate code: %s\n", code)
+	now := time.Now()
+	if !ca.EndsSoon(now) {
+		return
+	}
+	text := "ends on %s. After that, no client can connect with TLS"
+	if now.After(ca.Expires.Time()) {
+		text = "ended on %s, so no client can connect with TLS"
+	}
+	c.Printf(
+		"Warning: The CA certificate "+text+". To make a new one, stop the Core, "+
+			"delete ca.crt and ca.key in the certificate folder, and start the Core. "+
+			"Then trust the new certificate on each computer.\n",
+		ca.Expires.Time().Local().Format(time.DateOnly),
+	)
 }
 
 func formatConfig(c *cobra.Command, info StatusInfo) {

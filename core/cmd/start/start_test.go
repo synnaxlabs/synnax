@@ -11,8 +11,13 @@ package start_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,16 +26,23 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	securitycert "github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Core", func() {
@@ -117,7 +129,8 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).Should(And(
+			Eventually(installation.ReadState).WithArguments(dir).
+				WithTimeout(startTimeout).Should(And(
 				HaveField("Phase", installation.PhaseRunning),
 				HaveField("Step", installation.StepDriver),
 				HaveField("Activities", BeEmpty()),
@@ -130,7 +143,106 @@ var _ = Describe("Core", func() {
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 			Eventually(installation.ReadState).WithArguments(dir).
+				WithTimeout(30 * time.Second).
 				Should(HaveField("Phase", installation.PhaseStopping))
+		})
+
+		Describe("The certificate authority", func() {
+			var certs string
+			// serve starts and stops a Core with one listener, and returns the last
+			// state that it wrote while it served, with the bytes of the file.
+			serve := func(
+				ctx SpecContext,
+				l map[string]any,
+				cfgs ...start.CoreConfig,
+			) (installation.State, string) {
+				GinkgoHelper()
+				viper.Set(start.FlagInsecure, false)
+				viper.Set(cert.FlagCertsDir, certs)
+				viper.Set(listener.FlagListen, []any{l})
+				core := newCore(append(
+					[]start.CoreConfig{{Reporter: reporter}},
+					cfgs...,
+				)...)
+				errs := runCore(ctx, core)
+				select {
+				case <-core.Ready():
+				case err := <-errs:
+					Expect(err).ToNot(HaveOccurred())
+					Fail("the Core stopped before it was ready")
+				}
+				Eventually(installation.ReadState).WithArguments(dir).
+					WithTimeout(startTimeout).
+					Should(HaveField("Phase", installation.PhaseRunning))
+				state := MustSucceed(installation.ReadState(dir))
+				file := MustSucceed(fs.ReadFile(os.DirFS(dir), "core.json"))
+				core.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+				return *state, string(file)
+			}
+			BeforeEach(func() { certs = GinkgoT().TempDir() })
+
+			It("Should report the CA that signs, and no private key", func(
+				ctx SpecContext,
+			) {
+				state, file := serve(ctx, map[string]any{
+					"address":        "localhost:0",
+					"loopback":       true,
+					"plain-loopback": true,
+					"cert":           map[string]any{"source": "auto"},
+				})
+				Expect(state.Addresses).To(ConsistOf(And(
+					HaveField("Secure", BeTrue()),
+					HaveField("Loopback", BeTrue()),
+					HaveField("PlainLoopback", BeTrue()),
+				)))
+				Expect(state.Ca).ToNot(BeNil())
+				block, rest := pem.Decode([]byte(state.Ca.Certificate))
+				Expect(rest).To(BeEmpty())
+				onDisk, _ := pem.Decode(
+					MustSucceed(fs.ReadFile(os.DirFS(certs), "ca.crt")),
+				)
+				Expect(block.Bytes).To(Equal(onDisk.Bytes))
+				sum := sha256.Sum256(block.Bytes)
+				Expect(state.Ca.Fingerprint).To(Equal(hex.EncodeToString(sum[:])))
+				ca := MustSucceed(x509.ParseCertificate(block.Bytes))
+				Expect(state.Ca.Expires).To(Equal(telem.NewTimeStamp(ca.NotAfter)))
+				Expect(file).ToNot(ContainSubstring("PRIVATE KEY"))
+			})
+
+			It("Should serve and warn when there is no CA file", func(
+				ctx SpecContext,
+			) {
+				factory := MustSucceed(securitycert.NewFactory(
+					securitycert.FactoryConfig{
+						CertsDir: certs,
+						KeySize:  testutil.SmallKeySize,
+						Hosts:    []string{"localhost"},
+					},
+				))
+				Expect(factory.CreateCAPair()).To(Succeed())
+				Expect(factory.CreateNodePair()).To(Succeed())
+				Expect(os.Remove(filepath.Join(certs, "ca.crt"))).To(Succeed())
+				core, logs := observer.New(zapcore.WarnLevel)
+				state, _ := serve(
+					ctx,
+					map[string]any{
+						"address": "localhost:0",
+						"cert":    map[string]any{"source": "file"},
+					},
+					start.CoreConfig{
+						Instrumentation: alamos.New("start", alamos.WithLogger(
+							MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+								ZapLogger: zap.New(core),
+							})),
+						)),
+					},
+				)
+				Expect(state.Ca).To(BeNil())
+				Expect(logs.FilterMessageSnippet(
+					"failed to read the certificate authority",
+				).Len()).To(Equal(1))
+			})
 		})
 
 		It("Should report the step that failed", func(ctx SpecContext) {

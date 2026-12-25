@@ -152,9 +152,11 @@ var _ = Describe("Reporter", func() {
 	It("Should write each phase of a Core that serves", func() {
 		r := open()
 		addresses := []installation.Address{{
-			Host:   "localhost",
-			Port:   9090,
-			Secure: true,
+			Host:          "localhost",
+			Port:          9090,
+			Secure:        true,
+			Loopback:      true,
+			PlainLoopback: true,
 		}}
 		activities := []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -259,6 +261,20 @@ var _ = Describe("Reporter", func() {
 		Expect(read().GoBack).To(Equal(back))
 	})
 
+	It("Should write the authority of the Core, also after the stop", func() {
+		r := open()
+		ca := installation.Authority{
+			Certificate: "-----BEGIN CERTIFICATE-----",
+			Fingerprint: "0a1b",
+			Expires:     telem.NewTimeStamp(start),
+		}
+		r.Authority(ca)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("Ca", HaveValue(Equal(ca))))
+		r.Close(nil)
+		Expect(read().Ca).To(HaveValue(Equal(ca)))
+	})
+
 	It("Should write the first setup that is left, until nothing is", func() {
 		r := open()
 		left := &installation.Setup{Username: "synnax"}
@@ -318,6 +334,7 @@ var _ = Describe("Reporter", func() {
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)
+		r.Authority(installation.Authority{})
 		r.Stopping()
 		r.Close(nil)
 		Expect(dir).ToNot(BeADirectory())

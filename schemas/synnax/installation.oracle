@@ -111,17 +111,47 @@ Activity union on type extends BaseActivity {
 }
 
 Address struct {
-    host   string {
+    host           string {
         @doc value "is the host that the Core listens on."
     }
-    port   uint16 {
+    port           uint16 {
         @doc value "is the port that the Core listens on."
     }
-    secure bool   {
+    secure         bool   {
         @doc value "is whether the address serves TLS."
+    }
+    loopback       bool   {
+        @doc value """
+            is whether only programs on this computer can connect to the address.
+        """
+    }
+    plain_loopback bool   {
+        @doc value """
+            is whether the address also serves a program on this computer without TLS.
+            It does not tell who can connect, as loopback does.
+        """
     }
 
     @doc value "is one address that the Core serves."
+}
+
+Authority struct {
+    certificate string          {
+        @doc value "is the certificate of the authority, in PEM."
+    }
+    fingerprint string          {
+        @doc value """
+            is the SHA-256 of the certificate in DER, in hexadecimal with small letters.
+        """
+    }
+    expires     telem.TimeStamp {
+        @doc value "is when the certificate ends."
+    }
+
+    @doc value """
+        is the certificate authority that signs the certificates of a Core. A computer
+        that trusts it trusts the Core.
+    """
 }
 
 GoBack struct {
@@ -195,6 +225,12 @@ State struct {
     }
     go_back    GoBack?         {
         @doc value "is the undo of the last update, when this computer can do it."
+    }
+    ca         Authority?      {
+        @doc value """
+            is the certificate authority of the Core, when the Core serves TLS and can
+            read it.
+        """
     }
     setup      Setup?          {
         @doc value """
