@@ -71,7 +71,7 @@ const selectorTab = (): panel.Tab => ({
 const createPlots = async (tabs: panel.Tab[]): Promise<void> => {
   for (const tab of tabs)
     if (tab.variant === "resource")
-      await client.lineplots.create({
+      await client.linePlots.create({
         key: tab.resource.key,
         name: `mosaic-${tab.resource.key}`,
         project: defaultProject,
@@ -873,7 +873,7 @@ describe("Panel.Mosaic", () => {
       await waitFor(() => expect(utils.getByText(contentText(tab))).toBeTruthy());
 
       const resource = { type: "lineplot", key: uuid.create() } as const;
-      await client.lineplots.create({
+      await client.linePlots.create({
         key: resource.key,
         name: `mosaic-${resource.key}`,
         project: defaultProject,

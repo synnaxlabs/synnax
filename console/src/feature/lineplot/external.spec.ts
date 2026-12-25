@@ -23,15 +23,15 @@ describe("LinePlot.TABS restore", () => {
     assert(restore != null);
     const from = await client.projects.create({ name: uniqueName("from") });
     const to = await client.projects.create({ name: uniqueName("to") });
-    const created = await client.lineplots.create({
+    const created = await client.linePlots.create({
       project: from.key,
       name: uniqueName("line plot"),
     });
-    await client.lineplots.retrieve(created.key);
-    await client.lineplots.delete(created.key);
+    await client.linePlots.retrieve(created.key);
+    await client.linePlots.delete(created.key);
     await waitFor(() =>
       expect(
-        query.Deleted.matches(client.lineplots.watch(created.key).getCached()),
+        query.Deleted.matches(client.linePlots.watch(created.key).getCached()),
       ).toBe(true),
     );
     await restore({
@@ -39,7 +39,7 @@ describe("LinePlot.TABS restore", () => {
       project: to.key,
       resource: lineplot.resourceID(created.key),
     });
-    const restored = await createTestClient().lineplots.retrieve(created.key);
+    const restored = await createTestClient().linePlots.retrieve(created.key);
     expect(restored.project).toEqual(to.key);
   });
 });

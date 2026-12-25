@@ -116,7 +116,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
 
   it("should add the channel to the focused line plot", async () => {
     const ch = await newStoredChannel(client);
-    const plot = await client.lineplots.create({
+    const plot = await client.linePlots.create({
       project: await createPanelProject(client),
       name: uniqueName("plot"),
     });
@@ -126,7 +126,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     fireEvent.click(await screen.findByText("Add to plot"));
     await waitFor(async () =>
-      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
+      expect((await client.linePlots.retrieve(plot.key)).channels.y1).toContain(ch.key),
     );
   });
 

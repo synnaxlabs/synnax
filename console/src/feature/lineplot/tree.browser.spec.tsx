@@ -56,7 +56,7 @@ const CORE = createCore("test");
 const Item = LinePlot.TREE_ITEMS.lineplot;
 
 const createLinePlot = async (): Promise<lineplot.LinePlot> =>
-  await client.lineplots.create({ project: await project(), name: uniqueName("plot") });
+  await client.linePlots.create({ project: await project(), name: uniqueName("plot") });
 
 interface SetupParams {
   plots: lineplot.LinePlot[];
@@ -129,7 +129,7 @@ describe("lineplot/tree", () => {
       );
       fireEvent.click(findLastButton("Delete"));
       await waitFor(async () => {
-        await expect(client.lineplots.retrieve(plot.key)).rejects.toSatisfy((e) =>
+        await expect(client.linePlots.retrieve(plot.key)).rejects.toSatisfy((e) =>
           NotFoundError.matches(e),
         );
       });
@@ -148,7 +148,7 @@ describe("lineplot/tree", () => {
         commitTextEdit(el, newName);
       });
       await waitFor(async () => {
-        const renamed = await client.lineplots.retrieve(plot.key);
+        const renamed = await client.linePlots.retrieve(plot.key);
         expect(renamed.name).toBe(newName);
       });
     });
@@ -198,11 +198,11 @@ describe("lineplot/tree", () => {
       );
       fireEvent.click(findLastButton("Delete"));
       await waitFor(async () => {
-        await expect(client.lineplots.retrieve(control.key)).rejects.toSatisfy((e) =>
+        await expect(client.linePlots.retrieve(control.key)).rejects.toSatisfy((e) =>
           NotFoundError.matches(e),
         );
       });
-      await expect(client.lineplots.retrieve(plot.key)).resolves.toBeDefined();
+      await expect(client.linePlots.retrieve(plot.key)).resolves.toBeDefined();
     });
   });
 

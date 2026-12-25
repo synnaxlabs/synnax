@@ -733,7 +733,7 @@ describe("range/explorer/Explorer", () => {
           t.resource.type === lineplot.TYPE_RESOURCE_ID.type,
       );
       if (tab.variant !== "resource") throw new Error("focused tab is not a resource");
-      const plot = await client.lineplots.retrieve({ key: tab.resource.key });
+      const plot = await client.linePlots.retrieve({ key: tab.resource.key });
       expect(plot.name).toBe(`Plot for ${rng.name}`);
       expect(plot.ranges).toEqual([
         expect.objectContaining({ variant: "key", key: rng.key }),
@@ -769,7 +769,7 @@ describe("range/explorer/Explorer", () => {
         await within(addedPlots).findByRole("menuitem", { name: plotName }),
       );
       await waitFor(async () => {
-        const plot = await client.lineplots.retrieve({ key: tab.resource.key });
+        const plot = await client.linePlots.retrieve({ key: tab.resource.key });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: shown.key }),
           expect.objectContaining({ variant: "key", key: added.key }),

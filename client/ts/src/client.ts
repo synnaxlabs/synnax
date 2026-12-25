@@ -447,7 +447,7 @@ export default class Synnax extends framer.Client {
   readonly certificates: certificate.Client;
   readonly icds: icd.Client;
   readonly schematics: schematic.Client;
-  readonly lineplots: lineplot.Client;
+  readonly linePlots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
   readonly videos: video.Client;
@@ -675,7 +675,7 @@ export default class Synnax extends framer.Client {
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
-        lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
+        lineplot: (keys, to) => this.linePlots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
@@ -810,7 +810,7 @@ export default class Synnax extends framer.Client {
       cache,
       groupStore: this.groups.store,
     });
-    this.lineplots = new lineplot.Client({ unary, cache });
+    this.linePlots = new lineplot.Client({ unary, cache });
     this.panels = new panel.Client({
       unary,
       cache,

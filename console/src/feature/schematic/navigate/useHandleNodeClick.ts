@@ -26,7 +26,7 @@ const PAGE_TARGETS: Record<schematic.PageType, PageTarget> = {
   },
   lineplot: {
     noun: "line plot",
-    retrieve: (client, key) => client.lineplots.retrieve(key),
+    retrieve: (client, key) => client.linePlots.retrieve(key),
   },
   log: {
     noun: "log",

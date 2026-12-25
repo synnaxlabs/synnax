@@ -119,7 +119,7 @@ describe("project tree children", () => {
       name: uniqueName("panel"),
       root: { variant: "leaf", tabs: [] },
     });
-    await client.lineplots.create({
+    await client.linePlots.create({
       project: (await createProject()).key,
       name: "other",
     });

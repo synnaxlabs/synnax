@@ -213,7 +213,7 @@ const createOperations = async (client: Synnax, ch: Channels): Promise<void> => 
   );
   const g = KEYS.groups.liveViews;
   await createGroup(client, g, "Live views", { type: "project", key: project });
-  await client.lineplots.create({ ...plot, project, group: g });
+  await client.linePlots.create({ ...plot, project, group: g });
   await client.logs.create({
     ...createLog(k.log, "Operations log", ch),
     project,
@@ -255,7 +255,7 @@ const createReview = async (client: Synnax, ch: Channels): Promise<void> => {
   );
   const g = KEYS.groups.reports;
   await createGroup(client, g, "Reports", { type: "project", key: project });
-  await client.lineplots.create({ ...plot, project, group: g });
+  await client.linePlots.create({ ...plot, project, group: g });
   await client.tables.create({
     ...createTable(k.table, "Summary", ch),
     project,
@@ -279,7 +279,7 @@ const createValves = async (client: Synnax, ch: Channels): Promise<void> => {
     [ch.pressVlv, ch.ventVlv],
     TimeSpan.seconds(30),
   );
-  await client.lineplots.create({ ...plot, project });
+  await client.linePlots.create({ ...plot, project });
   await client.logs.create({ ...createLog(k.log, "Valve log", ch), project });
   await client.panels.create({
     key: k.panel,
@@ -497,7 +497,7 @@ const deleteOld = async (client: Synnax): Promise<void> => {
   const { operations: o, review: r, valves: v } = KEYS;
   await Promise.all([
     client.panels.delete([o.panel, r.panel, v.panel]),
-    client.lineplots.delete([o.linePlot, r.linePlot, v.linePlot]),
+    client.linePlots.delete([o.linePlot, r.linePlot, v.linePlot]),
     client.logs.delete([KEYS.sampleLog, o.log, v.log]),
     client.tables.delete([KEYS.sampleTable, o.table, r.table]),
   ]);

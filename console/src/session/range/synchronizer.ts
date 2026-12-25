@@ -53,7 +53,7 @@ const useRewriteStaticKeys = (): Synchronizer.Callbacks<StoreState, Action> => {
       );
       if (windows.size === 0) return;
       const grantee = await client.users.current.retrieve();
-      const plots = await client.lineplots.retrieve({});
+      const plots = await client.linePlots.retrieve({});
       let skipped = false;
       const errors: unknown[] = [];
       await Promise.all(
@@ -76,7 +76,7 @@ const useRewriteStaticKeys = (): Synchronizer.Callbacks<StoreState, Action> => {
             return;
           }
           try {
-            await client.lineplots.send(key, actions);
+            await client.linePlots.send(key, actions);
           } catch (e) {
             if (!NotFoundError.matches(e)) errors.push(e);
           }

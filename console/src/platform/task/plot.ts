@@ -140,7 +140,7 @@ const retrieveIfExists = async (
   key: lineplot.Key,
 ): Promise<lineplot.LinePlot | null> => {
   try {
-    return await client.lineplots.retrieve(key);
+    return await client.linePlots.retrieve(key);
   } catch (e) {
     if (NotFoundError.matches(e)) return null;
     throw errors.fromUnknown(e);
@@ -227,7 +227,7 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
           ),
         ];
       });
-      if (actions.length > 0) await client.lineplots.dispatch(plot.key, actions);
+      if (actions.length > 0) await client.linePlots.dispatch(plot.key, actions);
       openTab({ variant: "resource", resource: lineplot.resourceID(plot.key) });
     }, "Failed to plot task");
 };

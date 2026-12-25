@@ -18,7 +18,7 @@ const client = createTestClient();
 
 const createLinePlot = async () => {
   const proj = await client.projects.create({ name: "test" });
-  return await client.lineplots.create({ project: proj.key, name: "test" });
+  return await client.linePlots.create({ project: proj.key, name: "test" });
 };
 
 describe("lineplot", () => {
@@ -30,7 +30,7 @@ describe("lineplot", () => {
         actions: [],
       });
       const randomLinePlot = await createLinePlot();
-      await expect(userClient.lineplots.retrieve(randomLinePlot.key)).rejects.toSatisfy(
+      await expect(userClient.linePlots.retrieve(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
     });
@@ -42,7 +42,7 @@ describe("lineplot", () => {
         actions: ["retrieve"],
       });
       const randomLinePlot = await createLinePlot();
-      const retrieved = await userClient.lineplots.retrieve(randomLinePlot.key);
+      const retrieved = await userClient.linePlots.retrieve(randomLinePlot.key);
       expect(retrieved.key).toBe(randomLinePlot.key);
       expect(retrieved.name).toBe(randomLinePlot.name);
     });
@@ -54,7 +54,7 @@ describe("lineplot", () => {
         actions: ["create", "update"],
       });
       const proj = await client.projects.create({ name: "test" });
-      await userClient.lineplots.create({ project: proj.key, name: "test" });
+      await userClient.linePlots.create({ project: proj.key, name: "test" });
     });
 
     it("should deny creating a line plot in a project the caller cannot update", async () => {
@@ -65,7 +65,7 @@ describe("lineplot", () => {
       });
       const proj = await client.projects.create({ name: "test" });
       await expect(
-        userClient.lineplots.create({ project: proj.key, name: "test" }),
+        userClient.linePlots.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
 
@@ -77,7 +77,7 @@ describe("lineplot", () => {
       });
       const proj = await client.projects.create({ name: "test" });
       await expect(
-        userClient.lineplots.create({ project: proj.key, name: "test" }),
+        userClient.linePlots.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
     });
 
@@ -91,8 +91,8 @@ describe("lineplot", () => {
         { name: "test", objects: [project.TYPE_RESOURCE_ID], actions: ["update"] },
       ]);
       const randomLinePlot = await createLinePlot();
-      await userClient.lineplots.delete(randomLinePlot.key);
-      await expect(userClient.lineplots.retrieve(randomLinePlot.key)).rejects.toThrow(
+      await userClient.linePlots.delete(randomLinePlot.key);
+      await expect(userClient.linePlots.retrieve(randomLinePlot.key)).rejects.toThrow(
         NotFoundError,
       );
     });
@@ -104,7 +104,7 @@ describe("lineplot", () => {
         actions: ["delete"],
       });
       const randomLinePlot = await createLinePlot();
-      await expect(userClient.lineplots.delete(randomLinePlot.key)).rejects.toSatisfy(
+      await expect(userClient.linePlots.delete(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
     });
@@ -116,7 +116,7 @@ describe("lineplot", () => {
         actions: [],
       });
       const randomLinePlot = await createLinePlot();
-      await expect(userClient.lineplots.delete(randomLinePlot.key)).rejects.toSatisfy(
+      await expect(userClient.linePlots.delete(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
     });

@@ -138,7 +138,7 @@ export const VISUALIZATIONS: Record<
   (client: Synnax) => VisualizationClient
 > = {
   schematic: (client) => client.schematics,
-  lineplot: (client) => client.lineplots,
+  lineplot: (client) => client.linePlots,
   log: (client) => client.logs,
   table: (client) => client.tables,
   video: (client) => client.videos,

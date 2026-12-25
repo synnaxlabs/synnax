@@ -597,7 +597,7 @@ describe("Range.ContextMenu", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       await waitFor(async () => {
-        const plot = await client.lineplots.retrieve(tab.resource.key);
+        const plot = await client.linePlots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
         expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([

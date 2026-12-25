@@ -105,7 +105,7 @@ const optionsShowing = async (...ranges: ranger.Range[]): Promise<string[]> =>
 
 const expectRanges = async (key: string, ranges: ranger.Ref[]): Promise<void> =>
   await waitFor(async () =>
-    expect((await reader.lineplots.retrieve(key)).ranges).toEqual(
+    expect((await reader.linePlots.retrieve(key)).ranges).toEqual(
       ranges.map((r) => expect.objectContaining(r)),
     ),
   );
@@ -125,7 +125,7 @@ describe("lineplot/toolbar/Data", () => {
   describe("time mode", () => {
     const expectTimeMode = async (key: string, mode: lineplot.TimeMode) =>
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).axes.x1.kind).toEqual({
+        expect((await reader.linePlots.retrieve(key)).axes.x1.kind).toEqual({
           type: "time",
           mode,
         }),
@@ -305,7 +305,7 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toBe(input);
       // Enter still clicks the first range the list shows, and the ranges of other
       // specs can lead it, so only the windows are read.
-      const { ranges } = await reader.lineplots.retrieve(key);
+      const { ranges } = await reader.linePlots.retrieve(key);
       expect(ranges.filter(({ variant }) => variant === "window")).toEqual([
         expect.objectContaining(rolling(FIVE_MIN)),
       ]);
@@ -640,7 +640,7 @@ describe("lineplot/toolbar/Data", () => {
     });
     fireEvent.click(await screen.findByLabelText(`Clear ${x.name}`));
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBeUndefined();
     });
     expect(screen.queryByLabelText(`Clear ${x.name}`)).toBeNull();
@@ -684,7 +684,7 @@ describe("lineplot/toolbar/Data", () => {
     });
     fireEvent.click(await screen.findByText(data.name));
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);
       expect(plot.axes.x1.kind).toEqual({ type: "value" });
     });
@@ -702,7 +702,7 @@ describe("lineplot/toolbar/Data", () => {
       ),
     );
     await waitFor(async () => {
-      const plot = await reader.lineplots.retrieve(key);
+      const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBeUndefined();
     });
   });

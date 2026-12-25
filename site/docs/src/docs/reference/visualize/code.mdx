@@ -91,7 +91,7 @@ const names = ["tank_pressure", "line_pressure"];
 const pressures = await client.channels.retrieve(names);
 const burn = await client.ranges.retrieve("Burn 2");
 
-const plot = await client.lineplots.create({
+const plot = await client.linePlots.create({
   name: "Burn 2 pressures",
   project: project.key,
   channels: { y1: pressures.map((ch) => ch.key) },
@@ -286,7 +286,7 @@ import { lineplot } from "@synnaxlabs/client";
 
 const flow = await client.channels.retrieve("fuel_flow");
 
-await client.lineplots.dispatch(plot.key, [
+await client.linePlots.dispatch(plot.key, [
   lineplot.addChannel({ axisKey: "y2", channel: flow.key }),
   lineplot.setAxisLabel({ key: "y2", label: "Fuel flow" }),
 ]);
@@ -361,7 +361,7 @@ Each kind of visualization has its own client, with the same `retrieve`, `rename
 | --------- | ------------------- | ------------------- |
 | Project   | `client.projects`   | `client.projects`   |
 | Panel     | `client.panels`     | `client.panels`     |
-| Line plot | `client.line_plots` | `client.lineplots`  |
+| Line plot | `client.line_plots` | `client.linePlots`  |
 | Schematic | `client.schematics` | `client.schematics` |
 | Table     | `client.tables`     | `client.tables`     |
 | Log       | `client.logs`       | `client.logs`       |
@@ -394,12 +394,12 @@ matches first.
   <Fragment slot="typescript">
 
 ```typescript
-const plots = await client.lineplots.retrieve({ projects: [project.key] });
+const plots = await client.linePlots.retrieve({ projects: [project.key] });
 for (const plot of plots) console.log(plot.key, plot.name);
 
 if (plots.length > 0) {
-  await client.lineplots.rename(plots[0].key, "Burn 2 tank pressures");
-  await client.lineplots.delete(plots[0].key);
+  await client.linePlots.rename(plots[0].key, "Burn 2 tank pressures");
+  await client.linePlots.delete(plots[0].key);
 }
 ```
 

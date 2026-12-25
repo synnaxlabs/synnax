@@ -107,7 +107,7 @@ describe("OffPageReferenceForm", () => {
     const target =
       targetType === "schematic"
         ? await client.schematics.create({ project: proj.key, name: targetName })
-        : await client.lineplots.create({ project: proj.key, name: targetName });
+        : await client.linePlots.create({ project: proj.key, name: targetName });
     const initialColor = { type: "fixed", value: "#000000" };
     let methods: Form.UseReturn<typeof CONFIG_Z> | undefined;
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {

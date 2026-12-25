@@ -159,7 +159,7 @@ describe("Open.use", () => {
       result.current(createResource(channel.resourceID(other.key), other.name));
     });
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve({ key: first.resource.key });
+      const plot = await client.linePlots.retrieve({ key: first.resource.key });
       expect(plot.channels.y1).toEqual([data.key, other.key]);
     });
     act(() => {
@@ -176,7 +176,7 @@ describe("Open.use", () => {
         tab.resource.key !== first.resource.key,
     );
     if (second.variant !== "resource") throw new Error("expected a resource tab");
-    const plot = await client.lineplots.retrieve({ key: second.resource.key });
+    const plot = await client.linePlots.retrieve({ key: second.resource.key });
     expect(plot.channels.y1).toEqual([other.key]);
   });
 });
