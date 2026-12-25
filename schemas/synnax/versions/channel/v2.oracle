@@ -31,7 +31,7 @@ Channel struct extends v1.Channel {
         @doc value         "is the data type of samples stored in this channel."
         @validate required
     }
-    name        string {
+    name        string         {
         @doc value         """
             is the human-readable channel name. It can hold any visible text, but no '.'
             and no invisible character. A name is unique in its group.
