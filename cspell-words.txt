@@ -59,6 +59,7 @@ apiuser
 apivideo
 apiview
 appindicator
+approvable
 aqid
 arcdirectory
 arcjoin
@@ -71,6 +72,7 @@ arctypes
 arcversions
 argjson
 armhf
+artboard
 asname
 assetsv
 asyncua
@@ -97,6 +99,7 @@ binfmt
 bitrates
 bluenviron
 bonilla
+bootout
 bootstrapper
 bsdtar
 bubblewrap
@@ -243,6 +246,7 @@ eeprom
 einride
 elistt
 embbadcrc
+emilbon
 emiliano
 emptiable
 emptyable
@@ -454,6 +458,7 @@ memtable
 microfortnight
 microfortnights
 milliday
+millidays
 millihertz
 minisign
 mjson
@@ -470,6 +475,7 @@ modicon
 monostate
 mosquitto
 mqttbroker
+mqtts
 mqttv
 msgpcode
 multiedit
@@ -556,6 +562,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -573,6 +580,7 @@ projectv
 projectversions
 protowire
 prrt
+psapi
 pymodbus
 pypa
 pytestmark
@@ -717,6 +725,7 @@ swiftshader
 symboltest
 symboltestutil
 symbolv
+symtestutil
 syncdir
 syncer
 synchron
@@ -826,6 +835,7 @@ unrecovered
 unrequested
 unrestorable
 unretrievable
+unreviewed
 unrouted
 unsearched
 unsharded
@@ -864,6 +874,7 @@ wordmark
 wrapf
 wrapverb
 writeback
+wsadata
 xcolor
 xconfig
 xcontrol
