@@ -1211,10 +1211,9 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
         }
     );
 
-    // One command and no later ones, as an Arc sends when a stage starts.
-
     x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    // One command and no later ones, as an Arc sends when a stage starts.
     const auto write_task = create_write_task(
         ctx,
         std::move(sink),
