@@ -284,6 +284,12 @@ func setSample[T sample, W wasmValue](s telem.Series, i int, v W) {
 // setBool writes v to sample i of the bool series s.
 func setBool(s telem.Series, i int, v uint32) { s.SetValueAt(i, v != 0) }
 
+// sharesData returns true when a and b start at the same sample in memory, as a view of
+// a stateful series does.
+func sharesData(a, b telem.Series) bool {
+	return len(a.Data) > 0 && len(b.Data) > 0 && &a.Data[0] == &b.Data[0]
+}
+
 func bindSeries[W wasmValue](
 	builder wazero.HostModuleBuilder,
 	h *Host,
@@ -310,11 +316,14 @@ func bindSeries[W wasmValue](
 		}).Export("store_series_" + suffix)
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, handle, index uint32, value W) uint32 {
-			if s, ok := h.series.Get(handle); ok {
+			state, hasState := h.stateSeries[h.currentNodeKey][varID]
+			s, ok := h.series.Get(handle)
+			if ok && !(hasState && sharesData(s, state)) {
+				s, _ = h.series.Mutable(handle)
 				set(s, series.MustIndex(s, index), value)
 			}
-			if s, ok := h.stateSeries[h.currentNodeKey][varID]; ok {
-				set(s, series.MustIndex(s, index), value)
+			if hasState {
+				set(state, series.MustIndex(state, index), value)
 			}
 			return handle
 		}).Export("set_series_element_" + suffix)

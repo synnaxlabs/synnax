@@ -23,7 +23,7 @@ const (
 	HandleBytes = 64
 )
 
-// ErrLimit is the panic value of Store and StoreView when a series would pass
+// ErrLimit is the panic value of Store, StoreView, and Mutable when a series would pass
 // MaxBytes. A host function that panics traps the guest call that made it.
 var ErrLimit = errors.New("program made too many series in one cycle")
 

@@ -50,5 +50,15 @@ var _ = Describe("Stateful series", func() {
 			return first
 		}
 		x -> f() -> out`),
+		Entry("another stateful series", `
+		func f() {v i64} i64 {
+			buf series i64 $= [1, 2]
+			other series i64 $= [0, 0]
+			first := buf[0]
+			other = buf
+			other[0] = 9
+			return first
+		}
+		x -> f() -> out`),
 	)
 })
