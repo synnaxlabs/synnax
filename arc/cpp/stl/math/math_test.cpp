@@ -3173,7 +3173,7 @@ TEST(MathFilterTest, WarnsOnceAfterThreeSlowTimeStepsInARow) {
     EXPECT_EQ(
         errors[0].data(),
         "The low_pass cutoff of 50 Hz is 0.49 or more times the 100 Hz sample rate, "
-        "so the filter has almost no effect. Lower the cutoff or sample faster."
+        "so the filter does not work as designed. Lower the cutoff or sample faster."
     );
     node->reset(ctx);
     write_source_f64(source, {1, 2, 3, 4}, {60 * ms, 70 * ms, 80 * ms, 90 * ms});

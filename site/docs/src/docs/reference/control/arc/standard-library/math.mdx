@@ -228,10 +228,15 @@ later than the previous one does not move the output. A NaN or infinite value go
 the output as it is and does not change the filter. The Core and the Driver give the
 same values.
 
-The compiler rejects a cutoff that is not positive, and a `band_pass` with `low` not
-below `high`. When a cutoff is 0.49 or more times the sample rate for three time steps
-in a row, the filter is near the Nyquist frequency and has almost no effect. The task
-then shows a warning once. One long gap in the data does not cause the warning.
+The compiler rejects a literal cutoff that is not positive, and a `band_pass` with a
+literal `low` not below a literal `high`. When a cutoff from a variable is not valid,
+the task shows a warning, and the filter gives no values until the cutoff is valid
+again.
+
+When a cutoff is 0.49 or more times the sample rate for three time steps in a row, it is
+near the Nyquist frequency, and the filter does not work as designed: `low_pass` changes
+almost nothing, and `high_pass` removes almost everything. The task then shows a warning
+once. One long gap in the data does not cause the warning.
 
 <Divider.Divider x />
 

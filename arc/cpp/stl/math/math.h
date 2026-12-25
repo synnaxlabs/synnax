@@ -1112,7 +1112,7 @@ private:
             msg.data(),
             msg.size(),
             "The %s cutoff of %.6g Hz is 0.49 or more times the %.6g Hz sample rate, so "
-            "the filter has almost no effect. Lower the cutoff or sample faster.",
+            "the filter does not work as designed. Lower the cutoff or sample faster.",
             filter_name(this->filter).c_str(),
             fc,
             1 / dt
