@@ -196,7 +196,7 @@ struct Cause {
     kind: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Address {
     pub host: String,
     pub port: u16,
@@ -224,6 +224,13 @@ pub struct Report {
     pub addresses: Vec<Address>,
     #[serde(default)]
     cause: Option<Cause>,
+}
+
+impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
 }
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
