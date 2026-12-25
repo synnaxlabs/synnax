@@ -121,7 +121,7 @@ describe("Ranger.TimelineEffect", () => {
       );
       await openCell(container, 0);
       await userEvent.hover(action("Unschedule"));
-      await expect.poll(() => effectText()).toMatch(/^Clears endwas /);
+      await expect.poll(() => effectText()).toMatch(/^Clears end\s*was /);
     });
 
     it("should commit on an outside click while it is visible", async () => {
@@ -148,7 +148,9 @@ describe("Ranger.TimelineEffect", () => {
       );
       await openCell(container, 0);
       await userEvent.hover(action("Unschedule"));
-      await expect.poll(() => effectText()).toMatch(/^Clears endwas .+ \d{2}:\d{2}$/);
+      await expect
+        .poll(() => effectText())
+        .toMatch(/^Clears end\s*was .+ \d{2}:\d{2}$/);
     });
   });
 

@@ -18,7 +18,7 @@ import {
 /** An open start or end, as a form holds it. */
 export const UNSET: StringTimeStamp = String(TimeStamp.MAX.valueOf());
 
-/** Commits a start edit. Unscheduling clears the end too. */
+/** Commits a start edit. An unset start clears the end too. */
 export const moveStart = (range: CrudeTimeRange, to: CrudeTimeStamp): TimeRange => {
   const start = new TimeStamp(to);
   if (start.equals(TimeStamp.MAX)) return new TimeRange(start, start);
