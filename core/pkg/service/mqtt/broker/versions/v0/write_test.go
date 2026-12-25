@@ -34,7 +34,6 @@ var _ = Describe("ValidateWrite", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   1,
 			Channel: 2,
 		}}
 	}
@@ -44,7 +43,6 @@ var _ = Describe("ValidateWrite", func() {
 			EdgeNode: "Line1",
 			Device:   device,
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}}
 	}
@@ -54,6 +52,9 @@ var _ = Describe("ValidateWrite", func() {
 			Field:   field,
 			Channel: 3,
 		}}
+	}
+	messageWrite := func(topic string) broker.Write {
+		return broker.Write{Variant: broker.MessageWrite{Topic: topic, Channel: 3}}
 	}
 	sparkplugWrite := func(tag string) broker.Write {
 		return broker.Write{Variant: broker.SparkplugWrite{
@@ -88,6 +89,8 @@ var _ = Describe("ValidateWrite", func() {
 			plainWrite("plant/valve", field),
 			plainWrite("plant/valve", uuid.New()),
 			plainWrite("plant/pump", field),
+			messageWrite("plant/valve"),
+			messageWrite("plant/pump"),
 			sparkplugWrite("Speed"),
 			sparkplugWrite("Mode"),
 		}
@@ -144,6 +147,12 @@ var _ = Describe("ValidateWrite", func() {
 			b.Writes = []broker.Write{
 				plainWrite("plant/valve", f),
 				plainWrite("plant/valve", f),
+			}
+		}, "writes.1"),
+		Entry("two writes of the whole message of a topic", func(b *broker.Broker) {
+			b.Writes = []broker.Write{
+				messageWrite("plant/valve"),
+				messageWrite("plant/valve"),
 			}
 		}, "writes.1"),
 		Entry("a duplicate Sparkplug write", func(b *broker.Broker) {

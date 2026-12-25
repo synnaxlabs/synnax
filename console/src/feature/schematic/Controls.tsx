@@ -10,31 +10,14 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { LensPicker, type LensPickerProps } from "@/feature/schematic/LensPicker";
 import { CSS } from "@/platform/css";
-import { Framer } from "@/platform/framer";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
-
-const ControlToggleButton = (): ReactElement => {
-  const isAcquired = Session.Schematic.useSelectControlIsAcquired();
-  const { acquire, release } = Control.useContext();
-  const handleChange = (v: boolean) => (v ? acquire() : release());
-  return (
-    <Button.Toggle
-      value={isAcquired}
-      onChange={handleChange}
-      tooltipLocation={location.BOTTOM_LEFT}
-      size="small"
-      tooltip={`${isAcquired ? "Release" : "Acquire"} control`}
-    >
-      <Icon.Circle />
-    </Button.Toggle>
-  );
-};
 
 const TooltipsToggleButton = (): ReactElement => {
   const key = Schematic.useKey();
@@ -84,19 +67,32 @@ const ZoomControls = (): ReactElement => {
   );
 };
 
-export const Controls = (): ReactElement => {
+export interface ControlsProps {
+  lensPreview: LensPickerProps["preview"];
+  onLensPreview: LensPickerProps["onPreview"];
+}
+
+export const Controls = ({
+  lensPreview,
+  onLensPreview,
+}: ControlsProps): ReactElement => {
+  const lens = Session.Schematic.useSelectLens();
   const isAcquired = Session.Schematic.useSelectControlIsAcquired();
   const { canEdit, isCurrentlyEditable } = Session.Schematic.useSelectEditable();
-  const canControl = Framer.useCanCommand();
   return (
     <Vis.Controls x>
+      {!isCurrentlyEditable && (
+        <Flex.Box x className={CSS.cls(lens !== "all" && Vis.CONTROLS_PINNED_CLASS)}>
+          <LensPicker preview={lensPreview} onPreview={onLensPreview} />
+        </Flex.Box>
+      )}
       {isCurrentlyEditable && <SnapControls />}
       {isCurrentlyEditable && <Diagram.Controls.SelectViewportMode />}
       <ZoomControls />
       <TooltipsToggleButton />
       <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>
         {canEdit && <Diagram.Controls.ToggleEdit disabled={isAcquired} />}
-        {canControl && <ControlToggleButton />}
+        <Vis.ControlToggle />
       </Flex.Box>
     </Vis.Controls>
   );

@@ -18,7 +18,10 @@ or more modules on one network. For example, a valve on a schematic can switch a
 of an EL2004 module.
 
 Each output also has a state channel. The state channel shows the last command that the
-task wrote. The Driver does not read the state back from the module.
+task wrote. When the Driver drops a command because the module is
+[out of operation](/reference/hardware/tasks#commands-during-an-outage), the state
+channel goes back to the value from before that command. The Driver does not read the
+state back from the module.
 
 Before you start, you need
 [configured modules](/reference/hardware/ethercat/configure-device).
@@ -51,10 +54,6 @@ to 9007199254740991. See
 
 ## Create an EtherCAT write task
 
-When you create command channels with a client library, give each one its own index
-channel. A writer that holds several commands on one index must write all of them in
-every frame.
-
 <Client.Tabs>
   <Fragment slot="console">
 
@@ -79,22 +78,18 @@ The Console creates a command channel and a state channel for each output. It na
 after the identifier of the module and the name of the entry. If the module has more
 than one entry with that name, the Console adds the PDO name, or the address when the
 module gives no PDO name. For a module with the identifier `do1` and no PDO names, the
-`Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd`,
-`do1_Output_7000_01_cmd_time`, and `do1_Output_7000_01_state`, with the index
-`do1_state_time`.
+`Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd` and
+`do1_Output_7000_01_state`.
 
 When you start the task, the Console uses channels that already exist where it can. It
-uses a state index named `<identifier>_state_time`, and a command index named
-`<entry name>_cmd_time`, such as `do1_Output_7000_01_cmd_time`, for a command channel
-with the default name. It also uses a channel with the default name that a deleted
-device left, when the channel has the same index and no other module writes to it. It
-never reuses a command channel with a name that you chose. Otherwise, a channel name
-that is in use stops the deploy with an [error](#troubleshooting).
+uses a channel with the default name that a deleted device left, when no other module
+writes to it. It never reuses a command channel with a name that you chose. Otherwise, a
+channel name that is in use stops the deploy with an [error](#troubleshooting).
 
 Under the channels, the task shows how many channels **Start** creates and how many are
-in use, such as "Start creates 6 channels and 4 time channels, 12 of 100 channels in
-use." When the new channels would pass the channel limit of your license, it asks you to
-delete channels first.
+in use, such as "Start creates 6 channels, 12 of 100 channels in use." When the new
+channels would pass the channel limit of your license, it asks you to delete channels
+first.
 
 When you click **Start**, the status shows each step: "Configuring task", "Starting
 task", "Scanning _port_" and "Starting _port_" when the network is stopped, then
@@ -118,18 +113,8 @@ import synnax as sy
 from synnax import ethercat
 
 module = client.ethercat.slaves.retrieve("<module key>")
-cmd_time = client.channels.create(
-    name="valve_1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="valve_1_cmd", index=cmd_time.key, data_type=sy.DataType.UINT8
-)
-state_time = client.channels.create(
-    name="do1_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-state = client.channels.create(
-    name="valve_1_state", index=state_time.key, data_type=sy.DataType.UINT8
-)
+cmd = client.channels.create(name="valve_1_cmd", data_type=sy.DataType.UINT8)
+state = client.channels.create(name="valve_1_state", data_type=sy.DataType.UINT8)
 
 task = ethercat.WriteTask(
     name="Valves",
@@ -163,14 +148,8 @@ TypeScript does not create channels. Create them first.
 import { ethercat } from "@synnaxlabs/client";
 
 const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
-const cmdTime = await client.channels.create({
-  name: "valve_1_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "valve_1_cmd",
-  index: cmdTime.key,
   dataType: "uint8",
 });
 
@@ -284,7 +263,7 @@ Select the module in **Device** and an entry in **Entry**, or remove the channel
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Found no device with key ..."}>
+<Problem.Item message={["Found no device with key ...", "Found no slave where key = ..."]}>
 <Problem.Cause>
 
 A module of the task was deleted.
@@ -410,7 +389,7 @@ Select a different entry for one of them.
 <Problem.Cause>
 
 The name of a new channel is in use by a channel that the Console cannot use for this
-entry, or by a channel with another data type.
+entry or by a channel with another data type.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -432,20 +411,6 @@ module.
 
 Right-click one of the modules, select **Configure**, and change its
 [identifier](/reference/hardware/devices#identifiers).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={["Module ... uses the index channel ...", "A channel named ... already exists and is not an index"]}>
-<Problem.Cause>
-
-The state index name `<identifier>_state_time` belongs to another module, or to a
-channel that is not an index.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Change the [identifier](/reference/hardware/devices#identifiers) of the module.
 
 </Problem.Fix>
 </Problem.Item>

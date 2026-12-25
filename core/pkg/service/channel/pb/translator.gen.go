@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
-	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
@@ -28,20 +27,12 @@ import (
 
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
-	concurrencyVal, err := controlpb.ConcurrencyToPB(r.Concurrency)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Channel{
+		Key:         uint32(r.RawKey),
 		Name:        r.Name,
 		DataType:    string(r.DataType),
-		IsIndex:     r.IsIndex,
-		LocalKey:    uint32(r.LocalKey),
-		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
 		Description: r.Description,
-		Leaseholder: uint32(r.Leaseholder),
-		Concurrency: concurrencyVal,
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -60,20 +51,9 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	var err error
-	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
-	if err != nil {
-		return channel.Channel{}, err
-	}
-	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
-	if err != nil {
-		return channel.Channel{}, err
-	}
+	r.RawKey = channel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
-	r.IsIndex = pb.IsIndex
-	r.LocalKey = channel.LocalKey(pb.LocalKey)
-	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
 	r.Description = pb.Description
 	if pb.Group != nil {
@@ -451,13 +431,6 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.IsIndex != nil {
-		var err error
-		pb.IsIndex, err = filterpb.BoolToPB(*r.IsIndex)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if r.Builtin != nil {
 		var err error
 		pb.Builtin, err = filterpb.BoolToPB(*r.Builtin)
@@ -486,6 +459,13 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	}
 	if r.Calculated != nil {
 		pb.Calculated = r.Calculated
+	}
+	if r.Used != nil {
+		var err error
+		pb.Used, err = filterpb.BoolToPB(*r.Used)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -545,13 +525,6 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.DataType = &val
 	}
-	if pb.IsIndex != nil {
-		val, err := filterpb.BoolFromPB(pb.IsIndex)
-		if err != nil {
-			return channel.Where{}, err
-		}
-		r.IsIndex = &val
-	}
 	if pb.Builtin != nil {
 		val, err := filterpb.BoolFromPB(pb.Builtin)
 		if err != nil {
@@ -608,6 +581,13 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 	}
 	if pb.Calculated != nil {
 		r.Calculated = pb.Calculated
+	}
+	if pb.Used != nil {
+		val, err := filterpb.BoolFromPB(pb.Used)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Used = &val
 	}
 	return r, nil
 }

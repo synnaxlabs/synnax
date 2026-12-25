@@ -81,9 +81,9 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        leaseholder: Selects by leaseholder.
+        leaseholder: Matches the channels that any of the given nodes holds the lease
+            of.
         data_type: Selects by data_type.
-        is_index: Matches the index channels, or every other channel when false.
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
@@ -95,6 +95,9 @@ class Where(BaseModel):
         calculated: Matches the channels that calculations write, or every other channel
             when false. It counts every calculation, also one that the subject cannot
             retrieve.
+        used: Matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -106,7 +109,6 @@ class Where(BaseModel):
     name: filter.String | None = None
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
-    is_index: filter.Bool | None = None
     builtin: filter.Bool | None = None
     virtual: bool | None = None
     path: filter.Set[str] | None = None
@@ -114,6 +116,7 @@ class Where(BaseModel):
     within: list[group_.Key] | None = None
     grouped: bool | None = None
     calculated: bool | None = None
+    used: filter.Bool | None = None
 
     @field_validator("groups", "within", mode="before")
     @classmethod
@@ -133,7 +136,6 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
-        "is_index": filter.BoolInput,
         "builtin": filter.BoolInput,
         "virtual": bool,
         "path": filter.SetInput[str],
@@ -141,6 +143,7 @@ WhereInput = TypedDict(
         "within": group_.Key | list[group_.Key],
         "grouped": bool,
         "calculated": bool,
+        "used": filter.BoolInput,
     },
     total=False,
 )
@@ -183,11 +186,6 @@ class Payload(BaseModel):
             internal use.
         data_type: Is the data type of samples stored in this channel (e.g., float64,
             int32, timestamp).
-        is_index: Is true if this is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        index: Is the channel used to index this channel's values, associating each
-            value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
         builtin: Is true for a channel that a Core service makes for its own work.
@@ -209,8 +207,6 @@ class Payload(BaseModel):
     name: Name = Field(min_length=1)
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
-    is_index: bool = False
-    index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
     builtin: bool = False
     concurrency: control.Concurrency = control.Concurrency.exclusive

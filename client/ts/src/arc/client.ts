@@ -8,15 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { Stream, StreamClient, UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, type destructor, zod } from "@synnaxlabs/x";
+import { array, crdt, deep, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
 import {
   type Action,
+  deleteChar,
   dispatchReqZ,
   dispatchResZ,
+  insertChar,
   scopedActionZ,
   set,
 } from "@/arc/actions.gen";
@@ -46,6 +48,7 @@ import {
   shortcutZ,
 } from "@/arc/where.gen";
 import type { batch } from "@/batch";
+import { ValidationError } from "@/errors";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -55,6 +58,10 @@ import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_arc_set";
 export const DELETE_CHANNEL_NAME = "sy_arc_delete";
+// The Core seeds a document from stored text with this replica, so no editor writes
+// with it.
+const SEED_REPLICA = 1;
+const MAX_REPLICA = 0xffffffff;
 
 // The table caches Arcs without their compiled program, module status, or changes. A
 // module's status is read through Client.status, and changes through retrieveChanges.
@@ -188,10 +195,11 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => {
-          const { records, seq } = await this.execRetrieve(req);
-          return { records: records.map((a) => this.hydrate(a, seq)), seq };
-        },
+        fetch: async (req) =>
+          await this.store.track(async (since) => {
+            const { records, seq } = await this.execRetrieve(req);
+            return { records: records.map((a) => this.hydrate(a, since, seq)), seq };
+          }),
         matches: (a, req) => matches(LINES, a, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
@@ -339,6 +347,33 @@ export class Client extends query.Retriever<
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
+  /**
+   * Replaces the text of the text-mode Arc with the key. Edits that other editors make
+   * between the read and the write merge into the result.
+   * @throws {NotFoundError} if no Arc has the key.
+   * @throws {ValidationError} if the Arc is a graph-mode Arc.
+   */
+  async setText(key: Key, text: string): Promise<void> {
+    const { source } = await this.retrieve(key);
+    if (source.mode !== "text")
+      throw new ValidationError(`Arc ${key} is a graph-mode Arc and has no text`);
+    const { doc } = source.text;
+    const used = new Set(doc.inserts.map(({ id }) => id.replica));
+    let replica: number;
+    do
+      replica =
+        SEED_REPLICA + 1 + Math.floor(Math.random() * (MAX_REPLICA - SEED_REPLICA));
+    while (used.has(replica));
+    const edit = new crdt.Text(replica);
+    edit.load(doc);
+    const deletes = edit.delete(0, edit.len());
+    const inserts = edit.insert(0, text);
+    await this.dispatcher.send(key, [
+      ...deletes.map((op) => deleteChar(op)),
+      ...inserts.map((op) => insertChar(op)),
+    ]);
+  }
+
   private async retrieveTask(key: Key): Promise<task.Task | null> {
     return await this.taskAnswers.retrieve(key);
   }
@@ -471,22 +506,24 @@ export class Client extends query.Retriever<
   // server materializes text.
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
-    const { records: arcs, seq } = await this.execRetrieve({ where });
-    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
-    return this.hydrate(arcs[0], seq);
+    return await this.store.track(async (since) => {
+      const { records: arcs, seq } = await this.execRetrieve({ where });
+      util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+      return this.hydrate(arcs[0], since, seq);
+    });
   }
 
   // Answers reuse the identical store doc so selector references stay stable; a fresher
   // network doc replaces it and answers. While a locally replayed dispatch awaits its
   // echo the replayed doc stays, but the network doc answers: it carries the
   // server-materialized text.
-  private hydrate(a: Arc, seq?: number): Arc {
+  private hydrate(a: Arc, since: query.Stamp, seq?: number): Arc {
     if (this.dispatcher.hasPending(a.key)) {
-      this.store.ingest(a, { seq });
+      this.store.ingest(a, { since, seq });
       return a;
     }
     const prev = this.store.get(a.key);
-    this.store.ingest(a, { mode: "set", seq });
+    this.store.ingest(a, { mode: "set", since, seq });
     return prev != null && deep.equal(prev, a) ? prev : a;
   }
 

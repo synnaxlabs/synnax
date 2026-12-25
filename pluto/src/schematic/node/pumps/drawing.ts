@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
@@ -36,11 +37,9 @@ const CASE = 17;
  * draws over the end of its pipe with no seam.
  */
 const LAP = 1;
-/** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
+/** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
+ * out from a line at rest. */
 const CASING_FILL = 0.4;
-/** LIQUID_FILL is how strong a liquid ring fills, the tint of a liquid's bore. */
-const LIQUID_FILL = 0.3;
 /** KEPT is how many drawings each pump keeps. */
 const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
@@ -282,17 +281,16 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
   };
 };
 
-/** casing paints the inside of a shell with the ground, then the medium while the pump
- * runs, and strokes its walls. */
+/** filled paints the inside d of a casing with the medium, and fills it over that while
+ * the pump runs. */
+const filled = (d: string): string =>
+  `${Sketch.inside(d)}<path class="${CASING}" d="${d}" ` +
+  `fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`;
+
+/** casing fills the inside of a shell and strokes its walls. */
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
-  const d = `${path(outline)}Z`;
-  return (
-    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-    `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-    `stroke="none" />${walls
-      .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
-      .join("")}`
-  );
+  const strokes = walls.map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`));
+  return filled(`${path(outline)}Z`) + strokes.join("");
 };
 
 /** clip trims the segment from a to b to where each bound is zero or more. */
@@ -314,6 +312,10 @@ const clip = (a: Point, b: Point, bounds: Array<(p: Point) => number>): string =
  * and the center of the old symbol at the origin. */
 interface Pump {
   markup: string;
+  motion: {
+    attribute: "transform" | "d" | "stroke-dashoffset";
+    value: (turns: number) => string;
+  };
   /** ports are where a pipe meets the pump on each side. */
   ports: Record<location.Outer, Point>;
   /** points are the points the drawing must hold. */
@@ -324,6 +326,11 @@ interface Pump {
    * pump runs. */
   jet?: boolean;
 }
+
+const SPIN: Pump["motion"] = {
+  attribute: "transform",
+  value: (t) => `rotate(${n(t * 360)})`,
+};
 
 /** Kind draws a kind of pump whose ports open to its mouths. */
 interface Kind {
@@ -406,6 +413,7 @@ const centrifugal = (m: Mouths): Pump => {
       bottom: [0, VOLUTE],
     },
     points: outline,
+    motion: SPIN,
     pivot,
   };
 };
@@ -435,15 +443,16 @@ const turbo = (m: Mouths): Pump => {
     )}<g class="${ROTOR}">${stroke(blades, width(1.3))}${ring(4.2, 1.4)}${hub(1.3)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
+    motion: SPIN,
     pivot: [0, 0],
   };
 };
 
 /** vanes is the path of the vanes of a rotary vane pump. */
-const vanes = (e: number, ri: number, rr: number, count: number): string => {
+const vanes = (e: number, ri: number, rr: number, count: number, turns = 0): string => {
   let d = "";
   for (let k = 0; k < count; k++) {
-    const t = (k * TAU) / count;
+    const t = (k / count + turns) * TAU;
     const [ux, uy] = [Math.cos(t), Math.sin(t)];
     const cu = e * uy;
     const reach = -cu + Math.sqrt(cu * cu - (e * e - ri * ri));
@@ -461,6 +470,7 @@ const vane = (m: Mouths): Pump => {
   const e = 6;
   const rr = ri - e - 0.5;
   return {
+    motion: { attribute: "d", value: (t) => vanes(e, ri, rr, 6, t) },
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
       `<circle cy="${e}" r="${n(rr)}" fill="${Sketch.GROUND}" ` +
@@ -491,13 +501,14 @@ const liquidRing = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${LIQUID_FILL}" stroke="none" />${ring(
+      `fill-opacity="${Flow.TINT.rest}" stroke="none" />${ring(
         surface,
         1,
       )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
       `${stroke(blades, width(1.4))}${ring(3, 1.4)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
+    motion: SPIN,
     pivot,
   };
 };
@@ -510,16 +521,20 @@ const screw = (m: Mouths): Pump => {
     (q: Point): number => q[0] + l - 5,
     (q: Point): number => l - 5 - q[0],
   ];
-  let threads = "";
-  for (const [yc, slant] of [
-    [-6, 1.8],
-    [6, -1.8],
-  ])
-    for (let x = -l - 2 * p; x <= l + 2 * p; x += p)
-      threads += clip([x - slant, yc - 4.5], [x + slant, yc + 4.5], inside);
+  const threads = (t: number): string => {
+    let result = "";
+    for (const [yc, slant] of [
+      [-6, 1.8],
+      [6, -1.8],
+    ])
+      for (let x = -l - 2 * p + ((8 * t) % 1) * p; x <= l + 2 * p; x += p)
+        result += clip([x - slant, yc - 4.5], [x + slant, yc + 4.5], inside);
+    return result;
+  };
   return {
+    motion: { attribute: "d", value: threads },
     markup:
-      `${casing(sh)}<g class="${ROTOR}">${stroke(threads, width(1.4))}` +
+      `${casing(sh)}<g class="${ROTOR}">${stroke(threads(0), width(1.4))}` +
       `${stroke(`M${-l + 4} -6H${l - 4}M${-l + 4} 6H${l - 4}`, width(1.2))}</g>`,
     ports: { ...sh.ports, top: [0, -h], bottom: [0, h] },
     points: sh.outline,
@@ -531,14 +546,19 @@ const cavity = (m: Mouths): Pump => {
   const [l, h, p, a] = [27, 10, 16, 3];
   const sh = shell(m, box(-l, -h, 2 * l, 2 * h, 6));
   const xs = Array.from({ length: 2 * (l - 3) + 1 }, (_, k) => -l + 3 + k);
-  const worm = xs
-    .map((x, i) => `${i === 0 ? "M" : "L"}${x} ${n(a * Math.sin((TAU * x) / p))}`)
-    .join("");
+  const worm = (t: number): string =>
+    xs
+      .map(
+        (x, i) =>
+          `${i === 0 ? "M" : "L"}${x} ${n(a * Math.sin(TAU * (x / p - 4 * t)))}`,
+      )
+      .join("");
   return {
+    motion: { attribute: "d", value: worm },
     markup:
       `${casing(
         sh,
-      )}<g class="${ROTOR}"><path d="${worm}" fill="none" stroke-width="${width(3.4)}" ` +
+      )}<g class="${ROTOR}"><path d="${worm(0)}" fill="none" stroke-width="${width(3.4)}" ` +
       `stroke-linejoin="round" /></g>`,
     ports: { ...sh.ports, top: [0, -h], bottom: [0, h] },
     points: sh.outline,
@@ -573,6 +593,10 @@ const diaphragm = (m: Mouths): Pump => {
   ]);
   const sh = shell(m, chamber(dome));
   return {
+    motion: {
+      attribute: "d",
+      value: (t) => `M-10 -9Q0 ${n(-9 - 5.2 * Math.sin(TAU * t))} 10 -9`,
+    },
     markup: `${casing(sh)}<g class="${ROTOR}">${stroke("M-10 -9H10", width(1.6))}</g>`,
     ports: { ...sh.ports, top: [0, -19], bottom: [0, 9] },
     points: sh.outline,
@@ -594,6 +618,10 @@ const piston = (m: Mouths): Pump => {
   );
   const rod = 33;
   return {
+    motion: {
+      attribute: "transform",
+      value: (t) => `translate(0 ${n(3.5 * Math.sin(TAU * t))})`,
+    },
     markup:
       `${casing(
         sh,
@@ -661,6 +689,10 @@ const ejector = (m: Mouths): Pump => {
     },
     points: outline,
     jet: true,
+    motion: {
+      attribute: "stroke-dashoffset",
+      value: (t) => String(n(width(1) - ((8 * t) % 1) * 2 * dash)),
+    },
   };
 };
 
@@ -688,21 +720,23 @@ const axial = (m: Mouths): Pump => {
     (q: Point): number => q[1] - edge(q[0]),
     (q: Point): number => -edge(q[0]) - q[1],
   ];
-  let rows = "";
-  for (const x of [-13, -5, 3, 11])
-    for (let y = -24; y <= 24; y += 3.2)
-      rows += clip([x - 1.1, y - 1], [x + 1.1, y + 1], passage);
+  const blades = (t: number): string => {
+    let result = "";
+    for (const x of [-13, -5, 3, 11])
+      for (let y = -24 + ((12 * t) % 1) * 3.2; y <= 24; y += 3.2)
+        result += clip([x - 1.1, y - 1], [x + 1.1, y + 1], passage);
+    return result;
+  };
   const d =
     `M-19 ${n(-drum(-19))}L19 ${n(-drum(19))}Q21 0 19 ${n(drum(19))}` +
     `L-19 ${n(drum(-19))}Q-21 0 -19 ${n(-drum(-19))}Z`;
   return {
+    motion: { attribute: "d", value: blades },
     markup:
       // The drum's fills sit between its rotor's two groups, so the running look
       // strokes only the blades and the drum's outline.
-      `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}</g>` +
-      `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
-      `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
-      `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
+      `${casing(sh)}<g class="${ROTOR}">${stroke(blades(0), width(1.2))}</g>` +
+      `${filled(d)}<g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },
     points: sh.outline,
   };
@@ -726,12 +760,47 @@ const KINDS = {
 export type KindName = keyof typeof KINDS;
 
 const ACTIVE = "active";
+const NOMINAL = 0.25;
 
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
+const measured = (spec: schematic.symbol.Spec, value?: number): number => {
+  const rate = spec.states.find((s) => s.key === Flow.RATE.key);
+  if (rate?.type !== "number" || rate.bounds.upper <= 0) return 0;
+  return value == null ? NOMINAL : Flow.speed(value / rate.bounds.upper, NOMINAL);
 };
+
+const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
+  ease: 0.6,
+  speed: (spec, readings) => {
+    const active = readings[ACTIVE];
+    const rate = readings[Flow.RATE.key];
+    if (
+      active?.stale ||
+      rate?.stale ||
+      (rate != null && !Number.isFinite(rate.value)) ||
+      (active != null && !Number.isFinite(active.value))
+    )
+      return undefined;
+    if (active == null) return 0;
+    const state = spec.states.find((s) => s.key === ACTIVE);
+    if (state == null || Custom.matched(state, active.value) !== 1) return 0;
+    return measured(spec, rate?.value);
+  },
+  mount: (drawing) => {
+    const rotor = drawing.querySelector(`.${ROTOR}`)!;
+    const el = attribute === "d" ? rotor.querySelector("path")! : rotor;
+    const own = el.getAttribute(attribute);
+    const prefix = attribute === "transform" && own != null ? `${own} ` : "";
+    return {
+      draw: (t) => el.setAttribute(attribute, prefix + value(t)),
+      restore: () => {
+        if (own == null) el.removeAttribute(attribute);
+        else el.setAttribute(attribute, own);
+      },
+    };
+  },
+});
+
+const RUNNING = Custom.whenActive(1);
 
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",
@@ -785,14 +854,17 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
     svg,
     padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
+    states: [Custom.createFamilyState("pump"), Flow.RATE],
+    cycle: cycle(pump.motion),
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
       position: at(pump.ports[side]),
       orientation: side,
     })),
-    parts: [CASING_PART, rotor],
+    parts: [Custom.SOLID_PART, CASING_PART, rotor],
     looks: [
       Custom.STROKE_LOOK,
+      Custom.createSolidLook(Custom.ENTRY),
       Custom.createFillLook(1, CASING_PART.key),
       ...(jet ? [{ key: "still", part: rotor.key, hidden: true }] : []),
       {

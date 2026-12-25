@@ -13,11 +13,10 @@ package ni
 
 import (
 	"context"
-	"reflect"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -29,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -116,7 +114,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Chassis, err = chassis.OpenService(ctx, chassis.ServiceConfig{
+	if s.Chassis, err = chassis.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -124,7 +122,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Chassis) {
 		return nil, err
 	}
-	if s.Devices, err = device.OpenService(ctx, device.ServiceConfig{
+	if s.Devices, err = device.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -152,6 +150,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				analogReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
@@ -162,13 +161,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *AnalogReadConfig) []AIChannel { return c.Channels },
+				func(ch AIChannel) (*device.Key, bool) {
+					return aiDevice(ch), aiDisabled(ch)
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitAnalogRead,
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				config.ValidateReadSize(
-					v, c.SampleRate, c.StreamRate, lo.CountBy(c.Channels, aiEnabled),
-				)
 				return v.Error()
 			},
 		},
@@ -193,7 +198,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogWriteConfig).SetKey,
 			PatchEntry:      (*AnalogWriteConfig).Patch,
 			HashEntry:       (*AnalogWriteConfig).HashContent,
-			ValidateEntry:   (*AnalogWriteConfig).Validate,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
+				func(ch AOChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			HashedTables:  device.HashedTables(),
+			ValidateEntry: (*AnalogWriteConfig).Validate,
 		},
 	); !ok(err, s.AnalogWrite) {
 		return nil, err
@@ -206,6 +220,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				counterReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
@@ -216,19 +231,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *CounterReadConfig) []CIChannel { return c.Channels },
+				func(ch CIChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitCounterRead,
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
-					lo.CountBy(
-						c.Channels,
-						func(ch CIChannel) bool { return !ch.Base().Disabled },
-					),
-				)
 				return v.Error()
 			},
 		},
@@ -243,6 +259,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.DigitalReadMigration,
 				v4.DigitalReadMigration,
 				gorp.DanglingMigration(danglingDevices),
+				digitalReadSamplesMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
@@ -253,19 +270,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalReadConfig).SetKey,
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *DigitalReadConfig) []DIChannel { return c.Channels },
+				func(ch DIChannel) (*device.Key, bool) {
+					return ch.Device, ch.Disabled
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitDigitalRead,
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
-					lo.CountBy(
-						c.Channels,
-						func(ch DIChannel) bool { return !ch.Disabled },
-					),
-				)
 				return v.Error()
 			},
 		},
@@ -290,7 +307,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalWriteConfig).SetKey,
 			PatchEntry:      (*DigitalWriteConfig).Patch,
 			HashEntry:       (*DigitalWriteConfig).HashContent,
-			ValidateEntry:   (*DigitalWriteConfig).Validate,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
+				func(ch DOChannel) (*device.Key, bool) {
+					return ch.Device, ch.Disabled
+				},
+			),
+			HashedTables:  device.HashedTables(),
+			ValidateEntry: (*DigitalWriteConfig).Validate,
 		},
 	); !ok(err, s.DigitalWrite) {
 		return nil, err
@@ -354,20 +379,4 @@ func digitalWriteRates(c *DigitalWriteConfig) []*telem.Rate {
 
 func scanRates(c *ScanConfig) []*telem.Rate {
 	return []*telem.Rate{&c.Rate}
-}
-
-// aiEnabled returns false when ch is disabled. Every analog input variant has a
-// Disabled
-// field, but the built-in temperature variant does not embed BaseAIChannel, so no
-// generated accessor reaches it.
-func aiEnabled(ch AIChannel) bool {
-	v := reflect.ValueOf(ch.Variant)
-	if v.Kind() != reflect.Struct {
-		return true
-	}
-	disabled := v.FieldByName("Disabled")
-	if !disabled.IsValid() {
-		panic(errors.Newf("analog input variant %T has no Disabled field", ch.Variant))
-	}
-	return !disabled.Bool()
 }

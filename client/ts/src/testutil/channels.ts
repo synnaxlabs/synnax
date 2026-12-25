@@ -14,25 +14,12 @@ import type Synnax from "@/client";
 import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
-/** @returns a new index channel and a data channel of dataType that it indexes. */
-export const newIndexedPair = async (
+/** @returns a new channel of dataType whose samples the Core stores. */
+export const newStoredChannel = async (
   client: Synnax,
   dataType: DataType = DataType.FLOAT64,
-): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType,
-    index: index.key,
-  });
-  return [index, data];
-};
+): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType });
 
 /**
  * @returns the output channel of a new calculation that runs expression. The output
@@ -129,3 +116,18 @@ export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[]
     const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
     return named == null || named.some((key) => keys.includes(key));
   });
+
+/** Counts the writes to the key, echoes that leave its record as it was included. */
+export const countWrites = (
+  store: channel.Client["store"],
+  key: channel.Key,
+): { count: () => number; release: () => void } => {
+  let count = 0;
+  const release = store.hold({
+    held: () => [key],
+    written: (keys) => {
+      if (keys.includes(key)) count++;
+    },
+  });
+  return { count: () => count, release };
+};

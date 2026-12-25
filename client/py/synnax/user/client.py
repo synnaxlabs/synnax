@@ -105,11 +105,20 @@ class Client:
         :raises NotFoundError: if the user has no password.
         :raises AuthError: if another user holds the username.
         :raises AccessDenied: if the caller may not retrieve or update the user.
-        :raises ValidationError: if the username is empty.
+        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
         """
         self._change_username(resource_id(key), username)
 
-    def change_name(self, key: Key, *, name: str) -> None:
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a user. The username stays the same.
+
+        :param key: The key of the user to rename.
+        :param name: The new name for the user.
+        :raises NotFoundError: If no user has the given key.
+        """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))
 

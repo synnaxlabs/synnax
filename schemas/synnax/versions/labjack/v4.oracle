@@ -54,6 +54,8 @@ ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {
         @doc value "is the key of the device the task acquires from."
     }
+
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
 WriteConfig struct extends task.PersistConfig {

@@ -28,6 +28,7 @@ import { Import } from "@/platform/import";
 import { findImportDialog, pickFiles, waitForImport } from "@/platform/import/testutil";
 import {
   findLastButton,
+  findModalWithText,
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
@@ -78,6 +79,24 @@ const logChannelsIn = async (proj: project.Project): Promise<channel.Key[][]> =>
   (await client.logs.retrieve({ projects: [proj.key] })).map(({ channels }) =>
     channels.map(({ channel }) => channel),
   );
+
+/**
+ * Makes each plan of client move key to path, or to a channel that it does not name. A
+ * Core plans this only for a time channel that the update to v0.63 removed.
+ */
+const planMoveOf = (key: channel.Key, path?: string): void => {
+  const plan = client.impact.plan.bind(client.impact);
+  const spy = vi.spyOn(client.impact, "plan").mockImplementation(async (...args) => {
+    const result = await plan(...args);
+    return {
+      ...result,
+      entries: result.entries.map((e) =>
+        e.record.key === String(key) ? { ...e, effect: "retarget", path } : e,
+      ),
+    };
+  });
+  onTestFinished(() => spy.mockRestore());
+};
 
 const findGroupOf = async (title: string): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: title });
@@ -170,6 +189,33 @@ const tabKeys = async (panelKey: panel.Key): Promise<string[]> => {
   });
 };
 
+/**
+ * Picks a file that links two channels into a new project, and checks Remove all in its
+ * change dialog. Returns the project and the first channel.
+ */
+const pickAndRemoveAll = async (): Promise<{
+  proj: project.Project;
+  a: channel.Channel;
+}> => {
+  const proj = await createProject();
+  const folder = await createFolder();
+  const a = await createChannel(folder);
+  const b = await createChannel(folder);
+  await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([a.key, b.key]) }]);
+  await findImportDialog("Keys.json");
+  const linked = await findGroupOf("Channels linked by key");
+  fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
+  await waitFor(() =>
+    expect(
+      within(linked)
+        .getAllByRole("checkbox")
+        .filter((box) => !(box as HTMLInputElement).checked),
+    ).toHaveLength(0),
+  );
+  await waitForImport();
+  return { proj, a };
+};
+
 describe("import through the change dialog", () => {
   it("should import an exported file with no dialog", async () => {
     const proj = await createProject();
@@ -218,7 +264,8 @@ describe("import through the change dialog", () => {
       { name: "Paths.json", text: logFile([pathOf(folder, ch)]) },
     ]);
     await screen.findByRole("heading", { name: "Import Paths.json" });
-    screen.getByText("Imports the file.");
+    // The dialog can open before the plan loads, and shows another text until then.
+    await screen.findByText("Imports the file.");
     release();
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });
@@ -281,24 +328,7 @@ describe("import through the change dialog", () => {
   });
 
   it("should remove every channel with Remove all", async () => {
-    const proj = await createProject();
-    const folder = await createFolder();
-    const a = await createChannel(folder);
-    const b = await createChannel(folder);
-    await pickFiles(client, proj, [
-      { name: "Keys.json", text: logFile([a.key, b.key]) },
-    ]);
-    await findImportDialog("Keys.json");
-    const linked = await findGroupOf("Channels linked by key");
-    fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
-    await waitFor(() =>
-      expect(
-        within(linked)
-          .getAllByRole("checkbox")
-          .filter((box) => !(box as HTMLInputElement).checked),
-      ).toHaveLength(0),
-    );
-    await waitForImport();
+    const { proj } = await pickAndRemoveAll();
     fireEvent.click(findLastButton("Import"));
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[]]));
   });
@@ -327,6 +357,38 @@ describe("import through the change dialog", () => {
     );
     fireEvent.click(findLastButton("Import"));
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
+  });
+
+  it("should show the channel that replaces a removed time channel", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const moved = await createDeletedKey(folder);
+    planMoveOf(moved, "Tank.daq_time");
+    await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
+    await findImportDialog("Keys.json");
+    const replaced = await findGroupOf("Time channel with a replacement");
+    expect(replaced.textContent).toContain("Tank.daq_time");
+    expect(replaced.textContent).not.toContain(String(moved));
+    expect(within(replaced).queryByRole("checkbox")).toBeNull();
+    within(replaced).getByText(
+      "The update to v0.63 removed the time channel that the file names. The import " +
+        "uses this channel in its place.",
+    );
+  });
+
+  it("should show the key of a removed time channel when the plan names no replacement", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const moved = await createDeletedKey(folder);
+    planMoveOf(moved);
+    await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
+    await findImportDialog("Keys.json");
+    const replaced = await findGroupOf("Time channel with a replacement");
+    within(replaced).getByText(String(moved));
+    within(replaced).getByText(
+      "The update to v0.63 removed the time channel with this key. The import chooses " +
+        "what to use in its place.",
+    );
   });
 
   it("should import nothing when the user cancels", async () => {
@@ -365,14 +427,15 @@ describe("import through the change dialog", () => {
     const stream = vi.spyOn(File.prototype, "stream");
     onTestFinished(() => stream.mockRestore());
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to import Large.json");
+    const dialog = await findModalWithText("Failed to import Large.json");
     within(dialog).getByText("The file is larger than the Core takes.");
     expect(stream).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toContain("[freighter]");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     expect(await logChannelsIn(proj)).toEqual([]);
   });
 
@@ -419,14 +482,15 @@ describe("import through the change dialog", () => {
     const proj = await createProject();
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to import Missing.json");
+    const dialog = await findModalWithText("Failed to import Missing.json");
     expect(dialog.textContent).toContain(`no channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     expect(await logChannelsIn(proj)).toEqual([]);
   });
 });
@@ -567,24 +631,7 @@ describe("import through the change dialog, under faults", () => {
   });
 
   it("should keep Remove all after another Console renames a channel", async () => {
-    const proj = await createProject();
-    const folder = await createFolder();
-    const a = await createChannel(folder);
-    const b = await createChannel(folder);
-    await pickFiles(client, proj, [
-      { name: "Keys.json", text: logFile([a.key, b.key]) },
-    ]);
-    await findImportDialog("Keys.json");
-    const linked = await findGroupOf("Channels linked by key");
-    fireEvent.click(within(linked).getByRole("checkbox", { name: "Remove all" }));
-    await waitFor(() =>
-      expect(
-        within(linked)
-          .getAllByRole("checkbox")
-          .filter((box) => !(box as HTMLInputElement).checked),
-      ).toHaveLength(0),
-    );
-    await waitForImport();
+    const { proj, a } = await pickAndRemoveAll();
     const rename = impact.renameChannel(a.key, uniqueName("ch"));
     const { token } = await other.impact.plan(rename);
     await other.impact.apply(rename, { token });

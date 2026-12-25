@@ -258,8 +258,6 @@ func (s *Service) fillUses(
 }
 
 // DispatchRequest carries an action sequence to apply to a single certificate.
-// DispatchKey is a client-generated identifier for the batch, echoed on the broadcast
-// so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are the PEM changes that

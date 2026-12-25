@@ -56,7 +56,6 @@ import {
   getIconButton,
   interceptFilePicker,
   queryIconButton,
-  readBlob,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -335,7 +334,7 @@ describe("Certificate.Field", () => {
     fireEvent.click(await screen.findByText("Download as PEM"));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
     expect(downloads.anchors[0].download).toBe(`${c.name}.pem`);
-    expect(await readBlob(downloads.blobs[0])).toBe(c.pem);
+    expect(await downloads.blobs[0].text()).toBe(c.pem);
   });
 
   it("downloads the leaf as DER", async () => {

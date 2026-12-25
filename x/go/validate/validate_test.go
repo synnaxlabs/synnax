@@ -135,14 +135,14 @@ var _ = Describe("Validate", func() {
 		It("Should keep the Ternary message and path", func() {
 			v.Ternary("parent.childField", true, "100% wrong")
 			Expect(v.Error()).To(MatchError("parent.child_field: 100% wrong"))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](v.Error()))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](v.Error()))
 			Expect(pathErr.Path).To(Equal([]string{"parent", "child_field"}))
 		})
 
 		It("Should keep the Ternaryf message and path", func() {
 			v.Ternaryf("parent.childField", true, "invalid value: %v", 12)
 			Expect(v.Error()).To(MatchError("parent.child_field: invalid value: 12"))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](v.Error()))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](v.Error()))
 			Expect(pathErr.Path).To(Equal([]string{"parent", "child_field"}))
 		})
 
@@ -167,7 +167,7 @@ var _ = Describe("Validate", func() {
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).ToNot(MatchError(errHeld))
 				pathed := validate.PathedError(err, "0", "name")
-				Expect(MustBeOk(errors.AsType[heldError](pathed))).To(Equal(cause))
+				Expect(MustBeOK(errors.AsType[heldError](pathed))).To(Equal(cause))
 				Expect(pathed).To(MatchError(validate.ErrValidation))
 				Expect(pathed).ToNot(MatchError(errHeld))
 			})
@@ -574,6 +574,60 @@ var _ = Describe("Validate", func() {
 				Expect(v.Error()).To(MatchError(ContainSubstring(
 					"coeffs.2: must be greater than the item before it",
 				)))
+			})
+		})
+
+		Describe("MaxSamplesPerRead", func() {
+			const msg = "must be at most 100 times the stream rate"
+			disabled := []bool{false, true, false}
+			enabled := func(i int) bool { return !disabled[i] }
+
+			It("Should accept a read at the limit", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 100, 2, 3, enabled, 100, msg),
+				).To(BeFalse())
+				Expect(v.Error()).To(Succeed())
+			})
+
+			It("Should flag a read over the limit", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 102, 2, 3, enabled, 100, msg),
+				).To(BeTrue())
+				Expect(
+					v.Error(),
+				).To(MatchError(ContainSubstring("sample_rate: " + msg)))
+			})
+
+			It("Should floor the samples of one item", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 101.9, 2, 3, enabled, 100, msg),
+				).To(BeFalse())
+			})
+
+			It("Should count every item when counted is nil", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 100, 2, 3, nil, 100, msg),
+				).To(BeTrue())
+			})
+
+			It("Should count one item when none counts", func() {
+				none := func(int) bool { return false }
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 200, 2, 3, none, 100, msg),
+				).To(BeFalse())
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 202, 2, 0, nil, 100, msg),
+				).To(BeTrue())
+				Expect(
+					v.Error(),
+				).To(MatchError(ContainSubstring("sample_rate: " + msg)))
+			})
+
+			It("Should attach nothing while the stream rate is not positive", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 1e12, 0, 3, nil, 100, msg),
+				).To(BeFalse())
+				Expect(v.Error()).To(Succeed())
 			})
 		})
 

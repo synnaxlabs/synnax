@@ -74,6 +74,7 @@ const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
+const retrieveLinesResZ = z.object({ lines: builtinZ.array() });
 const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
@@ -103,6 +104,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
   /** Builds requests that move symbols between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -158,6 +160,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/schematic/symbol/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async create(options: CreateParams): Promise<Symbol>;
@@ -306,5 +309,16 @@ export class Client extends query.Retriever<
       retrieveBuiltinsResZ,
     );
     return res.builtins;
+  }
+
+  /** Returns the schematic line kinds that the Core ships and the states they read. */
+  async retrieveLines(): Promise<Builtin[]> {
+    const res = await this.cfg.unary.send(
+      "/schematic/symbol/retrieve-builtins",
+      {},
+      emptyZ,
+      retrieveLinesResZ,
+    );
+    return res.lines;
   }
 }

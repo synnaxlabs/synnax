@@ -211,6 +211,21 @@ TEST(Sync, CreatesNewHardware) {
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Device present");
 }
 
+/// @brief it should create hardware with the text of its status as valid UTF-8.
+TEST(Sync, CreatesWithValidStatusText) {
+    auto [sync, store] = new_sync();
+    auto res = found("01A");
+    res.name = "Slot \xFF";
+    res.status = Status{.message = "Bad \xFF", .description = "caf\xE9 1"};
+    ASSERT_NIL(sync->sync({res}));
+    ASSERT_EQ(store->stored.size(), 1);
+    const auto &status = store->stored[0].status.value();
+    EXPECT_EQ(status.name, "Slot \xEF\xBF\xBD");
+    EXPECT_EQ(status.message, "Bad \xEF\xBF\xBD");
+    EXPECT_EQ(status.description, "caf\xEF\xBF\xBD 1");
+    EXPECT_EQ(store->stored[0].name, "Slot \xFF");
+}
+
 /// @brief it should write only the identity group of tracked hardware that changed,
 /// and keep the configuration group as stored.
 TEST(Sync, UpdatesIdentityAndKeepsConfiguration) {

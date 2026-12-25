@@ -171,8 +171,8 @@ func (g *Graph) restoreOnError(err *error) func() {
 // Update recompiles ch with c, the calculation that now writes it, and updates its
 // dependencies and group assignment. Preserves reference counts - use this when a
 // channel's calculation changes but the same users are still requesting it. If the
-// channel's DataType changes, all downstream channels that depend on it are recompiled
-// in topological order. A failed Update leaves the graph as it was.
+// channel's DataType or clock changes, all downstream channels that depend on it are
+// recompiled in topological order. A failed Update leaves the graph as it was.
 func (g *Graph) Update(
 	ctx context.Context,
 	ch channel.Channel,
@@ -189,11 +189,14 @@ func (g *Graph) Update(
 		return errors.Wrapf(err, "failed to compile calculated channel %s", ch)
 	}
 	var dependents []compiler.Module
-	if oldDataType := info.module.Channel.DataType; oldDataType != mod.Channel.DataType {
-		g.L.Debug("channel DataType changed, recompiling dependents",
+	if old := info.module; old.Channel.DataType != mod.Channel.DataType ||
+		!sameClock(old, mod) {
+		g.L.Debug("channel output changed, recompiling dependents",
 			zap.String("channel", ch.Key().String()),
-			zap.String("old_type", string(oldDataType)),
+			zap.String("old_type", string(old.Channel.DataType)),
 			zap.String("new_type", string(mod.Channel.DataType)),
+			zap.Stringer("old_clock", old.Clock),
+			zap.Stringer("new_clock", mod.Clock),
 		)
 		if dependents, err = g.compileDependents(ctx, ch.Key()); err != nil {
 			return err
@@ -206,6 +209,13 @@ func (g *Graph) Update(
 		g.channels[dep.Channel.Key()].module = dep
 	}
 	return nil
+}
+
+// sameClock returns true when a reader of the output of a compiles the same as one of
+// the output of b. A module with a primary input and no clock takes the clocks of its
+// input as it runs.
+func sameClock(a, b compiler.Module) bool {
+	return a.Clock == b.Clock && (a.Primary == 0) == (b.Primary == 0)
 }
 
 // compileDependents compiles all transitive dependents of changedKey in topological
@@ -329,7 +339,7 @@ func (g *Graph) updateSingle(
 	if err != nil {
 		return err
 	}
-	if err = g.updateDepCounts(ch, oldCalcDeps, newCalcDeps); err != nil {
+	if err := g.updateDepCounts(ch, oldCalcDeps, newCalcDeps); err != nil {
 		return err
 	}
 
@@ -339,8 +349,12 @@ func (g *Graph) updateSingle(
 		return err
 	}
 
-	// Assign to new group (may be same or different)
-	newGroupID := g.assignToGroup(baseDeps, newCalcDeps)
+	// A calculation stays in its group while its reads fit, so an update that changes
+	// no read moves nothing.
+	newGroupID := oldGroupID
+	if len(newCalcDeps) > 0 || !baseDeps.IsSubsetOf(g.groups[oldGroupID].baseDeps) {
+		newGroupID = g.assignToGroup(baseDeps, newCalcDeps)
+	}
 
 	// Update channel info with new data while preserving reference counts
 	// Do this BEFORE recalculating group base deps so the new module is used
@@ -379,7 +393,7 @@ func (g *Graph) addCalcDeps(
 			continue
 		}
 		// Check for circular dependencies before adding
-		if err = g.checkCircularDependency(ch.Key(), depCh.Key()); err != nil {
+		if err := g.checkCircularDependency(ch.Key(), depCh.Key()); err != nil {
 			return nil, nil, nil, err
 		}
 		// Add dependency if not already in graph
@@ -735,7 +749,7 @@ func (g *Graph) compile(
 	ch channel.Channel,
 	c calculation.Calculation,
 ) (compiler.Module, error) {
-	unclocked, err := g.cfg.Calculation.Unclocked(ctx, g.cfg.DB, c.Reads)
+	clocks, err := g.cfg.Calculation.Clocks(ctx, g.cfg.DB, c.Reads)
 	if err != nil {
 		return compiler.Module{}, err
 	}
@@ -743,7 +757,7 @@ func (g *Graph) compile(
 		ChannelService: g.cfg.Channel,
 		Channel:        ch,
 		Calculation:    c,
-		Unclocked:      unclocked,
+		Clocks:         clocks,
 	})
 }
 
@@ -763,10 +777,7 @@ func (g *Graph) resolveBaseDependencies(
 
 	for _, depCh := range depChannels {
 		if _, ok := calcs[depCh.Key()]; !ok {
-			// An index of a calculated channel is not a base dependency.
-			if !g.isCalculatedIndex(depCh.Key()) {
-				baseDeps.Add(depCh.Key())
-			}
+			baseDeps.Add(depCh.Key())
 			continue
 		}
 		recursiveDeps, err := g.resolveCalculatedBaseDeps(ctx, depCh.Key())
@@ -803,17 +814,6 @@ func (g *Graph) resolveCalculatedBaseDeps(
 		}
 	}
 	return g.resolveBaseDependencies(ctx, depDepChannels, calcs)
-}
-
-// isCalculatedIndex reports whether the channel with key is the index of a calculated
-// channel in the graph.
-func (g *Graph) isCalculatedIndex(key channel.Key) bool {
-	for _, info := range g.channels {
-		if info.module.Channel.Index() == key {
-			return true
-		}
-	}
-	return false
 }
 
 // assignToGroup returns the group for a channel with the given dependencies. A channel

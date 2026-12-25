@@ -277,7 +277,9 @@ jobs:
             lint: true
     runs-on: ${{ matrix.os }}
     # An expression cannot add, so a raised step bound gets the larger job bound.
-    timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 45 }}
+    timeout-minutes:
+      ${{ inputs.test_timeout > 20 && 120 || matrix.os == 'windows-11-arm' && 75 || 45
+      }}
     steps:
       # The matrix holds five shards, so a larger count would skip test files.
       - name: Check the shard count
@@ -330,13 +332,14 @@ jobs:
         env:
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
           image: ${{ inputs.core_image }}
           port: 9090
           token: ${{ github.token }}
-          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
 
       - name: Start the Freighter server
         if: env.SERVICES == 'docker' && inputs.freighter_image != ''
@@ -433,7 +436,7 @@ jobs:
         if: inputs.test
         # The reporters feed the coverage upload, which only vitest packages have.
         shell: bash
-        timeout-minutes: ${{ inputs.test_timeout }}
+        timeout-minutes: ${{ fromJSON(inputs.test_timeout || 20) }}
         env:
           PACKAGE: ${{ inputs.package }}
           TEST_ARGS: ${{ inputs.test_args }}
@@ -528,13 +531,16 @@ jobs:
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
       # files. Three pages starve the 4 CPUs they share with the Core and the dev
-      # server, so their waits time out, and the step opens two. A Vitest run closes its
+      # server, so their waits time out, and the step opens two. Playwright's Firefox
+      # handles the requests of all its pages on one thread. With fewer than 4 CPUs, two
+      # pages stall for seconds, so Firefox opens one there. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
-      # with no WebKit heap left.
+      # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
+      # through emulation, and with a Core its two runs take about 15 and 20 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
-        timeout-minutes: 25
+        timeout-minutes: ${{ matrix.os == 'windows-11-arm' && 50 || 25 }}
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}
@@ -588,7 +594,9 @@ jobs:
             trap report EXIT
           fi
           read -ra specs <<< "$SPECS"
-          pages=$(node -p 'Math.min(Math.max(os.availableParallelism() - 1, 1), 2)')
+          cpus=$(node -p 'os.availableParallelism()')
+          webkit_pages=$((cpus < 3 ? 1 : 2))
+          firefox_pages=$((cpus < 4 ? 1 : 2))
           list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
             --project '*webkit' --project '*firefox' "${specs[@]}")
           webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
@@ -609,8 +617,8 @@ jobs:
               args=(--shard="$SHARD/$webkit_shards")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*webkit' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
-              || status=1
+              --project '*webkit' --maxWorkers="$webkit_pages" "${args[@]}" \
+              "${specs[@]}" || status=1
           fi
           firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
           if ((SHARD <= firefox_shards)); then
@@ -620,8 +628,8 @@ jobs:
             fi
             started=$(date -u +%FT%TZ)
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*firefox' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
-              || status=1
+              --project '*firefox' --maxWorkers="$firefox_pages" "${args[@]}" \
+              "${specs[@]}" || status=1
           fi
           exit "$status"
 
@@ -636,6 +644,24 @@ jobs:
             ~/.cache/mesa_shader_cache
             ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
+
+      # The scripts reset the sample project, so they run after every spec that uses this
+      # Core. The files have the layout of deploy/preview/sample.Dockerfile.
+      - name: Run the preview scripts
+        if:
+          inputs.test && inputs.package == 'console' && inputs.core_image != '' &&
+          matrix.lint && env.FORK != 'true'
+        shell: bash
+        working-directory: console
+        timeout-minutes: 5
+        run: |
+          pnpm exec vite build --config scripts/vite.config.ts
+          app="$RUNNER_TEMP/preview"
+          mkdir -p "$app/src/feature/project"
+          cp -R scripts/dist "$app/dist"
+          cp src/feature/project/*.arc "$app/src/feature/project/"
+          node "$app/dist/create_sample.js"
+          node "$app/dist/create_preview_workspace.js"
 
       - name: Set up Deno
         if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
@@ -658,10 +684,12 @@ jobs:
           IMAGE: ${{ inputs.core_image }}
           SYNNAX_AUTO_CERT: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: |
           docker run --detach --name synnax-tls --publish 9091:9090 --no-healthcheck \
-            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_LICENSE_KEY "$IMAGE"
+            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_PASSWORD \
+            --env SYNNAX_LICENSE_KEY "$IMAGE"
           ca="$RUNNER_TEMP/ca.crt"
           for _ in $(seq 60); do
             if docker cp synnax-tls:/usr/local/synnax/certs/ca.crt "$ca" 2> /dev/null \

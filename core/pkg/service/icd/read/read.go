@@ -153,7 +153,7 @@ func (r Resolver) Hash(
 	}
 	for _, rd := range reads {
 		if rd.Framed {
-			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
 				return err
 			}
 		}
@@ -165,6 +165,28 @@ func (r Resolver) Hash(
 		}
 	}
 	return nil
+}
+
+// HashChannels writes to h the data type of the channel of each binding of reads, read
+// through snap, so a change to the data type of a bound channel changes the hash. A
+// binding of a channel that a client has yet to create writes nothing.
+func (r Resolver) HashChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	h *content.Hash,
+	reads []Read,
+) error {
+	var keys []channel.Key
+	for _, rd := range reads {
+		for _, rm := range rd.Messages {
+			for _, b := range rm.Bindings {
+				if b.Channel != 0 {
+					keys = append(keys, b.Channel)
+				}
+			}
+		}
+	}
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
 }
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
@@ -187,16 +209,11 @@ func (r Resolver) Check(
 	}
 	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return err
 		}
 		if _, held := c.icds[rd.ICD]; rd.Framed && held {
 			stream = append(stream, rd)
-		}
-	}
-	for _, rd := range reads {
-		if err = c.claimIndexes(rd, keep); err != nil {
-			return err
 		}
 	}
 	return c.checkStream(stream, keep)
@@ -350,37 +367,26 @@ func (c Checker) claim(key channel.Key, path []string) error {
 
 // Tag checks key, the channel of the tag at path, and claims it. takes reports whether
 // a channel of a data type can take the values of the tag. Tag returns a validation
-// error when key is an index channel or cannot take the values of the tag, or when
-// another binding or tag already writes to key.
+// error when key cannot take the values of the tag, or when another binding or tag
+// already writes to key.
 func (c Checker) Tag(
 	key channel.Key,
 	path []string,
 	takes func(telem.DataType) bool,
 ) error {
-	if ch, ok := c.channels[key]; ok {
-		if ch.Index {
-			return validate.PathedError(
-				validate.Errorf("channel %s is an index channel", ch.Name),
-				path...,
-			)
-		}
-		if !takes(ch.DataType) {
-			return validate.PathedError(validate.Errorf(
-				"channel %s of data type %s cannot take the values of a tag",
-				ch.Name, ch.DataType,
-			), path...)
-		}
+	if ch, ok := c.channels[key]; ok && !takes(ch.DataType) {
+		return validate.PathedError(validate.Errorf(
+			"channel %s of data type %s cannot take the values of a tag",
+			ch.Name, ch.DataType,
+		), path...)
 	}
 	return c.claim(key, path)
 }
 
-// Bind returns the Source of rd, a read that passes Read and is not framed, and claims
-// each index channel whose timestamps rd writes. Run Bind after Read and Tag of the
-// whole config, so that a claim error is at the path of the message that does not bind
-// the index channel. Bind returns a validation error at the path of the problem when
-// the ICD of rd or the channel of a binding does not exist, a binding has no channel,
-// rd reads no messages, it reads no fields of a message, or the decoder cannot tell two
-// messages apart.
+// Bind returns the Source of rd, a read that passes Read and is not framed. It returns
+// a validation error at the path of the problem when the ICD of rd or the channel of a
+// binding does not exist, a binding has no channel, rd reads no messages, it reads no
+// fields of a message, or the decoder cannot tell two messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -396,49 +402,11 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		}
 		return nil, validate.PathedError(err, rd.Path...)
 	}
-	if err := c.claimIndexes(rd, nil); err != nil {
-		return nil, err
-	}
 	return newSource(rd, ic, c.channels, c.enumerations)
 }
 
-// claimIndexes claims, for each message of rd, each index channel of its bound channels
-// that its index field does not bind, since the task writes its timestamps. It returns
-// the first claim error that keep, when not nil, does not go on past.
-func (c Checker) claimIndexes(rd Read, keep func(error) bool) error {
-	for j, rm := range rd.Messages {
-		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
-		var (
-			// indexes holds each index channel of the bound channels, in binding order.
-			indexes []channel.Key
-			// indexChannel is the channel of the index field.
-			indexChannel channel.Key
-		)
-		for _, b := range rm.Bindings {
-			if rm.Index != nil && *rm.Index == b.Field {
-				indexChannel = b.Channel
-			}
-			ch, ok := c.channels[b.Channel]
-			if ok && ch.IndexKey != 0 && !slices.Contains(indexes, ch.IndexKey) {
-				indexes = append(indexes, ch.IndexKey)
-			}
-		}
-		for _, key := range indexes {
-			if key == indexChannel {
-				continue
-			}
-			if err := pass(keep, c.claim(key, path)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// BindTag returns the channel of the tag at path, and claims its index channel, whose
-// timestamps the task writes. Run it after Tag. It returns a validation error at path
-// when the channel does not exist or another binding or tag already writes to its index
-// channel.
+// BindTag returns the channel of the tag at path, or a validation error at path when
+// the channel does not exist.
 func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) {
 	ch, ok := c.channels[key]
 	if !ok {
@@ -446,11 +414,6 @@ func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) 
 			validate.Errorf("channel %d does not exist", key),
 			path...,
 		)
-	}
-	if ch.IndexKey != 0 {
-		if err := c.claim(ch.IndexKey, path); err != nil {
-			return icdv0.Channel{}, err
-		}
 	}
 	return ch, nil
 }
@@ -479,20 +442,17 @@ func (c Checker) message(
 			return icd.Message{}, false, err
 		}
 		for j, b := range rm.Bindings {
-			if _, ok = c.channels[b.Channel]; !ok {
-				continue
-			}
 			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+			if err := c.claimKnown(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 		}
 		return icd.Message{}, false, nil
 	}
 	fields := fieldsOf(msg.Payload)
-	if rm.Index != nil {
-		if err := checkIndex(rm, fields, msg.Name); err != nil {
-			if err = at(err, "index"); err != nil {
+	if rm.Time != nil {
+		if err := checkTime(*rm.Time, fields, msg.Name); err != nil {
+			if err = at(err, "time"); err != nil {
 				return icd.Message{}, false, err
 			}
 		}
@@ -506,25 +466,28 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			if _, ok = c.channels[b.Channel]; !ok {
-				continue
-			}
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+			if err := c.claimKnown(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
 		}
-		isIndex := rm.Index != nil && *rm.Index == b.Field
-		if err := c.checkBinding(b, f, isIndex, bindingPath, keep); err != nil {
-			return icd.Message{}, false, err
-		}
-	}
-	if p, ok := msg.Payload.Variant.(icd.BinaryPayload); ok {
-		if err := c.checkSelections(rm, p, path, keep); err != nil {
+		if err := c.checkBinding(b, f, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
 	}
 	return msg, true, nil
+}
+
+// claimKnown claims the channel of b, at path, when the channel exists.
+func (c Checker) claimKnown(
+	b icd.ReadBinding,
+	path []string,
+	keep func(error) bool,
+) error {
+	if _, ok := c.channels[b.Channel]; !ok {
+		return nil
+	}
+	return c.claimBinding(b, path, keep)
 }
 
 // claimBinding claims the channel of b, the binding at path, and returns the claim
@@ -535,52 +498,6 @@ func (c Checker) claimBinding(
 	keep func(error) bool,
 ) error {
 	return pass(keep, c.claim(b.Channel, slices.Concat(path, []string{"channel"})))
-}
-
-// checkSelections returns a validation error at the path of a binding of rm whose
-// channel shares an index channel with the channel of an earlier binding, when
-// different multiplexor values of p select their fields, unless keep, when not nil,
-// goes on past it. A payload would then write the index and one channel without the
-// other.
-func (c Checker) checkSelections(
-	rm icd.ReadMessage,
-	p icd.BinaryPayload,
-	path []string,
-	keep func(error) bool,
-) error {
-	type selected struct {
-		name string
-		sel  selection
-	}
-	fields := make(map[icd.FieldKey]selected, len(p.Fields))
-	for _, f := range p.Fields {
-		fields[f.Base().Key] = selected{name: f.Base().Name, sel: selectionOf(f)}
-	}
-	first := make(map[channel.Key]selected, len(rm.Bindings))
-	for j, b := range rm.Bindings {
-		ch, ok := c.channels[b.Channel]
-		if !ok || ch.IndexKey == 0 {
-			continue
-		}
-		f := fields[b.Field]
-		seen, ok := first[ch.IndexKey]
-		if !ok {
-			first[ch.IndexKey] = f
-			continue
-		}
-		if seen.sel.equal(f.sel) {
-			continue
-		}
-		if err := pass(keep, validate.PathedError(validate.Errorf(
-			"fields %s and %s write to one index channel, but different multiplexor "+
-				"values select them",
-			seen.name,
-			f.name,
-		), slices.Concat(path, []string{"bindings", strconv.Itoa(j)})...)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // selection is the multiplexor of a binary field and the sorted values of it that
@@ -602,6 +519,21 @@ func selectionOf(f icd.BinaryField) selection {
 	}
 }
 
+// selectionIn returns the selection of the field key of p. It is zero for a payload
+// that is not binary, which has no multiplexors.
+func selectionIn(p icd.Payload, key icd.FieldKey) selection {
+	b, ok := p.Variant.(icd.BinaryPayload)
+	if !ok {
+		return selection{}
+	}
+	for _, f := range b.Fields {
+		if f.Base().Key == key {
+			return selectionOf(f)
+		}
+	}
+	return selection{}
+}
+
 func (s selection) equal(o selection) bool {
 	return s.multiplexor == o.multiplexor && slices.Equal(s.values, o.values)
 }
@@ -619,40 +551,31 @@ func defaulted(f icd.BinaryField) bool {
 	}
 }
 
-// checkIndex checks the index field of rm, which has one, against fields, the fields
-// of the message named message.
-func checkIndex(
-	rm icd.ReadMessage,
-	fields map[icd.FieldKey]field,
-	message string,
-) error {
-	f, ok := fields[*rm.Index]
+// checkTime checks key, the time field of a read, against fields, the fields of the
+// message named message.
+func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) error {
+	f, ok := fields[key]
 	switch {
 	case !ok:
 		return validate.Errorf(
-			"field %s does not exist in message %s", *rm.Index, message,
+			"the time field %s does not exist in message %s", key, message,
 		)
 	case f.kind != payload.KindTimestamp:
-		return validate.Errorf("the index field %s must be a timestamp field", f.name)
+		return validate.Errorf("the time field %s must be a timestamp field", f.name)
 	case f.defaulted:
 		return validate.Errorf(
-			"the index field %s cannot take a constant default", f.name,
+			"the time field %s cannot take a constant default", f.name,
 		)
-	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
-		return b.Field == *rm.Index
-	}):
-		return validate.Errorf("the index field %s has no binding", f.name)
 	}
 	return nil
 }
 
 // checkBinding checks b, at path, against f, the field it binds, and its channel, and
-// claims the channel. isIndex is true when f is the index field of its message. It
-// returns the first validation error that keep, when not nil, does not go on past.
+// claims the channel. It returns the first validation error that keep, when not nil,
+// does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
 	f field,
-	isIndex bool,
 	path []string,
 	keep func(error) bool,
 ) error {
@@ -685,7 +608,7 @@ func (c Checker) checkBinding(
 	if !ok {
 		return nil
 	}
-	if err := checkChannel(f, ch, isIndex); err != nil {
+	if err := checkChannel(f, ch); err != nil {
 		if err = at(err, "channel"); err != nil {
 			return err
 		}
@@ -693,34 +616,20 @@ func (c Checker) checkBinding(
 	return c.claimBinding(b, path, keep)
 }
 
-// checkChannel returns a validation error when f, the index field of its message when
-// isIndex is true, cannot read into ch.
-func checkChannel(f field, ch icdv0.Channel, isIndex bool) error {
-	target := "channel " + ch.Name + " of data type " + string(ch.DataType)
-	if err := f.check(ch.DataType, target); err != nil {
-		return err
-	}
-	if isIndex && !ch.Index {
-		return validate.Errorf(
-			"the index field %s must write to an index channel", f.name,
-		)
-	}
-	if !isIndex && ch.Index {
-		return validate.Errorf(
-			"field %s cannot write to index channel %s, because only the index field "+
-				"can. Bind field %s to a data channel",
-			f.name, ch.Name, f.name,
-		)
-	}
-	return nil
+// checkChannel returns a validation error when f cannot read into ch.
+func checkChannel(f field, ch icdv0.Channel) error {
+	return f.check(
+		ch.DataType,
+		"channel "+ch.Name+" of data type "+string(ch.DataType),
+	)
 }
 
 // field is the part of a message field that a read checks.
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a constant default, which cannot be
-	// the index. A now default is the time of a send, so a read ignores it.
+	// defaulted is true for a timestamp field with a constant default, which cannot
+	// give a time. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.

@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Nodes", func() {
@@ -30,8 +31,7 @@ var _ = Describe("Nodes", func() {
 
 	Describe("Find", func() {
 		It("Should find existing node by key", func() {
-			node, found := nodes.Find("node2")
-			Expect(found).To(BeTrue())
+			node := MustBeOK(nodes.Find("node2"))
 			Expect(node.Key).To(Equal("node2"))
 			Expect(node.Type).To(Equal("multiply"))
 		})

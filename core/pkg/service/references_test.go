@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -37,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -117,6 +117,58 @@ var _ = Describe("References", Ordered, func() {
 				}),
 			)
 		})
+
+		// Only the config of a task keeps its channel, as a device lets go of a deleted
+		// one.
+		DescribeTable("Should refuse deleting a channel that no device binds and a "+
+			"task config names",
+			func(ctx SpecContext, typ, field string, entry map[string]any) {
+				named := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				entry["key"], entry[field] = "ch", named.Key()
+				holder := createTask(ctx, typ, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, named.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", named.Key()),
+					Holder:    gorp.NewTarget(typ+"_config", holder.Key),
+					Reference: "channels." + field,
+				}))
+			},
+			Entry("a Modbus write", "modbus_write", "channel",
+				map[string]any{"type": "coil"}),
+			Entry("an OPC UA read", "opc_read", "channel", map[string]any{}),
+			Entry("an OPC UA write", "opc_write", "cmd_channel", map[string]any{}),
+			Entry("a LabJack read", "labjack_read", "channel",
+				map[string]any{"type": "analog"}),
+			Entry("a LabJack command", "labjack_write", "cmd_channel",
+				map[string]any{"type": "digital"}),
+			Entry("a LabJack state", "labjack_write", "state_channel",
+				map[string]any{"type": "digital"}),
+			Entry("an NI analog read", "ni_analog_read", "channel",
+				map[string]any{"type": "ai_voltage"}),
+			Entry("an NI counter read", "ni_counter_read", "channel",
+				map[string]any{"type": "ci_edge_count"}),
+			Entry("an NI digital read", "ni_digital_read", "channel", map[string]any{}),
+			Entry("an NI analog command", "ni_analog_write", "cmd_channel",
+				map[string]any{"type": "ao_voltage"}),
+			Entry("an NI digital state", "ni_digital_write", "state_channel",
+				map[string]any{}),
+			Entry("an EtherCAT read", "ethercat_read", "channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT command", "ethercat_write", "cmd_channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT state", "ethercat_write", "state_channel",
+				map[string]any{"type": "entry"}),
+		)
 
 		It("Should keep and log a channel with no data type that a task config names",
 			func(ctx SpecContext) {
@@ -205,16 +257,10 @@ var _ = Describe("References", Ordered, func() {
 					"channel": ch.Key(),
 				}},
 			})
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
@@ -253,7 +299,7 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates an index, a channel that it indexes, and a
+		// createBindingChannels creates a timestamp channel, a data channel, and a
 		// virtual command channel.
 		createBindingChannels := func(
 			ctx SpecContext,
@@ -262,15 +308,13 @@ var _ = Describe("References", Ordered, func() {
 			idx = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
 			state = channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			cmd = channel.Channel{
 				Name:     UniqueChannelName(),
@@ -289,7 +333,7 @@ var _ = Describe("References", Ordered, func() {
 
 		It("Should give an unresolved OPC UA read binding a write use and a write "+
 			"binding a read use", func(ctx SpecContext) {
-			idx, state, cmd := createBindingChannels(ctx)
+			_, state, cmd := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://boiler:4840"
@@ -301,7 +345,6 @@ var _ = Describe("References", Ordered, func() {
 					{Variant: server.ReadUnresolved{Read: server.Read{
 						Key:     state.Key().String(),
 						Node:    "ns=2;s=Temp",
-						Index:   idx.Key(),
 						Channel: state.Key(),
 					}}},
 					{Variant: server.WriteUnresolved{Write: server.Write{
@@ -331,15 +374,46 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
+		It("Should drop the OPC UA server read of a deleted channel", func(
+			ctx SpecContext,
+		) {
+			_, state, _ := createBindingChannels(ctx)
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://boiler:4840"
+			s := server.Server{
+				Rack:       layer.Rack.EmbeddedKey,
+				Name:       "Boiler PLC",
+				Connection: conn,
+				Reads: []server.Read{{
+					Key:     state.Key().String(),
+					Node:    "nsu=urn:plc;s=Temp",
+					Channel: state.Key(),
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(Succeed())
+			var got server.Server
+			Expect(layer.OPCUA.Servers.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(BeEmpty())
+		})
+
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }
 
-		DescribeTable("Should give a record's index and read channels a write use and "+
-			"its command channel a read use",
+		DescribeTable("Should give a record's read channels and any index it holds a "+
+			"write use and its command channel a read use",
 			func(
 				ctx SpecContext,
 				create func(ctx SpecContext, tx gorp.Tx, b bindings) (string, error),
-				commands bool,
+				holdsIndex, commands bool,
 			) {
 				idx, state, cmd := createBindingChannels(ctx)
 				b := bindings{idx: idx.Key(), state: state.Key(), cmd: cmd.Key()}
@@ -349,19 +423,26 @@ var _ = Describe("References", Ordered, func() {
 					return err
 				})).To(Succeed())
 				use := func(d channel.Direction) any {
-					return HaveExactElements(SatisfyAll(
+					return SatisfyAll(
 						HaveField("Holder.Key", key),
 						HaveField("Direction", d),
-					))
+					)
 				}
 				keys := []channel.Key{b.idx, b.state}
+				var idxUses []any
+				if holdsIndex {
+					idxUses = append(idxUses, use(channel.DirectionWrite))
+				}
 				expected := []any{
-					use(channel.DirectionWrite),
-					use(channel.DirectionWrite),
+					ConsistOf(idxUses...),
+					HaveExactElements(use(channel.DirectionWrite)),
 				}
 				if commands {
 					keys = append(keys, b.cmd)
-					expected = append(expected, use(channel.DirectionRead))
+					expected = append(
+						expected,
+						HaveExactElements(use(channel.DirectionRead)),
+					)
 				}
 				Expect(layer.Channel.Uses(ctx, db, keys)).
 					To(HaveExactElements(expected...))
@@ -383,12 +464,11 @@ var _ = Describe("References", Ordered, func() {
 					return "", err
 				}
 				s := slave.Slave{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Valve",
-					Serial:    1,
-					Master:    bus.Key,
-					ReadIndex: &b.idx,
+					Key:    uuid.New(),
+					Rack:   layer.Rack.EmbeddedKey,
+					Name:   "Valve",
+					Serial: 1,
+					Master: bus.Key,
 					ReadBindings: []slave.ReadBinding{{
 						Index:    0x6000,
 						SubIndex: 1,
@@ -403,7 +483,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, false, true),
 			Entry("HTTP server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -423,7 +503,6 @@ var _ = Describe("References", Ordered, func() {
 						Query:  []xhttp.QueryParam{},
 					},
 					Pointer: "/value",
-					Index:   b.idx,
 					Channel: b.state,
 				}}
 				s.Writes = []httpserver.Write{{
@@ -439,7 +518,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, false, true),
 			Entry("Kafka cluster", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -455,7 +534,6 @@ var _ = Describe("References", Ordered, func() {
 					Reads: []cluster.Read{{
 						Topic:   "plant/temp",
 						Message: uuid.New(),
-						Index:   b.idx,
 						Channel: b.state,
 					}},
 				}
@@ -463,7 +541,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&c).
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
-			}, false),
+			}, false, false),
 			Entry("LabJack device", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -479,7 +557,6 @@ var _ = Describe("References", Ordered, func() {
 					Serial:     470010001,
 					Connection: labjack.ConnectionWifi,
 					Identifier: "lj",
-					ReadIndex:  &b.idx,
 					Model:      labjack.ModelT7,
 					Ports: labjack.Ports{Variant: labjack.T7Ports{
 						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
@@ -492,7 +569,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
-			}, true),
+			}, false, true),
 			Entry("Modbus server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -517,7 +594,6 @@ var _ = Describe("References", Ordered, func() {
 								}},
 							},
 						},
-						Index:   b.idx,
 						Channel: b.state,
 					}},
 					Writes: []modbus.Write{{
@@ -531,7 +607,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, false, true),
 			Entry("MQTT broker", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -547,7 +623,6 @@ var _ = Describe("References", Ordered, func() {
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    b.idx,
 					Channel:  b.state,
 				}}}
 				br.Writes = []broker.Write{{Variant: broker.SparkplugWrite{
@@ -567,8 +642,87 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
-			}, true),
+			}, false, true),
 		)
+
+		DescribeTable("Should refuse deleting the channel of a record's read",
+			func(
+				ctx SpecContext,
+				create func(
+					ctx SpecContext,
+					tx gorp.Tx,
+					state channel.Key,
+				) (gorp.Target, error),
+			) {
+				_, state, _ := createBindingChannels(ctx)
+				var holder gorp.Target
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					holder, err = create(ctx, tx, state.Key())
+					return err
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", state.Key()),
+					Holder:    holder,
+					Reference: "reads.channel",
+				}))
+			},
+			Entry("RTSP camera", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) (gorp.Target, error) {
+				var c camera.Camera
+				c.SetDefaults()
+				c.Key = uuid.New()
+				c.Rack = layer.Rack.EmbeddedKey
+				c.Name = "Test Stand Camera"
+				c.Address.Host = "camera.example.com"
+				c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: state}}
+				err := gorp.NewCreate[camera.Key, *camera.Camera]().
+					Entry(&c).
+					Exec(ctx, tx)
+				return gorp.NewTarget("rtsp_camera", c.Key), err
+			}),
+		)
+
+		It("Should drop the read of a deleted channel from a Kafka cluster", func(
+			ctx SpecContext,
+		) {
+			_, state, cmd := createBindingChannels(ctx)
+			read := func(key channel.Key) cluster.Read {
+				return cluster.Read{
+					Topic:   "plant/temp",
+					Message: uuid.New(),
+					Channel: key,
+				}
+			}
+			kept := read(cmd.Key())
+			c := cluster.Cluster{
+				Key:       uuid.New(),
+				Rack:      layer.Rack.EmbeddedKey,
+				Name:      "Plant Cluster",
+				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+				Brokers:   []net.Address{{Host: "kafka.example.com"}},
+				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+				Reads:     []cluster.Read{read(state.Key()), kept},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+					Entry(&c).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(Succeed())
+			var got *cluster.Cluster
+			Expect(gorp.NewRetrieve[cluster.Key, *cluster.Cluster]().
+				Where(gorp.MatchKeys[cluster.Key, *cluster.Cluster](c.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(Equal([]cluster.Read{kept}))
+		})
 	})
 
 	Describe("Schematic and table channels", func() {
@@ -599,16 +753,10 @@ var _ = Describe("References", Ordered, func() {
 		}
 
 		valueSchematic := func(key channel.Key) schematic.Schematic {
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			return schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(key)},
 			}
 		}
 
@@ -625,7 +773,7 @@ var _ = Describe("References", Ordered, func() {
 				Where(schematic.MatchKeys(s.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := res.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := res.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(value.Channel).To(Equal(ch.Key()))
 		})
@@ -633,7 +781,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should refuse a schematic that names a channel key never issued", func(
 			ctx SpecContext,
 		) {
-			key := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+			key := ch.Key() + 1000
 			s := valueSchematic(key)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
@@ -648,7 +796,7 @@ var _ = Describe("References", Ordered, func() {
 			dead := valueSchematic(ch.Key())
 			deleteChannel(ctx)
 			never := valueSchematic(
-				distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000),
+				ch.Key() + 1000,
 			)
 			dead.Nodes = append(dead.Nodes, never.Nodes[0])
 			dead.Nodes[1].Key = "never"
@@ -675,7 +823,7 @@ var _ = Describe("References", Ordered, func() {
 				Exec(ctx, db)).To(Succeed())
 			channelOf := func(n schematic.Node) channel.Key {
 				GinkgoHelper()
-				value, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+				value, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 				Expect(ok).To(BeTrue())
 				return value.Channel
 			}
@@ -686,9 +834,10 @@ var _ = Describe("References", Ordered, func() {
 		It("Should keep a table cell and its key when its channel is deleted", func(
 			ctx SpecContext,
 		) {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
+			cell.Sparkline.Channels = []channel.Key{ch.Key()}
 			t := table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
@@ -711,9 +860,10 @@ var _ = Describe("References", Ordered, func() {
 				Where(table.MatchKeys(t.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(stored.Channel).To(Equal(ch.Key()))
+			Expect(stored.Sparkline.Channels).To(Equal([]channel.Key{ch.Key()}))
 		})
 	})
 
@@ -750,3 +900,11 @@ var _ = Describe("References", Ordered, func() {
 		},
 	)
 })
+
+// readoutNode returns a schematic node with the key value that reads ch.
+func readoutNode(ch channel.Key) schematic.Node {
+	var value schematic.ReadoutNodeConfig
+	value.SetDefaults()
+	value.Channel = ch
+	return schematic.Node{Key: "value", Config: schematic.NodeConfig{Variant: value}}
+}

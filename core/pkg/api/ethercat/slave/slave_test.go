@@ -15,10 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
@@ -32,10 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	slaveType  = resource.ID{Type: resource.TypeEtherCATSlave}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var slaveType = resource.ID{Type: resource.TypeEtherCATSlave}
 
 var _ = Describe("Service", func() {
 	var (
@@ -81,13 +76,12 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-		testutil.Grant(
+		testutil.GrantWrites(
 			ctx,
 			db,
 			svc,
 			u,
-			[]access.Action{access.ActionUpdate},
+			slaveType,
 			m.Rack.ResourceID(),
 			m.ResourceID(),
 		)
@@ -116,14 +110,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			slaveType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, slaveType)
 	}
 	createSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
@@ -174,10 +161,6 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx)
 				grantRetrieve(ctx)
 				s := newSlave()
@@ -185,11 +168,8 @@ var _ = Describe("Service", func() {
 				req := func() apislave.CreateRequest {
 					return apislave.CreateRequest{Slaves: []slave.Slave{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Slaves[0].Key).To(Equal(res.Slaves[0].Key))
-				Expect(create(keyed(ctx), apislave.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				Expect(res.Slaves[0].Key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
 			},
@@ -242,15 +222,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -260,15 +232,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.Rack.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.Rack.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -277,39 +241,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createSlave(ctx, func(s *slave.Slave) { s.Name = "b" })
-			a := createSlave(ctx, func(s *slave.Slave) { s.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apislave.Cursor) []slave.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apislave.RetrieveRequest{
-						Where: &slave.Where{
-							Key: &filter.Set[slave.Key]{In: []slave.Key{a.Key, b.Key}},
-						},
-						After: after,
-						Order: &apislave.Order{
-							Field:      apislave.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Slaves,
-					func(e slave.Slave, _ int) slave.Key { return e.Key },
-				)
-			}
-			Expect(byName(false, nil)).To(Equal([]slave.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]slave.Key{b.Key, a.Key}))
-			pastA := &apislave.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]slave.Key{b.Key}))
-			pastB := &apislave.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]slave.Key{a.Key}))
-		})
-
-		testutil.DescribeNameOrder(func() testutil.NameOrder[slave.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[slave.Key] {
 			return testutil.NameOrder[slave.Key]{
 				Create: func(ctx SpecContext, name string) slave.Key {
 					return createSlave(ctx, func(s *slave.Slave) { s.Name = name }).Key
@@ -390,19 +322,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Slaves[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the slaves the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			createSlave(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Master: &filter.Set[master.Key]{Eq: &m.Key}},
-				},
-			))
-			Expect(res.Slaves).To(BeEmpty())
-		})
-
 		It("Should find a slave by its name", func(ctx SpecContext) {
 			s := createSlave(ctx, func(s *slave.Slave) { s.Name = "Pump module" })
 			grantRetrieve(ctx)
@@ -415,54 +334,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(s.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Key: &filter.Set[slave.Key]{
-						In: []slave.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Slaves).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apislave.RetrieveRequest{
-				Where: &slave.Where{Key: &filter.Set[slave.Key]{
-					In: []slave.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Slaves).To(HaveLen(1))
-			req.After = &apislave.Cursor{Key: first.Slaves[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Slaves).To(HaveLen(1))
-			Expect(second.Slaves[0].Key).
-				ToNot(Equal(first.Slaves[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createSlave(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apislave.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apislave.RetrieveRequest{
@@ -472,16 +343,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no slaves for a zero limit", func(ctx SpecContext) {
-			createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Slaves).To(BeEmpty())
 		})
 
 		It("Should return no slaves for a missing key", func(ctx SpecContext) {

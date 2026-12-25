@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// A build with GOFIPS140 set turns FIPS mode on by default. This keeps the normal mode.
+//
+//go:debug fips140=off
 package main
 
 import (

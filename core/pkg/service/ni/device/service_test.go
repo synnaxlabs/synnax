@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -31,6 +32,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -76,11 +78,11 @@ var _ = Describe("Service", func() {
 			Status:  stat,
 			Group:   groups,
 		}))
-		chassisSvc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		chassisSvc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -147,19 +149,19 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*device.ServiceConfig)) {
-				cfg := device.ServiceConfig{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: db, Status: stat}
 				unset(&cfg)
 				Expect(device.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *device.ServiceConfig) { c.DB = nil }),
-			Entry("status", "status", func(c *device.ServiceConfig) { c.Status = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
+			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := device.ServiceConfig{DB: db}.Override(
-				device.ServiceConfig{Status: stat},
+			cfg := hardware.Config{DB: db}.Override(
+				hardware.Config{Status: stat},
 			)
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
@@ -466,27 +468,26 @@ var _ = Describe("Service", func() {
 			Entry("twelve characters", new("Dev_12345678")),
 		)
 
-		const aliasMessage = "Alias must not contain a comma, a colon, or a slash"
+		It(
+			"Should store the alias NI-MAX gives a terminal block",
+			func(ctx SpecContext) {
+				d := newDevice()
+				d.Alias = "TB-4302/PXI1Slot2/0"
+				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+				Expect(retrieve(ctx, d.Key).Alias).To(Equal("TB-4302/PXI1Slot2/0"))
+			},
+		)
 
-		DescribeTable("Should reject an alias that names more than one channel",
+		DescribeTable("Should store the alias the scanner reports",
 			func(ctx SpecContext, alias string) {
 				d := create(ctx)
 				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", alias))).
-					To(MatchError(ContainSubstring(aliasMessage)))
-				Expect(retrieve(ctx, d.Key).Alias).To(Equal(d.Alias))
+					To(Succeed())
+				Expect(retrieve(ctx, d.Key).Alias).To(Equal(alias))
 			},
-			Entry("a comma", "Dev1,Dev2"),
-			Entry("a colon", "Dev1:3"),
-			Entry("a slash", "Dev1/ao0"),
-			Entry("a channel list", "Dev1/ao1:3,Dev1"),
+			Entry("a plain alias", "cDAQ1Mod1"),
+			Entry("a terminal block", "TB-4302/PXI1Slot2/0"),
 		)
-
-		It("Should accept a plain alias", func(ctx SpecContext) {
-			d := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", "cDAQ1Mod1"))).
-				To(Succeed())
-			Expect(retrieve(ctx, d.Key).Alias).To(Equal("cDAQ1Mod1"))
-		})
 
 		DescribeTable("Should reject an empty required field",
 			func(ctx SpecContext, field string) {
@@ -591,14 +592,115 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
-		It("Should keep a channel that a device binds from being deleted", func(
-			ctx SpecContext,
-		) {
+		It("Should take a deleted channel out of the port maps", func(ctx SpecContext) {
 			d := create(ctx)
 			ch := createChannels(ctx, 1)[0]
 			Expect(bind(ctx, d.Key, ch)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+			got := retrieve(ctx, d.Key)
+			Expect(got.AnalogInput.Channels).To(BeEmpty())
+			Expect(got.DigitalOutput[1].Lines).To(BeEmpty())
+		})
+	})
+
+	Describe("Repeated channels", func() {
+		DescribeTable(
+			"Should refuse a channel that two ports write into, naming both",
+			func(ctx SpecContext, message string, set func(*device.Device, channel.Key)) {
+				d := newDevice()
+				set(&d, createChannels(ctx, 1)[0])
+				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("two analog inputs",
+				"analog_input.channels: ai10 holds the channel of ai2",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{2: ch, 10: ch}
+				},
+			),
+			Entry("an analog input and the temperature channel",
+				"analog_input.temperature: temperature holds the channel of ai0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
+					d.AnalogInput.Temperature = &ch
+				},
+			),
+			Entry("two counters",
+				"counter_input: ctr1 holds the channel of ctr0",
+				func(d *device.Device, ch channel.Key) {
+					d.CounterInput = map[uint16]device.CounterInputChannels{
+						0: {Channel: &ch},
+						1: {Channel: &ch},
+					}
+				},
+			),
+			Entry("two digital input lines",
+				"digital_input: port1/line0 holds the channel of port0/line3",
+				func(d *device.Device, ch channel.Key) {
+					d.DigitalInput = map[uint16]device.DigitalInputChannels{
+						0: {Lines: map[uint8]channel.Key{3: ch}},
+						1: {Lines: map[uint8]channel.Key{0: ch}},
+					}
+				},
+			),
+			Entry("a read channel that is also a state channel",
+				"analog_output: ao1 holds the channel of ai0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
+					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+						1: {State: &ch},
+					}
+				},
+			),
+			Entry("two digital output states",
+				"digital_output: port0/line2 holds the channel of ao0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+						0: {State: &ch},
+					}
+					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
+						0: {Lines: map[uint8]channel.CommandStatePair{
+							2: {Command: ch + 1, State: &ch},
+						}},
+					}
+				},
+			),
+		)
+
+		It("Should refuse an update that repeats a channel", func(ctx SpecContext) {
+			d := create(ctx)
+			ch := createChannels(ctx, 1)[0]
+			Expect(svc.NewWriter(tx).Update(
+				ctx,
+				d.Key,
+				func(d device.Device) (device.Device, error) {
+					d.DigitalInput = map[uint16]device.DigitalInputChannels{
+						0: {Lines: map[uint8]channel.Key{0: ch, 1: ch}},
+					}
+					return d, nil
+				},
+			)).To(MatchError(ContainSubstring(
+				"digital_input: port0/line1 holds the channel of port0/line0",
+			)))
+		})
+
+		It("Should accept a command channel that serves several outputs", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, 3)
+			d := newDevice()
+			d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+				0: {Command: &chs[0], State: &chs[1]},
+			}
+			d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
+				0: {Lines: map[uint8]channel.CommandStatePair{
+					0: {Command: chs[0], State: &chs[2]},
+					1: {Command: chs[0]},
+				}},
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 		})
 	})
 
@@ -623,7 +725,7 @@ var _ = Describe("Service", func() {
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
-			MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			MustOpen(device.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -655,7 +757,7 @@ var _ = Describe("Service", func() {
 				Status:     mStat,
 				DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, mDB, mRole)),
 			}))
-			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+			MustOpen(chassis.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -669,7 +771,7 @@ var _ = Describe("Service", func() {
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
 			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
-			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			mSvc := MustOpen(device.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -707,7 +809,7 @@ var _ = Describe("Service", func() {
 				Status:     mStat,
 				DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, mDB, mRole)),
 			}))
-			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+			MustOpen(chassis.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -762,7 +864,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			}
 			Expect(oldTable.Close()).To(Succeed())
-			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			mSvc := MustOpen(device.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -825,7 +927,7 @@ var _ = Describe("Service", func() {
 				Status:     mStat,
 				DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, mDB, mRole)),
 			}))
-			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+			MustOpen(chassis.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -864,7 +966,7 @@ var _ = Describe("Service", func() {
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{DB: mDB}))
 			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entry(&old).Exec(ctx, mDB)).
 				To(Succeed())
-			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			mSvc := MustOpen(device.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -873,11 +975,10 @@ var _ = Describe("Service", func() {
 				Where(device.MatchKeys(old.Key)).
 				Entry(&got).
 				Exec(ctx, mDB)).To(Succeed())
-			Expect(got.AnalogInput.Index).To(BeZero())
 			Expect(got.AnalogInput.Channels).
 				To(Equal(map[uint16]channel.Key{0: kept}))
 			Expect(got.DigitalOutput[2].Lines).To(Equal(
-				map[uint8]channel.CommandStatePair{4: {Command: kept, State: &kept}},
+				map[uint8]channel.CommandStatePair{4: {Command: kept}},
 			))
 			Expect(got.Validate()).To(Succeed())
 		})
@@ -967,6 +1068,54 @@ var _ = Describe("Service", func() {
 				Where(status.MatchOwners[device.StatusDetails](d.ResourceID())).
 				Entry(&s).
 				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, keys ...device.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, keys...)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key device.Key, path string, value any) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
+				device.SetPayload{Path: []string{path}, Value: value},
+			))).To(Succeed())
+		}
+
+		It("Should read the device table", func() {
+			Expect(device.HashedTables()).To(ConsistOf("ni_device"))
+		})
+
+		It("Should change with the alias of any of the devices", func(ctx SpecContext) {
+			a, b := create(ctx), create(ctx)
+			before := hash(ctx, a.Key, b.Key)
+			apply(ctx, a.Key, "alias", "Dev7")
+			after := hash(ctx, a.Key, b.Key)
+			Expect(after).ToNot(Equal(before))
+			apply(ctx, b.Key, "alias", "Dev8")
+			Expect(hash(ctx, a.Key, b.Key)).ToNot(Equal(after))
+		})
+
+		It("Should not change with a rename", func(ctx SpecContext) {
+			d := create(ctx)
+			before := hash(ctx, d.Key)
+			apply(ctx, d.Key, "name", "Renamed")
+			Expect(hash(ctx, d.Key)).To(Equal(before))
+		})
+
+		It("Should write a repeated key once", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(hash(ctx, d.Key, d.Key)).To(Equal(hash(ctx, d.Key)))
+		})
+
+		It("Should hash every missing device alike", func(ctx SpecContext) {
+			d := create(ctx)
+			missing := hash(ctx, uuid.New())
+			Expect(missing).To(Equal(hash(ctx, uuid.New())))
+			Expect(missing).ToNot(Equal(hash(ctx, d.Key)))
 		})
 	})
 

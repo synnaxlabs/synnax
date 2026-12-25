@@ -9,6 +9,7 @@
 
 import {
   array,
+  map,
   MultiSeries,
   Series,
   type SeriesDigest,
@@ -23,6 +24,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
+import { ClockTimes } from "@/framer/clockTimes";
 
 type ColumnType = "key" | "name" | null;
 
@@ -32,9 +34,7 @@ export interface Digest extends Record<channel.Key | channel.Name, SeriesDigest[
 const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   const arrKeys = array.toArray(columns);
   if (arrKeys.length === 0) return null;
-  if (typeof arrKeys[0] === "number") return "key";
-  if (!isNaN(parseInt(arrKeys[0], 10))) return "key";
-  return "name";
+  return typeof arrKeys[0] === "number" ? "key" : "name";
 };
 
 const validateMatchedColsAndSeries = (
@@ -54,6 +54,23 @@ const validateMatchedColsAndSeries = (
   );
 };
 
+/**
+ * The key that holds the time of the channels of a write. No write or read looks it up.
+ * The framer does not export it.
+ */
+export const TIME = "time";
+
+/**
+ * Checks that no lookup of a read or a writer is "time". The framer does not export it.
+ * @throws {ValidationError} if lookups holds "time".
+ */
+export const checkNoTime = (lookups: channel.Lookup[]): void => {
+  if (lookups.includes(TIME))
+    throw new ValidationError(
+      `"${TIME}" is not a channel. Writes take time under "${TIME}", and frame.time(channel) gives a channel's time.`,
+    );
+};
+
 /** Anything {@link Frame}'s constructor accepts. */
 export type CrudeFrame =
   | Frame
@@ -67,6 +84,18 @@ export type CrudeFrame =
  * export it.
  */
 export let addTime: (frame: Frame, series: Series) => void;
+
+/**
+ * @returns the stamps that the frame holds for the series, or undefined when it holds
+ * none. The framer does not export it.
+ */
+export let heldTime: (frame: Frame, series: Series) => Series | undefined;
+
+/**
+ * @returns the time series that the frame holds for the clock. They can time samples
+ * that an earlier frame brought. The framer does not export it.
+ */
+export let clockTimes: (frame: Frame, clock: number) => Series[];
 
 /**
  * A frame is a collection of series mapped to a particular channel. Frames
@@ -107,15 +136,16 @@ export class Frame {
   readonly columns: channel.Key[] | channel.Name[] = [];
   readonly series: Series[] = [];
   // #times holds the time series of each clock, by clock key, once the frame holds one.
-  #times: Map<number, Series[]> | undefined;
+  #times: Map<number, ClockTimes> | undefined;
 
   static {
     addTime = (frame, series) => {
       frame.#times ??= new Map();
-      const held = frame.#times.get(series.clock);
-      if (held == null) frame.#times.set(series.clock, [series]);
-      else held.push(series);
+      map.getOrInsert(frame.#times, series.clock, () => new ClockTimes()).add([series]);
     };
+    heldTime = (frame, series) =>
+      frame.#times?.get(series.clock)?.at(series) ?? undefined;
+    clockTimes = (frame, clock) => [...(frame.#times?.get(clock) ?? [])];
   }
 
   constructor(
@@ -145,7 +175,7 @@ export class Frame {
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const col = channel.lookupOf(k);
+          const col = channel.recordLookup(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;
@@ -288,6 +318,8 @@ export class Frame {
   /**
    * @returns lazy series matching the given channel key or name.
    * @param key - the channel key or name.
+   * @throws {ValidationError} if key is "time" and the frame holds no such column. Use
+   * {@link Frame.time} for the time of a channel.
    */
   get(key: channel.Key | channel.Name): MultiSeries;
 
@@ -300,14 +332,16 @@ export class Frame {
   get(key: channel.PrimitiveParams): MultiSeries | Frame {
     if (Array.isArray(key))
       return this.filter((k) => (key as channel.Key[]).includes(k as channel.Key));
-    return new MultiSeries(this.series.filter((_, i) => this.columns[i] === key));
+    const found = this.series.filter((_, i) => this.columns[i] === key);
+    if (found.length === 0) checkNoTime([key]);
+    return new MultiSeries(found);
   }
 
   /**
    * @returns the time of the channel: one time series for each series of the channel,
    * with the same length.
    * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
-   * it untimed, or it has no index.
+   * it untimed, or it has no clock.
    */
   time(channel: channel.Key | channel.Name): MultiSeries;
 
@@ -326,30 +360,22 @@ export class Frame {
 
   // Adds the time series that other holds to the frame's own.
   private keepTimes(other: Frame): void {
-    other.#times?.forEach((series, clock) => {
+    other.#times?.forEach((times, clock) => {
       this.#times ??= new Map();
-      const held = this.#times.get(clock);
-      if (held == null) this.#times.set(clock, [...series]);
-      else held.push(...series.filter((s) => !held.includes(s)));
+      map.getOrInsert(this.#times, clock, () => new ClockTimes()).add(times);
     });
   }
 
   private timeOf(series: Series, name: string): Series {
-    for (const time of this.#times?.get(series.clock) ?? []) {
-      const step = time.alignmentMultiple;
-      const start = series.alignment - time.alignment;
-      if (step !== series.alignmentMultiple || start < 0n || start % step !== 0n)
-        continue;
-      const offset = Number(start / step);
-      if (offset + series.length <= time.length)
-        return time.sub(offset, offset + series.length);
-    }
+    const time = heldTime(this, series);
+    if (time != null) return time;
     if (series.clock === 0)
       throw new NotFoundError(
-        `The frame holds no time for ${name}, which has no index`,
+        `The frame holds no time for ${name}, which has no clock`,
       );
     throw new NotFoundError(
-      `The frame holds no time for ${name}. The read marked it untimed`,
+      `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
+        "are in another frame of the read",
     );
   }
 
@@ -561,6 +587,7 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     alignment,
     alignmentMultiple,
     clock,
+    trusted: true,
   });
 };
 

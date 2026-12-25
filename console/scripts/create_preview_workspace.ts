@@ -80,19 +80,13 @@ const KEYS = {
 } as const;
 
 interface Channels {
-  time: channel.Key;
   tankPT: channel.Key;
   pressVlv: channel.Key;
   ventVlv: channel.Key;
 }
 
 const retrieveChannels = async (client: Synnax): Promise<Channels> => {
-  const names = [
-    "sample_time",
-    "sample_tank_pt",
-    "sample_press_vlv_state",
-    "sample_vent_vlv_state",
-  ];
+  const names = ["sample_tank_pt", "sample_press_vlv_state", "sample_vent_vlv_state"];
   const found = await client.channels.retrieve(names);
   const key = (name: string): channel.Key => {
     const ch = found.find((c) => c.name === name);
@@ -100,10 +94,9 @@ const retrieveChannels = async (client: Synnax): Promise<Channels> => {
     return ch.key;
   };
   return {
-    time: key(names[0]),
-    tankPT: key(names[1]),
-    pressVlv: key(names[2]),
-    ventVlv: key(names[3]),
+    tankPT: key(names[0]),
+    pressVlv: key(names[1]),
+    ventVlv: key(names[2]),
   };
 };
 
@@ -125,7 +118,7 @@ const textCell = (key: string, value: string): table.Cell => ({
 
 const valueCell = (key: string, channel: channel.Key, units = ""): table.Cell => ({
   key,
-  config: table.valueCellConfigZ.parse({ variant: "value", channel, units }),
+  config: table.readoutCellConfigZ.parse({ variant: "readout", channel, units }),
 });
 
 const createTable = (key: string, name: string, ch: Channels): table.New => ({
@@ -165,11 +158,10 @@ const createLinePlot = (
   name: string,
   y1: channel.Key[],
   window: TimeSpan,
-  ch: Channels,
 ): lineplot.New => ({
   key,
   name,
-  channels: { x1: ch.time, y1 },
+  channels: { y1 },
   ranges: [{ variant: "window", window: dynamicWindow(window) }],
 });
 
@@ -218,7 +210,6 @@ const createOperations = async (client: Synnax, ch: Channels): Promise<void> => 
     "Pressure, last 2 minutes",
     [ch.tankPT],
     TimeSpan.minutes(2),
-    ch,
   );
   const g = KEYS.groups.liveViews;
   await createGroup(client, g, "Live views", { type: "project", key: project });
@@ -261,7 +252,6 @@ const createReview = async (client: Synnax, ch: Channels): Promise<void> => {
     "Pressure, last 10 minutes",
     [ch.tankPT],
     TimeSpan.minutes(10),
-    ch,
   );
   const g = KEYS.groups.reports;
   await createGroup(client, g, "Reports", { type: "project", key: project });
@@ -288,7 +278,6 @@ const createValves = async (client: Synnax, ch: Channels): Promise<void> => {
     "Valve states",
     [ch.pressVlv, ch.ventVlv],
     TimeSpan.seconds(30),
-    ch,
   );
   await client.lineplots.create({ ...plot, project });
   await client.logs.create({ ...createLog(k.log, "Valve log", ch), project });
@@ -471,14 +460,14 @@ const createArcs = async (client: Synnax): Promise<void> => {
   if (state.variant === "error") throw status.toError(state);
 };
 
-// Throwaway credentials for an in-memory preview. The preview comment lists them.
+// The users of an in-memory preview. The preview comment lists them.
 const USERS = [
   { username: "admin", name: "Ada Admin", role: "Owner" },
   { username: "engineer", name: "Eli Engineer", role: "Engineer" },
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = "seldon";
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "seldon";
 
 const createUsers = async (client: Synnax): Promise<void> => {
   const roles = await client.access.roles.retrieve({});
@@ -517,7 +506,7 @@ const deleteOld = async (client: Synnax): Promise<void> => {
 const client = new Synnax({
   ...parse(process.argv[2] ?? process.env.SYNNAX_TEST_PORT ?? "9090"),
   username: "synnax",
-  password: "seldon",
+  password: process.env.SYNNAX_PASSWORD ?? "synnax-test-password",
 });
 const ch = await retrieveChannels(client);
 await deleteOld(client);

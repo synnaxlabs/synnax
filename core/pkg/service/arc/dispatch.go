@@ -56,7 +56,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			*a = reduced
-			if err = a.Validate(); err != nil {
+			if err := a.Validate(); err != nil {
 				return nil, err
 			}
 			module = a.Type() == TypeModule
@@ -64,7 +64,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			pathChanged = next.Name != prev.Name ||
 				lo.FromPtr(next.Directory) != lo.FromPtr(prev.Directory)
 			if pathChanged && next.Directory != nil {
-				if err = w.validateEntry(
+				if err := w.validateEntry(
 					ctx, *next.Directory, ResourceID(key), next.Name, module,
 				); err != nil {
 					return nil, err
@@ -161,13 +161,14 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			if err != nil {
 				return err
 			}
-			// A write committed after the compile. A channel change schedules no resync
-			// of its own, so skip the write and resync again.
+			// A write committed after the compile. A write of a channel that the stored
+			// lists do not hold schedules no resync of its own, so skip the write and
+			// resync again.
 			if !same {
 				trigger(s.cfg.L, s.taskSync, k)
 				return nil
 			}
-			if err = gorp.BindValue(s.table.NewRetrieve().
+			if err := gorp.BindValue(s.table.NewRetrieve().
 				Where(gorp.MatchKeys[Key, *Arc](k.arc)), &a).
 				Exec(ctx, tx); err != nil {
 				return err

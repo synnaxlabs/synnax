@@ -24,7 +24,6 @@ import { Icon } from "@/icon";
 import { type Action, type BaseProps, Editor } from "@/input/time/Editor";
 import {
   type Anchors,
-  fromString,
   nudge,
   parseTimeStamp,
   unitAt,
@@ -81,11 +80,11 @@ const resolveAnchors = (
 ): Anchors => {
   const anchors: Anchors = { now: TimeStamp.now() };
   // An end at the edge of time is open, not an instant to offset from.
-  const startStamp = start == null ? null : fromString(start);
+  const startStamp = start == null ? null : new TimeStamp(start);
   if (startStamp?.after(TimeStamp.MIN)) anchors.start = startStamp;
-  const endStamp = end == null ? null : fromString(end);
+  const endStamp = end == null ? null : new TimeStamp(end);
   if (endStamp?.before(TimeStamp.MAX)) anchors.end = endStamp;
-  if (parentStart != null) anchors.parent = fromString(parentStart);
+  if (parentStart != null) anchors.parent = new TimeStamp(parentStart);
   return anchors;
 };
 
@@ -98,7 +97,7 @@ const describeOffset = (value: TimeStamp, from: TimeStamp): string => {
 
 const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
   const sign = value.before(parent) ? "-" : "+";
-  return `T${sign}${value.span(parent).toString("full") || "0s"}`;
+  return `T${sign}${value.span(parent).toString()}`;
 };
 
 const FIXED_LAYOUT_RE =
@@ -127,7 +126,7 @@ export const DateTime = ({
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
-  const stamp = isEmpty ? null : fromString(value);
+  const stamp = isEmpty ? null : new TimeStamp(value);
   const formatted = stamp?.toPreciseString("local") ?? "";
   const parentStart = parent?.start;
   const language = useLanguage();
@@ -163,7 +162,7 @@ export const DateTime = ({
       key: "empty",
       icon: <Icon.Close />,
       label: clearLabel,
-      value: () => fromString(emptyValue),
+      value: () => new TimeStamp(emptyValue),
     });
   if (parent != null) {
     actions.push({
@@ -171,14 +170,14 @@ export const DateTime = ({
       icon: <Icon.Range />,
       label: "Parent start",
       hint: "T+0",
-      value: () => fromString(parent.start),
+      value: () => new TimeStamp(parent.start),
     });
-    if (fromString(parent.end).before(TimeStamp.MAX))
+    if (new TimeStamp(parent.end).before(TimeStamp.MAX))
       actions.push({
         key: "parentEnd",
         icon: <Icon.Range />,
         label: "Parent end",
-        value: () => fromString(parent.end),
+        value: () => new TimeStamp(parent.end),
       });
   }
 
@@ -187,7 +186,7 @@ export const DateTime = ({
     label = <span className={CSS.BE("datetime", "empty")}>{placeholder}</span>;
   else {
     const showDay =
-      sharedDay == null || !stamp.isSameDay(fromString(sharedDay), "local");
+      sharedDay == null || !stamp.isSameDay(new TimeStamp(sharedDay), "local");
     label = (
       <>
         {showDay && (
@@ -229,7 +228,7 @@ export const DateTime = ({
         const details = [reading];
         if (!/\b(now|ago)$/.test(reading)) details.push(describeOffset(candidate, now));
         if (parentStart != null)
-          details.push(describeParent(candidate, fromString(parentStart)));
+          details.push(describeParent(candidate, new TimeStamp(parentStart)));
         return (
           <>
             <span>

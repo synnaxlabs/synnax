@@ -17,7 +17,7 @@ import json
 import operator
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 from itertools import islice, repeat
 from types import UnionType
@@ -47,11 +47,12 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.data_type import CrudeDataType, DataType
 from x.telem.size import Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+_BYTES_TYPES = (DataType.BYTES, DataType.VIDEO)
 # NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
 # years and months in every release, and each unit coarser than nanoseconds before 2.5.
 _WRAPPING_UNITS = (
@@ -85,10 +86,10 @@ def _encode_samples(samples: list[Any], data_type: DataType) -> bytes:
         if len(uuids) != len(samples):
             raise TypeError("[Series] - a UUID series accepts only UUIDs")
         return b"".join(d.bytes for d in uuids)
-    if data_type == DataType.BYTES:
+    if data_type in _BYTES_TYPES:
         parts = [d for d in samples if isinstance(d, bytes)]
         if len(parts) != len(samples):
-            raise TypeError("[Series] - a bytes series accepts only bytes")
+            raise TypeError(f"[Series] - a {data_type} series accepts only bytes")
         return _encode_variable(parts)
     return np.array(samples, dtype=data_type.np).tobytes()
 
@@ -197,6 +198,7 @@ _CODECS: dict[DataType, _Codec[SampleValue]] = {
     DataType.STRING: _VariableCodec(_decode_string),
     DataType.JSON: _VariableCodec(_JSON.validate_json),
     DataType.BYTES: _VariableCodec(bytes),
+    DataType.VIDEO: _VariableCodec(bytes),
 }
 
 _SAMPLE_TYPES: dict[DataType, type] = {
@@ -215,6 +217,7 @@ _SAMPLE_TYPES: dict[DataType, type] = {
     DataType.UUID: uuid.UUID,
     DataType.STRING: str,
     DataType.BYTES: bytes,
+    DataType.VIDEO: bytes,
 }
 
 
@@ -305,6 +308,9 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     Core reduced the Series from a longer one."""
     clock: int
     """The key of the clock that timed the samples. Zero means no clock."""
+    # _scope names the frame that the alignments hold in, or is None when they name the
+    # same samples in every frame. No payload holds it.
+    _scope: uuid.UUID | None
     _len_cache: int | None
 
     def __len__(self) -> int:
@@ -317,10 +323,10 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     @deprecate_positional("data_type", "time_range", "alignment", "alignment_multiple")
     def __init__(
         self: Series[SampleValue],
-        data: CrudeSeries | MultiSeries,
+        data: CrudeSeries,
         *,
         data_type: CrudeDataType | None = None,
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
@@ -328,6 +334,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         if data_type is not None:
             data_type = DataType(data_type)
         align = None if alignment is None else Alignment(alignment)
+        scope: uuid.UUID | None = None
         if isinstance(
             data, (Timestamp, int, float, np.number, np.bool_, np.datetime64)
         ):
@@ -342,6 +349,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 alignment_multiple = data.alignment_multiple
             if clock is None:
                 clock = data.clock
+            scope = data._scope if align == data.alignment else None
         elif isinstance(data, MultiSeries):
             if len(data.series) == 1:
                 data_type = data_type or data.series[0].data_type
@@ -354,6 +362,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                     alignment_multiple = data.series[0].alignment_multiple
                 if clock is None:
                     clock = data.series[0].clock
+                if align == data.series[0].alignment:
+                    scope = data.series[0]._scope
             else:
                 raise ValueError(
                     "[Series] - MultiSeries with more than one series cannot be "
@@ -399,12 +409,17 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_ = data
         self.data_type = data_type
         self.data = data_
-        self.time_range = time_range
+        self.time_range = (
+            time_range
+            if time_range is None or isinstance(time_range, TimeRange)
+            else TimeRange(time_range)
+        )
         self.alignment = Alignment(0) if align is None else align
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
         )
         self.clock = 0 if clock is None else clock
+        self._scope = scope
         self._codec: Final[_Codec[T]] = _CODECS[data_type]
         self._len_cache = None
 
@@ -570,7 +585,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     def astype(self, data_type: CrudeDataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
         each other. They and STRING convert to JSON, where each sample is a JSON number,
-        boolean, or string.
+        boolean, or string. BYTES and VIDEO convert to each other with no change to
+        their samples.
 
         :raises TypeError: When the Series cannot convert to data_type.
         :raises ValueError: When data_type names no data type, or when a sample
@@ -582,13 +598,15 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data = self.__array__().astype(data_type.np)
         elif self.data_type.has_np and data_type == DataType.JSON:
             data = self.__array__()
-        elif self.data_type == DataType.STRING and data_type == DataType.JSON:
+        elif (self.data_type == DataType.STRING and data_type == DataType.JSON) or (
+            self.data_type in _BYTES_TYPES and data_type in _BYTES_TYPES
+        ):
             data = list(self)
         else:
             raise TypeError(
                 f"[Series] - Cannot convert a {self.data_type} series to {data_type}"
             )
-        return Series(
+        converted = Series(
             data=data,
             data_type=data_type,
             time_range=self.time_range,
@@ -596,9 +614,12 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             alignment_multiple=self.alignment_multiple,
             clock=self.clock,
         )
+        converted._scope = self._scope
+        return converted
 
     def to_datetime(self) -> list[datetime]:
-        return [pd.Timestamp(t).to_pydatetime() for t in self.__array__()]
+        samples: Iterable[np.int64] = self.__array__()
+        return [pd.Timestamp(t).to_pydatetime() for t in samples]
 
 
 def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
@@ -711,7 +732,13 @@ _CrudeSampleList: TypeAlias = (
 )
 
 type CrudeSeries = (
-    Series | bytes | pd.Series | np.ndarray | _CrudeSampleList | CrudeSample
+    Series
+    | MultiSeries
+    | bytes
+    | pd.Series
+    | np.ndarray
+    | _CrudeSampleList
+    | CrudeSample
 )
 
 # Built from the aliases above, so it cannot drift from them. It does not read

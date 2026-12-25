@@ -15,9 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apicluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -62,27 +60,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			clusterType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, clusterType)
 	}
 	// grantWrites lets u write any Kafka cluster, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, clusterType, r.ResourceID())
 	}
 	retrieveCluster := func(ctx SpecContext, key cluster.Key) cluster.Cluster {
 		GinkgoHelper()
@@ -181,19 +164,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the clusters the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createCluster(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					Where: &cluster.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Clusters).To(BeEmpty())
-		})
-
 		It("Should find a cluster by its name", func(ctx SpecContext) {
 			d := createCluster(
 				ctx,
@@ -209,54 +179,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createCluster(ctx)
-			b := createCluster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					Where: &cluster.Where{Key: &filter.Set[cluster.Key]{
-						In: []cluster.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Clusters).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createCluster(ctx)
-			b := createCluster(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apicluster.RetrieveRequest{
-				Where: &cluster.Where{Key: &filter.Set[cluster.Key]{
-					In: []cluster.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Clusters).To(HaveLen(1))
-			req.After = &apicluster.Cursor{Key: first.Clusters[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Clusters).To(HaveLen(1))
-			Expect(second.Clusters[0].Key).
-				ToNot(Equal(first.Clusters[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createCluster(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apicluster.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apicluster.RetrieveRequest{
@@ -266,16 +188,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no clusters for a zero limit", func(ctx SpecContext) {
-			createCluster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Clusters).To(BeEmpty())
 		})
 
 		It("Should return no clusters for a missing key", func(ctx SpecContext) {
@@ -290,7 +202,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[cluster.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[cluster.Key] {
 			return testutil.NameOrder[cluster.Key]{
 				Create: func(ctx SpecContext, name string) cluster.Key {
 					return createCluster(
@@ -339,10 +251,6 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newCluster()
@@ -350,11 +258,8 @@ var _ = Describe("Service", func() {
 				req := func() apicluster.CreateRequest {
 					return apicluster.CreateRequest{Clusters: []cluster.Cluster{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Clusters[0].Key).To(Equal(res.Clusters[0].Key))
-				Expect(create(keyed(ctx), apicluster.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				key := res.Clusters[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveCluster(ctx, key).Name).To(Equal(s.Name))
@@ -461,14 +366,13 @@ var _ = Describe("Service", func() {
 		It("Should reject a read of a channel the user cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
+			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
 			s := createCluster(ctx)
 			grantWrites(ctx, s.Rack)
 			reads := []cluster.Read{{
 				Topic:   "plant",
 				Message: uuid.New(),
-				Index:   chs[0],
-				Channel: chs[1],
+				Channel: chs[0],
 			}}
 			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),

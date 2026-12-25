@@ -9,7 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError, TooLargeError } from "@/index";
@@ -44,6 +44,19 @@ describe("Symbol Client", () => {
     symbolGroup = await client.groups.create({
       name: "Test Symbols",
       scope: "schematic_symbol",
+    });
+  });
+  describe("retrieveLines", () => {
+    it("should describe the states that each line can bind", async () => {
+      const lines = await client.schematics.symbols.retrieveLines();
+      expect(lines.map((l) => l.name).sort()).toEqual(
+        [...schematic.EDGE_CONFIG_TYPES].sort(),
+      );
+      expect(lines.find((l) => l.name === "pipe")?.states.map((s) => s.key)).toEqual([
+        "flow",
+        "contents",
+      ]);
+      expect(lines.every((l) => l.commands.length === 0)).toBe(true);
     });
   });
   describe("create", () => {
@@ -386,7 +399,9 @@ describe("Symbol Client", () => {
 
       await client.schematics.symbols.delete(symbol.key);
 
-      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow();
+      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow(
+        new NotFoundError(`schematic symbol with key ${symbol.key} not found`),
+      );
     });
   });
 
@@ -670,17 +685,13 @@ describe("Symbol Client", () => {
       try {
         expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
         const s = await createSchematicUsing(c, created.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
-            schematic.resourceID(s.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
-            [],
-          ),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }

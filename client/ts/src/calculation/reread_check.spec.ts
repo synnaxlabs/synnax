@@ -8,15 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { DataType, errors, id } from "@synnaxlabs/x";
+import { DataType, id } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import type { framer } from "@/framer";
 import { ValidationError } from "@/index";
 import {
   countRequests,
+  countWrites,
   createTestClient,
+  FrameHold,
   RECONCILE_RETRY,
   retrievesOf,
   waitForCacheCurrent,
@@ -81,88 +82,8 @@ class ResponseHold {
   }
 }
 
-interface Reader {
-  resolve: (frame: framer.Frame) => void;
-  reject: (error: Error) => void;
-}
-
-/** Wraps the streamers of a client, and holds their frames from hold() on. */
-class FrameHold {
-  opened = false;
-  private holding = false;
-  private error: Error | null = null;
-  private readonly held: framer.Frame[] = [];
-  private readonly ready: framer.Frame[] = [];
-  private readonly readers: Reader[] = [];
-
-  wrap(inner: framer.Streamer): framer.Streamer {
-    this.opened = true;
-    void this.pump(inner);
-    return new Proxy(inner, {
-      get: (target, prop) => {
-        if (prop === "read") return async () => await this.next();
-        const value: unknown = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  }
-
-  hold(): void {
-    this.holding = true;
-  }
-
-  releaseAll(): void {
-    this.holding = false;
-    this.held.splice(0).forEach((frame) => this.deliver(frame));
-  }
-
-  private async pump(inner: framer.Streamer): Promise<void> {
-    try {
-      for (;;) {
-        const frame = await inner.read();
-        if (this.holding) this.held.push(frame);
-        else this.deliver(frame);
-      }
-    } catch (exc) {
-      const error = errors.fromUnknown(exc);
-      this.error = error;
-      this.readers.splice(0).forEach(({ reject }) => reject(error));
-    }
-  }
-
-  private deliver(frame: framer.Frame): void {
-    const reader = this.readers.shift();
-    if (reader != null) reader.resolve(frame);
-    else this.ready.push(frame);
-  }
-
-  private async next(): Promise<framer.Frame> {
-    const frame = this.ready.shift();
-    if (frame != null) return frame;
-    if (this.error != null) throw this.error;
-    return await new Promise((resolve, reject) =>
-      this.readers.push({ resolve, reject }),
-    );
-  }
-}
-
 const INITIAL = "return i32(1)";
 const NEXT = "return f64(1)";
-
-/** Counts the writes to the key, echoes that leave its record as it was included. */
-const countWrites = (
-  store: channel.Client["store"],
-  key: channel.Key,
-): { count: () => number; release: () => void } => {
-  let count = 0;
-  const release = store.hold({
-    held: () => [key],
-    written: (keys) => {
-      if (keys.includes(key)) count++;
-    },
-  });
-  return { count: () => count, release };
-};
 
 interface HeldClient {
   client: ReturnType<typeof createTestClient>;

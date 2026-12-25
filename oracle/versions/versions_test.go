@@ -104,8 +104,7 @@ var _ = Describe("Discover", func() {
 		chain := MustSucceed(versions.Discover(root))["schemas/synnax/channel"]
 		Expect(chain.Numbers).To(Equal([]int{0, 2}))
 		Expect(chain.Current()).To(Equal(2))
-		pred, ok := chain.Predecessor(2)
-		Expect(ok).To(BeTrue())
+		pred := MustBeOK(chain.Predecessor(2))
 		Expect(pred).To(Equal(0))
 	})
 
@@ -194,6 +193,83 @@ var _ = Describe("Removed", func() {
 	})
 })
 
+var _ = Describe("Renamed", func() {
+	It("Should map the old live path of a renamed chain to its new one", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata\n",
+		})
+		Expect(MustSucceed(versions.Renamed(root))).To(Equal(map[string]string{
+			"schemas/synnax/kv": "schemas/synnax/metadata",
+		}))
+	})
+
+	It("Should skip a renamed chain directory in Discover", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(MustSucceed(versions.Discover(root))).
+			To(SatisfyAll(HaveLen(1), HaveKey("schemas/synnax/metadata")))
+	})
+
+	It("Should return no chains when nothing is renamed", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/channel/v0.oracle": "Key = uuid\n",
+		})
+		Expect(MustSucceed(versions.Renamed(root))).To(BeEmpty())
+	})
+
+	It("Should reject a renamed marker next to version files", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/v0.oracle":       "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			filepath.Join(root, "schemas/synnax/versions/kv") +
+				" must contain only its renamed marker",
+		))
+	})
+
+	It("Should reject a renamed chain whose old live file exists", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/kv.oracle":                   "Key = uuid\n",
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			"schemas/synnax/kv is marked renamed, but schemas/synnax/kv.oracle exists",
+		))
+	})
+
+	It("Should reject a rename to a path with no version chain", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/kv/renamed": "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			"schemas/synnax/kv is renamed to schemas/synnax/metadata, which has no " +
+				"version chain",
+		))
+	})
+
+	DescribeTable("Should reject a marker that holds no live import path",
+		func(content string) {
+			root := writeRepo(map[string]string{
+				"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+				"schemas/synnax/versions/kv/renamed":         content,
+			})
+			Expect(versions.Renamed(root)).Error().
+				To(MatchError(ContainSubstring("must hold the new live import path")))
+		},
+		Entry("an empty marker", ""),
+		Entry("a path outside schemas", "synnax/metadata"),
+		Entry("a path with no resource", "schemas/synnax"),
+		Entry("a version file path", "schemas/synnax/versions/metadata/v0"),
+		Entry("the chain's own path", "schemas/synnax/kv"),
+	)
+})
+
 var _ = Describe("Resolver", func() {
 	Describe("File", func() {
 		It("Should partition declarations into defined and aliased", func() {
@@ -240,7 +316,7 @@ Channel struct {
 			})
 			f := MustSucceed(r.File("schemas/synnax/channel", 0))
 			Expect(f.Pins).To(HaveKeyWithValue("schemas/x/telem", 0))
-			ch := MustBeOk(f.Table.Get("v0.Channel"))
+			ch := MustBeOK(f.Table.Get("v0.Channel"))
 			Expect(ch.Namespace).To(Equal("v0"))
 		},
 			Entry("without an extension", "schemas/x/versions/telem/v0"),
@@ -299,11 +375,11 @@ Arc struct {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/arc", 0))
-			arc := MustBeOk(f.Table.Get("v0.Arc"))
+			arc := MustBeOK(f.Table.Get("v0.Arc"))
 			form, ok := arc.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			field := form.Fields[2]
-			Expect(MustBeOk(field.Type.Resolve(f.Table)).QualifiedName).
+			Expect(MustBeOK(field.Type.Resolve(f.Table)).QualifiedName).
 				To(Equal("program.Program"))
 		})
 
@@ -321,12 +397,12 @@ Arc struct {
 			})
 			f := MustSucceed(r.File("schemas/synnax/arc", 0))
 			Expect(f.Pins).ToNot(HaveKey("schemas/arc/program"))
-			arc := MustBeOk(f.Table.Get("v0.Arc"))
+			arc := MustBeOK(f.Table.Get("v0.Arc"))
 			Expect(arc.Namespace).To(Equal("v0"))
 			form, ok := arc.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			field := form.Fields[1]
-			Expect(MustBeOk(field.Type.Resolve(f.Table)).QualifiedName).
+			Expect(MustBeOK(field.Type.Resolve(f.Table)).QualifiedName).
 				To(Equal("program.Program"))
 		})
 
@@ -354,9 +430,9 @@ Channel struct {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/channel", 0))
-			node := MustBeOk(f.Table.Get("x/node@v0.Node"))
+			node := MustBeOK(f.Table.Get("x/node@v0.Node"))
 			Expect(node.Namespace).To(Equal("x/node@v0"))
-			Expect(MustBeOk(f.Table.Get("x/telem@v0.TimeStamp")).Namespace).
+			Expect(MustBeOK(f.Table.Get("x/telem@v0.TimeStamp")).Namespace).
 				To(Equal("x/telem@v0"))
 		})
 
@@ -384,7 +460,7 @@ Channel struct extends v0.Channel {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/channel", 1))
-			form, ok := MustBeOk(f.Table.Get("v0.Channel")).Form.(resolution.StructForm)
+			form, ok := MustBeOK(f.Table.Get("v0.Channel")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Fields[1].Type.Name).To(Equal("x/status@v0.Code"))
 			Expect(form.Fields[2].Type.Name).To(Equal("synnax/status@v0.Level"))
@@ -423,16 +499,16 @@ Range struct {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/ranger", 0))
-			ch, ok := MustBeOk(f.Table.Get("synnax/channel@v0.Channel")).
+			ch, ok := MustBeOK(f.Table.Get("synnax/channel@v0.Channel")).
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(ch.Fields[1].Type.Name).To(Equal("x/status@v0.Code"))
-			payload, ok := MustBeOk(f.Table.Get("synnax/channel@v0.Payload")).
+			payload, ok := MustBeOK(f.Table.Get("synnax/channel@v0.Payload")).
 				Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			fields := make([]string, 0, len(payload.Variants))
 			for _, v := range payload.Variants {
-				p, ok := MustBeOk(f.Table.Get(v.Type.Name)).Form.(resolution.StructForm)
+				p, ok := MustBeOK(f.Table.Get(v.Type.Name)).Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				fields = append(fields, p.Fields[0].Type.Name)
 			}
@@ -463,7 +539,7 @@ Channel struct extends v0.Channel {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/channel", 1))
-			form, ok := MustBeOk(f.Table.Get("v0.Channel")).Form.(resolution.StructForm)
+			form, ok := MustBeOK(f.Table.Get("v0.Channel")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Fields[1].Type.Name).To(Equal("x/status@v0.Code"))
 			Expect(form.Fields[2].Type.Name).To(Equal("status.Level"))
@@ -640,7 +716,7 @@ Channel struct {
 `,
 			})
 			f := MustSucceed(r.File("schemas/synnax/channel", 0))
-			Expect(MustBeOk(f.Table.Get("telem.TimeStamp")).Namespace).
+			Expect(MustBeOK(f.Table.Get("telem.TimeStamp")).Namespace).
 				To(Equal("telem"))
 		})
 	})
@@ -691,10 +767,10 @@ Channel struct {
 			for _, name := range []string{
 				"Kind", "Leaf", "Node", "Span", "Ref", "Wrapper",
 			} {
-				t := MustBeOk(f.Table.Get("x/shape@v0." + name))
+				t := MustBeOK(f.Table.Get("x/shape@v0." + name))
 				Expect(t.Namespace).To(Equal("x/shape@v0"), name)
 			}
-			node := MustBeOk(f.Table.Get("shape.Node"))
+			node := MustBeOK(f.Table.Get("shape.Node"))
 			form, ok := node.Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			variants := form.Variants
@@ -957,7 +1033,7 @@ Key = string
 			Expect(r.SurfaceInto(
 				table, "schemas/synnax/channel", 1, "channel@v1",
 			)).To(Succeed())
-			t := MustBeOk(table.Get("channel@v1.Key"))
+			t := MustBeOK(table.Get("channel@v1.Key"))
 			Expect(doc.Get(t.Domains)).To(Equal("unique channel identifier"))
 		})
 
@@ -994,7 +1070,7 @@ Proof union on method Method {
 			Expect(r.SurfaceInto(
 				table, "schemas/synnax/auth", 0, "auth@v0",
 			)).To(Succeed())
-			form, ok := MustBeOk(table.Get("auth@v0.Proof")).Form.(resolution.UnionForm)
+			form, ok := MustBeOK(table.Get("auth@v0.Proof")).Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Enum.Name).To(Equal("auth@v0.Method"))
 		})
@@ -1015,7 +1091,7 @@ Kept enum of Method {
 			Expect(r.SurfaceInto(
 				table, "schemas/synnax/auth", 0, "auth@v0",
 			)).To(Succeed())
-			form, ok := MustBeOk(table.Get("auth@v0.Kept")).Form.(resolution.EnumForm)
+			form, ok := MustBeOK(table.Get("auth@v0.Kept")).Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Superset.Name).To(Equal("auth@v0.Method"))
 			Expect(form.Values).To(HaveLen(1))
@@ -1044,10 +1120,10 @@ Node union on variant extends v0.Node {
 			Expect(r.SurfaceInto(
 				table, "schemas/synnax/channel", 1, "channel@v1",
 			)).To(Succeed())
-			box := MustBeOk(table.Get("channel@v1.NodeBoxPayload"))
+			box := MustBeOK(table.Get("channel@v1.NodeBoxPayload"))
 			form, ok := box.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			width := MustBeOk(lo.Find(
+			width := MustBeOK(lo.Find(
 				form.Fields,
 				func(f resolution.Field) bool { return f.Name == "width" },
 			))

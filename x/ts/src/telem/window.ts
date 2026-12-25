@@ -52,6 +52,5 @@ export const dynamicWindow = (span: CrudeTimeSpan): DynamicWindow => ({
 /** @returns the time range the window covers when a dynamic window ends at end. */
 export const resolveWindow = (window: Window, end: TimeStamp): TimeRange => {
   if (window.variant === "dynamic") return new TimeRange(end.sub(window.timeSpan), end);
-  const { timeRange } = window;
-  return new TimeRange(BigInt(timeRange.start), BigInt(timeRange.end));
+  return new TimeRange(window.timeRange);
 };

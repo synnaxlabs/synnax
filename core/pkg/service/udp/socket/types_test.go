@@ -30,7 +30,7 @@ var _ = Describe("Socket", func() {
 		Local:  net.BindAddress{Host: new(net.IP("0.0.0.0")), Port: new(uint16(5020))},
 		Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 		Reads: map[string]socket.ReadChannels{
-			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/lat": 2}},
+			"entry#message": {Channels: map[string]channel.Key{"/lat": 2}},
 		},
 		Writes: map[string]socket.WriteChannel{"target#cmd": {Channel: 3}},
 	}

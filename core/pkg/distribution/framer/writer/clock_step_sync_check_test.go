@@ -17,99 +17,88 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Clock step sync", func() {
-	It("Should not sync a clock's writer at a handoff while an earlier commit waits "+
-		"for a sync", func(ctx SpecContext) {
-		tsFS := xfs.NewMem()
-		st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory:          new(true),
-			TSFS:              tsFS,
-			PointerLogEnabled: new(true),
-			Random:            rand.NewPCG(1, 2),
-		}))
-		DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
-		DeferCleanup(StartRun(st.Run))
-		host := testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage:         st,
-			Instrumentation: alamos.Instrumentation{},
-		})
-		idx, data := createClock(ctx, host, "step")
-		keys := channel.Keys{idx, data}
-		open := func(
-			key string,
-			authority control.Authority,
-			lazy bool,
-		) *writer.Writer {
-			GinkgoHelper()
-			cfg := writer.Config{
-				ControlSubject:   control.Subject{Key: key, Name: key},
-				Keys:             keys,
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{authority},
-				EnableAutoCommit: new(lazy),
-				Sync:             new(true),
+var _ = Describe("Handoff step sync", func() {
+	It(
+		"Should sync the samples of the last holder at the first write of the next one, "+
+			"also while an earlier commit waits for a sync",
+		func(ctx SpecContext) {
+			tsFS := WrapFaultyFS(xfs.NewMem())
+			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:  new(true),
+				TSFS:      tsFS,
+				Random:    rand.NewPCG(1, 2),
+				ClockKeys: newClockKeys,
+			}))
+			st.TS.SetRecordedClocks(nil)
+			DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
+			DeferCleanup(StartRun(st.Run))
+			host := testutil.NewNode(ctx, distribution.LayerConfig{
+				Storage:         st,
+				Instrumentation: alamos.Instrumentation{},
+			})
+			keys := createData(ctx, host, "step_data")
+			open := func(
+				key string,
+				authority control.Authority,
+				lazy bool,
+			) *writer.Writer {
+				GinkgoHelper()
+				cfg := writer.Config{
+					ControlSubject:   control.Subject{Key: key, Name: key},
+					Keys:             keys,
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{authority},
+					EnableAutoCommit: new(lazy),
+					Sync:             new(true),
+				}
+				if lazy {
+					cfg.AutoIndexPersistInterval = telem.Hour
+				}
+				return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 			}
-			if lazy {
-				cfg.AutoIndexPersistInterval = telem.Hour
+			write := func(w *writer.Writer, at ...telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(clockedFrame(w, keys, at...))).To(BeTrue())
 			}
-			return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
-		}
-		write := func(w *writer.Writer, at ...telem.TimeStamp) {
-			GinkgoHelper()
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(at...),
-				telem.NewSeries(make([]int64, len(at))),
-			}))).To(BeTrue())
-		}
-		stored := func() []int64 {
-			GinkgoHelper()
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"cesium",
-				cesium.WithFS(image),
-				cesium.WithPointerLog(),
-			))
-			stop := StartRun(db.Run)
-			fr := MustSucceed(db.Read(
-				ctx,
-				telem.TimeRangeMax,
-				cesium.ChannelKey(idx),
-				cesium.ChannelKey(data),
-			))
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			return []int64{
-				fr.Get(cesium.ChannelKey(idx)).Len(),
-				fr.Get(cesium.ChannelKey(data)).Len(),
+			stored := func() int64 {
+				GinkgoHelper()
+				db := MustSucceed(cesium.Open(
+					ctx,
+					"cesium",
+					cesium.WithFS(crashImage(tsFS)),
+					cesium.WithIdentity(st.TS.Identity().DB),
+				))
+				stop := StartRun(db.Run)
+				key := cesium.ChannelKey(keys[0])
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				return fr.Get(key).Len()
 			}
-		}
-		// The first holder commits each write and syncs at most once an hour, so its
-		// commit waits in memory for the next sync of the writer. The handoff at the
-		// first write of taker commits the samples of holder, and makes none of them
-		// durable.
-		early := open("early", 50, true)
-		write(early, 10, 11)
-		holder := open("holder", 100, false)
-		write(holder, 12, 13)
-		taker := open("taker", 200, false)
-		Expect(stored()).To(Equal([]int64{0, 0}))
-		write(taker, 14)
-		Expect(stored()).To(Equal([]int64{0, 0}))
-		Expect(taker.Close()).To(Succeed())
-		Expect(holder.Close()).To(Succeed())
-		Expect(early.Close()).To(Succeed())
-	})
+			// The first holder commits each write and syncs at most once an hour, so
+			// its commit waits in memory until the next holder writes.
+			early := open("early", 50, true)
+			write(early, 10, 11)
+			Expect(stored()).To(BeZero())
+			holder := open("holder", 100, false)
+			write(holder, 12, 13)
+			taker := open("taker", 200, false)
+			Expect(stored()).To(BeEquivalentTo(2))
+			write(taker, 14)
+			Expect(stored()).To(BeEquivalentTo(4))
+			Expect(taker.Close()).To(Succeed())
+			Expect(holder.Close()).To(Succeed())
+			Expect(early.Close()).To(Succeed())
+		},
+	)
 })

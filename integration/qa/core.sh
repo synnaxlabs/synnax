@@ -46,6 +46,7 @@ stop "$QA_DIR/live.pid" qa/live.py
 stop "$QA_DIR/core.pid" "$QA_DIR/synnax"
 
 nohup "$QA_DIR/synnax" start -i -d "$QA_DIR/data" -l "localhost:$QA_PORT" \
+    --password synnax-test-password \
     >> "$QA_DIR/core.log" 2>&1 &
 echo $! > "$QA_DIR/core.pid"
 echo $! >> "$QA_DIR/pids"

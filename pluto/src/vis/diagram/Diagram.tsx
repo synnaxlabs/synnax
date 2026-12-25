@@ -459,11 +459,21 @@ export const create = ({
     useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
+    const isFitStale = View.useIsFitStale();
+    // Edit mode keeps the view, so opening a toolbar does not move the symbols.
+    const fitIfStale = (): void => {
+      if (!editable && isFitStale()) fitView(fitViewOptions);
+    };
     const debouncedFitView = useDebouncedCallback(
-      (args: diagram.FitViewOptions) => fitView(args),
+      () => {
+        if (fitViewOnResize) fitView(fitViewOptions);
+        else fitIfStale();
+      },
       FIT_VIEW_DEBOUNCE,
-      [fitView],
+      [fitView, fitViewOnResize, fitViewOptions, fitIfStale],
     );
+    // The pane can change size in edit mode, as when a toolbar opens and stays open.
+    useEffect(fitIfStale, [editable]);
 
     // React Flow fits its view against the container it mounts into, so mounting
     // against an unsized one (a tab whose content is not currently hosted in the DOM)
@@ -471,7 +481,7 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      if (fitViewOnResize) debouncedFitView(fitViewOptions);
+      debouncedFitView();
       setState((prev) => ({ ...prev, region }));
     });
 
@@ -654,11 +664,10 @@ export const create = ({
       zoomActivationKeyCode: keyCodeOf(gestures.zoom),
     };
 
-    const containerRef = useRef<HTMLDivElement>(null);
-    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, setContainer);
     // The focus is on the diagram when it is in the container, outside a text field.
     const handleHasFocus = (): boolean => {
-      const container = containerRef.current;
       const active = document.activeElement;
       if (container == null || active == null || !container.contains(active))
         return false;
@@ -680,6 +689,7 @@ export const create = ({
     };
 
     const ctxValue = {
+      container,
       visible,
       editable,
       onEditableChange,
@@ -699,7 +709,7 @@ export const create = ({
       setResizePosition,
     };
 
-    const defautlViewport = diagram.translateViewportForward(viewport);
+    const defaultViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
 
@@ -805,7 +815,7 @@ export const create = ({
                 connectionLineComponent={
                   connectionLineRenderer != null ? ConnectionLine : undefined
                 }
-                defaultViewport={defautlViewport}
+                defaultViewport={defaultViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
                 minZoom={minZoom}
@@ -837,9 +847,11 @@ export const create = ({
 
   const Diagram: FC<DiagramProps> = (props) => (
     <ReactFlowProvider>
-      <Provider>
-        <Base {...props} />
-      </Provider>
+      <View.FitProvider>
+        <Provider>
+          <Base {...props} />
+        </Provider>
+      </View.FitProvider>
     </ReactFlowProvider>
   );
 

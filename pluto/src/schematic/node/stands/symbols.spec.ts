@@ -7,20 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
-
-const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
-
-type Sides = Array<[key: string, side: string]>;
+import {
+  describeSteelParts,
+  expectMediaInNodeColor,
+  lookOf,
+  OFF,
+  ON,
+  parseDrawing,
+  PUMP_ENUMERATION,
+  type Sides,
+  specOf,
+  switchCommands,
+  switchState,
+} from "@/schematic/testutil";
 
 /** ON_LINE are the parts that sit on a pipe, with a handle where it enters and one
  * where it leaves. */
 const ON_LINE = ["quick_disconnect", "axial_fan"];
+
+/** OPEN_FILL is how strongly a part fills while it lets its medium through. */
+const OPEN_FILL = 0.4;
 
 const INLINE: Sides = [
   ["1", "left"],
@@ -146,58 +157,52 @@ const REPORTS = ["quick_disconnect", "flare_stack"];
 /** STILL show no state. */
 const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
-const switchState = (): schematic.symbol.State => ({
-  type: "enumeration",
-  key: "active",
-  name: "State",
-  enumeration: SWITCH_ENUMERATION,
-  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-  default: 0,
-});
-
-const commands = (deactivate: string, activate: string): schematic.symbol.Command[] => [
-  {
-    key: "deactivate",
-    name: deactivate,
-    state: "active",
-    value: { type: "fixed", value: 0 },
-  },
-  {
-    key: "activate",
-    name: activate,
-    state: "active",
-    value: { type: "fixed", value: 1 },
-  },
-];
-
-const OFF: schematic.symbol.Condition = {
-  type: "equals",
-  state: "active",
-  values: [0],
-};
-const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
-
 describe("Test stands", () => {
-  it("should list each part in the test stands group of the symbols toolbar", () => {
-    expect([...Stands.GROUP.symbols].sort()).toEqual(HANDLES.map(([n]) => n).sort());
-    expect(Object.keys(Stands.BUILTINS).sort()).toEqual(
-      [...Stands.GROUP.symbols].sort(),
-    );
+  it("should draw each part of the board", () => {
+    const names = Object.keys(Stands.BUILTINS).sort();
+    expect(names).toEqual(HANDLES.map(([n]) => n).sort());
     expect(
       [...FIRES, ...MACHINES, ...REPORTS, ...STILL, "linear_actuator"].sort(),
-    ).toEqual([...Stands.GROUP.symbols].sort());
+    ).toEqual(names);
+  });
+
+  it.each([
+    [
+      "propulsion",
+      [
+        "thruster",
+        "injector",
+        "igniter",
+        "gas_generator",
+        "turbopump",
+        "solid_rocket_motor",
+        "hybrid_rocket_motor",
+      ],
+    ],
+    [
+      "test_equipment",
+      [
+        "environmental_chamber",
+        "temperature_bath",
+        "chiller",
+        "dynamometer",
+        "linear_actuator",
+      ],
+    ],
+  ])("should list only the parts of its field in the %s group", (key, names) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toEqual(names);
+  });
+
+  it.each([
+    ["composite_bottle", "vessels"],
+    ["steel_bottle", "vessels"],
+    ["quick_disconnect", "fittings"],
+    ["vent_stack", "safety"],
+    ["flare_stack", "safety"],
+    ["axial_fan", "pumps"],
+    ["electric_machine", "power"],
+  ])("should list %s in the %s group, by what it is", (name, key) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toContain(name);
   });
 
   it("should move the thruster out of the fittings", () => {
@@ -205,32 +210,7 @@ describe("Test stands", () => {
     expect(fittings).not.toContain("thruster");
   });
 
-  describe.each(HANDLES)("%s", (name, sides) => {
-    it("should keep its handle keys on their sides", () => {
-      expect(
-        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
-      ).toEqual(sides);
-    });
-
-    it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
-    });
-
-    it("should draw in pixels, with strokes that keep their width", () => {
-      const spec = specOf(name);
-      expect(spec.scale).toBe(1);
-      expect(spec.strokeScaled).toBe(false);
-    });
-
-    it("should change no whole drawing, so its steel keeps its grays", () => {
-      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
-    });
-  });
+  describeSteelParts(HANDLES);
 
   describe.each(ON_LINE)("%s", (name) => {
     it("should sit on its pipe as a line part, sized to the pipe", () => {
@@ -259,7 +239,7 @@ describe("Test stands", () => {
 
     it("should keep the state and the commands of the old thruster", () => {
       expect(spec.states).toEqual([switchState()]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual([]);
     });
 
@@ -308,7 +288,7 @@ describe("Test stands", () => {
 
     it("should turn on and off through the switch enumeration, with no click", () => {
       expect(spec.states).toEqual([switchState()]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual([]);
     });
 
@@ -331,10 +311,8 @@ describe("Test stands", () => {
     const spec = specOf(name);
 
     it("should start and stop as a pump does, with a click", () => {
-      expect(spec.states).toEqual([
-        { ...switchState(), enumeration: PUMP_ENUMERATION },
-      ]);
-      expect(spec.commands).toEqual(commands("Stop", "Start"));
+      expect(spec.states).toEqual([switchState(PUMP_ENUMERATION)]);
+      expect(spec.commands).toEqual(switchCommands("Stop", "Start"));
       expect(spec.interactions).toEqual([
         { type: "next", key: "click", commands: ["deactivate", "activate"] },
       ]);
@@ -378,6 +356,14 @@ describe("Test stands", () => {
         fill: { type: "entry", state: "active" },
       });
     });
+
+    it("should fill its medium in its state's color, as its casing draws", () => {
+      expect(lookOf(spec, "rest")).toEqual({
+        key: "rest",
+        part: "rest",
+        fill: { type: "entry", state: "active" },
+      });
+    });
   });
 
   describe.each(["turbopump"])("%s", (name) => {
@@ -411,6 +397,17 @@ describe("Test stands", () => {
         when: ON,
         hidden: true,
       });
+    });
+
+    it.each([
+      ["mated", OPEN_FILL],
+      ["demated", Flow.TINT.rest],
+    ])("should fill its %s halves at %d", (state, opacity) => {
+      const drawing = parseDrawing(specOf("quick_disconnect"));
+      const fills = drawing.querySelectorAll(`.pluto-stand__${state} [fill-opacity]`);
+      expect([...fills].map((el) => el.getAttribute("fill-opacity"))).toEqual([
+        `${opacity}`,
+      ]);
     });
   });
 
@@ -461,20 +458,6 @@ describe("Test stands", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    for (const name of Stands.GROUP.symbols) {
-      const spec = specOf(name);
-      const solid = spec.looks.find((l) => l.key === "solid");
-      if (solid != null)
-        expect({ name, solid }).toEqual({
-          name,
-          solid: { key: "solid", part: "solid", fill: { type: "node" } },
-        });
-      const wall = spec.looks.find((l) => l.key === "wall");
-      if (wall != null)
-        expect({ name, wall }).toEqual({
-          name,
-          wall: { key: "wall", part: "wall", stroke: { type: "node" } },
-        });
-    }
+    expectMediaInNodeColor(Object.keys(Stands.BUILTINS));
   });
 });

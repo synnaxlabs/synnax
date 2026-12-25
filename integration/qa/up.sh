@@ -63,8 +63,8 @@ wait_port() {
 cd "$ROOT"
 pnpm install --frozen-lockfile
 pnpm build:console-vite
-cp -r console/dist/. core/pkg/console/dist/
-(cd core && go build -tags=console -o "$QA_DIR/synnax" .)
+cp -R console/dist/. core/pkg/console/dist/
+(cd core && ./go.sh build -o "$QA_DIR/synnax" .)
 
 for port in "$QA_PORT" "$QA_CDP_PORT"; do
     if nc -z localhost "$port" > /dev/null 2>&1; then
@@ -78,10 +78,10 @@ QA_DIR=$QA_DIR QA_PORT=$QA_PORT integration/qa/core.sh
 
 cd integration
 if [ "$(uname)" = Linux ]; then
-    uv run playwright install --with-deps chromium
-else
-    uv run playwright install chromium
+    ../.github/scripts/apt_install.sh --playwright \
+        uv run playwright install-deps chromium
 fi
+uv run playwright install chromium
 chromium=$(uv run python -c "from playwright.sync_api import sync_playwright as p
 with p() as pw: print(pw.chromium.executable_path)")
 flags=(--headless=new --remote-debugging-port="$QA_CDP_PORT"

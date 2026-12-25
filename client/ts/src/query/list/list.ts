@@ -17,10 +17,18 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { InternalError, ValidationError } from "@/errors";
+import { DisconnectedError, InternalError, ValidationError } from "@/errors";
 import { isOffline } from "@/query/offline";
 import { hash, type Trigger } from "@/query/query";
 import { Retries } from "@/query/retry";
+import {
+  membership,
+  project,
+  type Projected,
+  type Reply,
+  Selection,
+  type Source,
+} from "@/query/selection";
 import { space } from "@/query/space";
 import {
   type Answer,
@@ -159,6 +167,8 @@ interface Entry<Q, K extends record.Key, D extends Data, V, C> {
   ranked: boolean;
   /** The window's keys, in list order. */
   keys: K[];
+  project?: Map<K, (record: V) => V>;
+  selection?: Selection;
   end: C | null;
   /** How many records the fetches of the window returned, up to its end. */
   covered: number;
@@ -244,6 +254,10 @@ export class Lists<
     });
     const refetchAll = (): void =>
       this.entries.forEach((entry) => {
+        if (entry.selection != null) {
+          entry.selection.invalid = true;
+          return;
+        }
         entry.stale = true;
         if (entry.teardown != null) this.scheduleRefetch(entry);
       });
@@ -297,6 +311,7 @@ export class Lists<
       entry.keys = [];
       entry.end = null;
       entry.fetched = false;
+      entry.project = undefined;
       entry.searchLimit = undefined;
       entry.stale = false;
       entry.composed = undefined;
@@ -324,6 +339,7 @@ export class Lists<
     if (this.sweepTimer != null) clearTimeout(this.sweepTimer);
     this.sweepTimer = undefined;
     this.entries.forEach((entry) => {
+      entry.selection?.stop.abort(new DisconnectedError("The client is closed."));
       this.teardown(entry);
       entry.handlers.clear();
     });
@@ -343,6 +359,7 @@ export class Lists<
       entry.keys = [];
       entry.end = null;
       entry.fetched = false;
+      entry.project = undefined;
       entry.searchLimit = undefined;
       entry.composed = undefined;
       entry.composedByKey = undefined;
@@ -393,7 +410,7 @@ export class Lists<
   ): Promise<Window<D, C>> {
     entry.limit = Math.max(entry.limit, limit ?? Infinity);
     void space.startStreaming(this.hooks, (exc) => this.report(exc));
-    return await this.enqueue(entry, async () => {
+    return await this.enqueue(entry, options, async () => {
       if (!this.trusted(entry) || (entry.ranked && this.searchShort(entry)))
         await this.replace(entry, options);
       else if (entry.end != null && (limit == null || entry.keys.length < limit))
@@ -411,9 +428,13 @@ export class Lists<
     n: number,
     options?: FetchOptions,
   ): Promise<Window<D, C>> {
-    return await this.enqueue(entry, async () => {
+    return await this.enqueue(entry, options, async () => {
       if (n <= 0) return this.windowOf(entry);
-      if (!this.trusted(entry)) {
+      if (entry.query.searchTerm == null && this.selected(entry)) {
+        if (this.trusted(entry) && entry.end == null) return this.windowOf(entry);
+        entry.limit = Math.max(entry.limit, entry.covered + n);
+        await this.replace(entry, options, false, n);
+      } else if (!this.trusted(entry)) {
         entry.limit = Math.max(entry.limit, entry.keys.length + n);
         await this.replace(entry, options);
       } else if (entry.end != null)
@@ -445,17 +466,41 @@ export class Lists<
     return entry.limit > (entry.searchLimit ?? Infinity);
   }
 
+  private selected(entry: Entry<Q, K, D, V, C>): boolean {
+    return (
+      entry.ranked &&
+      this.config.triggers?.some((t: Source<Q, K>) => t[membership]?.(entry.query)) ===
+        true
+    );
+  }
+
   /** Runs the task after every fetch queued before it. The queue never rejects. */
-  private async enqueue<T>(entry: Entry<Q, K, D, V, C>, task: () => Promise<T>) {
-    const run = entry.queue.then(task);
+  private async enqueue<T>(
+    entry: Entry<Q, K, D, V, C>,
+    options: FetchOptions | undefined,
+    task: () => Promise<T>,
+  ) {
+    const signal =
+      options?.signal != null && this.selected(entry) ? options.signal : undefined;
+    // Cancel a queued reader without releasing the next one ahead of the active read.
+    const run = entry.queue.then(
+      signal == null
+        ? task
+        : () => {
+            signal.throwIfAborted();
+            return task();
+          },
+    );
     entry.queue = run.catch(() => undefined);
-    return await run;
+    return await (signal == null ? run : Selection.wait(run, signal));
   }
 
   /** Fetches the window from its start, replacing it. */
   private async replace(
     entry: Entry<Q, K, D, V, C>,
     options?: FetchOptions,
+    background = false,
+    more?: number,
   ): Promise<void> {
     this.clearRefetch(entry);
     const { ranked } = entry;
@@ -465,24 +510,67 @@ export class Lists<
     const size = finite(
       ranked ? entry.limit : Math.max(entry.limit, entry.keys.length + (whole ? 1 : 0)),
     );
-    // A change during the fetch marks the window stale again, so the next read re-asks.
-    entry.stale = false;
+    const selected = this.selected(entry);
+    if (selected && this.closed) throw new DisconnectedError("The client is closed.");
+    if (selected && background && entry.handlers.size === 0) return;
+    const pending = selected ? new Selection(more != null, options?.signal) : undefined;
+    // A selected page can reuse a current prefix until a change invalidates it.
+    let after = more != null && this.trusted(entry) ? entry.end : null;
+    if (pending != null) entry.selection = pending;
     let page;
     try {
-      page = await this.page(entry, { ...entry.query, limit: size }, options);
+      for (;;) {
+        pending?.signal.throwIfAborted();
+        const { generation } = entry;
+        entry.stale = false;
+        page = await this.page(
+          entry,
+          after == null
+            ? { ...entry.query, limit: size }
+            : { ...entry.query, after, limit: more },
+          options,
+        );
+        pending?.signal.throwIfAborted();
+        if (pending?.invalid === true) {
+          if (background) return this.scheduleRefetch(entry);
+          // The explicit read owns the queue. Coalesce each wave before asking again.
+          await pending.delay(space.DEFAULT_DEBOUNCE);
+          pending.invalid = false;
+          after = null;
+          continue;
+        }
+        if (pending == null || (generation === entry.generation && page != null)) break;
+        after = null;
+      }
     } catch (exc) {
       entry.stale = true;
+      if (pending != null && options?.signal?.aborted === true && !this.closed)
+        this.scheduleRefetch(entry);
+      pending?.signal.throwIfAborted();
       throw errors.fromUnknown(exc);
+    } finally {
+      if (pending != null) entry.selection = undefined;
     }
     // A reset discarded the window, so the read goes to the new cluster.
-    if (page == null) return await this.replace(entry, options);
+    if (page == null) return await this.replace(entry, options, background);
     entry.retries.reset();
     entry.fetched = true;
-    entry.end = this.endOf(entry, page.records, size);
-    entry.covered = page.records.length;
+    entry.end = this.endOf(entry, page.records, after == null ? size : more);
+    entry.covered = (after == null ? 0 : entry.covered) + page.records.length;
     if (ranked) {
-      entry.searchLimit = size;
-      entry.keys = page.records.map(({ key }) => key);
+      entry.searchLimit = after == null ? size : entry.covered;
+      const keys = page.records.map(({ key }) => key);
+      entry.keys = after == null ? keys : entry.keys.concat(keys);
+      if (after == null) entry.project = undefined;
+      const apply = page[project];
+      if (apply != null) {
+        entry.project ??= new Map();
+        for (const key of keys) entry.project.set(key, apply);
+        if (after == null) {
+          entry.composed = undefined;
+          entry.composedByKey = undefined;
+        }
+      }
       // Only the Core can place a change that landed during the fetch.
       if (page.rechecks.size > 0) this.scheduleRefetch(entry);
     } else {
@@ -517,7 +605,7 @@ export class Lists<
     entry: Entry<Q, K, D, V, C>,
     query: Q,
     options?: FetchOptions,
-  ): Promise<{ records: V[]; rechecks: Set<K> } | null> {
+  ): Promise<Projected<{ records: V[]; rechecks: Set<K> }, V> | null> {
     const { table, fetch } = this.config;
     const { generation } = entry;
     const rechecks = entry.rechecks ?? new Set<K>();
@@ -526,14 +614,41 @@ export class Lists<
     const before = this.seen();
     const maintenance = entry.teardown;
     return await table.track(async (since) => {
-      let records: V[];
-      let seq: number | undefined;
+      let answer: Reply<V>;
       try {
-        ({ records, seq } = answerOf(await fetch(query, options)));
+        const result = fetch(query, options);
+        answer = answerOf(
+          await (entry.selection == null
+            ? result
+            : Selection.wait(result, entry.selection.signal)),
+        );
       } finally {
         if (entry.rechecks === rechecks) entry.rechecks = undefined;
       }
-      if (entry.generation !== generation) return null;
+      if (entry.generation !== generation || entry.selection?.invalid === true)
+        return null;
+      const { records, seq } = answer;
+      if (entry.selection != null && query.after != null) {
+        const keys = new Set(entry.keys);
+        const { cursor, compare } = this.config;
+        let previous: C = query.after;
+        const crossed = records.some((record) => {
+          const next = cursor(record, query.order);
+          if (compare(previous, next, query.order) >= 0) return true;
+          keys.add(record.key);
+          previous = next;
+          return false;
+        });
+        if (
+          crossed ||
+          !this.trusted(entry) ||
+          keys.size !== entry.covered + records.length ||
+          entry.keys.some((key) => table.get(key) == null)
+        ) {
+          entry.selection.invalid = true;
+          return null;
+        }
+      }
       const missed = !unchanged(before, this.seen());
       entry.ingesting = true;
       try {
@@ -544,6 +659,8 @@ export class Lists<
       if (entry.teardown == null) entry.seen = missed ? before : this.seen();
       // Maintenance that began during the fetch saw no change from before it began.
       else if (entry.teardown !== maintenance && missed) this.scheduleRefetch(entry);
+      if (answer[project] != null)
+        return { records, rechecks, [project]: answer[project] };
       return { records, rechecks };
     });
   }
@@ -551,7 +668,9 @@ export class Lists<
   private endOf(entry: Entry<Q, K, D, V, C>, records: V[], limit?: number): C | null {
     const last = records.at(-1);
     if (limit == null || records.length < limit || last == null) return null;
-    return this.config.cursor(last, entry.ranked ? undefined : entry.query.order);
+    const ordered =
+      !entry.ranked || (entry.query.searchTerm == null && this.selected(entry));
+    return this.config.cursor(last, ordered ? entry.query.order : undefined);
   }
 
   /**
@@ -644,6 +763,10 @@ export class Lists<
   }
 
   private changed(entry: Entry<Q, K, D, V, C>, keys: readonly K[]): void {
+    if (entry.selection?.growing === true) {
+      entry.selection.invalid = true;
+      return;
+    }
     if (entry.rechecks != null) keys.forEach((key) => entry.rechecks?.add(key));
     if (!entry.fetched) return;
     if (!entry.ranked) {
@@ -688,13 +811,25 @@ export class Lists<
    */
   private onTrigger(
     entry: Entry<Q, K, D, V, C>,
-    trigger: Trigger<Q, K>,
+    trigger: Source<Q, K>,
     result: K[] | "refetch",
   ): void {
+    if (
+      result === "refetch" &&
+      entry.selection != null &&
+      trigger[membership] != null
+    ) {
+      entry.selection.invalid = true;
+      return;
+    }
     if (entry.ingesting) return;
     if (!entry.fetched) {
       // The first fetch's answer may predate the change.
-      if (trigger.contentOnly === true || entry.rechecks == null) return;
+      if (
+        entry.rechecks == null ||
+        (trigger.contentOnly === true && result !== "refetch")
+      )
+        return;
       if (result === "refetch") this.scheduleRefetch(entry);
       else result.forEach((key) => entry.rechecks?.add(key));
       return;
@@ -820,7 +955,11 @@ export class Lists<
   private refetchNow(entry: Entry<Q, K, D, V, C>): void {
     const { generation } = entry;
     // A failed refetch leaves the window in place, and the next read fetches it.
-    this.enqueue(entry, async () => await this.replace(entry)).catch((exc: unknown) => {
+    this.enqueue(
+      entry,
+      undefined,
+      async () => await this.replace(entry, undefined, true),
+    ).catch((exc: unknown) => {
       const wait = this.retryWait(entry, exc, generation);
       if (wait != null) return this.scheduleRefetch(entry, wait);
       if (
@@ -910,7 +1049,9 @@ export class Lists<
     const composedRecords = records.map((source) => {
       const previous = entry.composedByKey?.get(source.key);
       const value =
-        previous?.source === source ? previous.value : compose(source, query);
+        previous?.source === source
+          ? previous.value
+          : compose(entry.project?.get(source.key)?.(source) ?? source, query);
       composedByKey.set(source.key, { source, value });
       return value;
     });

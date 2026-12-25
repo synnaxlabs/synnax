@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp/internal/key"
+	"github.com/synnaxlabs/gorp/internal/keyset"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -31,7 +32,7 @@ func (t *Table[K, E]) register(named bool) error {
 	names := make(set.Set[string], len(t.references))
 	for i, r := range t.references {
 		err := r.validate(t.name)
-		if err == nil && names.Contains(r.referenceName()) {
+		if err == nil && names.Contains(r.Name()) {
 			err = validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
@@ -43,7 +44,7 @@ func (t *Table[K, E]) register(named bool) error {
 		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
-		names.Add(r.referenceName())
+		names.Add(r.Name())
 		r.bind(t.name, i)
 	}
 	if err := t.db.registry.register(t.name, t.keyPrefix, t); err != nil {
@@ -262,7 +263,7 @@ func (t *Table[K, E]) detach(
 				k,
 				op.target.Table,
 				op.target.Key,
-				ref.referenceName(),
+				ref.Name(),
 				call,
 			)
 		}
@@ -410,7 +411,7 @@ func (t *Table[K, E]) callHeld(
 // referenceIndex implements registeredTable.
 func (t *Table[K, E]) referenceIndex(name string) (int, bool) {
 	i := slices.IndexFunc(t.references, func(r Reference[K, E]) bool {
-		return r.referenceName() == name
+		return r.Name() == name
 	})
 	return i, i >= 0
 }
@@ -450,7 +451,7 @@ type Dependent struct {
 // Dependents returns the entries of every open table that hold a reference to the entry
 // with key k, as seen by snap, once for each reference that holds it. A Weak reference
 // holds k after k is deleted. It waits for each reference's index to populate, or for
-// ctx to end, and returns ErrIndexInvalid if one failed to populate.
+// ctx to end, and fails if one failed to populate.
 func (t *Table[K, E]) Dependents(
 	ctx context.Context,
 	snap Snapshot,
@@ -497,7 +498,7 @@ func PlacedIn(ctx context.Context, tx Tx, target Target) ([]Target, error) {
 			return nil, err
 		}
 		for _, k := range keys {
-			out = append(out, Target{Table: ref.ownerTable(), Key: k})
+			out = append(out, Target{Table: ref.referenceID().Table, Key: k})
 		}
 	}
 	return out, nil
@@ -511,6 +512,82 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 		return nil, err
 	}
 	return t.links(ctx, tx, target.Key)
+}
+
+// FilterReferenced selects entries held through any listed tag, or those held through
+// none of them when referenced is false. It counts staged links and commits in flight.
+// A failed reference index fails the query without scanning the holder table.
+func (t *Table[K, E]) FilterReferenced(
+	referenced bool,
+	tag uint8,
+	tags ...uint8,
+) Filter[K, E] {
+	tags = append([]uint8{tag}, tags...)
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot, point *K) (resolved[K, E], error) {
+			if point != nil {
+				held, err := t.heldKey(ctx, snap, tags, *point)
+				if err != nil || held == referenced {
+					return resolved[K, E]{}, err
+				}
+				return resolved[K, E]{keys: keyset.Of([]K{})}, nil
+			}
+			held, err := t.heldKeys(ctx, snap, tags)
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			codec := key.NewCodec[K](t.keyPrefix)
+			return resolved[K, E]{
+				raw: func(k, _ []byte) (bool, error) {
+					return held.Contains(codec.Decode(k)) == referenced, nil
+				},
+			}, nil
+		},
+	}
+}
+
+func (t *Table[K, E]) heldKey(
+	ctx context.Context,
+	snap Snapshot,
+	tags []uint8,
+	k K,
+) (bool, error) {
+	target := NewTarget(t.name, k)
+	held := false
+	for _, ref := range t.db.registry.referencesTo(t.name) {
+		if !slices.Contains(tags, ref.referenceTag()) {
+			continue
+		}
+		// Each matching index must be valid, even after a hit.
+		ok, err := ref.heldTarget(ctx, snap, target)
+		if err != nil {
+			return false, err
+		}
+		held = held || ok
+	}
+	return held, nil
+}
+
+func (t *Table[K, E]) heldKeys(
+	ctx context.Context,
+	snap Snapshot,
+	tags []uint8,
+) (set.Set[K], error) {
+	held := make(set.Set[K])
+	text := func(s string) {
+		if k, err := key.Parse[K](s); err == nil && key.Format(k) == s {
+			held.Add(k)
+		}
+	}
+	for _, ref := range t.db.registry.referencesTo(t.name) {
+		if !slices.Contains(tags, ref.referenceTag()) {
+			continue
+		}
+		if err := ref.heldTargets(ctx, snap, t.name, held, text); err != nil {
+			return nil, err
+		}
+	}
+	return held, nil
 }
 
 // DependentsEach returns, at each position of keys, the dependents of the entry with

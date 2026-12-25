@@ -17,6 +17,7 @@ import { LabJack } from "@/feature/labjack";
 import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
 
@@ -30,6 +31,7 @@ describe("parseType", () => {
     ["ni_analog_read", "NI analog read task"],
     ["opc_read", "OPC UA read task"],
     ["pagerduty_alert", "PagerDuty alert task"],
+    ["rtsp_read", "RTSP read task"],
   ])("should map the vendor prefix of %s to %s", (type, expected) => {
     expect(Task.parseType(type)).toBe(expected);
   });
@@ -54,6 +56,7 @@ describe("getIntegration", () => {
     ["mqtt_read", "mqtt"],
     ["ni_analog_read", NI.Device.INTEGRATION_KEY],
     ["opc_read", OPCUA.Device.INTEGRATION_KEY],
+    ["rtsp_read", RTSP.Camera.NETWORK.key],
     ["sift_stream", Sift.Environment.INTEGRATION],
   ])("should give %s the integration %s that its Driver lists", (type, key) => {
     expect(Task.getIntegration(type)?.prefix).toBe(key);

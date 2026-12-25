@@ -23,6 +23,7 @@ import {
   FAST_RETRY,
   holdRequests,
   newCalculatedChannel,
+  newStoredChannel,
   RECONCILE_RETRY,
   requestsTo,
   retrievesOf,
@@ -57,16 +58,23 @@ describe("Channel", () => {
       expect(channel.dataType).toEqual(DataType.FLOAT32);
     });
 
-    test("leaves builtin to the Core", async () => {
-      const crude: channel.New = {
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        // @ts-expect-error - only the Core sets builtin.
-        builtin: true,
-      };
-      const ch = await client.channels.create(crude);
-      expect(ch.builtin).toBe(false);
+    // Only the client's own schema gives this text, so no request reached the Core.
+    test.each([
+      { isIndex: true },
+      { index: 1 },
+      { builtin: true },
+      { key: 1 },
+      { path: "a.b" },
+    ])("refuses %o before a request", async (field) => {
+      await expect(
+        client.channels.create({
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          ...field,
+        }),
+      ).rejects.toThrow(
+        `✗ ${JSON.stringify(field).slice(1, -1).replace(":", ": ")}  × unexpected key`,
+      );
     });
 
     test("retrieve the output of a calculation as a virtual calculated channel", async () => {
@@ -77,32 +85,17 @@ describe("Channel", () => {
       expect(ch.payload.calculation).toBeDefined();
     });
 
-    test("create index and indexed pair", async () => {
-      const one = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
+    test("create a stored channel", async () => {
+      const ch = await newStoredChannel(client, DataType.FLOAT32);
+      expect(ch.key).not.toEqual(0);
+      expect(ch).toMatchObject({
+        virtual: false,
+        concurrency: control.Concurrency.exclusive,
       });
-      expect(one.key).not.toEqual(0);
-      const two = await client.channels.create({
-        name: id.create(),
-        index: one.key,
-        dataType: DataType.FLOAT32,
-      });
-      expect(two.key).not.toEqual(0);
     });
 
     test("create bool channel", async () => {
-      const idx = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-      });
-      const ch = await client.channels.create({
-        name: id.create(),
-        index: idx.key,
-        dataType: DataType.BOOLEAN,
-      });
+      const ch = await newStoredChannel(client, DataType.BOOLEAN);
       expect(ch.dataType.equals(DataType.BOOLEAN)).toBe(true);
       const retrieved = await client.channels.retrieve(ch.key);
       expect(retrieved.dataType.equals(DataType.BOOLEAN)).toBe(true);
@@ -117,33 +110,6 @@ describe("Channel", () => {
       expect(channels.length).toEqual(2);
       expect(channels[0].name).toEqual(names[0]);
       expect(channels[1].name).toEqual(names[1]);
-    });
-
-    test("create instances of channels", async () => {
-      const timeIndexChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-
-      const sensorOne = new channel.Channel({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeIndexChannel.key,
-      });
-
-      const sensorTwo = new channel.Channel({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeIndexChannel.key,
-      });
-
-      const sensorThree = new channel.Channel({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeIndexChannel.key,
-      });
-      await client.channels.create([sensorOne, sensorTwo, sensorThree]);
     });
 
     describe("virtual", () => {
@@ -360,9 +326,12 @@ describe("Channel", () => {
       ]);
       expect(res.map((c) => c.key).sort()).toEqual([ch.key, top.key].sort());
     });
-    test("read a list member that holds only digits as a key", async () => {
+    test("read a string that holds only digits as a path", async () => {
       const top = await createVirtual();
-      const res = await client.channels.retrieve([String(top.key), id.create()]);
+      await expect(client.channels.retrieve(String(top.key))).rejects.toThrow(
+        `${top.key} does not exist`,
+      );
+      const res = await client.channels.retrieve([String(top.key), top.name]);
       expect(res.map((c) => c.key)).toEqual([top.key]);
     });
     test("retrieve no channels for an empty array", async () => {
@@ -446,11 +415,7 @@ describe("Channel", () => {
     it("should return the count from the Core", async () => {
       // Other spec files create and delete channels on the same Core at once, so the
       // exact count is pinned in the Core's specs.
-      await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+      await newStoredChannel(client);
       expect(await client.channels.countLimited()).toBeGreaterThanOrEqual(1);
     });
   });
@@ -509,28 +474,6 @@ describe("Channel", () => {
       await client.tasks.delete(task.key);
       await client.channels.delete(channel.key);
     });
-    test("refuse an index that a data channel uses", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        leaseholder: 1,
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        leaseholder: 1,
-        index: index.key,
-        dataType: DataType.FLOAT32,
-      });
-      await expect(client.channels.delete(index.key)).rejects.toThrow(
-        new ValidationError(
-          `cannot delete channel ${index.name} because channel ${data.name} uses ` +
-            "it as its index",
-        ),
-      );
-      await client.channels.delete(data.key);
-      await client.channels.delete(index.key);
-    });
   });
   describe("rename", async () => {
     test("single rename", async () => {
@@ -544,6 +487,27 @@ describe("Channel", () => {
       await client.channels.rename(channel.key, newName);
       const renamed = await client.channels.retrieve(channel.key);
       expect(renamed.name).toEqual(newName);
+    });
+    test("rename through the channel", async () => {
+      const channel = await client.channels.create({
+        name: id.create(),
+        leaseholder: 1,
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      const newName = id.create();
+      await channel.rename(newName);
+      expect((await createTestClient().channels.retrieve(channel.key)).name).toEqual(
+        newName,
+      );
+    });
+    test("reject a rename of a channel that was not created", async () => {
+      const unsaved = new channel.Channel({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      await expect(unsaved.rename(id.create())).rejects.toThrow(ValidationError);
     });
     test("multiple rename", async () => {
       const names = [id.create(), id.create()];
@@ -840,14 +804,6 @@ describe("cached reads", () => {
       await expect(client.channels.lookUp([ch.key])).rejects.toThrow(
         new NotFoundError(`channels not found matching [${ch.key}]`),
       );
-    });
-
-    it("should drop the unused index of a deleted calculated channel from the store", async () => {
-      const calc = await newCalculatedChannel(client, "return 1");
-      expect(calc.index).not.toEqual(0);
-      await client.channels.retrieve(calc.index);
-      await client.channels.delete(calc.key);
-      await expect(client.channels.retrieve(calc.index)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete a channel in a folder by its path", async () => {

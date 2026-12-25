@@ -23,18 +23,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Key is a unique identifier for a channel in the Synnax database. Composed of a node
-// key (first 12 bits) and a local key (last 20 bits), enabling distributed assignment
-// while maintaining global uniqueness.
+// Key is a unique identifier for a channel in the Synnax database. Only a free key, or
+// a key of v0.62, holds a node in its first 12 bits.
 type Key = v1.Key
 
-// LocalKey is a 20-bit unsigned integer representing the locally-unique portion of a
-// channel key within a node. Combined with a node.Key to form the global channel Key.
+// LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
+// it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v1.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = v1.Name
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -118,6 +116,9 @@ type Where struct {
 	// when false. It counts every calculation, also one that the subject cannot
 	// retrieve.
 	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
+	// Used matches channels that a record reads or writes through a stored link, or
+	// channels with no such link when false. Records the caller cannot retrieve count.
+	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 }
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
@@ -149,4 +150,25 @@ type PendingDrop struct {
 	// Keys are the channels whose records the delete removed and whose storage it
 	// drops.
 	Keys []Key `json:"keys" msgpack:"keys"`
+}
+
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock struct {
+	// Key is the key of the index channel, which still names its samples.
+	Key Key `json:"key" msgpack:"key"`
+	// Path is the path that the index channel had.
+	Path string `json:"path" msgpack:"path"`
+	// Extra is the channel for the stamps of the clock that time no channel. The
+	// upgrade or an import made it. Absent when neither did.
+	Extra *Key `json:"extra,omitzero" msgpack:"extra,omitempty"`
+	// Copied is true when no copy of stamps to extra is left to do.
+	Copied bool `json:"copied" msgpack:"copied"`
+	// Users are the data channels that the index timed by its v0.62 records, in rising
+	// order of key. A channel that is deleted later stays in it.
+	Users []Key `json:"users" msgpack:"users"`
 }

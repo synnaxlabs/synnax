@@ -36,7 +36,10 @@
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::outbox {
@@ -472,14 +475,31 @@ Outbox::~Outbox() {
     this->syncer.join();
 }
 
+namespace {
+/// @returns VALIDATION when text is not valid UTF-8, since a saved call with such text
+/// does not decode.
+x::errors::Error check_text(const char *field, const std::string &text) {
+    if (x::strings::valid_utf8(text)) return x::errors::NIL;
+    return x::errors::Error(
+        x::errors::VALIDATION,
+        std::string("The ") + field + " is not valid UTF-8 text."
+    );
+}
+}
+
 x::errors::Error Outbox::set_status(
     const ::grpc::status::SetByKeyOrNameRequest &req,
     SetStatusDone done
 ) {
+    // Changed bytes in the key would name another status, so only the message is
+    // cleaned.
+    if (const auto err = check_text("status key or name", req.key_or_name()))
+        return err;
+    if (const auto err = check_text("status variant", req.variant())) return err;
     pb::Call request;
     auto *set = request.mutable_set_status();
     set->set_key_or_name(req.key_or_name());
-    set->set_message(req.message());
+    set->set_message(x::json::display_text(req.message()));
     set->set_variant(req.variant());
     set->set_time(req.time());
     return this->push(std::move(request), {.set_status_done = std::move(done)});
@@ -487,6 +507,7 @@ x::errors::Error Outbox::set_status(
 
 x::errors::Error
 Outbox::create_range(const synnax::ranger::Range &range, RangeDone done) {
+    if (const auto err = check_text("range name", range.name)) return err;
     pb::Call request;
     auto *create = request.mutable_create_range();
     create->set_key(range.key.to_string());

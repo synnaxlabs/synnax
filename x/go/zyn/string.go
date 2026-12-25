@@ -137,21 +137,14 @@ func (s StringZ) Parse(data, dest any) error {
 		case uuid.UUID:
 			data = v.String()
 		default:
-			return newInvalidUUIDTypeError(reflect.ValueOf(dataVal))
+			return newInvalidUUIDTypeError(dataVal)
 		}
 	}
 	strData, ok := data.(string)
 	if !ok {
-		if dataVal.Kind() == reflect.Pointer {
-			if dataVal.IsNil() {
-				return errors.WithStack(validate.ErrRequired)
-			}
-			dataVal = dataVal.Elem()
-		}
-		if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
-			strData = id.String()
-		} else if strData, ok = formatScalar(dataVal); !ok {
-			return invalidStringTypeError(dataVal)
+		var err error
+		if strData, err = formatString(dataVal); err != nil {
+			return err
 		}
 	}
 	destVal = destVal.Elem()
@@ -164,11 +157,29 @@ func (s StringZ) Parse(data, dest any) error {
 	if s.dataType == UUIDT || destVal.Type() == reflect.TypeFor[uuid.UUID]() {
 		return s.setUUID(destVal, strData)
 	}
-	destVal.SetString(strData)
+	destVal.Set(reflect.ValueOf(strData).Convert(destVal.Type()))
 	return nil
 }
 
-// setUUID parses str as a UUID and stores it in a string or UUID destination.
+// formatString converts a UUID or scalar value, or a pointer to one, to a string.
+func formatString(dataVal reflect.Value) (string, error) {
+	if dataVal.Kind() == reflect.Pointer {
+		if dataVal.IsNil() {
+			return "", errors.WithStack(validate.ErrRequired)
+		}
+		dataVal = dataVal.Elem()
+	}
+	if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
+		return id.String(), nil
+	}
+	if str, ok := formatScalar(dataVal); ok {
+		return str, nil
+	}
+	return "", invalidStringTypeError(dataVal)
+}
+
+// setUUID parses str as a UUID and stores it in a string destination or a destination
+// that can hold a UUID.
 func (s StringZ) setUUID(destVal reflect.Value, str string) error {
 	parsedUUID, err := uuid.Parse(str)
 	if err != nil {
@@ -178,7 +189,7 @@ func (s StringZ) setUUID(destVal reflect.Value, str string) error {
 		destVal.SetString(parsedUUID.String())
 		return nil
 	}
-	if destVal.Type() == reflect.TypeFor[uuid.UUID]() {
+	if reflect.TypeFor[uuid.UUID]().AssignableTo(destVal.Type()) {
 		destVal.Set(reflect.ValueOf(parsedUUID))
 		return nil
 	}

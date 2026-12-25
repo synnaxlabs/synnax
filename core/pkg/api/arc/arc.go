@@ -261,9 +261,7 @@ func (s *Service) Delete(
 }
 
 // DispatchRequest carries a sequence of collaborative-edit actions to relay to the
-// other clients editing a single arc. DispatchKey is the originating client's batch
-// identifier, echoed verbatim on the broadcast so the sender can recognize its own
-// edits.
+// other clients editing a single arc.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -714,10 +712,20 @@ func (s *Service) compileCalculations(
 		}
 	}
 	res.Channels = append(res.Channels, g.Examined().Slice()...)
+	cumulative, err := s.calculation.Cumulative(
+		ctx,
+		s.db,
+		g.CalculatedKeys().Slice(),
+	)
+	if err != nil {
+		return CalculationsResponse{}, err
+	}
 	for _, m := range g.CalculateFlat() {
 		res.Calculations = append(res.Calculations, arc.Calculation{
-			Channel: m.Channel.Key(),
-			Program: m.Program,
+			Channel:    m.Channel.Key(),
+			Primary:    m.Primary,
+			Cumulative: cumulative.Contains(m.Channel.Key()),
+			Program:    m.Program,
 		})
 	}
 	slices.Sort(res.Channels)

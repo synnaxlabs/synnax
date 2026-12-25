@@ -13,7 +13,7 @@ import {
   Schematic as Base,
   Viewport,
 } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
@@ -52,6 +52,8 @@ const Internal = (): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
   const fitViewOnResize = Session.Schematic.useSelectFitViewOnResize();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
+  const lens = Session.Schematic.useSelectLens();
+  const [lensPreview, setLensPreview] = useState<Session.Schematic.Lens | null>(null);
   const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
@@ -105,6 +107,7 @@ const Internal = (): ReactElement => {
         fitViewOnResize={fitViewOnResize}
         setFitViewOnResize={handleFitViewOnResizeChange}
         tooltipsDisabled={tooltipsDisabled}
+        lens={lensPreview ?? lens}
         snap={snap}
         onSnapChange={handleSnapChange}
         gestures={gestures}
@@ -116,10 +119,12 @@ const Internal = (): ReactElement => {
       >
         {isCurrentlyEditable && <Diagram.Background />}
         {isCurrentlyEditable && <EditCommands />}
-        {isCurrentlyEditable && <Layers.Panel />}
-        <Controls />
+        <Diagram.Overlay>
+          {isCurrentlyEditable && <Layers.Panel />}
+          <Controls lensPreview={lensPreview} onLensPreview={setLensPreview} />
+        </Diagram.Overlay>
       </Base.Schematic>
-      <Legend />
+      {!isCurrentlyEditable && <Legend />}
     </Controller>
   );
 };

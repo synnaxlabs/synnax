@@ -601,6 +601,20 @@ TEST(StrModule, FormatFloatSharpGMatchesGoFmtSprintf) {
     EXPECT_EQ(call_format<float>(f, "call_format_f32", 0.1f, "#10g"), "  0.100000");
 }
 
+/// @brief it should keep the trailing zeros of %#g with a precision when rounding adds
+/// a digit, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGKeepsZerosWhenRoundingAddsADigit) {
+    StrModuleFixture f;
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 999999.5, "#.6g"),
+        "1.00000e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 999.5, "#.3G"), "1.00E+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -999.5, "#8.3g"), "-1.00e+03");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 999.5f, "#.3g"), "1.00e+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 9.5, "#.0g"), "1.e+01");
+}
+
 /// @brief it should return an empty string for a verb that is not a float verb.
 TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
     EXPECT_EQ(format_float_value(".2d", 1.0), "");
@@ -703,6 +717,23 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     const auto h_full = f.state->create(std::string("\xDE\xAD", 2));
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "x"), "dead");
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
+}
+
+/// @brief it should apply precision and the # and space flags to %x of a string as
+/// Go's fmt does.
+TEST(StrModule, FormatStringHexFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("abc"));
+    EXPECT_EQ(call_format_str(f, h, ".2x"), "6162");
+    EXPECT_EQ(call_format_str(f, h, ".0x"), "");
+    EXPECT_EQ(call_format_str(f, h, "5.0x"), "     ");
+    EXPECT_EQ(call_format_str(f, h, "#x"), "0x616263");
+    EXPECT_EQ(call_format_str(f, h, "#X"), "0X616263");
+    EXPECT_EQ(call_format_str(f, h, "#.1x"), "0x61");
+    EXPECT_EQ(call_format_str(f, h, " x"), "61 62 63");
+    EXPECT_EQ(call_format_str(f, h, "# X"), "0X61 0X62 0X63");
+    EXPECT_EQ(call_format_str(f, h, "-# 16x"), "0x61 0x62 0x63  ");
+    EXPECT_EQ(call_format_str(f, 0, "#4x"), "    ");
 }
 
 /// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.

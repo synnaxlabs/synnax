@@ -169,7 +169,7 @@ var _ = Describe("Codec", func() {
 		),
 	)
 	It("Should keep the semantic error in the chain", func() {
-		semErr := MustBeOk(errors.AsType[*jsonv2.SemanticError](
+		semErr := MustBeOK(errors.AsType[*jsonv2.SemanticError](
 			json.Codec.Decode([]byte(`{"rack":"1"}`), &request{}),
 		))
 		Expect(semErr.JSONPointer).To(Equal(jsontext.Pointer("/rack")))

@@ -17,20 +17,31 @@ from typing import Any
 
 import pytest
 
-from security_osv import main, queries, query_osv, sarif, tag
+from security_osv import (
+    FIPS,
+    OPEN62541,
+    affecting,
+    main,
+    queries,
+    query_osv,
+    sarif,
+    tag,
+)
 
 MODULE = """
-bazel_dep(name = "boringssl", version = "0.20261105.0")
 bazel_dep(name = "cpp-httplib", version = "0.46.0")
 bazel_dep(
     name = "curl",
     version = "8.22.0",
 )
 bazel_dep(name = "grpc", version = "1.84.0")
+bazel_dep(name = "openssl", version = "3.5.10.bcr.1")
 bazel_dep(name = "rules_cc", version = "0.2.26")
 
 WASMTIME_VERSION = "50.0.3"
 """
+
+BUILD_FIPS = "OPENSSL_FIPS_VERSION=3.5.9\nOPENSSL_FIPS_SHA256=aaaa\n"
 
 GITLINKS = """100644 aaaa 0\tMODULE.bazel
 160000 b1e4008bc4611a422a86704a60c29d390fa486a5 0\tvendor/open62541/open62541
@@ -88,30 +99,71 @@ class TestQueries:
 
     def test_should_check_known_modules_and_submodules(self) -> None:
         """Should skip Bazel modules OSV has no Git data for, and plain files."""
-        found = queries(MODULE, GITLINKS)
+        found = queries(MODULE, BUILD_FIPS, GITLINKS)
         assert [dependency for _, dependency, _ in found] == [
-            "boringssl 0.20261105.0",
             "cpp-httplib 0.46.0",
             "curl 8.22.0",
             "grpc 1.84.0",
+            "openssl 3.5.10.bcr.1",
             "wasmtime 50.0.3",
+            "openssl-fips 3.5.9",
             "vendor/open62541/open62541 b1e4008bc461",
         ]
         curl = {"name": "https://github.com/curl/curl.git", "ecosystem": "GIT"}
-        assert found[2][2] == {"package": curl, "version": "curl-8_22_0"}
+        assert found[1][2] == {"package": curl, "version": "curl-8_22_0"}
+        openssl = {"name": "https://github.com/openssl/openssl.git", "ecosystem": "GIT"}
+        assert found[3][2] == {"package": openssl, "version": "openssl-3.5.10"}
         crate = {"name": "wasmtime", "ecosystem": "crates.io"}
         assert found[4][2] == {"package": crate, "version": "50.0.3"}
-        assert found[5][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
+        assert found[5][0] == FIPS
+        assert found[5][2] == {"package": openssl, "version": "openssl-3.5.9"}
+        assert found[6][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
 
     def test_should_reject_a_module_it_cannot_find(self) -> None:
         """Should fail when a checked Bazel module has no readable version."""
         with pytest.raises(ValueError, match="no version for grpc"):
-            queries(MODULE.replace('"grpc"', '"grpc_old"'), GITLINKS)
+            queries(MODULE.replace('"grpc"', '"grpc_old"'), BUILD_FIPS, GITLINKS)
+
+    def test_should_reject_a_module_without_openssl(self) -> None:
+        """Should fail when MODULE.bazel does not name the OpenSSL version."""
+        with pytest.raises(ValueError, match="no version for openssl"):
+            queries(MODULE.replace('"openssl"', '"openssl_old"'), BUILD_FIPS, GITLINKS)
 
     def test_should_reject_a_module_without_a_wasmtime_version(self) -> None:
         """Should fail when MODULE.bazel does not pin the prebuilt wasmtime."""
         with pytest.raises(ValueError, match="no WASMTIME_VERSION"):
-            queries(MODULE.replace("WASMTIME_VERSION", "VERSION"), GITLINKS)
+            queries(MODULE.replace("WASMTIME_VERSION", "VERSION"), BUILD_FIPS, GITLINKS)
+
+    def test_should_reject_a_build_script_without_a_fips_version(self) -> None:
+        """Should fail when the build script does not pin the FIPS module."""
+        with pytest.raises(ValueError, match="no OPENSSL_FIPS_VERSION"):
+            queries(MODULE, "OPENSSL_VERSION=3.5.9", GITLINKS)
+
+
+class TestAffecting:
+    """Tests for leaving out vulnerabilities that cannot affect what ships."""
+
+    def test_should_leave_out_only_the_listed_ones(self) -> None:
+        """Should keep one that nobody has checked yet."""
+        kept = [{"id": "X-1"}]
+        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept]) == kept
+
+    def test_should_keep_them_for_other_dependencies(self) -> None:
+        """Should report a listed one for the OpenSSL that the Driver links."""
+        vulns = [{"id": "CVE-2026-124709"}]
+        assert affecting("MODULE.bazel", vulns) == vulns
+
+    def test_should_leave_out_the_listed_ones_of_a_submodule(self) -> None:
+        """Should match the path that the submodule query reports."""
+        path = queries(MODULE, BUILD_FIPS, GITLINKS)[-1][0]
+        assert path == OPEN62541
+        kept = [{"id": "X-1"}]
+        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept]) == kept
+
+    def test_should_not_share_a_list_between_dependencies(self) -> None:
+        """Should report an OpenSSL one that is listed for the FIPS module only."""
+        vulns = [{"id": "CVE-2026-124709"}]
+        assert affecting(OPEN62541, vulns) == vulns
 
 
 class TestSarif:
@@ -159,15 +211,18 @@ class TestMain:
     ) -> None:
         """Should check each Bazel module in MODULE.bazel."""
         (tmp_path / "MODULE.bazel").write_text(MODULE)
+        (tmp_path / FIPS).parent.mkdir(parents=True)
+        (tmp_path / FIPS).write_text(BUILD_FIPS)
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
         subprocess.run(["git", "add", "MODULE.bazel"], cwd=tmp_path, check=True)
         monkeypatch.chdir(tmp_path)
         assert main(osv.url) == 0
         results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
         assert [r["message"]["text"] for r in results] == [
-            "boringssl 0.20261105.0: Bad",
             "cpp-httplib 0.46.0: Bad",
             "curl 8.22.0: Bad",
             "grpc 1.84.0: Bad",
+            "openssl 3.5.10.bcr.1: Bad",
             "wasmtime 50.0.3: Bad",
+            "openssl-fips 3.5.9: Bad",
         ]

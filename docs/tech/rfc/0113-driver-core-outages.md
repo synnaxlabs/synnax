@@ -42,9 +42,10 @@ Driver that restarts while the Core is down still starts with no tasks.
    are on disk, so they survive the restart an update needs. Task configs, channels,
    devices, and Arc programs are not, because a stored copy could run a task the Core
    has since changed.
-3. **Nothing is lost silently**: Data, statuses, and ranges reach the Core with their
-   original times, or the task's status reports their loss, with a count where the
-   Driver knows it.
+3. **Nothing is lost silently**: Data, Arc statuses, and ranges reach the Core with
+   their original times, or the task's status reports their loss, with a count where the
+   Driver knows it. Of the statuses of a task itself, only the latest reaches the Core
+   after an outage (§3.10).
 4. **Only a transient Core error is an outage**: The Driver waits out an error that §3.8
    classifies as transient, such as an unreachable Core or a missing license, and an
    interrupted one for a call that is safe to send twice. Every other Core error reaches
@@ -66,11 +67,13 @@ cancels the Core stream, and drops and counts the rest. A stop during a backoff 
 and counts the queue at once, because the Core is down and the forwarder does not try it
 again. A stop cancels a Core open in progress at the drain deadline.
 
-The forwarder retrieves the channels of a writer before its first Core open. A task that
-starts while the Core is already unreachable therefore publishes to the bus with clock 0
-until that retrieve succeeds. For the outage, Arc pairs those series with synthetic
-timestamps, and the clocks change when the Core returns. Only local pairing is affected:
-the Core sets the clocks of stored data. SY-7139 tracks a fix.
+The forwarder retrieves the channels of a writer before its first Core open. The bus
+needs nothing from that retrieve. Each frame on the bus carries the times of its time
+groups, the time group of each series, and the writer that sent it. A reader finds the
+time of a series by its time group, so an outage changes no local pairing. The series on
+the bus have clock 0, since the Core sets the clocks of stored data. For a calculation
+that joins inputs with no primary, Arc gives each time group of a writer a clock of its
+own, with a key that no Core issues.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
 and stores its queue in held spool segments, which the drainer does not take. A task
@@ -81,8 +84,12 @@ segments and to set the authority of the next open.
 When the Core returns, the forwarder sends the outage through two writers on its own
 thread. The live writer streams new frames at once, so they never wait behind the
 outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
-of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed frames
-do not reach Core streamers. A Core error on either writer closes both.
+of `backlog_slice` (50 ms by default) between sends of the live writer. A slice ends at
+the first commit past its time, so it holds back live frames for about its time and one
+round trip. The live frames that queue during a commit of the live writer go before the
+next slice, so they do not wait for both. The first slice also waits for the open of its
+writer. Replayed frames do not reach Core streamers. A Core error on either writer
+closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens with no start, so it claims no
@@ -98,34 +105,41 @@ do not reach Core streamers. A Core error on either writer closes both.
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
   default, with the task status "Waiting for another writer", then drops and counts its
   frames.
-- **Order across tasks**: When another running task spooled earlier frames of a channel,
-  the backlog writer waits for them, with the task status "Waiting for frames from
-  another task". The live writer never waits. The backlog writer does not wait for the
-  drainer, as the Core refuses the drainer while the live writer holds the channels.
+- **Order across tasks**: When another task, running or stopped, spooled earlier frames
+  of a channel, the backlog writer commits, closes, and waits for them, with the task
+  status "Waiting for frames from another task". It then opens again at its next frame,
+  so its claim and the stored data leave the gap free for those frames. When the drainer
+  keeps its earliest mark on the channels for `held_wait`, as when it cannot send a
+  segment, the backlog stops waiting for the drainer and sends past its marks until the
+  backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
+  live writer never waits.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
-  by default. The live writer commits once `commit_interval` (1 s) passes after a send,
-  or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
-  Driver keeps up to 1 MB of the confirmed frames for the task thread to reuse, which
-  holds a commit of frames of up to 64 KB, and frees the rest. Large frames, which a
-  commit stops for a round trip, commit at most once per 16 frames. The queue size does
-  not count the frames that wait for a commit, so a writer also commits its 512 KB once
-  the frames that all tasks hold this way reach a 16th of the queue size.
+  by default. The live writer commits once `commit_interval` (1 s) passes and it has
+  sent the frames it took from its queue, or once 1,024 frames, or 512 KB in at least 16
+  frames, wait since its last commit. The Driver keeps up to 1 MB of the confirmed
+  frames for the task thread to reuse, which holds a commit of frames of up to 64 KB,
+  and frees the rest. Large frames, which a commit stops for a round trip, commit at
+  most once per 16 frames. The queue size does not count the frames that wait for a
+  commit, so a writer also commits its 512 KB once the frames that all tasks hold this
+  way reach a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client
   reports the error only at a later write or at the next commit, and the Core takes no
   write after it. After a live overlap, the forwarder stores the frames sent since the
   last commit in the spool before its queue, and the backlog writer sends them. When the
-  spool is full, those frames go back to the front of the queue. Overlaps that repeat
-  within a minute, as after the host clock steps back, back off and show on the task
-  status, and stop the forwarder once they last a minute. An overlap at a commit marks
-  the frames since the last commit, and the next writer commits each one alone. It finds
-  the first frame that the Core does not hold with a binary search over writer opens at
-  authority 0, which take no channel. A marked frame that the Core refuses as an overlap
-  counts as delivered.
+  spool is full, those frames go back to the front of the queue. Without a spool, the
+  forwarder drops and counts them, and goes on with its queue. While overlaps repeat
+  within a minute, as after the host clock steps back, the forwarder waits
+  `reopen_interval`, 1 s by default, before each new open, and shows them on the task
+  status. The wait does not grow, because each open succeeds. Overlaps never stop the
+  forwarder. An overlap at a commit marks the frames since the last commit, and the next
+  writer commits each one alone. It finds the first frame that the Core does not hold
+  with a binary search over writer opens at authority 0, which take no channel. A marked
+  frame that the Core refuses as an overlap counts as delivered.
 - **Hand-off**: The drainer gets the held segments that are left when the task stops or
   the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
   by default. No writer of the task claims the time of that segment, so the drainer can
@@ -258,10 +272,12 @@ the writer, and opens the writer of the other segment. A spill segment has a sma
 than the outage segment of its run but newer frames, so the drainer sends the older
 segment first, and a task that claims its run during the drain gets only the newer one.
 The drainer also stops before the frames that are later than the earliest mark of a
-running forwarder on the same channels. Only the drainer waits: a forwarder does not
-wait for the drainer. Between two forwarders, each one waits only for an earlier mark,
-and when two wait for each other, the one with the earlier frame goes first, so crossed
-marks cannot stop them all.
+running forwarder on the same channels, and a backlog writer stops before a frame that
+is later than a mark of the drainer. Each one waits only for an earlier mark, and when
+two forwarders wait for each other, the one with the earlier frame goes first, so
+crossed marks cannot stop them all. At open, the spool gives the drainer a mark on each
+segment at its next frame, and a restart claim gives the marks of its segments to the
+forwarder.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
   the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
@@ -346,8 +362,11 @@ ones.
 After its first run, the rack breaker waits out a transient or interrupted Core error
 (§3.8) with no limit, since a reopened task manager stream only reads. Before it, an
 interrupted enrollment is not sent again, since a rack create is not safe to send twice.
-On reconnect the task manager deploys again only tasks whose config changed
-(`driver/task/manager.cpp:714-724`).
+A reconnect changes no running task: it keeps its deployed config, and a saved edit
+waits for the next start or deploy. The task manager builds only three kinds of task: a
+task with no live instance, such as one created during the outage or one whose configure
+failed; a task that failed on its own; and a stopped task whose config changed, which
+stays stopped.
 
 When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the
@@ -408,6 +427,7 @@ repeat is allowed.
 | `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                              | All counts and samples arrive, less the gap                                 |
 | `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                             | The coil follows the second; the Core gets the commands of both in order    |
 | `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                               | The stage moves; the status and range arrive with outage times; no loss     |
+| `driver/outage_statuses`   | Two Modbus servers drop and one returns; a read task on each                                          | The statuses of the tasks, servers, and rack are current within 5 s         |
 | `driver/outage_spool_full` | Spool 150 kB, its segments 64 kB, sync 16 kB, queue 32 kB; counter at 10 ms; outage 70 s              | Missing samples equal the frames the task status counts as dropped          |
 | `driver/outage_restart`    | Driver restart during the outage                                                                      | No task runs until the Core returns; the spool and outbox drain             |
 | `driver/outage_new_minor`  | Release-stamped Driver on a Core that a proxy shows as its minor; then its real version, one minor up | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
@@ -428,14 +448,86 @@ HITL tests cut the network to a remote Driver:
 The rig runs Windows only as the Core, so Windows Driver outages run only in the Windows
 job of `test.integration.yaml`, not in HITL.
 
+### 3.10 Metadata reconciles after an outage
+
+The Driver sends two kinds of metadata to the Core:
+
+- **Events**: Arc status sets, range creates, and range ends. Each one happened at a
+  time, so the outbox keeps it on disk and sends it with that time (§3.4).
+- **State**: Task, device, and rack statuses, device identity, the EtherCAT bus order,
+  and OPC UA certificate records and pins. It says what is true now, so it has no queue.
+  After the Core returns, each path sends the current state again. A path whose write
+  depends on Core records reads them again first.
+
+Most state already works this way. A scan reads its devices from the Core before it
+writes, so it stops at that read during an outage, and the next scan computes each write
+again. The rack status goes out each second. When a rack goes silent, the Core marks its
+devices "Driver not running", its running tasks "Task stopped responding", and its
+starting tasks "Failed to start task". The state that the Driver sends after the outage
+replaces these marks.
+
+`task::DeviceStatusCache`, which holds the TCP, WebSocket, serial port, and CAN bus
+statuses, also keeps up to 8 replaced statuses of each device in memory. It sends them
+before the latest one. This does not change.
+
+**Task statuses never wait on the Core.** Today `task::StatusCache::set` writes on the
+thread of its caller, so a task waits for the reply, up to the unary timeout of 60 s.
+Instead, `set` keeps the status and returns, and a thread of the cache writes it at
+once. `set` takes no lock that is held during a write. While the Core is reachable, a
+newer status does not replace a waiting answer to a command. After an outage, only the
+latest status of each task goes out, stamped at the send and with no command key.
+
+- **Drop**: `drop` waits for the write of the task in progress. For a task that moved to
+  another rack, it then tries once to send each waiting status that had no attempt yet,
+  and discards the rest. For a deleted task, or when the manager cannot tell a move from
+  a delete, it tries once to send each waiting answer to a command that had no attempt
+  yet, and discards the rest, since a write can bring back the status of a deleted task.
+  A status whose write failed is not tried again, so it cannot replace a status from the
+  new rack. After `drop` returns, the cache writes nothing for the task until `claim`.
+  `drop` can hold a thread of the task manager for the time of a write, as today, but
+  never the thread of a task.
+- **Stop**: A write that the stop cancels stays waiting. Once the tasks stopped, the
+  cache tries once to send the waiting command answers and the latest status of each
+  task that the Core has not taken. It uses the client that a stop does not cancel at
+  once, as `send_cut` does today. The first error that is not `REJECTED` (§3.8) ends the
+  round, so an unreachable Core does not cost one wait per task. The closing deadline of
+  the Driver bounds the whole round: 3 s after the stop began, or 1 s after the tasks
+  stopped, whichever is later. There is no retry, so `outage.drain_timeout` does not
+  apply, and a value of 0 still sends the last statuses.
+
+**An OPC UA certificate is stored once.** To pin a server, the scanner creates a stored
+certificate in the Core, then sets the pin. The Core refuses to delete a certificate
+that a server names, so a pin that the Core took before its reply was lost stays valid.
+But after a lost create reply or a failed pin, the next scan creates another
+certificate. The scanner tries to delete the certificate of a failed pin, but the Core
+always refuses, since the Driver role cannot delete a stored certificate.
+
+Instead, before a create, the scanner reads the stored certificates that have no private
+key and pins the one with the same PEM, if there is one. The filter of the retrieve
+takes no PEM, so the scanner compares them itself, and it reads them only for a server
+that has no pin. A stored certificate has no rack, so the read covers the whole Core. It
+leaves out certificates with a private key, because the Core does not let a rack pin
+one. The scanner keeps nothing in memory, so this also works after a Driver restart, and
+a server that presents a new certificate gets a new record. The delete goes away.
+
+A certificate that nothing uses can still remain, when no pin follows its create: the
+Core rejects the pin because a user changed the server, a user deletes the server, or
+the server presents another certificate first. A later pin of the same certificate uses
+it again. Two Drivers that pin the same certificate at the same time can each create
+one. A user can delete an unused certificate.
+
+The idempotency key that the Core takes on a certificate create does not cover this. The
+C++ client sends no key on that route. With one, its replay would cover only a short
+loss: it stops after 3 retries, less than 1 s of backoff. To send the key again in a
+later scan, the Driver would have to keep it, and a restart would lose it.
+
 ## 4 What this RFC does not cover
 
 - **Running tasks after a restart during an outage**: See principle 2.
 - **Resuming an Arc at its stage after a restart**: Arc state stays in memory
   (`arc/cpp/runtime/scheduler/scheduler.h:241-255`).
-- **Device and task metadata writes** (SY-4281): Task statuses already resend through
-  `task::StatusCache`.
-- **Alerts during an outage**: Statuses reach alert routing after the Core returns.
+- **Alerts during an outage**: Statuses reach alert routing after the Core returns. A
+  task status that a newer one replaced during the outage never does (§7).
 
 ## 5 Prior art
 
@@ -452,10 +544,10 @@ outage and offline data is dropped with a count; phase 7 keeps it.
 Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
 of these phases take their blockers from this table too.
 
-| Phase    | Waits for                                                                                                                           |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 7        | Nothing: it is built, except item 2 of RFC 0120 §4.9, Amendments to RFC 0113, which is still to build. RFC 0120 Phase 31 follows it |
-| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                |
+| Phase    | Waits for                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7        | Nothing: it is built, with item 2 of RFC 0120 §4.9, Amendments to RFC 0113, except the part from RFC 0120 Phase 50. RFC 0120 Phase 31 follows it |
+| 10 to 11 | Nothing: they are built (SY-6167), and RFC 0120 Phase 55 adds the C++ join that pairs their inputs by sample time                                |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |
@@ -473,6 +565,25 @@ of these phases take their blockers from this table too.
 | 12    | Keep tasks running when the Core is on a new minor         | `driver/rack`, `driver/task`, `driver/bypass/pipeline`, `driver/outbox`                                                      | 4, 5, 7, 9         |
 | 13    | Document Driver behavior during a Core outage              | `site/docs`                                                                                                                  | 12                 |
 | 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
+| 15    | Reuse a stored certificate for an OPC UA pin               | `driver/opcua`                                                                                                               | -                  |
+| 16    | Write task statuses to the Core in the background          | `driver/task`, `driver/rack`                                                                                                 | -                  |
+| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `integration/framework`                                                                          | 14, 16             |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.
+
+## 7 Resolved decisions
+
+Both are from 2026-12-22 and cover the state of §3.10.
+
+1. **No queue for state**: After the Core returns, each path sends the current state
+   again. Rejected: a queue that replays all metadata writes. A queued write is based on
+   the Core before the outage, so a replay can undo a user's edit or bring back a
+   deleted device. Also rejected: a queue for task status changes only, for the reasons
+   in decision 2.
+2. **Only the latest task status after an outage**: It is stamped at the send. Rejected:
+   a note on it, such as "Had an error during the Core outage", which can come later if
+   users ask for it. Also rejected: each change with its original time. That needs the
+   queue that decision 1 rejects. The Core keeps only the latest status of a task, so it
+   adds no record, only late live notices and alerts. The accepted cost: an error that
+   starts and clears during an outage shows nowhere in the Core and raises no alert.

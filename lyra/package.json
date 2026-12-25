@@ -115,6 +115,10 @@
       "types": "./dist/context/index.d.ts",
       "default": "./dist/context/index.js"
     },
+    "./crop": {
+      "types": "./dist/crop/index.d.ts",
+      "default": "./dist/crop/index.js"
+    },
     "./css": {
       "types": "./dist/css/index.d.ts",
       "default": "./dist/css/index.js"
@@ -294,6 +298,10 @@
     "./video": {
       "types": "./dist/video/index.d.ts",
       "default": "./dist/video/index.js"
+    },
+    "./window": {
+      "types": "./dist/window/index.d.ts",
+      "default": "./dist/window/index.js"
     },
     "./dist/*": "./dist/*",
     "./static/*": "./static/*"

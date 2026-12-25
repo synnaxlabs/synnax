@@ -21,6 +21,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// matchName matches the events of the file called name.
+func matchName(name string) EventFilter {
+	return func(e Event) bool { return e.Name == name }
+}
+
 var _ = Describe("Recorder", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, Ordered, func() {
@@ -31,7 +36,7 @@ var _ = Describe("Recorder", func() {
 				It("Should record a successful open", func() {
 					f := MustSucceed(rec.Open("a.bin", os.O_CREATE|os.O_RDWR))
 					DeferClose(f)
-					Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 						Event{Op: OpOpen, Name: "a.bin"},
 					))
 				})
@@ -55,14 +60,14 @@ var _ = Describe("Recorder", func() {
 
 				It("Should record Write with the requested length", func() {
 					MustSucceed(f.Write([]byte("hello")))
-					Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 						Event{Op: OpWrite, Name: "a.bin", Length: 5},
 					))
 				})
 
 				It("Should record WriteAt with offset and length", func() {
 					MustSucceed(f.WriteAt([]byte("hi"), 7))
-					Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 						Event{
 							Op:     OpWriteAt,
 							Name:   "a.bin",
@@ -77,7 +82,7 @@ var _ = Describe("Recorder", func() {
 					rec.Reset()
 					buf := make([]byte, 4)
 					MustSucceed(f.ReadAt(buf, 1))
-					Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 						Event{
 							Op:     OpReadAt,
 							Name:   "a.bin",
@@ -91,7 +96,7 @@ var _ = Describe("Recorder", func() {
 					MustSucceed(f.Write([]byte("ab")))
 					MustSucceed(f.WriteAt([]byte("cd"), 4))
 					MustSucceed(f.ReadAt(make([]byte, 1), 0))
-					Expect(rec.Filter(MatchName("a.bin"))).To(Equal([]Event{
+					Expect(rec.Filter(matchName("a.bin"))).To(Equal([]Event{
 						{Op: OpWrite, Name: "a.bin", Length: 2},
 						{Op: OpWriteAt, Name: "a.bin", Offset: 4, Length: 2},
 						{Op: OpReadAt, Name: "a.bin", Offset: 0, Length: 1},
@@ -112,7 +117,7 @@ var _ = Describe("Recorder", func() {
 					rec.Reset()
 					buf := make([]byte, 5)
 					MustSucceed(h.Read(buf))
-					Expect(rec.Filter(MatchName("read.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("read.bin"))).To(ConsistOf(
 						Event{Op: OpRead, Name: "read.bin", Length: 5},
 					))
 				})
@@ -138,7 +143,7 @@ var _ = Describe("Recorder", func() {
 					subB := MustSucceed(subA.Sub("b"))
 					f := MustSucceed(subB.Open("file.bin", os.O_CREATE|os.O_RDWR))
 					DeferClose(f)
-					Expect(rec.Filter(MatchName("file.bin"))).To(HaveLen(1))
+					Expect(rec.Filter(matchName("file.bin"))).To(HaveLen(1))
 				})
 
 				It("Should reflect Reset across the parent and every sub", func() {
@@ -160,12 +165,12 @@ var _ = Describe("Recorder", func() {
 					DeferClose(b)
 					MustSucceed(a.Write([]byte("a")))
 					MustSucceed(b.Write([]byte("bb")))
-					Expect(rec.Filter(MatchName("a.bin"))).To(Equal([]Event{
+					Expect(rec.Filter(matchName("a.bin"))).To(Equal([]Event{
 						{Op: OpOpen, Name: "a.bin"},
 						{Op: OpWrite, Name: "a.bin", Length: 1},
 					}))
 					Expect(
-						rec.Filter(MatchName("b.bin"), MatchOp(OpWrite)),
+						rec.Filter(matchName("b.bin"), MatchOp(OpWrite)),
 					).
 						To(Equal([]Event{
 							{Op: OpWrite, Name: "b.bin", Length: 2},
@@ -173,7 +178,7 @@ var _ = Describe("Recorder", func() {
 				})
 
 				It("Should return an empty slice for an unknown file", func() {
-					Expect(rec.Filter(MatchName("missing.bin"))).To(BeEmpty())
+					Expect(rec.Filter(matchName("missing.bin"))).To(BeEmpty())
 				})
 
 				It("Should return all events with no filters", func() {
@@ -261,7 +266,7 @@ var _ = Describe("Recorder", func() {
 					n, err := f.ReadAt(buf, 0)
 					Expect(n).To(Equal(2))
 					Expect(err).To(MatchError(io.EOF))
-					Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+					Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 						Event{
 							Op:     OpReadAt,
 							Name:   "a.bin",
@@ -284,7 +289,7 @@ var _ = Describe("Recorder", func() {
 						// length.
 						buf := make([]byte, 4)
 						Expect(f.ReadAt(buf, 100)).Error().To(MatchError(io.EOF))
-						Expect(rec.Filter(MatchName("a.bin"))).To(ConsistOf(
+						Expect(rec.Filter(matchName("a.bin"))).To(ConsistOf(
 							Event{
 								Op:     OpReadAt,
 								Name:   "a.bin",
@@ -319,7 +324,7 @@ var _ = Describe("Recorder", func() {
 					wg.Wait()
 
 					Expect(
-						rec.Filter(MatchName("a.bin")),
+						rec.Filter(matchName("a.bin")),
 					).To(HaveLen(writers * writesPerWriter))
 				})
 			})

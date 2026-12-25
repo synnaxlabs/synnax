@@ -93,7 +93,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const busy = variant === "loading";
   Modals.useBusy(busy);
   const empty = name.trim() === "";
-  const customAt = new TimeStamp(BigInt(custom));
+  const customAt = new TimeStamp(custom);
   const now = useNow((now) => {
     if (expiry !== "custom" || !customAt.after(now)) return null;
     const fitsAt = max == null ? null : customAt.sub(max);

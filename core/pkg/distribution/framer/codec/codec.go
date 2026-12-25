@@ -190,10 +190,6 @@ type Codec struct {
 	// encoded.
 	declared channel.Keys
 	all      channel.Keys
-	// named holds the clocks that the requested series of the frame being encoded
-	// name, and ownClocks the raw indices of its unrequested own-clock series.
-	named     []uint32
-	ownClocks []int
 }
 
 // Option configures a Codec.
@@ -471,14 +467,6 @@ func (c *Codec) prune(seqNum uint32) {
 	}
 }
 
-func (c *Codec) panicIfNotUpdated(opName string) {
-	if c.mu.seqNum < 1 {
-		panic(
-			"dynamic codec was not updated for first call to " + opName,
-		)
-	}
-}
-
 // encodeState returns the newest state. It panics when UpdateDecodeOnly made the
 // state, since such a state has no types to encode with.
 func (c *Codec) encodeState() *state {
@@ -653,7 +641,9 @@ func (c *Codec) retrieveName(ctx context.Context, key channel.Key) string {
 func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.encodeSorter.reset(src.Count())
 	c.processUpdates()
-	c.panicIfNotUpdated("Encode")
+	if c.mu.seqNum < 1 {
+		panic("dynamic codec was not updated for first call to Encode")
+	}
 	c.prune(c.mu.seqNum)
 	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
@@ -722,15 +712,15 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 }
 
 // sortSeries sorts the series in src that currState requests, and the time series under
-// their own clocks that a requested series names as its clock, by key and raw index
-// into c.encodeSorter, and returns what they change in the agreement. It drops the
-// series of other keys.
+// their own clocks, by key and raw index into c.encodeSorter, and returns what they
+// change in the agreement. It drops the series of other keys. The relay and the
+// iterator choose the time series of a frame, so the codec keeps each one: a streamer
+// sends the time series of a clock that it is owed with no series that names it.
 func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	var (
 		ag   = &currState.enc
 		diff frameDiff
 	)
-	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
 			continue
@@ -741,16 +731,7 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock != 0 && !slices.Contains(c.named, s.Clock) {
-				c.named = append(c.named, s.Clock)
-			}
 		} else if isOwnClock(key, s) {
-			c.ownClocks = append(c.ownClocks, rawI)
-		}
-	}
-	for _, rawI := range c.ownClocks {
-		key := src.RawKeyAt(rawI)
-		if slices.Contains(c.named, uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}

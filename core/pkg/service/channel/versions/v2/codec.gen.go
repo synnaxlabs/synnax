@@ -151,6 +151,85 @@ func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rc.Key))
+	w.String(rc.Path)
+	if rc.Extra != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rc.Extra))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(rc.Copied)
+	w.Bool(rc.Users != nil)
+	if rc.Users != nil {
+		w.Uint32(uint32(len(rc.Users)))
+		for i := range rc.Users {
+			w.Uint32(uint32(rc.Users[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Key = Key(rawV)
+	}
+	if rc.Path, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = Key(rawV)
+			}
+			rc.Extra = &hv
+		}
+	}
+	if rc.Copied, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Users = make([]Key, n)
+			for i := range rc.Users {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					rc.Users[i] = Key(rawV)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(t.Key))
 	w.String(t.Name)
@@ -313,6 +392,14 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	if wv.Calculated != nil {
 		w.Bool(true)
 		w.Bool(*wv.Calculated)
+	} else {
+		w.Bool(false)
+	}
+	if wv.Used != nil {
+		w.Bool(true)
+		if err := wv.Used.EncodeOrc(w); err != nil {
+			return err
+		}
 	} else {
 		w.Bool(false)
 	}
@@ -538,6 +625,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			wv.Calculated = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Bool
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Used = &hv
 		}
 	}
 	return nil

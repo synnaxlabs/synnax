@@ -18,6 +18,9 @@
 #include "client/cpp/task/proto.gen.h"
 #include "x/cpp/errors/errors.h"
 
+#include "core/pkg/api/secret/pb/secret.pb.h"
+#include "core/pkg/transport/grpc/secret/secret.pb.h"
+
 namespace synnax::secret {
 namespace {
 std::pair<Values, x::errors::Error>

@@ -30,7 +30,8 @@ const std::string SYNTHETIC_TASK_TYPE = "opc_scan";
 const std::string ALT_SYNTHETIC_TASK_TYPE = "labjack_scan";
 
 /// @brief returns the config of the Core that tests connect to: SYNNAX_TEST_HOST and
-/// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode.
+/// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode, as the root user
+/// with the test password.
 /// @throws std::runtime_error if SYNNAX_TEST_PORT is not a port number.
 extern synnax::Config test_client_config();
 
@@ -55,13 +56,18 @@ extern std::mt19937 random_generator(const std::string &suite_name);
 /// @return a unique channel name.
 extern std::string make_unique_channel_name(const std::string &base_name);
 
+/// @brief creates a virtual channel with a unique name that starts with name.
 synnax::channel::Channel create_virtual_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T,
+    const std::string &name = "virtual"
+);
+
+/// @brief creates a channel that the Core stores. A writer gives its time by group.
+synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
-
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client);
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that
 /// the C++ client does not have.
@@ -86,8 +92,15 @@ synnax::framer::WriterConfig absolute_writer_config(
     const std::string &subject = "test_writer"
 );
 
-/// @brief asserts that actual holds the same channels and series as expected, in any
-/// channel order.
+/// @brief returns the config of absolute_writer_config with keys in one time group.
+synnax::framer::WriterConfig timed_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::Timestamp start,
+    const std::string &subject = "test_writer"
+);
+
+/// @brief asserts that actual holds the same channels, series, and times as expected,
+/// in any channel or time group order.
 /// @param expected the frame to compare against.
 /// @param actual the frame being checked.
 void assert_frames_equal(

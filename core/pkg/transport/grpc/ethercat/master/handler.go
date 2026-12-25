@@ -13,7 +13,6 @@ package master
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/master/pb"
 	svcmaster "github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	masterpb "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -72,21 +70,13 @@ var (
 	_ grpc.BackwardTranslator[master.DeleteRequest, *DeleteRequest]        = deleteRequestTranslator{}
 )
 
-// invalid types a request parse error as a validation error at path.
-func invalid(err error, path ...string) error {
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, err.Error()),
-		path...,
-	)
-}
-
 func (createRequestTranslator) Backward(
 	_ context.Context,
 	req *CreateRequest,
 ) (master.CreateRequest, error) {
 	list, err := masterpb.MastersFromPB(req.Masters)
 	if err != nil {
-		return master.CreateRequest{}, invalid(err, "masters")
+		return master.CreateRequest{}, common.Invalid(err, "masters")
 	}
 	return master.CreateRequest{Masters: list}, nil
 }
@@ -108,7 +98,7 @@ func (retrieveRequestTranslator) Backward(
 ) (master.RetrieveRequest, error) {
 	r, err := pb.RetrieveRequestFromPB(req)
 	if err != nil {
-		return master.RetrieveRequest{}, invalid(err)
+		return master.RetrieveRequest{}, common.Invalid(err)
 	}
 	return r, nil
 }
@@ -119,13 +109,11 @@ func (dispatchRequestTranslator) Backward(
 ) (master.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return master.DispatchRequest{}, invalid(err, "key")
+		return master.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcmaster.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return master.DispatchRequest{}, invalid(err, "actions", strconv.Itoa(i))
-		}
+	acts, err := common.DecodeActions[svcmaster.Action](req.Actions)
+	if err != nil {
+		return master.DispatchRequest{}, err
 	}
 	return master.DispatchRequest{
 		Key:         key,
@@ -142,7 +130,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return master.DeleteRequest{}, invalid(err, "keys")
+		return master.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return master.DeleteRequest{Keys: keys}, nil
 }

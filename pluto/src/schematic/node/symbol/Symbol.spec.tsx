@@ -13,35 +13,45 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
-import type { FC, PropsWithChildren } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
+import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { control } from "@/telem/control/aether";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { click, createControl } from "@/telem/control/parts/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip.
-const REGISTRY = { ...symbolNode.REGISTRY, ...controlTest.createRegistry() };
+// A node with a command channel mounts the control icon, and a valve with a state
+// channel mounts its readout.
+const REGISTRY = {
+  ...symbolNode.REGISTRY,
+  ...value.REGISTRY,
+};
 
 const LocalWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: REGISTRY,
+  renderContext: canvasTest.record(),
 });
 
 const createCoreWrapper = (core: SyntheticCore): FC<PropsWithChildren> =>
   createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories: [telemTest.createRemoteFactory(core)],
   });
 
@@ -49,6 +59,9 @@ const createCoreWrapper = (core: SyntheticCore): FC<PropsWithChildren> =>
 const COLOR = { type: "fixed" as const, value: "#abcdef" };
 const FILLED = "[fill='#a0c2e3']";
 const FILLED_SOLID = `.pluto--solid${FILLED}`;
+const BODY = ".pluto-valve__body";
+/** OPENED is the body of an open valve. The medium tints the body of a shut one too. */
+const OPENED = `${BODY}${FILLED}`;
 const STROKED = "rgb(160, 194, 227)";
 const RED_PAINT = {
   type: "color",
@@ -68,12 +81,17 @@ const renderNode = (
   render(
     <Wrapper>
       <ReactFlowProvider>
-        <Node.REGISTRY.symbol.Node
-          nodeKey="s1"
-          selected={false}
-          onConfigChange={onConfigChange}
-          config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-        />
+        {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
+        <div className="react-flow__node">
+          <Node.REGISTRY.symbol.Node
+            nodeKey="s1"
+            selected={false}
+            name=""
+            onNameChange={() => {}}
+            onConfigChange={onConfigChange}
+            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
+          />
+        </div>
       </ReactFlowProvider>
     </Wrapper>,
   );
@@ -91,6 +109,7 @@ const createCustomSymbol = async (
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories,
   });
   return { key, client, Wrapper };
@@ -128,7 +147,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each([
@@ -160,8 +179,200 @@ describe("Symbol node", () => {
     },
   );
 
+  describe("lens", () => {
+    const CHANNEL = 5;
+    const RATE_CHANNEL = 6;
+    const COMMAND = 7;
+
+    const Probe = (): ReactElement => <output>{String(Lens.useFaded("s1"))}</output>;
+
+    // Renders the symbol under a lens, with a sample on each channel in values.
+    const renderLens = (
+      lens: Lens.Key,
+      config: Config,
+      values: Record<number, number> = {},
+    ) => {
+      const { factory } = TelemTest.createChannels(values);
+      const Base = createSynnaxWrapper({
+        client: null,
+        additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
+        telemFactories: [factory],
+      });
+      const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <Base>
+          <Lens.Provider lens={lens}>
+            {children}
+            <Probe />
+          </Lens.Provider>
+        </Base>
+      );
+      return renderNode(config, Wrapper);
+    };
+
+    const active = (
+      name: string,
+      source: z.input<typeof schematic.stateBindingZ>["source"],
+    ): Config => ({
+      spec: { type: "builtin", name },
+      states: [{ key: "active", source }],
+    });
+    const local = (value: number) => ({ type: "local" as const, value });
+    const live = { type: "channel" as const, key: CHANNEL };
+    const command: Config["commands"] = [{ key: "activate", channel: COMMAND }];
+
+    it.each<[string, string, number, boolean]>([
+      ["an open valve", "valve", 1, false],
+      ["a shut valve", "valve", 0, true],
+      ["an open normally open valve", "normally_open_solenoid_valve", 0, false],
+      ["a shut normally open valve", "normally_open_solenoid_valve", 1, true],
+      ["a pump that is on", "pump", 1, false],
+      ["a pump that is off", "pump", 0, true],
+    ])("should tell the active lens about %s", async (_, name, value, faded) => {
+      const { findByText } = renderLens("active", active(name, local(value)));
+      await findByText(String(faded));
+    });
+
+    it("should not count a pump with only a rate as active", async () => {
+      const rate = { type: "channel" as const, key: RATE_CHANNEL };
+      const { findByText } = renderLens(
+        "active",
+        {
+          spec: { type: "builtin", name: "pump" },
+          states: [
+            { key: "active", source: local(0) },
+            { key: "rate", source: rate },
+          ],
+        },
+        { [RATE_CHANNEL]: 40 },
+      );
+      await findByText("true");
+    });
+
+    it.each<[string, Lens.Key, boolean]>([
+      ["keep", "controls", false],
+      ["fade", "active", true],
+    ])(
+      "should %s a sensor with a reading under the %s lens",
+      async (_, lens, faded) => {
+        const { findByText } = renderLens(
+          lens,
+          {
+            spec: { type: "builtin", name: "instrument_bubble" },
+            states: [{ key: "value", source: live }],
+          },
+          { [CHANNEL]: 40 },
+        );
+        await findByText(String(faded));
+      },
+    );
+
+    it("should keep a sensor whose readout hides under the controls lens", async () => {
+      const { getByText } = renderLens(
+        "controls",
+        {
+          spec: { type: "builtin", name: "instrument_bubble" },
+          states: [{ key: "value", source: live }],
+          readout: { hidden: true },
+        },
+        { [CHANNEL]: 40 },
+      );
+      // Data that has yet to arrive also keeps a part bright, for one second.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(1500)));
+      getByText("false");
+    });
+
+    it.each([
+      [1, true, undefined],
+      [2, false, undefined],
+      [1, true, 2],
+      [2, false, 2],
+    ])(
+      "should read %d against the default of the drawing, faded %s, node default %s",
+      async (sample, faded, nodeDefault) => {
+        const { key, Wrapper } = await createCustomSymbol(MARKUP, {
+          states: [{ type: "enumeration", key: "active", name: "State", default: 1 }],
+        });
+        const { findByText } = renderNode(
+          {
+            spec: { type: "custom", key },
+            states: [{ key: "active", source: local(sample), default: nodeDefault }],
+          },
+          ({ children }) => (
+            <Wrapper>
+              <Lens.Provider lens="active">
+                {children}
+                <Probe />
+              </Lens.Provider>
+            </Wrapper>
+          ),
+        );
+        await findByText(String(faded));
+      },
+    );
+
+    // A state away from its rest counts as active, so only an entry at rest can fade.
+    it.each([
+      ["keep a symbol at rest on an entry that is marked abnormal", true],
+      ["fade a symbol at rest on an entry that is not", false],
+    ])("should %s under the active lens", async (_, abnormal) => {
+      const { factory, sources } = TelemTest.createChannels();
+      const { key, client, Wrapper } = await createCustomSymbol(
+        MARKUP,
+        { states: [{ type: "enumeration", key: "mode", name: "Mode" }] },
+        [factory],
+      );
+      const [channel] = await createChannels(client, 1);
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Interlock", 0, { abnormal }),
+        createEntry("Ready", 1),
+      ]);
+      const source = { type: "channel" as const, key: channel };
+      const { getByText } = renderNode(
+        {
+          spec: { type: "custom", key },
+          states: [{ key: "mode", enumeration, source }],
+        },
+        ({ children }) => (
+          <Wrapper>
+            <Lens.Provider lens="active">
+              {children}
+              <Probe />
+            </Lens.Provider>
+          </Wrapper>
+        ),
+      );
+      await waitFor(() => expect(sources.has(channel)).toBe(true));
+      // Data that has yet to arrive also keeps a part bright, for one second.
+      await act(async () => {
+        sources.get(channel)?.setValue(0);
+        await sleep.sleep(TimeSpan.milliseconds(2500));
+      });
+      getByText(String(!abnormal));
+    });
+
+    it("should keep a symbol with no data bright", async () => {
+      const { findByText } = renderLens("active", active("valve", live));
+      await findByText("false");
+    });
+
+    it.each<[string, Partial<Config>, boolean]>([
+      ["keep a symbol with a command", { commands: command }, false],
+      ["fade a symbol with no command", {}, true],
+      ["fade a disabled symbol", { commands: command, disabled: true }, true],
+    ])("should %s under the controls lens", async (_, config, faded) => {
+      const base = active("valve", live);
+      const { findByText } = renderLens(
+        "controls",
+        { ...base, ...config },
+        { [CHANNEL]: 0 },
+      );
+      await findByText(String(faded));
+    });
+  });
+
   it("should close an open valve on a click", async () => {
-    const { sinks, factory } = createChannelTelem({ 5: 1 });
+    const { sinks, factory } = TelemTest.createChannels({ 5: 1 });
     const { container } = renderNode(
       {
         spec: { type: "builtin", name: "valve" },
@@ -171,19 +382,20 @@ describe("Symbol node", () => {
       createSynnaxWrapper({
         client: null,
         additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
         telemFactories: [factory],
       }),
     );
     const button = queryButton(container);
     assert(button != null);
     await act(async () => await vi.waitFor(() => expect(sinks.has(7)).toBe(true)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     fireEvent.click(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
 
   it("should write a command with no state to the channel of its binding", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const { key, client, Wrapper } = await createCustomSymbol(
       MARKUP,
       {
@@ -203,7 +415,7 @@ describe("Symbol node", () => {
     await expect.poll(() => sinks.get(vent)?.values).toEqual([1]);
   });
 
-  it("should acquire control of every command channel through one chip", async () => {
+  it("should take control of every command channel through one icon", async () => {
     const client = createTestClient();
     const state = (key: string): schematic.symbol.State => ({
       type: "enumeration",
@@ -226,17 +438,19 @@ describe("Symbol node", () => {
         commands: [open("openA", "a"), open("openB", "b"), open("vent")],
       },
     });
-    const chipSinks = vi.fn();
+    const control = createControl();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: {
-        ...symbolNode.REGISTRY,
-        ...controlTest.createRegistry(chipSinks),
-      },
-      telemFactories: [createChannelTelem().factory],
+      additionalRegistry: { ...symbolNode.REGISTRY, ...control.registry },
+      telemFactories: [TelemTest.createChannels().factory],
     });
+    const InSchematic = ({ children }: PropsWithChildren): ReactElement => (
+      <Wrapper>
+        <TestProvider>{children}</TestProvider>
+      </Wrapper>
+    );
     const [a, b, vent] = await createChannels(client, 3);
-    renderNode(
+    const { container } = renderNode(
       {
         spec: { type: "custom", key },
         states: [
@@ -245,14 +459,14 @@ describe("Symbol node", () => {
         ],
         commands: [{ key: "vent", channel: vent }],
       },
-      Wrapper,
+      InSchematic,
     );
-    const all = control.acquireChannelControl({
-      channels: [a, b, vent],
-      authority: 255,
-    });
-    await vi.waitFor(() => expect(chipSinks).toHaveBeenCalledWith(all));
-    for (const [sink] of chipSinks.mock.calls) expect(sink).toEqual(all);
+    await control.hold({ channel: vent, key: "purge" });
+    const icon = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-control-icon"),
+    );
+    await click(icon);
+    expect(control.takes).toEqual([{ channels: [a, b, vent], absolute: false }]);
   });
 
   it("should compare each command value after the symbol's match", async () => {
@@ -484,7 +698,7 @@ describe("Symbol node", () => {
     });
 
     it("should change no class of a part shape on a value update", async () => {
-      const { sources, factory } = createChannelTelem();
+      const { sources, factory } = TelemTest.createChannels();
       const [level, command] = await createChannels(createTestClient(), 2);
       const { queryByRole, shape } = await renderParts(
         PART_CLICKS,
@@ -557,6 +771,19 @@ describe("Symbol node", () => {
     },
   );
 
+  it("should keep a pump at rest when only Rate is bound", async () => {
+    const { container } = renderNode({
+      spec: { type: "builtin", name: "pump" },
+      color: COLOR,
+      states: [{ key: "rate", source: { type: "local", value: 100 } }],
+    });
+    await vi.waitFor(() => {
+      const rotor = container.querySelectorAll<SVGElement>(".pluto-pump__rotor path");
+      expect(rotor.length).toBeGreaterThan(0);
+      rotor.forEach((el) => expect(el.style.stroke).toBe(STROKED));
+    });
+  });
+
   it("should draw the rotor of a running pump in the theme's ink, not its node color", async () => {
     const { container } = renderNode({
       spec: { type: "builtin", name: "pump" },
@@ -599,7 +826,7 @@ describe("Symbol node", () => {
     );
     // The light theme shows #00ff00 as #00e800.
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(
         "rgb(0, 232, 0)",
       ),
     );
@@ -666,11 +893,11 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each(["valve", "normally_open_solenoid_valve"])(
-    "should draw a %s with no source and no default of its own hollow",
+    "should not draw a %s with no source and no default of its own as open",
     async (name) => {
       const { container } = renderNode({
         spec: { type: "builtin", name },
@@ -678,9 +905,9 @@ describe("Symbol node", () => {
         states: [{ key: "active" }],
       });
       await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+        expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
       );
-      expect(container.querySelector(FILLED)).toBeNull();
+      expect(container.querySelector(OPENED)).toBeNull();
     },
   );
 
@@ -690,9 +917,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 0 }],
     });
-    await vi.waitFor(() =>
-      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
-    );
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
@@ -716,9 +941,9 @@ describe("Symbol node", () => {
     await act(
       async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should show the stale indicator while a state reads a stale channel", async () => {
@@ -753,7 +978,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Stale" })).toBeNull();
   });
 
@@ -782,7 +1007,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Unknown" })).toBeNull();
   });
 
@@ -809,9 +1034,7 @@ describe("Symbol node", () => {
     const stale = await findByRole("img", { name: "Stale" });
     const unknown = await findByRole("img", { name: "Unknown" });
     expect(unknown.parentElement).toBe(stale.parentElement);
-    expect(stale.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
+    expect(stale.closest(".pluto-drag-handle > .pluto-badge-corner")).not.toBeNull();
   });
 
   it("should show the unknown indicator for a local value that names no entry", async () => {
@@ -826,6 +1049,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { findByRole } = renderNode(
       {
@@ -959,7 +1183,7 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
     const parsed = parse.mock.calls.length;
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
@@ -991,6 +1215,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client: denied,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);
     await findByText("Failed to load symbol");
@@ -1011,10 +1236,10 @@ describe("Symbol node", () => {
         />
       </LocalWrapper>,
     );
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
-  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+  it("should draw the preview of a valve with no source in its color", async () => {
     const { container } = render(
       <LocalWrapper>
         <Node.REGISTRY.symbol.Preview
@@ -1027,9 +1252,9 @@ describe("Symbol node", () => {
       </LocalWrapper>,
     );
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
   });
 
   it.each([
@@ -1043,11 +1268,12 @@ describe("Symbol node", () => {
   describe("deleted channel", () => {
     const client = createTestClient();
 
-    // The control chip is hidden, as it needs a schematic's controller.
+    // The control icon is hidden, as it needs a schematic's controller.
     const renderValve = async (state: channel.Key, command: channel.Key) => {
       const Wrapper = await createAsyncSynnaxWrapper({
         client,
         additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
         telemFactories: [],
       });
       return renderNode(

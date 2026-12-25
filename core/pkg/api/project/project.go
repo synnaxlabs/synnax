@@ -161,9 +161,7 @@ func (s *Service) Create(
 	return CreateResponse{Projects: req.Projects}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single project. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single project.
 type DispatchRequest = actions.DispatchRequest[project.Key, project.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -276,12 +274,13 @@ func (s *Service) PrepareImport(
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	readable, err := s.rbac.NewEnforcer(s.db).
-		Allowed(ctx, auth.GetSubject(ctx), access.ActionRetrieve)
+	rights, err := s.rbac.NewEnforcer(s.db).Rights(ctx, auth.GetSubject(ctx))
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(ctx, req, filename, readable)
+	return s.bundle.Decode(
+		ctx, req, filename, rights.Allowed(access.ActionRetrieve), rights.Allows,
+	)
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.

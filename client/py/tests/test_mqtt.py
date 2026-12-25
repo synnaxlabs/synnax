@@ -71,7 +71,7 @@ class TestMQTTReadTask:
         assert entry.icd == icd_key
         message = entry.messages[0]
         assert message.message == message_key
-        assert message.index is None
+        assert message.time is None
         assert message.bindings[0].field == field_key
         assert message.bindings[0].channel == 12
         assert message.bindings[0].data_type is None
@@ -177,12 +177,7 @@ class TestMQTTReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-read-task",
-            type="mqtt_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-read-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         parsed = sy.mqtt.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
@@ -256,7 +251,7 @@ class TestMQTTWriteTask:
                         "edge_node": "Line7",
                         "device": "Pump1",
                         "tag": "setpoint",
-                        "channel": 12,
+                        "command": {"type": "channel", "channel": 12},
                         "tag_type": "float",
                     }
                 ],
@@ -265,13 +260,21 @@ class TestMQTTWriteTask:
         target = cfg.targets[0]
         assert isinstance(target, sy.mqtt.SparkplugWriteTarget)
         assert target.device == "Pump1"
-        assert target.channel == 12
+        assert target.command == sy.mqtt.ChannelWriteCommand(channel=12)
         assert target.tag_type == "float"
 
     def test_sparkplug_target_defaults_to_double(self) -> None:
         """Should send a command as a double unless the target names a type."""
         target = sy.mqtt.SparkplugWriteTarget(group="Plant", edge_node="Line7")
         assert target.tag_type == "double"
+        assert target.command == sy.mqtt.NoneWriteCommand()
+
+    def test_sparkplug_target_names_a_channel_to_create(self) -> None:
+        """Should parse a command channel that the target names but has not created."""
+        target = sy.mqtt.SparkplugWriteTarget.model_validate(
+            {"command": {"type": "create", "name": "setpoint_cmd"}}
+        )
+        assert target.command == sy.mqtt.CreateWriteCommand(name="setpoint_cmd")
 
     def test_parse_plain_target(self) -> None:
         """Should parse the message and each kind of binding of a plain target."""
@@ -342,12 +345,7 @@ class TestMQTTWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-write-task",
-            type="mqtt_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-write-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         target = sy.mqtt.WriteTask(created).config.targets[0]
         assert isinstance(target, sy.mqtt.PlainWriteTarget)
@@ -369,7 +367,7 @@ class TestMQTTEdgeTask:
         """Should default a tag to a double that rejects writes."""
         tag = sy.mqtt.EdgeTag(name="temperature", channel=7)
         assert tag.tag_type == "double"
-        assert tag.command_channel == 0
+        assert tag.command == sy.mqtt.NoneEdgeCommand()
         assert tag.disabled is False
         assert tag.key != ""
 
@@ -405,22 +403,17 @@ class TestMQTTEdgeTask:
                     name="setpoint",
                     channel=4321,
                     tag_type="float",
-                    command_channel=4322,
+                    command=sy.mqtt.ChannelEdgeCommand(channel=4322),
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-edge-task",
-            type="mqtt_sparkplug_edge",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-edge-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         cfg = sy.mqtt.EdgeTask(created).config
         assert cfg.edge_node == "Line1"
         assert cfg.authority == 150
         assert cfg.tags[0].tag_type == "float"
-        assert cfg.tags[0].command_channel == task.config.tags[0].command_channel
+        assert cfg.tags[0].command == task.config.tags[0].command
 
 
 @pytest.mark.mqtt
@@ -496,7 +489,9 @@ class TestMQTTBrokerClient:
         """Should raise a ValidationError when the edit moves the broker to a rack
         that does not run MQTT."""
         plain = client.racks.create(name=f"Plain {uuid4()}")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="does not run the mqtt integration"
+        ):
             client.mqtt.brokers.dispatch(
                 mqtt_broker.key,
                 sy.mqtt.broker.set(
@@ -586,7 +581,6 @@ class TestMQTTBrokerResource:
                         "type": "plain",
                         "topic": "plant/temp",
                         "message": message,
-                        "index": 1,
                         "channel": 2,
                     },
                     {
@@ -594,7 +588,6 @@ class TestMQTTBrokerResource:
                         "group": "Plant",
                         "edge_node": "Line1",
                         "tag": "Pressure",
-                        "index": 1,
                         "channel": 3,
                     },
                 ],
@@ -604,7 +597,8 @@ class TestMQTTBrokerResource:
                         "topic": "plant/valve",
                         "field": field,
                         "channel": 4,
-                    }
+                    },
+                    {"type": "message", "topic": "plant/pump", "channel": 6},
                 ],
                 "edge_commands": [
                     {"group": "Plant", "edge_node": "Synnax", "tag": "Sp", "channel": 5}
@@ -616,6 +610,7 @@ class TestMQTTBrokerResource:
         assert isinstance(broker.reads[1], sy.mqtt.broker.SparkplugRead)
         assert broker.reads[1].device == ""
         assert isinstance(broker.writes[0], sy.mqtt.broker.PlainWrite)
+        assert isinstance(broker.writes[1], sy.mqtt.broker.MessageWrite)
         assert broker.edge_commands[0].channel == 5
 
     def test_parses_tls_and_credentials(self) -> None:

@@ -70,8 +70,7 @@ type registeredTable interface {
 
 // registeredReference is the part of a Reference that the delete walk reaches.
 type registeredReference interface {
-	ownerTable() string
-	referenceName() string
+	referenceID() ReferenceID
 	index() int
 	onDeletePolicy() OnDelete
 	canDetach() bool
@@ -94,6 +93,16 @@ type registeredReference interface {
 	// the committed index and the changes of snap, so a delete meets them in a fixed
 	// order. A transaction holds the DB lock, so it sees no commit in flight.
 	dependentsOf(ctx context.Context, snap Snapshot, target Target) ([]string, error)
+	heldTarget(ctx context.Context, snap Snapshot, target Target) (bool, error)
+	// heldTargets adds the indexed keys of table to a set of that table's key type.
+	// A reference to a target of another key type passes its text key to addText.
+	heldTargets(
+		ctx context.Context,
+		snap Snapshot,
+		table string,
+		held any,
+		addText func(string),
+	) error
 }
 
 // detachOp removes or inlines target in the reference at index ref of an entry, or
@@ -241,10 +250,11 @@ func checkIssues(ref registeredReference, name string, table registeredTable) er
 	if ref.onDeletePolicy() != Weak || table.issues() {
 		return nil
 	}
+	id := ref.referenceID()
 	return errors.Newf(
 		"[gorp] - weak reference %s of table %q points at table %q, which has no Issued",
-		ref.referenceName(),
-		ref.ownerTable(),
+		id.Name,
+		id.Table,
 		name,
 	)
 }
@@ -262,7 +272,7 @@ func (r *registry) unregister(name string, prefix []byte, leave func(*registry))
 	for target, refs := range r.referencing {
 		kept := refs[:0]
 		for _, ref := range refs {
-			if ref.ownerTable() != name {
+			if ref.referenceID().Table != name {
 				kept = append(kept, ref)
 			}
 		}
@@ -329,11 +339,12 @@ func (r *registry) dependents(
 		}
 	}
 	for _, f := range all {
+		id := f.ref.referenceID()
 		for i, held := range f.holders {
 			for _, k := range held {
 				out[i] = append(out[i], Dependent{
-					Holder:    Target{Table: f.ref.ownerTable(), Key: k},
-					Reference: f.ref.referenceName(),
+					Holder:    Target{Table: id.Table, Key: k},
+					Reference: id.Name,
 					Kind:      f.ref.linkKind(),
 					Tag:       f.ref.referenceTag(),
 				})
@@ -346,15 +357,15 @@ func (r *registry) dependents(
 // watchPlan is the part of a write's walk to the entries that watch it that depends
 // only on the tables and their references.
 type watchPlan struct {
-	// refs maps the name of a table to the Use references to it that lie on a chain of
-	// Use references from the written table to a table that watches it.
+	// refs maps the name of a table to the references to it that lie on a chain from
+	// the written table to a table that watches it.
 	refs map[string][]registeredReference
 	// watching maps the name of each table that watches the written table to the table.
 	watching map[string]registeredTable
 }
 
 // watchPlan returns the watchPlan of a write to the table named table. Its refs are nil
-// when no table watches it through a chain of Use references.
+// when no table that watches it has a Use reference on a chain from it.
 func (r *registry) watchPlan(table string) watchPlan {
 	r.mu.RLock()
 	p, ok := r.watches[table]
@@ -380,15 +391,18 @@ func (r *registry) planWatch(table string) watchPlan {
 	}
 	var edges []edge
 	reached := set.Set[string]{table: {}}
+	// users holds the tables with a Use reference to a reached table.
+	users := make(set.Set[string])
 	for frontier := []string{table}; len(frontier) > 0; {
 		var next []string
 		for _, target := range frontier {
 			for _, ref := range r.referencing[target] {
-				if ref.linkKind() != Use {
-					continue
-				}
 				edges = append(edges, edge{target: target, ref: ref})
-				if owner := ref.ownerTable(); !reached.Contains(owner) {
+				owner := ref.referenceID().Table
+				if ref.linkKind() == Use {
+					users.Add(owner)
+				}
+				if !reached.Contains(owner) {
 					reached.Add(owner)
 					next = append(next, owner)
 				}
@@ -397,7 +411,7 @@ func (r *registry) planWatch(table string) watchPlan {
 		frontier = next
 	}
 	watching := make(map[string]registeredTable)
-	for t := range reached {
+	for t := range users {
 		if rt, ok := r.tables[t]; ok && rt.watches(table) {
 			watching[t] = rt
 		}
@@ -409,7 +423,8 @@ func (r *registry) planWatch(table string) watchPlan {
 	for grew := true; grew; {
 		grew = false
 		for _, e := range edges {
-			if useful.Contains(e.ref.ownerTable()) && !useful.Contains(e.target) {
+			if useful.Contains(e.ref.referenceID().Table) &&
+				!useful.Contains(e.target) {
 				useful.Add(e.target)
 				grew = true
 			}
@@ -417,51 +432,72 @@ func (r *registry) planWatch(table string) watchPlan {
 	}
 	refs := make(map[string][]registeredReference)
 	for _, e := range edges {
-		if useful.Contains(e.ref.ownerTable()) {
+		if useful.Contains(e.ref.referenceID().Table) {
 			refs[e.target] = append(refs[e.target], e.ref)
 		}
 	}
 	return watchPlan{refs: refs, watching: watching}
 }
 
-// targetSet runs the target hook of each entry that holds target through a chain of Use
-// references, when the table of the entry watches the table of target. p is the
-// watchPlan of the table of target. targetSet runs the hooks of the entries that hold
-// target directly first, then those one link further, and the hook of each entry once.
+// targetSet runs the target hook of each entry that uses target, or that uses an entry
+// with a chain of references of any kind to target, when the table of the entry watches
+// the table of target. p is the watchPlan of the table of target. targetSet runs the
+// hooks of the entries that hold target directly first, then those one link further,
+// and the hook of each entry once.
 func (r *registry) targetSet(
 	ctx context.Context,
 	tx Tx,
 	p watchPlan,
 	target Target,
 ) error {
-	seen := set.Set[Target]{target: {}}
+	var (
+		seen = set.Set[Target]{target: {}}
+		// hooked holds the entries that got their hook. A walk can reach an entry
+		// through a Place reference first and a Use reference later.
+		hooked = set.Set[Target]{target: {}}
+	)
 	for frontier := []Target{target}; len(frontier) > 0; {
-		var holders []Target
+		var holders, users []Target
 		for _, t := range frontier {
 			for _, ref := range p.refs[t.Table] {
 				keys, err := ref.dependentsOf(ctx, tx, t)
 				if err != nil {
 					return err
 				}
+				_, watched := p.watching[ref.referenceID().Table]
+				watched = watched && ref.linkKind() == Use
 				for _, k := range keys {
-					h := Target{Table: ref.ownerTable(), Key: k}
+					h := Target{Table: ref.referenceID().Table, Key: k}
 					if !seen.Contains(h) {
 						seen.Add(h)
 						holders = append(holders, h)
 					}
+					if watched && !hooked.Contains(h) {
+						hooked.Add(h)
+						users = append(users, h)
+					}
 				}
 			}
 		}
-		for _, h := range holders {
-			owner, ok := p.watching[h.Table]
-			if !ok {
-				continue
-			}
-			if err := owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
-				return err
-			}
+		if err := p.runHooks(ctx, tx, users, target.Table); err != nil {
+			return err
 		}
 		frontier = holders
+	}
+	return nil
+}
+
+// runHooks runs the target hook of each of users for a set of an entry of table.
+func (p watchPlan) runHooks(
+	ctx context.Context,
+	tx Tx,
+	users []Target,
+	table string,
+) error {
+	for _, u := range users {
+		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -593,7 +629,7 @@ func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
 				return err
 			}
 			for _, k := range deps {
-				dep := Target{Table: ref.ownerTable(), Key: k}
+				dep := Target{Table: ref.referenceID().Table, Key: k}
 				if err := w.visit(ref, dep, target); err != nil {
 					return err
 				}
@@ -684,7 +720,7 @@ func (rs restriction) err() error {
 	return RestrictError{
 		Target:    rs.target,
 		Holder:    rs.dependent,
-		Reference: rs.ref.referenceName(),
+		Reference: rs.ref.referenceID().Name,
 	}
 }
 

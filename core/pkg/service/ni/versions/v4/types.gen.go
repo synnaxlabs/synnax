@@ -20,7 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -3720,6 +3720,79 @@ func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (a AnalogReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(a.SampleRate),
+		float64(a.StreamRate),
+		len(a.Channels),
+		func(i int) bool {
+			switch item := a.Channels[i].Variant.(type) {
+			case AIVoltageChannel:
+				return !item.Disabled
+			case AIAccelChannel:
+				return !item.Disabled
+			case AIBridgeChannel:
+				return !item.Disabled
+			case AICurrentChannel:
+				return !item.Disabled
+			case AIForceBridgeTableChannel:
+				return !item.Disabled
+			case AIForceBridgeTwoPointLinChannel:
+				return !item.Disabled
+			case AIForceIEPEChannel:
+				return !item.Disabled
+			case AIMicrophoneChannel:
+				return !item.Disabled
+			case AIPressureBridgeTableChannel:
+				return !item.Disabled
+			case AIPressureBridgeTwoPointLinChannel:
+				return !item.Disabled
+			case AIResistanceChannel:
+				return !item.Disabled
+			case AIRTDChannel:
+				return !item.Disabled
+			case AIStrainGaugeChannel:
+				return !item.Disabled
+			case AITempBuiltinChannel:
+				return !item.Disabled
+			case AIThermocoupleChannel:
+				return !item.Disabled
+			case AITorqueBridgeTableChannel:
+				return !item.Disabled
+			case AITorqueBridgeTwoPointLinChannel:
+				return !item.Disabled
+			case AIVelocityIEPEChannel:
+				return !item.Disabled
+			case AIAccel4WireDCVoltageChannel:
+				return !item.Disabled
+			case AIAccelChargeChannel:
+				return !item.Disabled
+			case AIChargeChannel:
+				return !item.Disabled
+			case AICurrentRMSChannel:
+				return !item.Disabled
+			case AIForceBridgePolynomialChannel:
+				return !item.Disabled
+			case AIFreqVoltageChannel:
+				return !item.Disabled
+			case AIPressureBridgePolynomialChannel:
+				return !item.Disabled
+			case AIThermistorIExChannel:
+				return !item.Disabled
+			case AIThermistorVExChannel:
+				return !item.Disabled
+			case AITorqueBridgePolynomialChannel:
+				return !item.Disabled
+			case AIVoltageRMSChannel:
+				return !item.Disabled
+			case AIVoltageWithExcitChannel:
+				return !item.Disabled
+			}
+			return true
+		},
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(a.ReadConfig.Validate)
 	for i := range a.Channels {
 		v.Exec(func() error { return validate.PathedError(a.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3763,6 +3836,15 @@ func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (c CounterReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(c.SampleRate),
+		float64(c.StreamRate),
+		len(c.Channels),
+		func(i int) bool { return !c.Channels[i].Base().Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(c.ReadConfig.Validate)
 	for i := range c.Channels {
 		v.Exec(func() error { return validate.PathedError(c.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -3873,6 +3955,15 @@ func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (d DigitalReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(d.SampleRate),
+		float64(d.StreamRate),
+		len(d.Channels),
+		func(i int) bool { return !d.Channels[i].Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(d.ReadConfig.Validate)
 	for i := range d.Channels {
 		v.Exec(func() error { return validate.PathedError(d.Channels[i].Validate(), "channels", strconv.Itoa(i)) })

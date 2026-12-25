@@ -49,10 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// PointerLogEnabled is true when TS is on its pointer log layout.
+	// DiskFull is writer.ServiceConfig.DiskFull.
 	//
-	// [OPTIONAL] - Defaults to false.
-	PointerLogEnabled *bool
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() bool
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -72,7 +72,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
-	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
+	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
 	return c
 }
 
@@ -104,11 +104,11 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation:   cfg.Child("writer"),
-		TS:                cfg.TS,
-		PointerLogEnabled: cfg.PointerLogEnabled,
-		Writes:            writes,
-		RelayStopped:      s.relay.Stopped(),
+		Instrumentation: cfg.Child("writer"),
+		TS:              cfg.TS,
+		Writes:          writes,
+		RelayStopped:    s.relay.Stopped(),
+		DiskFull:        cfg.DiskFull,
 	}); err != nil {
 		return nil, err
 	}
@@ -152,6 +152,28 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. One iterator can read a group with chunks of the
+// same time. The keys with no samples there form one group, and the groups are in the
+// order of their first key.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.iterator.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.iterator.LatestClockGroups(ctx, keys)
+}
+
 // OpenWriter opens a new writer for writing data to channels. If the returned error is
 // nil, the writer must be closed after use. For information on configuration
 // parameters, see the WriterConfig struct.
@@ -172,6 +194,15 @@ func (s *Service) NewStreamWriter(
 	return s.writer.NewStream(ctx, cfg)
 }
 
+// NewTimedStreamWriter returns a writer as NewStreamWriter does, and also the clock
+// that storage picked for each stored channel of the writer.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context,
+	cfg WriterConfig,
+) (StreamWriter, writer.PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
+}
+
 // NewStreamer returns a streamer that delivers live writes to the channels in cfg as
 // they occur. The returned Streamer is a confluence.Segment that uses a channel-based
 // interface, where requests are sent through an input stream, and responses are
@@ -180,14 +211,18 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the writer and deleter services use to
-// look up the records of channels that Cesium does not store. It must be called before
-// opening writers on such channels or deleting time ranges of channels that are not
-// free.
+// SetChannelResolver injects the resolver that the iterator, writer, and deleter
+// services use to look up the records of channels. It must be called before opening
+// iterators or writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)
 }
+
+// SetClocks injects what tells which clocks a delete of a time range can cut. It must
+// be called before deleting time ranges of samples that a clock times.
+func (s *Service) SetClocks(clocks deleter.Clocks) { s.deleter.SetClocks(clocks) }
 
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
 // returns the function that releases the claim, which the caller calls once. While the

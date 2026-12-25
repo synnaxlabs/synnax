@@ -9,10 +9,11 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
-  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
-  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
-  `golangci-lint fmt` does, because analyzer fixtures need their long lines.
+  the fixes, in a merge only the files that differ from both sides; file arguments fix
+  only those files. With no Prettier, it fails for a file that CI checks with Prettier:
+  run `pnpm install`. It skips any other formatter it cannot find. It leaves Go files
+  under `testdata` unformatted, as a module run of `golangci-lint fmt` does, because
+  analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
 - `clang_format.sh <path>` / `clang_format.sh --files <f1> <f2> ...` — formats
@@ -55,11 +56,8 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   (`testutil`, `test`, or `mock`).
 - `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
   in each Go module for Linux, Windows, and macOS, and reports the functions that no
-  main package or test of any module reaches on any of them. It skips the `driver` and
-  `console` tags, so a helper that only their files call belongs in those files. It
-  fails on a finding that `.github/dead-code-go.json` does not list, and on a listed
-  function that is no longer dead. Remove a new finding; after you remove listed code,
-  `--write` updates the list. The `dead-code-go` CI job runs it.
+  main package or test of any module reaches on any of them. It fails on any finding;
+  remove the dead function. The `dead-code-go` CI job runs it.
 - `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
   with a minimum confidence of 80 over the uv workspace members. It fails on a finding
   that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.
@@ -115,6 +113,11 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 ## Versioning and release
 
+- `python3 scripts/release_notes.py check|preview|join`: checks, prints, or publishes
+  the release notes in `site/docs/src/releases/next/`, one file per PR.
+  `preview --version X.Y.Z` prints the page, and `join --version X.Y.Z` writes
+  `X-Y-Z.mdx` and deletes the notes. The "Release notes" CI job runs `check`.
+  `site/docs/README.md` gives the note format.
 - `uv run reliability.py <run-url> --version <X.Y.Z>`: builds the docs reliability page
   data from a CI run and uploads it to DigitalOcean Spaces, under the release's train.
   Redeploy the docs to publish it. Needs `gh` auth, `DO_SPACES_KEY`, and

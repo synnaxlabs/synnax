@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
-import { settleMath } from "@/testutil";
+import { preloadMath, settleMath } from "@/testutil";
 
 // The drag button ignores movement inside its threshold, then scales what is left, so a
 // drag to x carries a value of (x - THRESHOLD) at a unit scale.
@@ -50,6 +50,8 @@ const release = (el: HTMLElement, x: number): void => {
 };
 
 describe("Input.Numeric", () => {
+  preloadMath();
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   });
@@ -522,6 +524,18 @@ describe("Input.Numeric", () => {
 
     it("should revert a value in a unit that does not convert", async () => {
       const { onChange, input } = commit("5 ms", "Hz");
+      await settleMath();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
+    it.each([
+      { typed: "1 / 0" },
+      { typed: "-1 / 0" },
+      { typed: "Infinity" },
+      { typed: "1 / 0 kHz", unit: "Hz" },
+    ])("should revert $typed, which is not finite", async ({ typed, unit }) => {
+      const { onChange, input } = commit(typed, unit);
       await settleMath();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");

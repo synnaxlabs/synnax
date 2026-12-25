@@ -12,12 +12,14 @@
 # agent/needs-human and asks for a person. The agent's pushes and reviews wake Agent -
 # Shepherd again, so the cap bounds the loop. Attempt comments use GITHUB_TOKEN, which
 # starts no workflows. The agent token cannot rerun CI, so the agent asks for a rerun in
-# its report and a later job reruns the failed CI run the gate found. Nobody dequeues a
-# pull request for a flake while it is still in the merge queue. A rerun cannot put a
-# removed pull request back in the queue, and the old merge group run of a removed pull
-# request is never rerun, so after a queue removal the same request starts Merge - Auto.
-# It turns auto-merge on again only for a review/bot pull request, and GitHub queues
-# that pull request when the checks of its head pass.
+# its report and a later job starts Agent - Rerun for the failed CI run the gate found.
+# That run waits for the CI run to end, then reruns its failed jobs. Until it finishes,
+# shepherd_work.sh reports no CI work for that CI run. Nobody dequeues a pull request
+# for a flake while it is still in the merge queue. A rerun cannot put a removed pull
+# request back in the queue, and the old merge group run of a removed pull request is
+# never rerun, so after a queue removal the same request starts Merge - Auto. It turns
+# auto-merge on again only for a review/bot pull request, and GitHub queues that pull
+# request when the checks of its head pass.
 
 name: Agent - Shepherd run
 
@@ -54,6 +56,7 @@ jobs:
       prompt: ${{ steps.gate.outputs.prompt }}
       ci: ${{ steps.gate.outputs.ci }}
       queue: ${{ steps.gate.outputs.queue }}
+      merge: ${{ steps.gate.outputs.merge }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -75,6 +78,17 @@ jobs:
           [ "$verdict" != skip ] || exit 0
           WORK=$(.github/scripts/shepherd_work.sh "$PR")
           echo "Work: ${WORK:-none}"
+          [ -n "$WORK" ] || exit 0
+          # Relay - Review leaves Merge - Auto to this run when it wakes it for a
+          # person's approval with a body. A queue removal by the Review gate alone
+          # needs no agent: Check - Review and Merge - Auto judge it again. A label
+          # that GITHUB_TOKEN adds starts no workflow, so at the cap Merge - Auto turns
+          # auto-merge off here.
+          if [ "$verdict" = stop ] \
+            || grep -q -E '^(review |queue-gate$)' <<< "$WORK"; then
+            echo merge=true >> "$GITHUB_OUTPUT"
+          fi
+          WORK=$(grep -v '^queue-gate$' <<< "$WORK" || true)
           [ -n "$WORK" ] || exit 0
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           COMMENTS="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
@@ -132,11 +146,17 @@ jobs:
       actions: write
     timeout-minutes: 10
     steps:
-      - name: Rerun the failed CI jobs
+      - name: Start Agent - Rerun
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ needs.gate.outputs.ci }}
-        run: gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          CI: ${{ needs.gate.outputs.ci }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          read -r RUN ATTEMPT <<< "$CI"
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[run]=$RUN" \
+            -f "inputs[attempt]=$ATTEMPT" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/agent.rerun.yaml/dispatches"
 
   requeue:
     name: Requeue
@@ -159,3 +179,36 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # The Review gate of an agent pull request waits for the answer to each review body,
+  # and the answer is a comment, which starts no workflow.
+  merge:
+    name: Start Check - Review and Merge - Auto
+    needs:
+      - gate
+      - agent
+    # A second start is safe, so a failed gate starts it in case it found an approval.
+    if:
+      always() && (needs.gate.outputs.merge == 'true' || needs.gate.result != 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 10
+    steps:
+      - name: Start Check - Review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches"
+
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches"

@@ -24,37 +24,89 @@ namespace arc::runtime::state {
 /// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
 constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
+/// @brief builds a value param with the given name, kind, and configured value.
+types::Param
+value_param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
+    types::Param p;
+    p.name = std::move(name);
+    p.type = types::Type{.kind = kind};
+    p.value = std::move(value);
+    return p;
+}
+
+/// @brief builds an IR node with the given key, type, inputs, and outputs.
+ir::Node make_node(
+    std::string key,
+    std::string type,
+    const std::vector<types::Param> &inputs = {},
+    const std::vector<types::Param> &outputs = {}
+) {
+    ir::Node n;
+    n.key = std::move(key);
+    n.type = std::move(type);
+    for (const auto &p: inputs)
+        n.inputs.push_back(p);
+    for (const auto &p: outputs)
+        n.outputs.push_back(p);
+    return n;
+}
+
+/// @brief opens the state of an IR with nodes and edges.
+std::shared_ptr<State> open_state(ir::Nodes nodes, ir::Edges edges = {}) {
+    ir::IR ir;
+    ir.nodes = std::move(nodes);
+    ir.edges = std::move(edges);
+    return ASSERT_NIL_P(State::open(Config{.ir = ir, .channels = {}}));
+}
+
+/// @brief opens the state of a producer node that feeds a consumer node over one edge
+/// of kind, where the input of the consumer has the default value.
+std::shared_ptr<State> open_producer_consumer(
+    const types::Kind kind = types::Kind::F32,
+    x::json::json value = nullptr
+) {
+    return open_state(
+        {make_node("producer", "producer", {}, {value_param("output", kind)}),
+         make_node(
+             "consumer",
+             "consumer",
+             {value_param("input", kind, std::move(value))}
+         )},
+        {ir::Edge(ir::Handle("producer", "output"), ir::Handle("consumer", "input"))}
+    );
+}
+
 /// @brief Test basic state creation and node retrieval
 TEST(StateTest, CreateStateAndGetNode) {
-    arc::ir::Node ir_node;
-    ir_node.key = "test";
-    ir_node.type = "test";
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(ir_node);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
-
+    const auto s = open_state({make_node("test", "test")});
     auto state = ASSERT_NIL_P(s->node("test"));
+}
+
+/// @brief it should return no merged groups for a program with no time groups.
+TEST(MergedGroups, ReturnsNoGroupsForAProgramWithNone) {
+    EXPECT_TRUE(merged_groups(ir::IR{}).empty());
+}
+
+/// @brief it should return the channels of each time group of a program, in order.
+TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
+    ir::IR prog;
+    prog.time_groups = std::vector<ir::TimeGroup>{
+        {.channels = {1, 3}},
+        {.channels = {2, 4, 5}},
+    };
+    const auto merged = merged_groups(prog);
+    ASSERT_EQ(merged.size(), 2);
+    EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
+    EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
 }
 
 /// @brief it should fail to open the state of a program whose node output has a type
 /// that holds no data type, such as the output of a flow over a bytes channel.
 TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
-    arc::types::Param output;
-    output.name = "output";
-    output.type = arc::types::Type{.kind = arc::types::Kind::Invalid};
-    arc::ir::Node ir_node;
-    ir_node.key = "on_in_0";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output);
     arc::ir::IR ir;
-    ir.nodes.push_back(ir_node);
+    ir.nodes.push_back(
+        make_node("on_in_0", "on", {}, {value_param("output", types::Kind::Invalid)})
+    );
     const auto [s, err] = State::open(Config{.ir = ir, .channels = {}});
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
@@ -64,49 +116,9 @@ TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
     EXPECT_EQ(s, nullptr);
 }
 
-/// @brief builds an IR with a producer node that feeds a consumer node over one F32
-/// edge.
-arc::ir::IR producer_consumer_ir() {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
-    return ir;
-}
-
 /// @brief Test basic input alignment with two connected nodes
 TEST(StateTest, RefreshInputs_BasicAlignment) {
-    const auto ir = producer_consumer_ir();
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer();
 
     auto producer_node = ASSERT_NIL_P(s->node("producer"));
 
@@ -135,10 +147,7 @@ TEST(StateTest, RefreshInputs_BasicAlignment) {
 
 /// @brief Test that refresh_inputs returns false when upstream output is empty
 TEST(StateTest, RefreshInputs_NoTriggerOnEmpty) {
-    const auto ir = producer_consumer_ir();
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer();
 
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
     ASSERT_FALSE(consumer_node.refresh_inputs());
@@ -146,10 +155,7 @@ TEST(StateTest, RefreshInputs_NoTriggerOnEmpty) {
 
 /// @brief Test that watermark tracking prevents reprocessing the same data
 TEST(StateTest, RefreshInputs_WatermarkTracking) {
-    const auto ir = producer_consumer_ir();
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer();
 
     auto producer_node = ASSERT_NIL_P(s->node("producer"));
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -182,61 +188,18 @@ TEST(StateTest, RefreshInputs_WatermarkTracking) {
 
 /// @brief Test node with multiple inputs only triggers when all have data
 TEST(StateTest, RefreshInputs_MultipleInputs) {
-    arc::types::Param output1_param;
-    output1_param.name = "output";
-    output1_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param output2_param;
-    output2_param.name = "output";
-    output2_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input1_param;
-    input1_param.name = "input1";
-    input1_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input2_param;
-    input2_param.name = "input2";
-    input2_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node producer1;
-    producer1.key = "producer1";
-    producer1.type = "producer1";
-    producer1.outputs.push_back(output1_param);
-
-    arc::ir::Node producer2;
-    producer2.key = "producer2";
-    producer2.type = "producer2";
-    producer2.outputs.push_back(output2_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input1_param);
-    consumer.inputs.push_back(input2_param);
-
-    arc::ir::Edge edge1(
-        arc::ir::Handle("producer1", "output"),
-        arc::ir::Handle("consumer", "input1")
+    const auto f32 = types::Kind::F32;
+    const auto s = open_state(
+        {make_node("producer1", "producer1", {}, {value_param("output", f32)}),
+         make_node("producer2", "producer2", {}, {value_param("output", f32)}),
+         make_node(
+             "consumer",
+             "consumer",
+             {value_param("input1", f32), value_param("input2", f32)}
+         )},
+        {ir::Edge(ir::Handle("producer1", "output"), ir::Handle("consumer", "input1")),
+         ir::Edge(ir::Handle("producer2", "output"), ir::Handle("consumer", "input2"))}
     );
-
-    arc::ir::Edge edge2(
-        arc::ir::Handle("producer2", "output"),
-        arc::ir::Handle("consumer", "input2")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer1);
-    ir.nodes.push_back(producer2);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge1);
-    ir.edges.push_back(edge2);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
 
     auto producer1_node = ASSERT_NIL_P(s->node("producer1"));
     auto producer2_node = ASSERT_NIL_P(s->node("producer2"));
@@ -273,28 +236,18 @@ TEST(StateTest, RefreshInputs_MultipleInputs) {
     EXPECT_EQ(consumer_node.input(1)->at<float>(0), 10.0f);
 }
 
+/// @brief opens the state of a consumer node whose one input holds the literal 42.
+std::shared_ptr<State> open_literal_consumer() {
+    return open_state({make_node(
+        "consumer",
+        "consumer",
+        {value_param("input1", types::Kind::F32, 42.0f)}
+    )});
+}
+
 /// @brief Test that unconnected optional input uses default value
 TEST(StateTest, OptionalInput_UseDefault) {
-    arc::types::Param input1_param;
-    input1_param.name = "input1";
-    input1_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-    input1_param.value = 42.0f;
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input1_param);
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(consumer);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
-
+    const auto s = open_literal_consumer();
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
 
     // First refresh triggers because default values are unconsumed
@@ -309,26 +262,7 @@ TEST(StateTest, OptionalInput_UseDefault) {
 /// @brief reset() re-arms literal-valued inputs so a node whose stage is
 /// re-entered runs again instead of staying consumed from its first activation.
 TEST(StateTest, Reset_RearmsLiteralInputsOnStageReentry) {
-    arc::types::Param input1_param;
-    input1_param.name = "input1";
-    input1_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-    input1_param.value = 42.0f;
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input1_param);
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(consumer);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
-
+    const auto s = open_literal_consumer();
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
 
     // Runs on first activation, then stays consumed on subsequent cycles.
@@ -343,41 +277,7 @@ TEST(StateTest, Reset_RearmsLiteralInputsOnStageReentry) {
 
 /// @brief Test that connected input overrides default value
 TEST(StateTest, OptionalInput_OverrideDefault) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-    input_param.value = 42.0f;
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer(types::Kind::F32, 42.0f);
 
     auto producer_node = ASSERT_NIL_P(s->node("producer"));
 
@@ -402,60 +302,34 @@ TEST(StateTest, OptionalInput_OverrideDefault) {
 
 /// @brief init_input seeds a connected input so refresh_inputs doesn't block.
 TEST(StateTest, InitInput_SeedsConnectedInput) {
-    arc::types::Param data_output;
-    data_output.name = "output";
-    data_output.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param reset_output;
-    reset_output.name = "output";
-    reset_output.type = arc::types::Type{.kind = arc::types::Kind::Bool};
-
-    arc::types::Param input_data;
-    input_data.name = "data";
-    input_data.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_reset;
-    input_reset.name = "reset";
-    input_reset.type = arc::types::Type{.kind = arc::types::Kind::Bool};
-
-    arc::ir::Node data_producer;
-    data_producer.key = "data_producer";
-    data_producer.type = "producer";
-    data_producer.outputs.push_back(data_output);
-
-    arc::ir::Node reset_producer;
-    reset_producer.key = "reset_producer";
-    reset_producer.type = "producer";
-    reset_producer.outputs.push_back(reset_output);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_data);
-    consumer.inputs.push_back(input_reset);
-
-    arc::ir::Edge data_edge(
-        arc::ir::Handle("data_producer", "output"),
-        arc::ir::Handle("consumer", "data")
+    const auto s = open_state(
+        {make_node(
+             "data_producer",
+             "producer",
+             {},
+             {value_param("output", types::Kind::F32)}
+         ),
+         make_node(
+             "reset_producer",
+             "producer",
+             {},
+             {value_param("output", types::Kind::Bool)}
+         ),
+         make_node(
+             "consumer",
+             "consumer",
+             {value_param("data", types::Kind::F32),
+              value_param("reset", types::Kind::Bool)}
+         )},
+        {ir::Edge(
+             ir::Handle("data_producer", "output"),
+             ir::Handle("consumer", "data")
+         ),
+         ir::Edge(
+             ir::Handle("reset_producer", "output"),
+             ir::Handle("consumer", "reset")
+         )}
     );
-    arc::ir::Edge reset_edge(
-        arc::ir::Handle("reset_producer", "output"),
-        arc::ir::Handle("consumer", "reset")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(data_producer);
-    ir.nodes.push_back(reset_producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(data_edge);
-    ir.edges.push_back(reset_edge);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
 
     auto data_node = ASSERT_NIL_P(s->node("data_producer"));
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -485,40 +359,7 @@ TEST(StateTest, InitInput_SeedsConnectedInput) {
 
 /// @brief init_input data gets overwritten when the real source produces data.
 TEST(StateTest, InitInput_OverwrittenByRealData) {
-    arc::types::Param data_output;
-    data_output.name = "output";
-    data_output.type = arc::types::Type{.kind = arc::types::Kind::U8};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::U8};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(data_output);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer(types::Kind::U8);
 
     auto producer_node = ASSERT_NIL_P(s->node("producer"));
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -544,19 +385,7 @@ TEST(StateTest, InitInput_OverwrittenByRealData) {
 
 /// @brief creates a minimal State for authority and node tests.
 std::shared_ptr<State> create_minimal_state() {
-    arc::ir::Node ir_node;
-    ir_node.key = "test";
-    ir_node.type = "test";
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(ir_node);
-    ir.functions.push_back(fn);
-
-    const Config cfg{.ir = ir, .channels = {}};
-    return ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    return open_state({make_node("test", "test")});
 }
 
 TEST(ChannelStateTest, FlushPreservesLatestSeries) {
@@ -742,10 +571,7 @@ TEST(ChannelStateTest, ResetClearsReadsAndWrites) {
 /// @brief Test that Node::reset leaves an edge-fed input consumed, so a re-entered
 /// stage does not re-emit a value it already emitted.
 TEST(StateTest, NodeReset_KeepsAnEdgeFedInputConsumed) {
-    const auto ir = producer_consumer_ir();
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_producer_consumer();
 
     auto producer_node = ASSERT_NIL_P(s->node("producer"));
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -772,49 +598,14 @@ TEST(StateTest, NodeReset_KeepsAnEdgeFedInputConsumed) {
 
 /// @brief a consumed input holds its last sample until new data arrives.
 TEST(StateTest, RefreshInputs_HoldsConsumedInputAtLastSample) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param a_param;
-    a_param.name = "a";
-    a_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param b_param;
-    b_param.name = "b";
-    b_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node a;
-    a.key = "a";
-    a.type = "a";
-    a.outputs.push_back(output_param);
-
-    arc::ir::Node b;
-    b.key = "b";
-    b.type = "b";
-    b.outputs.push_back(output_param);
-
-    arc::ir::Node target;
-    target.key = "target";
-    target.type = "target";
-    target.inputs.push_back(a_param);
-    target.inputs.push_back(b_param);
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(a);
-    ir.nodes.push_back(b);
-    ir.nodes.push_back(target);
-    ir.edges.emplace_back(
-        arc::ir::Handle("a", "output"),
-        arc::ir::Handle("target", "a")
+    const auto f32 = types::Kind::F32;
+    const auto s = open_state(
+        {make_node("a", "a", {}, {value_param("output", f32)}),
+         make_node("b", "b", {}, {value_param("output", f32)}),
+         make_node("target", "target", {value_param("a", f32), value_param("b", f32)})},
+        {ir::Edge(ir::Handle("a", "output"), ir::Handle("target", "a")),
+         ir::Edge(ir::Handle("b", "output"), ir::Handle("target", "b"))}
     );
-    ir.edges.emplace_back(
-        arc::ir::Handle("b", "output"),
-        arc::ir::Handle("target", "b")
-    );
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
     auto a_node = ASSERT_NIL_P(s->node("a"));
     auto b_node = ASSERT_NIL_P(s->node("b"));
     auto target_node = ASSERT_NIL_P(s->node("target"));
@@ -948,24 +739,12 @@ TEST(StateTest, IsSeriesTruthy_StringSeries) {
 
 /// @brief Test that a real node's string output drives is_output_truthy
 TEST(StateTest, IsOutputTruthy_StringOutput) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::String};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.functions.push_back(fn);
-
-    Config cfg{.ir = ir, .channels = {}};
-    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    const auto s = open_state({make_node(
+        "producer",
+        "producer",
+        {},
+        {value_param("output", types::Kind::String)}
+    )});
     auto node = ASSERT_NIL_P(s->node("producer"));
 
     *node.output(0) = x::telem::Series(std::string("ox_alarm"));
@@ -1022,6 +801,27 @@ TEST(StateTest, ResetClearsBufferedAuthorityChanges) {
     EXPECT_TRUE(s->flush_authority_changes().empty());
 }
 
+/// @brief it should keep the literal strings that node arguments hold across a reset,
+/// since a runtime resets its state on a stop and keeps its nodes for the next start.
+TEST(StateTest, ResetKeepsLiteralStrings) {
+    auto strings = std::make_shared<stl::strings::State>();
+    const auto s = ASSERT_NIL_P(
+        State::open(
+            Config{.ir = {}, .channels = {}},
+            std::make_shared<stl::channels::State>(),
+            strings,
+            std::make_shared<stl::series::State>(),
+            std::make_shared<stl::stateful::Variables>(),
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto literal = strings->create_literal("hello");
+    const auto transient = strings->create("world");
+    s->reset();
+    EXPECT_EQ(strings->get(literal), "hello");
+    EXPECT_FALSE(strings->exists(transient));
+}
+
 /// @brief resolve_input maps an input name to its declaration-order index and
 /// returns NOT_FOUND for an unknown name (so a stdlib input-name typo fails at
 /// node construction, not mid-execution).
@@ -1047,16 +847,6 @@ TEST(StateTest, ResolveInput_ByNameAndMissing) {
     const auto idx_b = ASSERT_NIL_P(consumer.resolve_input("b"));
     EXPECT_EQ(idx_b, 1u);
     ASSERT_OCCURRED_AS_P(consumer.resolve_input("missing"), x::errors::NOT_FOUND);
-}
-
-/// @brief builds a value param with the given name, kind, and configured value.
-types::Param
-value_param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
-    types::Param p;
-    p.name = std::move(name);
-    p.type = types::Type{.kind = kind};
-    p.value = std::move(value);
-    return p;
 }
 
 /// @brief builds a channel-typed reference param over elem.
@@ -1088,23 +878,6 @@ types::Param var_param(
     };
     p.value = std::move(initial);
     return p;
-}
-
-/// @brief builds an IR node with the given key, type, inputs, and outputs.
-ir::Node make_node(
-    std::string key,
-    std::string type,
-    const std::vector<types::Param> &inputs = {},
-    const std::vector<types::Param> &outputs = {}
-) {
-    ir::Node n;
-    n.key = std::move(key);
-    n.type = std::move(type);
-    for (const auto &p: inputs)
-        n.inputs.push_back(p);
-    for (const auto &p: outputs)
-        n.outputs.push_back(p);
-    return n;
 }
 
 /// @brief writes value as the node's sole output sample, timestamped at seconds.
@@ -1427,6 +1200,20 @@ TEST(ConsumeInputTest, ReturnsUnconsumedDataAndMarksItConsumed) {
     const auto [second, second_ok] = dst.consume_input(0);
     ASSERT_TRUE(second_ok);
     EXPECT_EQ(second->at<int32_t>(0), 2);
+}
+
+/// @brief consume_input should make the consumed data input 0 and its stamps
+/// input_time 0.
+TEST(ConsumeInputTest, MakesTheConsumedDataTheInputAndItsStampsTheInputTime) {
+    const auto s = new_linked_state();
+    const auto src = ASSERT_NIL_P(s->node("src"));
+    auto dst = ASSERT_NIL_P(s->node("dst"));
+    emit<int32_t>(src, 1, 10);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    emit<int32_t>(src, 2, 20);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
+    EXPECT_EQ(dst.input_time(0)->at<int64_t>(0), (20 * x::telem::SECOND).nanoseconds());
 }
 
 /// @brief consume_input should leave nothing for refresh_inputs after consuming.

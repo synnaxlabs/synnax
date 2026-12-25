@@ -25,6 +25,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/rack/key.h"
+#include "client/cpp/status/text.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -192,8 +193,10 @@ class Sync {
     ) {
         std::vector<D> batch;
         batch.reserve(to_create.size());
-        for (const auto &res: to_create)
+        for (auto &res: to_create) {
+            synnax::status::make_displayable(res.resource.status.value());
             batch.push_back(res.resource);
+        }
         const auto err = this->store->create(batch);
         if (!err) {
             for (std::size_t i = 0; i < batch.size(); i++)

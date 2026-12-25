@@ -116,15 +116,6 @@ const loadingState = (
   return hidden ? "none" : "loading";
 };
 
-const safelyGetDataValue = (
-  series: number,
-  index: number,
-  data: MultiSeries,
-): number => {
-  if (series === -1 || index === -1 || series >= data.series.length) return NaN;
-  return Number(data.series[series].at(index));
-};
-
 export type State = z.input<typeof stateZ>;
 export type ParsedState = z.infer<typeof stateZ>;
 
@@ -215,7 +206,7 @@ export class GLProgram extends render.GLProgram {
   private readonly vao: WebGLVertexArrayObject;
   private bridgeBuffer?: WebGLBuffer;
 
-  constructor(ctx: render.Context, vertShader: string, fragShader: string) {
+  constructor(ctx: render.GLContext, vertShader: string, fragShader: string) {
     super(ctx, vertShader, fragShader);
     const { gl, buffers } = ctx;
     const vao = gl.createVertexArray();
@@ -339,17 +330,19 @@ interface Programs {
   float32: GLProgram;
 }
 
-const compile = (ctx: render.Context): Programs => ({
+const compile = (ctx: render.GLContext): Programs => ({
   uint8Hybrid: new GLProgram(ctx, HYBRID_VERT_SHADER, FRAG_SHADER),
   float32: new GLProgram(ctx, F32_VERT_SHADER, FRAG_SHADER),
 });
 
 export class Context {
-  private static readonly CONTEXT_KEY = "pluto-line-gl-program";
-  readonly renderCtx: render.Context;
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    "pluto-line-gl-program",
+  );
+  readonly renderCtx: render.GLContext;
   private programs: Programs;
 
-  private constructor(renderCtx: render.Context) {
+  private constructor(renderCtx: render.GLContext) {
     this.renderCtx = renderCtx;
     this.programs = compile(renderCtx);
     renderCtx.onRestore(() => {
@@ -362,14 +355,14 @@ export class Context {
     return this.programs.float32;
   }
 
-  static create(ctx: aether.Context, renderCtx: render.Context): Context {
+  static create(ctx: aether.Context, renderCtx: render.GLContext): Context {
     const line = new Context(renderCtx);
     ctx.set(Context.CONTEXT_KEY, line);
     return line;
   }
 
   static use(ctx: aether.Context): Context {
-    const glProgram = ctx.get<Context>(Context.CONTEXT_KEY);
+    const glProgram = ctx.get(Context.CONTEXT_KEY);
     if (glProgram == null) throw new UnexpectedError("GLProgram not found");
     return glProgram;
   }
@@ -552,19 +545,7 @@ export class Line
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const xData = pairedX(hold, xResult, yResult);
-    let [index, series] = [-1, -1];
-    xData.series.find((x, i) => {
-      const v = pair.search(x, target);
-      const valid = v < x.length;
-      if (valid) [index, series] = [v, i];
-      return valid;
-    });
-    // A target past every sample takes the last finite one, and reaches decides.
-    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
-      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
-      if (last !== -1) [index, series] = [last, i];
-    }
+    const found = pick(pairedX(hold, xResult, yResult).series, yData.series, target);
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
     const result = {
@@ -577,28 +558,9 @@ export class Line
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
     };
-
-    if (
-      index === -1 ||
-      series === -1 ||
-      !this.state.visible ||
-      !bounds.contains(span, target)
-    )
+    if (found == null || !this.state.visible || !bounds.contains(span, target))
       return result;
-
-    const xSeries = xData.series[series];
-    const alignment = xSeries.alignment + BigInt(index) * xSeries.alignmentMultiple;
-    let ySeries: Series | undefined;
-    pair.forEach(
-      [xSeries],
-      yData.series,
-      DEFAULT_OVERLAP_THRESHOLD,
-      (_, y, start, end) => {
-        if (alignment >= start && alignment < end) ySeries ??= y;
-      },
-    );
-    if (ySeries == null) return result;
-    const x = safelyGetDataValue(series, index, xData);
+    const { x, ySeries, alignment } = found;
     if (!bounds.contains(span, x) || !reaches(absolute, xBounds, target, x))
       return result;
     result.value.x = x - shift;
@@ -860,6 +822,46 @@ const nearest = (
     }
   }
   return found;
+};
+
+interface Picked {
+  /** The x value of the sample. */
+  x: number;
+  /** The y series that holds the sample's alignment. */
+  ySeries: Series;
+  alignment: bigint;
+}
+
+// Returns the x sample whose y value a line shows at target: of the samples that a
+// series of ys pairs with, the first finite one at or above target, or the last finite
+// one when target is past every one. Series of xs on two clocks can cover one span in
+// any order, so the x value picks the sample, not the order of xs. Returns null when
+// none pairs.
+const pick = (xs: Series[], ys: Series[], target: number): Picked | null => {
+  let above: Picked | null = null;
+  let below: Picked | null = null;
+  const at = (x: Series, y: Series, i: number): Picked => ({
+    x: Number(x.at(i, true)),
+    ySeries: y,
+    alignment: x.alignment + BigInt(i) * x.alignmentMultiple,
+  });
+  pair.forEach(xs, ys, DEFAULT_OVERLAP_THRESHOLD, (x, y, start, end) => {
+    const m = x.alignmentMultiple;
+    const lo = Number((start - x.alignment + m - 1n) / m);
+    const hi = Number((end - x.alignment + m - 1n) / m);
+    const gaps = x.nonFiniteRanges;
+    const i = Math.max(pair.search(x, target, gaps), pair.finiteFrom(x, lo, gaps));
+    if (i < hi) {
+      const p = at(x, y, i);
+      if (above == null || p.x < above.x) above = p;
+      return;
+    }
+    const j = pair.finiteBefore(x, hi, gaps);
+    if (j < lo) return;
+    const p = at(x, y, j);
+    if (below == null || p.x > below.x) below = p;
+  });
+  return above ?? below;
 };
 
 /**

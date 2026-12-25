@@ -35,12 +35,14 @@ EXEMPT="example hitl hitl_perf"
 # Cores at once. A hosted runner has the CPU for one browser, so the Console suite
 # runs as shards.
 # The outage suite runs Cores and Drivers of its own and holds each outage for its
-# length, so it runs apart from the Driver suite.
+# length, so it runs apart from the Driver suite. Its cases that share the Modbus
+# simulator, its other Driver cases, and the kill of a Core are three sequences, which
+# two Cores share.
 MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"
     "driver:driver,latency:false:1:--cores 4 --browsers 1"
-    "outage:outage:false:1:"
+    "outage:outage:true:1:--cores 2"
 )
 
 covered=""
@@ -57,11 +59,11 @@ for file in "$TESTS_DIR"/*_tests.json; do
     [ -f "$file" ] || continue
     prefix=$(basename "$file" | sed 's/_tests\.json$//')
 
-    if echo "$EXEMPT" | grep -qw "$prefix"; then
+    if grep -qw "$prefix" <<< "$EXEMPT"; then
         continue
     fi
 
-    if ! echo "$covered" | grep -qw "$prefix"; then
+    if ! grep -qw "$prefix" <<< "$covered"; then
         missing="$missing $prefix"
     fi
 done

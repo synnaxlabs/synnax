@@ -124,6 +124,43 @@ describe("arc", () => {
         .toEqual("hello");
     });
 
+    it("replaces the text of a text-mode Arc", async () => {
+      const created = await client.arcs.create({
+        ...newTextArc(`set-text-${id.create()}`),
+        source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+      });
+      const next = "export func g() i64 { return 2 }";
+      await client.arcs.setText(created.key, next);
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual(next);
+      await client.arcs.setText(created.key, "");
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual("");
+    });
+
+    it("throws NotFoundError when setting the text of a missing Arc", async () => {
+      await expect(client.arcs.setText(uuid.create(), "x")).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("refuses to set the text of a graph-mode Arc", async () => {
+      const created = await client.arcs.create({
+        name: `set-text-graph-${id.create()}`,
+        type: "automation",
+        source: { mode: "graph" },
+      });
+      await expect(client.arcs.setText(created.key, "x")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
     it("drops deleted characters from the materialized raw text", async () => {
       const created = await client.arcs.create(newTextArc(`dispatch-${id.create()}`));
       const gen = new crdt.Text(2);
@@ -233,7 +270,6 @@ describe("arc", () => {
               running: false,
               cmd: "",
               configHash: "",
-              rack: 0,
               data: {},
             },
           }),

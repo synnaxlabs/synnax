@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/ts/types"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -634,19 +635,42 @@ var _ = Describe("TS Types Plugin", func() {
 				source := `
 				@ts output "out"
 
-				Rate float64 {
+				Gain float64 {
 					@ts hand
-					@ts include "out/rate"
+					@ts include "out/gain"
 					@validate max 100
 				}
 
 				Config struct {
-					rate Rate
+					gain Gain
 				}
 			`
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain("rate: rateZ.check(z.lte(100))")
+					ToContain("gain: gainZ.check(z.lte(100))")
+			},
+		)
+
+		It(
+			"Should join the gt and max rules of a hand-written type in one check",
+			func() {
+				source := `
+				@ts output "out"
+
+				Gain float64 {
+					@ts hand
+					@ts include "out/gain"
+					@validate gt 0
+					@validate max 100
+				}
+
+				Config struct {
+					gain Gain
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("gain: gainZ.check(z.gt(0), z.lte(100))")
 			},
 		)
 
@@ -901,7 +925,7 @@ var _ = Describe("TS Types Plugin", func() {
 				AxisKey enum extends XAxisKey, YAxisKey {}
 			`
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -931,7 +955,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "modbus", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -960,7 +984,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "modbus", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1294,6 +1318,35 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
+			"Should wrap a field with zod.sensitive when @ts sensitive is specified",
+			func() {
+				source := `
+				@ts output "out"
+
+				Login struct {
+					username string
+					password string {
+						@ts sensitive
+					}
+					code string? {
+						@ts sensitive
+					}
+				}
+			`
+				resp := MustGenerate(source, "login", loader, typesPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`username: z.string(),`))
+				Expect(
+					content,
+				).To(ContainSubstring(`password: zod.sensitive(z.string()),`))
+				Expect(
+					content,
+				).To(MatchRegexp(`code: zod\.sensitive\(.*z\.string\(\).*\),`))
+				Expect(content).To(ContainSubstring(`import { zod }`))
+			},
+		)
+
+		It(
 			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",
 			func() {
 				source := `
@@ -1330,7 +1383,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "task", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -1907,6 +1960,33 @@ var _ = Describe("TS Types Plugin", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should fall back to a number schema for a numeric default of a narrow width",
+			func(width string) {
+				source := `
+				@ts output "out"
+
+				Bounds struct<T extends numeric = ` + width + `> {
+					lower T
+				}
+
+				Box struct<T = ` + width + `> {
+					value T
+				}
+			`
+				resp := MustGenerate(source, "test", loader, typesPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`lower: t ?? z.number()`))
+				Expect(
+					content,
+				).To(ContainSubstring(`T extends z.ZodType = z.ZodNumber`))
+				Expect(content).To(ContainSubstring(`value: t ?? z.number()`))
+				Expect(content).NotTo(ContainSubstring(`z.unknown()`))
+			},
+			Entry("uint12", "uint12"),
+			Entry("uint20", "uint20"),
+		)
+
 		It(
 			"Should generate fallback pattern for type param fields with concrete_types directive",
 			func() {
@@ -2136,7 +2216,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2168,7 +2248,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2208,7 +2288,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -2243,7 +2323,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2276,7 +2356,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2313,7 +2393,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2349,7 +2429,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2375,7 +2455,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "order", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2413,7 +2493,7 @@ var _ = Describe("TS Types Plugin", func() {
 				RackStatus = Status<StatusDetails>
 			`
 				table, diag := Analyze(source, "rack", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2449,7 +2529,7 @@ var _ = Describe("TS Types Plugin", func() {
 				Stratum = string[]
 			`
 				table, diag := Analyze(source, "arc", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2495,7 +2575,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "channel", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -3534,6 +3614,71 @@ var _ = Describe("TS Types Plugin", func() {
 				)
 			})
 
+			It("Should parse null as absent in a @patch field that documents inherit",
+				func() {
+					resp := MustGenerate(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							group string? {
+								@patch
+							}
+						}
+
+						Doc struct extends Base {
+							name string
+
+							action Set = patch.Set
+						}
+
+						Other struct extends Base {
+							title string
+
+							action Set = patch.Set
+						}
+					`, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+						"name: z.string(),",
+						"title: z.string(),",
+					)
+				},
+			)
+
+			DescribeTable(
+				"Should parse null as absent in an inherited field that a document restates",
+				func(base, restated string) {
+					resp := MustGenerate(fmt.Sprintf(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							name string
+							%s
+						}
+
+						Doc struct extends Base {
+							%s
+
+							action Set = patch.Set
+						}
+					`, base, restated), "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						".omit({ group: true })",
+						"group: zod.nullToUndefined(z.string()),",
+					).ToNotContain(".partial(")
+				},
+				Entry("with @patch on the restated field",
+					"group string?", "group string? {\n@patch\n}"),
+				Entry("with @patch on a restated field that becomes optional",
+					"group string", "group string? {\n@patch\n}"),
+				Entry("that becomes optional and has @patch in the parent",
+					"group string {\n@patch\n}", "group string?"),
+			)
+
 			It("Should parse null as absent in a struct with @patch on the type",
 				func() {
 					resp := MustGenerate(`
@@ -3921,6 +4066,30 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 
 			It(
+				"Should construct telem instances for the elements of an array default",
+				func() {
+					source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						windows telem.TimeSpan[] = [100, 0]
+						rates   telem.Rate[] = [10, 2.5]
+					}
+				`
+					resp := MustGenerate(source, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").
+						ToContain(
+							`windows: telem.timeSpanZ.array()`+
+								`.default([new TimeSpan(100), TimeSpan.ZERO])`,
+							`rates: telem.rateZ.array()`+
+								`.default([new Rate(10), new Rate(2.5)])`,
+						)
+				},
+			)
+
+			It(
 				"Should emit a plain number default when a telem field is overridden to number",
 				func() {
 					source := `
@@ -3939,6 +4108,34 @@ var _ = Describe("TS Types Plugin", func() {
 						ToContain(`sampleRate: z.number().default(10)`)
 				},
 			)
+
+			It("Should compare the value of a telem instance with its bounds", func() {
+				source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						period telem.TimeSpan? {
+							@validate gt 0
+						}
+						rate   telem.Rate {
+							@validate min 1
+							@validate max 10
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(
+						`period: telem.timeSpanZ.refine((v) => v.valueOf() > 0, `+
+							`"must be greater than 0").optional()`,
+						`rate: telem.rateZ.refine((v) => v.valueOf() >= 1, `+
+							`"must be at least 1").refine((v) => v.valueOf() <= 10, `+
+							`"must be at most 10")`,
+					).
+					ToNotContain("z.gt(", "z.gte(", "z.lte(")
+			})
 		})
 
 		Context("enum variant defaults", func() {

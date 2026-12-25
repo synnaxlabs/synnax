@@ -9,7 +9,7 @@
 
 import { filter } from "@synnaxlabs/x";
 
-import type { Key, Payload } from "@/channel/types.gen";
+import type { Key, Payload, Where } from "@/channel/types.gen";
 import type { Lines } from "@/channel/where.gen";
 import { group } from "@/group";
 
@@ -26,8 +26,17 @@ export const createLines = (builtins: () => Set<Key> | null): Lines => ({
     return (ch: Payload, value: filter.Bool) =>
       filter.matchesSet(value, keys.has(ch.key));
   },
+  leaseholder: (ch, value) => filter.matchesSet(value, ch.leaseholder),
   virtual: (ch, value) => ch.virtual === value,
   calculated: (ch, value) => ch.calculated === value,
   path: null,
   within: null,
+  used: null,
 });
+
+export const checksUsed = (where?: Where): boolean =>
+  where != null &&
+  (where.used != null ||
+    where.and?.some(checksUsed) === true ||
+    where.or?.some(checksUsed) === true ||
+    checksUsed(where.not));

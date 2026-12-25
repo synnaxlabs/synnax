@@ -55,6 +55,7 @@ sudo install -m 755 "$DRIVER" "$INSTALLED"
 
 echo "Starting an insecure Core on localhost:$PORT..."
 "$CORE" start -mi --listen "localhost:$PORT" -d "$WORK/data" \
+    --password synnax-test-password \
     > "$WORK/core.log" 2>&1 &
 CORE_PID=$!
 for _ in $(seq 1 "$DEADLINE"); do
@@ -71,7 +72,7 @@ if ! grep -q "started successfully" "$WORK/core.log" 2> /dev/null; then
 fi
 
 echo "Logging in..."
-if ! printf 'localhost\n%s\ny\nsynnax\nseldon\n' "$PORT" | sudo "$INSTALLED" login; then
+if ! printf 'localhost\n%s\ny\nsynnax\nsynnax-test-password\n' "$PORT" | sudo "$INSTALLED" login; then
     fail "login failed"
 fi
 
@@ -105,8 +106,8 @@ fi
 echo "Waiting for the Driver to reach the Core..."
 reached=0
 for _ in $(seq 1 "$DEADLINE"); do
-    if sudo journalctl -u synnax-driver --since "$START_TS" --no-pager \
-        | grep -q "successfully reached cluster"; then
+    if grep -q "successfully reached cluster" \
+        <<< "$(sudo journalctl -u synnax-driver --since "$START_TS" --no-pager)"; then
         reached=1
         break
     fi

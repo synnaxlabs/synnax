@@ -13,7 +13,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,9 +36,20 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("AddFlags", func() {
+	It("Should hide the flag that turned channel name validation off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagDisableChannelNameValidation)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Hidden).To(BeTrue())
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
@@ -56,7 +69,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		viper.Set(listener.FlagListen, "localhost:9091")
 		viper.Set(start.FlagInsecure, true)
 		Expect(
-			start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+			start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
 		).Error().
 			ToNot(HaveOccurred())
 	})
@@ -69,7 +82,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"cert":    map[string]any{"source": "auto"},
 			},
 		})
-		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).
+		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
 			Error().
 			To(MatchError(ContainSubstring("cannot be combined with a listen list")))
 	})
@@ -88,7 +101,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					"cert":    map[string]any{"source": "auto"},
 				},
 			})
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
 				Error().
 				ToNot(HaveOccurred())
 		},
@@ -103,7 +116,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					"cert":    map[string]any{"source": "tailscale"},
 				},
 			})
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).To(MatchError(
 				ContainSubstring("advertised listener cannot use the Tailscale source"),
 			))
@@ -115,7 +130,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagEnableIntegrations, []string{"http"})
 			viper.Set(start.FlagDisableIntegrations, []string{"ni"})
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).To(MatchError(
 				ContainSubstring("cannot be used with disable_integrations"),
 			))
@@ -126,12 +143,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				viper.Set(start.FlagInsecure, true)
 				viper.Set(flag, []string{"http", "nope"})
 				cfg := MustSucceed(
-					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
 				)
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
 					field + `: unknown integration "nope", must be one of arc, can, ` +
 						`ethercat, file, http, kafka, labjack, modbus, mqtt, ni, opc, ` +
-						`pagerduty, serial, sift, tcp, udp, websocket`,
+						`pagerduty, rtsp, serial, sift, tcp, udp, websocket`,
 				)))
 			},
 			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
@@ -144,7 +161,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				viper.Set(start.FlagInsecure, true)
 				viper.Set(flag, []string{"kafka", "can", "ni"})
 				cfg := MustSucceed(
-					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
 				)
 				Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring(field)))
 			},
@@ -155,7 +172,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should accept one integration flag", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagEnableIntegrations, []string{"http"})
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).ToNot(MatchError(
 				ContainSubstring("cannot be used with disable_integrations"),
 			))
@@ -166,7 +185,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject a mode other than any with insecure", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set("key-exchange", "cnsa2")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).To(MatchError(
 				ContainSubstring("must be any with insecure"),
 			))
@@ -175,7 +196,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject an unknown mode", func() {
 			viper.Set(start.FlagInsecure, false)
 			viper.Set("key-exchange", "quantum")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).To(MatchError(ContainSubstring(
 				`key_exchange: unknown mode "quantum", must be any, hybrid, or cnsa2`,
 			)))
@@ -185,7 +208,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			viper.Set(start.FlagInsecure, false)
 			viper.Set(start.FlagNoDriver, true)
 			viper.Set("key-exchange", mode)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring("key_exchange")))
 		},
 			Entry("any", "any"),
@@ -198,7 +223,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				viper.Set(start.FlagInsecure, false)
 				viper.Set("key-exchange", mode)
 				cfg := MustSucceed(
-					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
 				)
 				Expect(cfg.Validate()).
 					ToNot(MatchError(ContainSubstring("key_exchange")))
@@ -209,16 +234,69 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should use any when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("key_exchange")))
+		})
+	})
+
+	Describe("Channel name validation", func() {
+		const message = "--disable-channel-name-validation is not supported"
+
+		It("Should start with a stored false", func() {
+			viper.Set(start.FlagDisableChannelNameValidation, false)
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				ToNot(HaveOccurred())
+		})
+
+		It("Should reject a true flag", func() {
+			cmd := &cobra.Command{}
+			start.AddFlags(cmd)
+			Expect(cmd.ParseFlags([]string{"--disable-channel-name-validation"})).
+				To(Succeed())
+			Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true environment variable", func() {
+			GinkgoT().Setenv("SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION", "true")
+			viper.SetEnvPrefix("synnax")
+			viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+			viper.AutomaticEnv()
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true in a config file", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.yaml")
+			Expect(os.WriteFile(
+				path,
+				[]byte("disable-channel-name-validation: true\n"),
+				0o600,
+			)).To(Succeed())
+			viper.SetConfigFile(path)
+			Expect(viper.ReadInConfig()).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
 		})
 	})
 
 	Describe("Session idle timeout", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
 		})
@@ -226,7 +304,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should read a timeout as text", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagSessionIdleTimeout, "1h 30m")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
 		})
@@ -234,7 +314,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject a negative timeout", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagSessionIdleTimeout, -time.Second)
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(start.FlagSessionIdleTimeout)),
@@ -245,7 +325,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	Describe("Idempotency TTL", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
 		})
@@ -253,7 +335,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should read a TTL as text", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagIdempotencyTTL, "2h")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
 		})
@@ -261,7 +345,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject a negative TTL", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagIdempotencyTTL, "-1000000000")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("idempotency_ttl")),
@@ -272,7 +358,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	Describe("Stream part size", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("stream_part_size")))
 		})
@@ -280,16 +368,66 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject a negative size", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagStreamPartSize, -1)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				To(MatchError(ContainSubstring("stream_part_size")))
+		})
+	})
+
+	Describe("Disk reserve", func() {
+		It(
+			"Should leave the reserve to the storage layer when the flag is unset",
+			func() {
+				viper.Set(start.FlagInsecure, true)
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+				)
+				Expect(cfg.Validate()).
+					ToNot(MatchError(ContainSubstring("disk_reserve")))
+			},
+		)
+
+		It("Should reject a negative reserve", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagDiskReserve, -1)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("disk_reserve: must not be negative")))
+		})
+
+		It("Should stop saving at the reserve, in megabytes", func(ctx SpecContext) {
+			configureCore()
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk, and 100 MB is less.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core, logs := observer.New(zapcore.ErrorLevel)
+			c := newCore(start.CoreConfig{
+				Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+			})
+			errs := runCore(ctx, c)
+			Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			c.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(logs.FilterMessage("survived a storage fault").All()).To(
+				ContainElement(HaveField("ContextMap()", HaveKeyWithValue(
+					"error", ContainSubstring("the disk is full"),
+				))),
+			)
 		})
 	})
 
 	Describe("API key maximum lifetime", func() {
 		It("Should accept no limit when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("api_key_max_lifetime")))
 		})
@@ -297,14 +435,16 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should reject a negative lifetime", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagKeyMaxLifetime, "-1h")
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring("--api-key-max-lifetime")))
 		})
 
 		It("Should reject a negative lifetime in nanoseconds", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagKeyMaxLifetime, "-3600000000000")
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(cfg.Validate()).
 				To(MatchError(ContainSubstring("api_key_max_lifetime")))
 		})
@@ -314,7 +454,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		func(count int) {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagTaskWorkerCount, count)
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(start.FlagTaskWorkerCount)),
@@ -328,7 +468,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	It("Should accept the largest task worker count that fits a byte", func() {
 		viper.Set(start.FlagInsecure, true)
 		viper.Set(start.FlagTaskWorkerCount, 255)
-		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 			ToNot(HaveOccurred())
 	})
 
@@ -336,7 +476,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		validateConfig := func() error {
 			GinkgoHelper()
 			viper.Set(start.FlagInsecure, true)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			return cfg.Validate()
 		}
 
@@ -381,8 +523,11 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"client-id":              "synnax",
 				"client-secret":          "secret",
 				"user-creation-disabled": true,
+				"pictures-disabled":      true,
 			}})
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			// the provider list is unexported, so the spec reads it from the config's
 			// printed form
 			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring(fmt.Sprintf(
@@ -393,12 +538,15 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					ClientID:             "synnax",
 					ClientSecret:         "secret",
 					UserCreationDisabled: true,
+					PicturesDisabled:     true,
 				},
 			)))
 		})
 
 		It("Should hold no providers when the key is unset", func() {
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
 			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("oidcProviders:[]"))
 		})
 
@@ -406,7 +554,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			"Should reject a string setting of the wrong type",
 			func(key string) {
 				viper.Set(start.FlagOIDCProviders, []any{map[string]any{key: 1}})
-				Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				Expect(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+				).Error().
 					To(MatchError(ContainSubstring(fmt.Sprintf(
 						"oidc-providers[0].%s must be a string, not int",
 						key,
@@ -420,7 +570,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject a value that is not a list", func() {
 			viper.Set(start.FlagOIDCProviders, "idp")
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("oidc-providers must be a list")),
@@ -429,7 +579,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject an entry that is not an object", func() {
 			viper.Set(start.FlagOIDCProviders, []any{"idp"})
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring("oidc-providers[0] must be an object")))
 		})
 
@@ -438,7 +588,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"name":                   "idp",
 				"user-creation-disabled": "true",
 			}})
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring(
 					"oidc-providers[0].user-creation-disabled must be a bool, not string",
 				)))
@@ -446,7 +596,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject an unknown setting", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{"secret": "x"}})
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring("oidc-providers[0].secret is not a setting")))
 		})
 	})
@@ -459,7 +609,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			},
 		})
 		viper.Set(start.FlagInsecure, true)
-		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+		cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
 		Expect(cfg.Validate()).ToNot(MatchError(
 			ContainSubstring("advertised listener cannot use the Tailscale source"),
 		))
@@ -477,7 +627,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should name the flag when the license file cannot be read", func() {
 			viper.Set(start.FlagLicenseFile, missing)
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
 				Error().
 				To(And(
 					MatchError(fs.ErrNotExist),
@@ -493,16 +643,26 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				))
 		})
 
+		It("Should read a license file with a byte order mark", func() {
+			file := filepath.Join(GinkgoT().TempDir(), "synnax.lic")
+			Expect(os.WriteFile(file, []byte("\ufeffa.b.c\r\n"), 0o600)).To(Succeed())
+			viper.Set(start.FlagLicenseFile, file)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("licenseKey:a.b.c "))
+		})
+
 		It("Should not read the license file when the key flag is set", func() {
 			viper.Set(start.FlagLicenseKey, "key")
 			viper.Set(start.FlagLicenseFile, missing)
-			MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
 		})
 
 		It("Should fall back to the license file on a blank key flag", func() {
 			viper.Set(start.FlagLicenseKey, " \n")
 			viper.Set(start.FlagLicenseFile, missing)
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
 				Error().
 				To(MatchError(fs.ErrNotExist))
 		})
@@ -516,12 +676,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		It("Should accept a base64 key", func() {
 			key := secret.NewEncryptionKey()
 			viper.Set(start.FlagSecretsKey, base64.StdEncoding.EncodeToString(key[:]))
-			MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
 		})
 
 		It("Should name the flag when the key is not valid", func() {
 			viper.Set(start.FlagSecretsKey, "short")
-			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
 				Error().
 				To(And(
 					MatchError(validate.ErrValidation),
