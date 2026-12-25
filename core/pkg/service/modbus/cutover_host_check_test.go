@@ -32,8 +32,7 @@ import (
 
 var _ = Describe("Check: the host of a v0.62.1 Modbus device", func() {
 	// upgrade opens the service on a store with a device at host. It returns the
-	// servers
-	// of the device and the text of its statuses.
+	// servers of the device and the text of its statuses.
 	upgrade := func(ctx SpecContext, host string) ([]server.Server, string) {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))

@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -174,11 +173,9 @@ func (m *move) run(ctx context.Context) error {
 	if p.Version == 0 {
 		p.Auth = m.v0Auth(p)
 	}
-	var icds map[icd.Key]icd.ICD
-	if len(loc.query) > 0 || loc.login != nil {
-		if icds, err = m.serverICDs(ctx, key); err != nil {
-			return err
-		}
+	icds, err := m.serverICDs(ctx, key)
+	if err != nil {
+		return err
 	}
 	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
@@ -246,9 +243,6 @@ func (m *move) run(ctx context.Context) error {
 		m.bindings[next.Key],
 		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
 	)
-	if icds, err = m.serverICDs(ctx, key); err != nil {
-		return err
-	}
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
 		m.storedReads(icds, m.bindings[next.Key], loc.query)...,

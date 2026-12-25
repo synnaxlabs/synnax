@@ -3,7 +3,7 @@ section: breaking
 topic: Channels
 ---
 
-- The upgrade removes index channels, such as `daq_time`. Each data channel keeps its
+- The update removes index channels, such as `daq_time`. Each data channel keeps its
   samples and their times. A line plot with `daq_time` as its X axis shows time. An Arc
   automation or a calculation that reads `daq_time` now reads `time.of` of a data
   channel. An automation that writes only `daq_time` now writes to `daq_time_extra`. A

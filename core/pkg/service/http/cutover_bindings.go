@@ -362,12 +362,8 @@ func (m *move) storedReads(
 	query []xhttp.QueryParam,
 ) []binding {
 	known := set.New(lo.Values(pointersOf(icds))...)
-	for _, ic := range icds {
-		for _, msg := range ic.Messages {
-			if msg.HTTP != nil {
-				known.Add(msg.HTTP.Path)
-			}
-		}
+	for _, msg := range httpMessages(icds) {
+		known.Add(msg.HTTP.Path)
 	}
 	keyOf := func(k string) string {
 		if known.Contains(k) {

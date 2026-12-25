@@ -4,18 +4,18 @@ topic: Arc
 ---
 
 - The update stops some Arc automations that name a time channel, such as `daq_time`,
-  until you edit them. All of such an automation stops, also a part that controls a
-  valve. Look for these automations before you update. In v0.62, open each automation in
-  the text editor, press `Ctrl+F` (`Cmd+F` on macOS), and search for the name of each
-  time channel. An automation with no match does not stop for this reason. With a match,
-  most automations are converted and go on as before. These can stop:
+  until you edit them. The whole automation stops, also a part that controls a valve.
+  Look for these automations before you update. In v0.62, open each automation in the
+  text editor, press `Ctrl+F` (`Cmd+F` on macOS), and search for the name of each time
+  channel. An automation with no match does not stop for this reason. The update
+  converts most automations with a match, and they go on as before. These can stop:
   - **It writes `daq_time` and a data channel that it timed**, such as
     `stamps -> daq_time` beside `trigger -> ai_0`. Remove the line that writes
     `daq_time`. Each sample then has the time of the value that caused it, or of the
     write. An automation can no longer choose the times of its samples.
   - **It sets the control authority of `daq_time` and of `ai_0` in different places**,
-    such as in two flows, in two stages, or in the `authority` line and in a flow. Set
-    the authority of `ai_0` that you want in the place that names `daq_time`.
+    such as in two flows, in two stages, or in the `authority` line and in a flow. In
+    the place that names `daq_time`, set the authority that you want for `ai_0`.
   - **It sets the authority of `daq_time`, and a call of `set_authority` comes after a
     function**, such as `cmd -> check() -> control.set_authority(...)`. Set the
     authority of each data channel in a call of its own.

@@ -381,8 +381,8 @@ func idOfRead(r broker.Read) readID {
 	}
 }
 
-// keepReads returns the reads of in that the broker can hold. The first tasks of them
-// come from tasks, and the others are stored reads.
+// keepReads returns the reads of in that the broker can hold. tasks is the number of
+// reads at the start of in that come from tasks. The others are stored reads.
 func (m *move) keepReads(
 	in []broker.Read,
 	tasks int,
