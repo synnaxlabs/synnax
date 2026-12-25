@@ -62,6 +62,10 @@ pub enum Change {
     SetOtherComputers {
         on: bool,
     },
+    /// Lets the Console update the Core, or ends that.
+    SetConsoleUpdates {
+        on: bool,
+    },
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.

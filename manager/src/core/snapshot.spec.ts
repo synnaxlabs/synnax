@@ -50,6 +50,7 @@ describe("snapshot", () => {
       { type: "stop" },
       { type: "restart" },
       { type: "set_port", port: 9091 },
+      { type: "set_console_updates", on: true },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },

@@ -11,7 +11,6 @@ import { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { type TimeStamp, url } from "@synnaxlabs/x";
 
-import { startSentence, toSentence } from "@/core/sentence";
 import {
   type Condition,
   isDiskFull,
@@ -94,7 +93,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       // The message of this cause already says what to do.
       return {
         reason: "This version can't open its data",
-        detail: toSentence(cause.message),
+        detail: installation.toSentence(cause.message),
       };
     case "config_invalid":
       return {
@@ -116,7 +115,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: startSentence(cause.message),
+        reason: installation.startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };

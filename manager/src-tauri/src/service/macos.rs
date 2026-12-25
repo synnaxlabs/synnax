@@ -135,6 +135,9 @@ fn line(change: Change, held: bool) -> String {
         Change::SetOtherComputers { on } => {
             format!("set other-computers {}", on_or_off(on))
         }
+        Change::SetConsoleUpdates { on } => {
+            format!("set console-updates {}", on_or_off(on))
+        }
         Change::Log => "log".to_owned(),
         Change::SupportFile => "support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -165,6 +168,7 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::SetPort { .. }
         | Change::SetEncryption { .. }
         | Change::SetOtherComputers { .. }
+        | Change::SetConsoleUpdates { .. }
         | Change::Log
         | Change::SupportFile
         | Change::Setup

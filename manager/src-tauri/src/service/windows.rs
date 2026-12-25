@@ -256,6 +256,9 @@ fn command(change: Change) -> String {
         Change::SetOtherComputers { on } => {
             format!("service set other-computers {}", on_or_off(on))
         }
+        Change::SetConsoleUpdates { on } => {
+            format!("service set console-updates {}", on_or_off(on))
+        }
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {

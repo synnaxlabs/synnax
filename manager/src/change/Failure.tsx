@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
@@ -33,7 +34,7 @@ export const Failure = ({
       level="small"
       variant="error"
       message={Core.describeFailure(request.change)}
-      description={hideError ? undefined : Core.toSentence(request.error)}
+      description={hideError ? undefined : installation.toSentence(request.error)}
       {...rest}
     />
   );

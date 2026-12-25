@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -26,15 +27,6 @@ export interface UpdatesProps {
   onAsk: (question: Core.Question) => void;
 }
 
-const describeWait = ({ state }: Core.Snapshot): string => {
-  const [first, second, ...rest] = state?.activities ?? [];
-  if (first == null) return "Nothing is recording, so it starts soon";
-  if (second == null) return `Waits for ${first.name}`;
-  // The window lists all of them above.
-  const others = rest.length === 0 ? second.name : `${rest.length + 1} more`;
-  return `Waits for ${first.name} and ${others}`;
-};
-
 const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
   const core = Native.useCore();
   return (
@@ -49,7 +41,7 @@ const Waiting = ({ onAsk }: UpdatesProps): ReactElement => {
       </Line>
       <Line>
         <Text.Text level="small" color={9} overflow="fade" grow>
-          {describeWait(core)}
+          {installation.describeWait(core.state?.activities ?? [])}
         </Text.Text>
         {Core.canAsk("resume_update", core) && (
           <Button.Button
@@ -227,7 +219,7 @@ export const UpdateFailure = (): ReactElement | null => {
         label={
           <Text.Text el="span" level="small" status="error">
             <Status.Indicator variant="error" />
-            {Core.describeUpdateFailure(update)}
+            {installation.describeUpdateFailure(update)}
           </Text.Text>
         }
       >
@@ -244,7 +236,7 @@ export const UpdateFailure = (): ReactElement | null => {
         overflow="wrap"
         className={CSS.BE("window", "error")}
       >
-        {Core.toSentence(update.error ?? "")}
+        {installation.toSentence(update.error ?? "")}
       </Text.Text>
     </Group>
   );

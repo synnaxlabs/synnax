@@ -9,6 +9,7 @@
 
 import "@/panel/Panel.css";
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
@@ -35,13 +36,13 @@ const Update = (): ReactElement | null => {
       <Status.Summary
         level="small"
         variant="error"
-        message={Core.describeUpdateFailure(update)}
+        message={installation.describeUpdateFailure(update)}
         center={false}
         overflow="fade"
       />
     );
   if (condition !== "updating" || update == null) return null;
-  const { value, label } = Core.measureUpdate(update);
+  const { value, label } = installation.measureUpdate(update);
   return (
     <Flex.Box y gap="medium" className={CSS.BE("panel", "progress")}>
       <Progress.Progress value={value} aria-label={label} />

@@ -144,7 +144,7 @@ describe("Window", () => {
     });
 
     it.each<[Core.Condition, string[]]>([
-      ["running", ["Restart", "Stop"]],
+      ["running", ["Restart", "Stop", "Allow updates from the Console"]],
       ["held", ["Start Core"]],
       ["stopped", []],
       ["failed", ["Use another port"]],
@@ -152,7 +152,9 @@ describe("Window", () => {
       renderWindow(pretendSnapshot(condition));
       const locked = screen
         .queryAllByLabelText("Needs an administrator")
-        .map((lock) => lock.closest("button")?.textContent.trim());
+        .map((lock) =>
+          lock.closest("button, .manager-window__line")?.textContent.trim(),
+        );
       expect(locked).toEqual([...names, "Log", "Save support file"]);
     });
 
@@ -323,6 +325,7 @@ describe("Window", () => {
     const setting = (name: string): HTMLInputElement => screen.getByLabelText(name);
     const ENCRYPT = "Encrypt connections";
     const OTHERS = "Let other computers connect";
+    const UPDATES = "Allow updates from the Console";
 
     it.each<[string, Core.Snapshot, boolean, boolean]>([
       ["an older install", pretendSnapshot(), false, true],
@@ -359,6 +362,48 @@ describe("Window", () => {
       expect(spy).not.toHaveBeenCalled();
       fireEvent.click(button(new RegExp(`^${answer}`)));
       expect(spy).toHaveBeenCalledExactlyOnceWith(change);
+    });
+
+    it("should change updates from the Console with no question", () => {
+      const { change, setCore } = renderWindow(
+        pretendSnapshot("running", { state: PRETEND_ENCRYPTED }),
+      );
+      expect(setting(UPDATES).checked).toBe(false);
+      fireEvent.click(setting(UPDATES));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "set_console_updates",
+        on: true,
+      });
+      const state = { ...PRETEND_ENCRYPTED, consoleUpdates: true };
+      setCore(pretendSnapshot("running", { state }));
+      expect(setting(UPDATES).checked).toBe(true);
+      expect(screen.queryByText(/only when connections are encrypted/)).toBeNull();
+      fireEvent.click(setting(UPDATES));
+      expect(change).toHaveBeenLastCalledWith({
+        type: "set_console_updates",
+        on: false,
+      });
+    });
+
+    it("should say that updates from the Console need encryption", () => {
+      renderWindow(pretendSnapshot("running", { state: { consoleUpdates: true } }));
+      expect(screen.getByText(/only when connections are encrypted/)).toBeTruthy();
+    });
+
+    it("should let the Console update a Core with several addresses", () => {
+      const { addresses = [] } = PRETEND_ENCRYPTED;
+      const more = addresses.map((address) => ({ ...address, port: 9091 }));
+      const state = { addresses: [...addresses, ...more] };
+      renderWindow(pretendSnapshot("running", { state }));
+      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+      expect(setting(UPDATES)).toBeTruthy();
+    });
+
+    it("should not show the settings of a Core that is stopped", () => {
+      renderWindow(pretendSnapshot("stopped"));
+      expect(screen.queryByLabelText(UPDATES)).toBeNull();
+      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
     });
 
     it("should keep the settings away from a Core that a person must set up", () => {

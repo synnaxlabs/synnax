@@ -74,7 +74,6 @@ export const listInterrupted = (
   question === "port" || condition !== "running" ? [] : (state?.activities ?? []);
 
 const BACKUP = "The Core backs up its settings, users, and channels first.";
-const KEPT = "The backup does not include recorded data, which stays where it is.";
 
 const describeGoBack = (goBack?: installation.GoBack): string => {
   if (goBack == null) return "";
@@ -162,11 +161,10 @@ export const describeQuestion = (
       };
     }
     case "update":
-    case "resume_update":
-      return {
-        message: `Update from ${version} to ${question === "update" ? latest : (update?.to ?? "the new version")}?`,
-        detail: `${BACKUP} If the update fails, ${version} comes back by itself. ${KEPT}`,
-      };
+    case "resume_update": {
+      const to = question === "update" ? latest : update?.to;
+      return installation.describeUpdate(version, to ?? "the new version");
+    }
     case "update_file":
       return {
         message: "Update the Core from this file?",

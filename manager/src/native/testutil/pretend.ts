@@ -160,6 +160,7 @@ export const pretendSnapshot = (
     ],
     activities: RECORDINGS,
     diskFull: false,
+    consoleUpdates: false,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],
     ...state,
@@ -213,6 +214,12 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
   encrypted: () =>
     pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  console_updates: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [], consoleUpdates: true },
+    }),
+  console_updates_plain: () =>
+    pretendSnapshot("running", { state: { activities: [], consoleUpdates: true } }),
   shared: () =>
     pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
   shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
