@@ -271,22 +271,22 @@ var _ = Describe("Writer", func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(HavePrefix("0: an Arc must be")))
 		})
+	})
 
-		It("Should keep an error that is not a refusal as it is", func(
-			ctx SpecContext,
-		) {
-			closed := db.OpenTx()
-			Expect(closed.Close()).To(Succeed())
-			arcs := []arc.Arc{newAutomation(arc.Base{
-				Name:   "closed",
-				Source: arc.Source{Variant: arc.TextSource{}},
-			})}
-			err := svc.NewWriter(closed).CreateMany(ctx, &arcs)
-			Expect(err).To(HaveOccurred())
-			Expect(err).ToNot(MatchError(validate.ErrValidation))
-			_, pathed := errors.AsType[validate.PathError](err)
-			Expect(pathed).To(BeFalse())
-		})
+	It("Should return an error that is not a refusal from CreateMany as it is", func(
+		ctx SpecContext,
+	) {
+		closed := db.OpenTx()
+		Expect(closed.Close()).To(Succeed())
+		arcs := []arc.Arc{newAutomation(arc.Base{
+			Name:   "closed",
+			Source: arc.Source{Variant: arc.TextSource{}},
+		})}
+		err := svc.NewWriter(closed).CreateMany(ctx, &arcs)
+		Expect(err).To(HaveOccurred())
+		Expect(err).ToNot(MatchError(validate.ErrValidation))
+		_, pathed := errors.AsType[validate.PathError](err)
+		Expect(pathed).To(BeFalse())
 	})
 
 	Describe("Delete", func() {
