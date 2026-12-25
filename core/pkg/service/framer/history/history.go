@@ -49,9 +49,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Calculation tells the calculations that a commit changed, and those that depend
-	// on
-	// them.
+	// Calculation tells the calculations that a commit changed and their dependents.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
