@@ -19,15 +19,15 @@ bazel_dep(name = "cpp-httplib", version = "0.70.0")
 bazel_dep(name = "curl", version = "8.24.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
-bazel_dep(name = "grpc", version = "1.86.1")
+bazel_dep(name = "grpc", version = "1.86.1.bcr.1")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.3")
 
 # The TLS library of gRPC, curl, and cpp-httplib. curl asks for OpenSSL 4, and the
 # override keeps the 3.5 long-term release.
 bazel_dep(name = "openssl", version = "3.5.10.bcr.1")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "protobuf", version = "36.2")
-bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "protobuf", version = "37.1")
+bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "rules_proto_grpc_cpp", version = "5.8.0")
 bazel_dep(name = "rules_python", version = "2.5.2")
 
