@@ -44,10 +44,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.settleWall(2000);
     await session.settle(800);
     // Off the plot, so no hover tooltip shows before the first click.
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     // The plot fills the Console, so the camera stays wide.
     await session.click(capture.control(page, "rule"), { zoom: false });

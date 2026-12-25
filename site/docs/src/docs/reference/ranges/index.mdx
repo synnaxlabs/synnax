@@ -38,8 +38,9 @@ records when the run started and ended, and it holds the facts about the run: th
 number, the procedure, and the test parameters.
 
 A test or data engineer uses ranges to find data later. They search for a range by name
-or label, plot it next to other runs, and [export it as CSV](/reference/ranges/export).
-They do not have to remember timestamps.
+or label, plot it next to other runs, and
+[export it as CSV or TDMS](/reference/ranges/export). They do not have to remember
+timestamps.
 
 Ranges also mark events outside of tests, such as anomalies and maintenance periods. An
 Arc automation can create these ranges for you. It can mark each test run, each stage,
@@ -99,4 +100,4 @@ When you delete a range, Synnax also deletes its child ranges.
 
 - [Create ranges](/reference/ranges/create) in the Console or in code.
 - [Find ranges](/reference/ranges/find) and open their range overview.
-- [Export the data](/reference/ranges/export) of a range as CSV.
+- [Export the data](/reference/ranges/export) of a range as CSV or TDMS.

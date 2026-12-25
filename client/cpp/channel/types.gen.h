@@ -27,8 +27,18 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
 
-#include "core/pkg/api/channel/pb/channel.pb.h"
-#include "core/pkg/service/channel/pb/channel.pb.h"
+namespace api::channel::pb {
+class Channel;
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::channel::pb {
+class CommandStatePair;
+class Where;
+}
 
 namespace synnax::channel {
 
@@ -42,9 +52,8 @@ struct RetrieveRequest;
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
-/// @brief Key is a unique identifier for a channel in the Synnax database. Composed of
-/// a node key (first 12 bits) and a local key (last 20 bits), enabling distributed
-/// assignment while maintaining global uniqueness.
+/// @brief Key is a unique identifier for a channel in the Synnax database. Only a free
+/// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
 using Name = std::string;
@@ -78,12 +87,11 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<Key>> key;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
-    /// @brief leaseholder selects by leaseholder.
+    /// @brief leaseholder matches the channels that any of the given nodes holds the
+    /// lease of.
     ::x::filter::Field<::x::filter::Set<::synnax::node::Key>> leaseholder;
     /// @brief data_type selects by data_type.
     ::x::filter::Field<::x::filter::Set<::x::telem::DataType>> data_type;
-    /// @brief is_index matches the index channels, or every other channel when false.
-    ::x::filter::Field<::x::filter::Bool> is_index;
     /// @brief builtin matches the built-in channels, or every other channel when false.
     ::x::filter::Field<::x::filter::Bool> builtin;
     /// @brief virtual_ matches virtual channels, or every other channel when false.
@@ -142,13 +150,6 @@ struct Channel {
     /// @brief data_type is the data type of samples stored in this channel (e.g.,
     /// float64, int32, timestamp).
     ::x::telem::DataType data_type;
-    /// @brief is_index is true if this is an index channel. Index channels must have
-    /// int64 values (TIMESTAMP data type) written in ascending order, and are most
-    /// commonly Unix nanosecond timestamps.
-    bool is_index = false;
-    /// @brief index is the channel used to index this channel's values, associating
-    /// each value with a timestamp.
-    Key index = Key(0);
     /// @brief is_virtual is true if this channel does not store data in the database
     /// but can still be used for streaming purposes.
     bool is_virtual = false;

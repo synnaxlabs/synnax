@@ -22,13 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 // NewBinder opens a bind.Service that checks access through the task holders and RBAC
-// of svc and the held tables of the API.
+// of svc, the held tables of the API, and the mirror tables of channels.
 func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 	ginkgo.GinkgoHelper()
 	return testutil.MustSucceed(bind.NewService(bind.ServiceConfig{
@@ -37,6 +38,7 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 		DB:                db,
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
+		Mirrors:           channel.MirrorTables(),
 	}))
 }
 
@@ -116,4 +118,28 @@ func ItFailsMissingReplay[
 			)).Error().To(gomega.MatchError(query.ErrNotFound))
 		},
 	)
+}
+
+// ItFailsStaleReplay adds the specs that a retry under one idempotency key fails once
+// its record is gone or its request changed. send creates a record named name under
+// the key of the spec, and remove deletes the record of res.
+func ItFailsStaleReplay[RS any](
+	send func(ctx context.Context, name string) (RS, error),
+	remove func(ctx context.Context, res RS),
+) {
+	ginkgo.GinkgoHelper()
+	ginkgo.It("Should return a not found error for a deleted record", func(
+		ctx ginkgo.SpecContext,
+	) {
+		name := uuid.New().String()
+		remove(ctx, testutil.MustSucceed(send(ctx, name)))
+		gomega.Expect(send(ctx, name)).Error().To(gomega.MatchError(query.ErrNotFound))
+	})
+	ginkgo.It("Should return a mismatch for another request", func(
+		ctx ginkgo.SpecContext,
+	) {
+		testutil.MustSucceed(send(ctx, uuid.New().String()))
+		gomega.Expect(send(ctx, "other")).Error().
+			To(gomega.MatchError(idempotency.ErrMismatch))
+	})
 }

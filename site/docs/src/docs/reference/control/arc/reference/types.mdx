@@ -122,10 +122,26 @@ place that a channel name works. A path that no channel has fails with `E4011`:
 
 A dotted name that a call follows, such as `math.avg()`, is always a module member. A
 dotted name that is both a member of an imported module and the path of a channel, such
-as `math.inf`, fails with `E4010`. Import the module with `as`, or rename the channel.
-Each part of a path must be an
-[identifier](/reference/control/arc/reference/syntax#identifiers), so Arc cannot read a
-path through a folder whose name has a space or starts with a digit.
+as `math.inf`, fails with `E4010`. Import the module with `as`, or write the path of the
+channel in quotes.
+
+Put the whole path in single quotes when a part of it is not an
+[identifier](/reference/control/arc/reference/syntax#identifiers), such as a name with a
+space or a `-`, or a name that starts with a digit:
+
+```arc channels="stand_vlv_cmd"
+'Stand A.pt-01' > 500.0 -> stand_vlv_cmd
+```
+
+A path in quotes always names a channel, never a variable or a module member. It works
+in each place that a channel name works, with these escapes:
+
+| Escape | Character       |
+| ------ | --------------- |
+| `\'`   | Single quote    |
+| `\\`   | Backslash       |
+| `\n`   | New line        |
+| `\r`   | Carriage return |
 
 In a function body, write to a channel with `=`. A function can also take a channel as
 an input of type `chan T`:

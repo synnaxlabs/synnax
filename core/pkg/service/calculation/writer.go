@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -115,11 +114,11 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 }
 
 // CreateOutput creates c with a new output: a virtual channel with the name, group, and
-// description of output, at the root when output has no group, typed by the expression
-// of c, with a free index that timestamps it. It sets every other field of output. It
-// returns the output, then its index. It returns an error wrapping
-// validate.ErrValidation when c names an output or the output is not valid, with the
-// path of the field at fault, and fails as Create does.
+// description of output, at the root when output has no group, and typed by the
+// expression of c. The output has no index: Service.Clocks returns its clock. It sets
+// every other field of output, and returns the output alone. It returns an error
+// wrapping validate.ErrValidation when c names an output or the output is not valid,
+// with the path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,
@@ -135,11 +134,11 @@ func (w Writer) CreateOutput(
 		return nil, err
 	}
 	output = channel.Channel{
+		RawKey:      channel.FreeKey,
 		Name:        output.Name,
 		Group:       output.Group,
 		Description: output.Description,
 		Virtual:     true,
-		Leaseholder: node.KeyFree,
 	}
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx,
@@ -151,16 +150,14 @@ func (w Writer) CreateOutput(
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
-	created := []channel.Channel{output}
-	if err = w.channelWriter().
-		CreateMany(ctx, &created, channel.FreeIndex()); err != nil {
+	if err = w.channelWriter().Create(ctx, &output); err != nil {
 		return nil, withoutPosition(err)
 	}
-	c.Output = created[0].Key()
+	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
-	return created, nil
+	return []channel.Channel{output}, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
@@ -177,8 +174,7 @@ func withoutPosition(err error) error {
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
-// stores its samples, is an index or a built-in channel, or has a record that writes
-// it.
+// stores its samples, is a built-in channel, or has a record that writes it.
 func (w Writer) checkOutput(
 	ctx context.Context,
 	key channel.Key,
@@ -194,11 +190,6 @@ func (w Writer) checkOutput(
 	case !ch.Virtual:
 		return channel.Channel{}, outputError(
 			"channel %s stores its samples, so no calculation writes it",
-			ch,
-		)
-	case ch.IsIndex:
-		return channel.Channel{}, outputError(
-			"channel %s is an index, so no calculation writes it",
 			ch,
 		)
 	case w.channels.IsBuiltin(key):
@@ -237,12 +228,10 @@ func outputError(format string, ch channel.Channel) error {
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts: a set of the reads that the new expression changed, and a set of the
-// primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. A primary that an action sets is named, and the save fails on it as
-// compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no clock beside
-// a read with one, and it attaches a Repick when the pick replaces a primary.
+// adds to acts: a set of the reads that the new expression changed, and a remove of the
+// stored primary when the new expression no longer reads it, or when it has no clock
+// beside a read with one. A primary that an action sets is named, and the save fails on
+// it as compile does, even when it is the stored primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -289,16 +278,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	if !samePrimary(next.Primary, reduced) {
 		computed = append(computed, primaryAction(next.Primary))
-		if reduced != nil {
-			w.svc.repicks.Add(w.tx, Repick{
-				Output: next.Output,
-				From:   *reduced,
-				To:     next.Primary,
-			})
-		}
 	}
 	// The broadcast holds the fields that acts changed, then computed, as the sender
-	// applies them. The primary that the save picks is in computed, not in changes.
+	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
 	sent.Primary = reduced
 	w.attach(next, slices.Concat(changes(c, sent), computed)...)
@@ -385,18 +367,18 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
-		Unclocked:      unclocked,
+		Clocks:         clocks,
 	}), "operations"); err != nil {
 		return err
 	}
@@ -518,7 +500,7 @@ func (w Writer) checkCycle(
 			return err
 		}
 		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c, true)
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

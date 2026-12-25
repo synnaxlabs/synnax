@@ -10,14 +10,18 @@
 package http_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
@@ -29,15 +33,21 @@ import (
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xhttp "github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -64,6 +74,54 @@ var _ = Describe("Service", func() {
 			Stores: svc.Stores(),
 		}))
 	})
+
+	// hash returns the stored config hash of the task with the given key.
+	hash := func(ctx context.Context, key task.Key) string {
+		GinkgoHelper()
+		var t task.Task
+		Expect(tasks.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&t).
+			Exec(ctx, db)).To(Succeed())
+		return t.ConfigHash
+	}
+
+	It(
+		"Should change the config hash of a task with a new value of the secret that its "+
+			"server logs in with",
+		func(ctx SpecContext) {
+			token := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "API token"},
+			}}
+			var srv server.Server
+			srv.SetDefaults()
+			srv.Rack, srv.Name = racks.EmbeddedKey, "Weather API"
+			srv.Address = net.Address{Host: "10.0.0.5"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				err := secretSvc.NewWriter(tx).Create(ctx, &token, []byte("hunter2"))
+				if err != nil {
+					return err
+				}
+				srv.Auth = auth.Auth{Variant: auth.BearerAuth{Token: token.Base().Key}}
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			})).To(Succeed())
+			key := MustSucceed(
+				tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{"device": srv.Key}),
+			)
+			before := hash(ctx, key)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := secretSvc.NewWriter(tx).Apply(
+					ctx,
+					token.Base().Key,
+					secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: "hunter3"},
+					),
+				)
+				return err
+			})).To(Succeed())
+			Expect(hash(ctx, key)).ToNot(Equal(before))
+		},
+	)
 
 	Describe("OpenService", func() {
 		DescribeTable(
@@ -286,7 +344,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
 			Expect(data["endpoints"]).To(HaveExactElements(
-				HaveKeyWithValue("method", "POST"),
+				HaveKeyWithValue("disabled", false),
 			))
 		})
 
@@ -298,28 +356,35 @@ var _ = Describe("Service", func() {
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
 
-		It("Should return the read validation error for an invalid endpoint", func(
+		It("Should return the read validation error for an invalid config", func(
 			ctx SpecContext,
 		) {
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
-				"endpoints": []any{map[string]any{"method": "BOGUS"}},
-			})).Error().To(MatchError(ContainSubstring("invalid method: BOGUS")))
+				"rate": 0,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("rate: ")),
+			))
 		})
 
 		It("Should return the write validation error for an invalid endpoint", func(
 			ctx SpecContext,
 		) {
 			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
-				"endpoints": []any{map[string]any{"method": "BOGUS"}},
-			})).Error().To(MatchError(ContainSubstring("invalid method: BOGUS")))
+				"endpoints": []any{map[string]any{"key": "sp", "icd": uuid.New()}},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("endpoints.0.message: required for an endpoint with an ICD"),
+			))
 		})
 	})
 
 	Describe("Import", func() {
 		It("Should move the fields of a v4 config into an ICD named after its task",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				value := createChannel(ctx, telem.Float32T, idx)
+				idx := createChannel(ctx, telem.TimestampT)
+				value := createChannel(ctx, telem.Float32T)
+				stageIndex(ctx, idx, value)
 				data := MustSucceed(
 					MustSucceed(svc.Read.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -360,16 +425,27 @@ var _ = Describe("Service", func() {
 					Entry(&ic).
 					Exec(ctx, db)).To(Succeed())
 				Expect(ic.Name).To(Equal("http_read"))
-				Expect(ic.Messages).To(HaveLen(1))
-				m := ic.Messages[0]
-				Expect(m.Name).To(Equal("POST /values"))
+				Expect(ic.Messages).To(HaveLen(2))
+				req, m := ic.Messages[0], ic.Messages[1]
+				Expect(req.Name).To(Equal("POST /values"))
+				Expect(req.HTTP).To(Equal(&icd.HTTPRequest{
+					Method:     xhttp.MethodPost,
+					Path:       "/values",
+					Parameters: []icd.HTTPParameter{},
+					Idempotent: true,
+				}))
+				Expect(req.Replies).To(Equal([]icd.MessageKey{m.Key}))
+				Expect(ep.Request).To(Equal(&icd.WriteMessage{
+					Message:  req.Key,
+					Bindings: []icd.WriteBinding{},
+				}))
+				Expect(m.Name).To(Equal("POST /values response"))
 				fields := as[icd.JSONPayload](m.Payload.Variant).Fields
-				index := fields[0].Base().Key
+				stamp := fields[0].Base().Key
 				Expect(ep.Messages).To(Equal([]icd.ReadMessage{{
 					Message: m.Key,
-					Index:   &index,
+					Time:    &stamp,
 					Bindings: []icd.ReadBinding{
-						{Field: index, Channel: idx.Key()},
 						{Field: fields[1].Base().Key, Channel: value.Key()},
 					},
 				}}))
@@ -378,8 +454,7 @@ var _ = Describe("Service", func() {
 
 		It("Should move the channel and fields of a v4 write config into an ICD",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -435,8 +510,7 @@ var _ = Describe("Service", func() {
 			"Should give the channel of a v4 write config with enum values states of an "+
 				"enumeration it creates",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
@@ -475,8 +549,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should return the write config it stores, with its fields in an ICD",
 			func(ctx SpecContext, version int) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				cmd := createChannel(ctx, telem.Float64T, idx)
+				cmd := createChannel(ctx, telem.Float64T)
 				channelField := map[string]any{
 					"pointer":   "/value",
 					"json_type": "number",
@@ -536,17 +609,16 @@ var _ = Describe("Service", func() {
 				"Setpoint",
 				jsonField("value", "/value", icd.FloatJSONField{}),
 			)
+			m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
 			ic = icd.ICD{Name: "Pump", Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-			cmd = createChannel(ctx, telem.Float64T, idx)
+			cmd = createChannel(ctx, telem.Float64T)
 			key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"endpoints": []any{map[string]any{
-					"key":  "sp",
-					"path": "/setpoint",
-					"icd":  ic.Key,
+					"key": "sp",
+					"icd": ic.Key,
 					"message": map[string]any{
 						"message": m.Key,
 						"bindings": []any{map[string]any{
@@ -626,3 +698,51 @@ var _ = Describe("Service", func() {
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		s := bustestutil.Services{
+			DB:      db,
+			Status:  statusSvc,
+			Channel: channelSvc,
+			ICD:     icdSvc,
+			Rack:    openRacks(ctx),
+		}
+		svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
+			DB:          s.DB,
+			Channel:     s.Channel,
+			ICD:         s.ICD,
+			Enumeration: enumerationSvc,
+			Status:      s.Status,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		return bustestutil.Devices{
+			Services: s,
+			Stores:   []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				var d server.Server
+				d.SetDefaults()
+				d.Key, d.Rack, d.Name = key, rack, "Weather API"
+				d.Address = net.Address{Host: "10.0.0.5"}
+				return svc.Servers.NewWriter(tx).Create(ctx, &d)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := server.NewSetAction(server.SetPayload(set))
+				_, err := svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+				return err
+			},
+		}
+	},
+	patch.Set{Path: []string{"base_path"}, Value: "/v2"},
+)

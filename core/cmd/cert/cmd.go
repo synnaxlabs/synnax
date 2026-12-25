@@ -14,7 +14,8 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 )
 
 // NewCmd returns the command that generates self-signed certificates, with its ca and
@@ -35,10 +36,18 @@ See each sub-command's help for details on how to use them.`,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
-			factory, err := cert.NewFactory(BuildCertFactoryConfig(ins))
+			ins, closeLog, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Combine(err, closeLog()) }()
+			cfg := BuildCertFactoryConfig(ins)
+			if err = CheckDir(cfg.LoaderConfig); err != nil {
+				return err
+			}
+			factory, err := cert.NewFactory(cfg)
 			if err != nil {
 				return err
 			}
@@ -53,15 +62,28 @@ See each sub-command's help for details on how to use them.`,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, hosts []string) error {
+		RunE: func(cmd *cobra.Command, hosts []string) (err error) {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
-			addresses := make([]address.Address, len(hosts))
-			for i, host := range hosts {
-				addresses[i] = address.Address(host)
+			ins, closeLog, err := instrumentation.Configure()
+			if err != nil {
+				return err
 			}
+			defer func() { err = errors.Combine(err, closeLog()) }()
 			cfg := BuildCertFactoryConfig(ins)
-			cfg.Hosts = addresses
+			if err = CheckDir(cfg.LoaderConfig); err != nil {
+				return err
+			}
+			cfg.Hosts = make([]string, len(hosts))
+			for i, h := range hosts {
+				addr, err := net.Parse(h)
+				if err != nil {
+					return err
+				}
+				if err := addr.Validate(); err != nil {
+					return errors.Wrapf(err, "invalid host %q", h)
+				}
+				cfg.Hosts[i] = addr.Host
+			}
 			factory, err := cert.NewFactory(cfg)
 			if err != nil {
 				return err

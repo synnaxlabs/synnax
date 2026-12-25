@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,9 +33,23 @@ var _ = Describe("Check: second read of a log in blocks", func() {
 		const block = 4 << 20
 		fs := xfs.NewMem()
 		db, closeDB := MustSucceed2(openLog(ctx, fs))
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{1},
+			Clock:    1,
+			Start:    telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			),
+		}))
+		MustSucceed2(
+			w.Write(
+				ctx,
+				telem.UnaryFrame[cesium.ChannelKey](1, telem.NewSeriesSecondsTSV(1)),
+				nil,
+			),
+		)
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(closeDB()).To(Succeed())
 		f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
 		b := make([]byte, 1<<20)

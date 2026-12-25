@@ -441,7 +441,7 @@ resource "aws_ssm_document" "preview" {
           "up [0-9]+ ${local.image} ${local.image}-sample (human|none) [0-9]+",
           "( ${local.image}-devices)?",
           "|mark [0-9]+ (human|none) [0-9]+",
-          "|down [0-9]+",
+          "|down [0-9]+( [0-9]+)?",
           "|notices",
           "|ack( [0-9]+ ${local.notice_time})+",
           ")$",

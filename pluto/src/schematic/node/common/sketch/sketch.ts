@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { direction, location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Tube } from "@/schematic/tube";
@@ -40,9 +41,6 @@ export const REST = "var(--pluto-gray-l9)";
 export const QUIET = "var(--pluto-gray-l7)";
 /** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
- * passage with no gas. */
-export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 
@@ -132,6 +130,29 @@ export const stroke = (
 export const fill = (d: string, c: string, className?: string, extra = ""): string =>
   `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="${c}" ` +
   `stroke="none"${extra} />`;
+
+/** tint fills d with the medium that a drawing holds, as a pipe at rest tints its
+ * bore. */
+export const tint = (d: string): string =>
+  fill(d, COLOR, Custom.SOLID, ` fill-opacity="${Flow.TINT.rest}"`);
+
+/** overTint is the opacity of a fill over the medium's tint that brings the two to
+ * strength together. */
+export const overTint = (strength: number): number =>
+  round(1 - (1 - strength) / (1 - Flow.TINT.rest));
+
+/** inside paints the inside d of a body: the ground, then the medium. */
+export const inside = (d: string): string => fill(d, GROUND) + tint(d);
+
+/** bore paints the inside of a tube along d, w wide: the ground, then the medium.
+ * className marks the tube's walls, whose color the medium takes. */
+export const bore = (d: string, w: number, className: string): string =>
+  stroke(d, GROUND, w, { cap: "butt" }) +
+  stroke(d, COLOR, w, {
+    cap: "butt",
+    className,
+    extra: ` stroke-opacity="${Flow.TINT.rest}"`,
+  });
 
 /** group wraps body in a group with attrs, each with a leading space. */
 export const group = (attrs: string, body: string): string => `<g${attrs}>${body}</g>`;
@@ -574,6 +595,23 @@ export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   /** handles place where lines meet a body that is not a line part. */
   handles?: Handle[];
 }
+
+/** MARGIN is the room around a drawing for half its widest stroke. */
+const MARGIN = 1;
+
+/** create sketches the shapes in their bounds, with room around them for strokes. */
+export const create = (
+  shapes: string,
+  [x0, y0, x1, y1]: [number, number, number, number],
+  handles: Handle[],
+): Sketch => ({
+  shapes,
+  x0: x0 - MARGIN,
+  y0: y0 - MARGIN,
+  x1: x1 + MARGIN,
+  y1: y1 + MARGIN,
+  handles,
+});
 
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];

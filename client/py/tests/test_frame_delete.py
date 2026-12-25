@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
 from typing import Literal
 
 import numpy as np
@@ -17,7 +16,7 @@ import pytest
 import synnax as sy
 from alamos import NOOP
 from synnax.framer import Deleter
-from x.strings import random_name
+from tests.channel import create_stored
 from x.telem import seconds_linspace
 
 
@@ -27,100 +26,72 @@ class TestDeleter:
     @pytest.mark.parametrize("by", ["key", "name"])
     def test_basic_delete(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
         by: Literal["key", "name"],
     ) -> None:
         """Should delete the samples in a time range from a channel named by its key or
         its name."""
-        idx_ch, _ = indexed_pair
-        with client.open_writer(sy.TimeSpan.SECOND * 1, idx_ch) as w:
-            data = seconds_linspace(1, count=50)
-            w.write(pd.DataFrame({idx_ch.key: data}))
+        ch = stored_channel
+        with client.open_writer(sy.TimeSpan.SECOND * 1, ch) as w:
+            stamps = seconds_linspace(1, count=50)
+            w.write(pd.DataFrame({"time": stamps, ch.key: np.arange(50.0)}))
             w.commit()
 
         client.delete(
-            [idx_ch.key if by == "key" else idx_ch.name],
+            [ch.key if by == "key" else ch.name],
             sy.TimeRange(0, sy.Timestamp(25 * sy.TimeSpan.SECOND)),
         )
 
-        series = idx_ch.read(sy.TimeRange.MAX)
-        assert series.to_numpy().size == 26
+        series = ch.read(sy.TimeRange.MAX)
+        assert series.to_numpy().tolist() == list(range(24, 50))
         assert series.time_range == sy.TimeRange(
             sy.Timestamp(25 * sy.TimeSpan.SECOND),
             sy.Timestamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
         )
 
-    def test_delete_channel_not_found_key(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        idx_ch, data_ch = indexed_pair
-        client.write(0, idx_ch.key, seconds_linspace(1, count=50))
-        # Delete the data channel first so we know the keys are not found
-        client.channels.delete([data_ch])
-        with pytest.raises(sy.NotFoundError):
-            client.delete([idx_ch.key, data_ch.key], sy.TimeRange.MAX)
+    def test_delete_keeps_keyframe(self, client: sy.Synnax) -> None:
+        """Should keep the video frames that the first frame after the range needs"""
+        ch = create_stored(client, sy.DataType.VIDEO)
+        frames = [
+            sy.VideoSample(
+                data=bytes([i]), codec=sy.VideoCodec.h264, keyframe=i % 5 == 0
+            ).encode()
+            for i in range(10)
+        ]
+        ch.write(0, frames, time=seconds_linspace(1, count=10))
 
-        data = idx_ch.read(sy.TimeRange.MAX)
+        client.delete([ch.key], sy.TimeRange(0, 8 * sy.TimeSpan.SECOND))
+
+        assert list(ch.read(sy.TimeRange.MAX)) == frames[5:]
+
+    def test_delete_channel_not_found_key(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        ch, deleted = stored_channel, create_stored(client, sy.DataType.FLOAT64)
+        ch.write(0, np.arange(50.0), time=seconds_linspace(1, count=50))
+        # Delete the other channel first so we know its key is not found
+        client.channels.delete([deleted])
+        with pytest.raises(sy.NotFoundError):
+            client.delete([ch.key, deleted.key], sy.TimeRange.MAX)
+
+        data = ch.read(sy.TimeRange.MAX)
         assert data.size == 50 * 8
 
     def test_delete_with_writer(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        idx_ch, _ = indexed_pair
-        with client.open_writer(sy.Timestamp(1 * sy.TimeSpan.SECOND), idx_ch.key):
+        ch = stored_channel
+        with client.open_writer(sy.Timestamp(1 * sy.TimeSpan.SECOND), ch.key):
             with pytest.raises(sy.UnauthorizedError):
                 client.delete(
-                    [idx_ch.key],
+                    [ch.key],
                     sy.TimeRange(
                         sy.Timestamp(1 * sy.TimeSpan.SECOND).range(
                             sy.Timestamp(2 * sy.TimeSpan.SECOND)
                         )
                     ),
                 )
-
-    def test_delete_index_alone(self, client: sy.Synnax) -> None:
-        ch1 = client.channels.create(
-            sy.Channel(
-                name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-            )
-        )
-
-        ch2 = sy.Channel(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=ch1.key,
-        )
-
-        ch2 = client.channels.create(ch2)
-        timestamps = [
-            sy.Timestamp(0),
-            sy.Timestamp(1 * sy.TimeSpan.SECOND),
-            sy.Timestamp(2 * sy.TimeSpan.SECOND),
-            sy.Timestamp(3 * sy.TimeSpan.SECOND),
-            sy.Timestamp(4 * sy.TimeSpan.SECOND),
-        ]
-        client.write(
-            0,
-            {
-                ch1.key: np.array(timestamps),
-                ch2.key: np.array([0, 1, 2, 3, 4], dtype=np.float32),
-            },
-        )
-
-        with pytest.raises(
-            sy.Error,
-            match=rf'channel "{re.escape(ch1.name)}": cannot delete the index'
-            rf'.*channel "{re.escape(ch2.name)}": depends on the index',
-        ):
-            client.delete(
-                [ch1.key],
-                sy.TimeRange(
-                    sy.Timestamp(1 * sy.TimeSpan.SECOND).range(
-                        sy.Timestamp(2 * sy.TimeSpan.SECOND)
-                    )
-                ),
-            )
 
 
 @pytest.mark.framer
@@ -129,21 +100,21 @@ class TestDeleterCrudeTimeRange:
     @pytest.mark.parametrize("form", ["tuple", "mapping"])
     def test_crude_time_range(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
         form: Literal["tuple", "mapping"],
     ) -> None:
         """Should delete the samples in a time range given as a tuple or a mapping"""
-        idx_ch, _ = indexed_pair
-        client.write(0, idx_ch.key, seconds_linspace(1, count=50))
+        ch = stored_channel
+        ch.write(0, np.arange(50.0), time=seconds_linspace(1, count=50))
         start, end = sy.Timestamp(0), sy.Timestamp(25 * sy.TimeSpan.SECOND)
         tr: sy.telem.CrudeTimeRange = (
             (start, end) if form == "tuple" else {"start": start, "end": end}
         )
         Deleter(client=client._transport.unary, instrumentation=NOOP).delete(
-            [idx_ch.key], tr
+            [ch.key], tr
         )
-        series = idx_ch.read(sy.TimeRange.MAX)
+        series = ch.read(sy.TimeRange.MAX)
         assert series.to_numpy().size == 26
         assert series.time_range is not None
         assert series.time_range.start == sy.Timestamp(25 * sy.TimeSpan.SECOND)

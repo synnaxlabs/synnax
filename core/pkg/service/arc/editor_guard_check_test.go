@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -119,7 +120,7 @@ var _ = Describe("Editor guard checks", func() {
 				)
 				var a arc.Arc
 				// The compile after the create stores the lists of the stored text.
-				Eventually(func(g Gomega) {
+				Eventually(ctx, func(g Gomega) {
 					g.Expect(svc.NewRetrieve().
 						Where(arc.MatchKeys(key)).
 						Entry(&a).
@@ -158,6 +159,6 @@ var _ = Describe("Editor guard checks", func() {
 				Expect(textOf(a.Base()).Materialize().Raw).To(Equal(edited))
 				MustSucceed(svc.CompileProgram(ctx, key))
 				Expect(shown).To(BeEmpty())
-			})
+			}, SpecTimeout(time.Minute))
 	})
 })

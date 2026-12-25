@@ -88,7 +88,7 @@ func (t frameWriterRequestTranslator) Backward(
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
 	if msg.Config != nil {
-		subj, err := controlpb.SubjectFromPB(msg.Config.ControlSubject)
+		subj, err := controlpb.WriterSubjectFromPB(msg.Config.ControlSubject)
 		if err != nil {
 			return framer.WriterRequest{}, err
 		}
@@ -104,7 +104,24 @@ func (t frameWriterRequestTranslator) Backward(
 			),
 			ControlSubject:    subj,
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
-			AutoIndex:         msg.Config.AutoIndex,
+			ArrivalTimed:      msg.Config.ArrivalTimed,
+			TimeOf:            channel.Key(msg.Config.TimeOf),
+			SkipsLate:         msg.Config.SkipsLate,
+		}
+		if len(msg.Config.TimeGroups) > 0 {
+			r.Config.TimeGroups = make([]channel.Keys, len(msg.Config.TimeGroups))
+			for i, g := range msg.Config.TimeGroups {
+				r.Config.TimeGroups[i] = channel.KeysFromUint32(g.GetKeys())
+			}
+		}
+		if len(msg.Config.DataTypes) > 0 {
+			r.Config.DataTypes = make(
+				map[channel.Key]telem.DataType,
+				len(msg.Config.DataTypes),
+			)
+			for k, dt := range msg.Config.DataTypes {
+				r.Config.DataTypes[channel.Key(k)] = telem.DataType(dt)
+			}
 		}
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
@@ -132,11 +149,26 @@ func (frameWriterResponseTranslator) Forward(
 	_ context.Context,
 	msg framer.WriterResponse,
 ) (*WriterResponse, error) {
+	late := make([]*LateSamples, 0, len(msg.Late))
+	for _, l := range msg.Late {
+		late = append(late, &LateSamples{
+			Clock:   uint32(l.Clock),
+			Keys:    l.Keys.Uint32(),
+			Samples: l.Samples,
+			Stamp:   int64(l.Stamp),
+			Last:    int64(l.Last),
+			Outcome: int32(l.Outcome),
+		})
+	}
 	return &WriterResponse{
 		Command:      int32(msg.Command),
 		End:          int64(msg.End),
 		Error:        errors.TranslatePayloadForward(msg.Err),
 		Unauthorized: !msg.Authorized,
+		Clocks:       msg.Clocks.Uint32(),
+		Late:         late,
+		Unsaved:      msg.Unsaved,
+		SubjectKey:   msg.SubjectKey,
 	}, nil
 }
 
@@ -156,12 +188,13 @@ func (t frameIteratorRequestTranslator) Backward(
 		}
 	}
 	return framer.IteratorRequest{
-		Command:   iterator.Command(msg.Command),
-		Span:      telem.TimeSpan(msg.Span),
-		Bounds:    bounds,
-		Stamp:     telem.TimeStamp(msg.Stamp),
-		Keys:      keys,
-		ChunkSize: msg.ChunkSize,
+		Command:    iterator.Command(msg.Command),
+		Span:       telem.TimeSpan(msg.Span),
+		Bounds:     bounds,
+		Stamp:      telem.TimeStamp(msg.Stamp),
+		Keys:       keys,
+		ChunkSize:  msg.ChunkSize,
+		Contiguous: msg.Contiguous,
 	}, nil
 }
 

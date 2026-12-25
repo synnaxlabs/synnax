@@ -209,7 +209,8 @@ var _ = Describe("Handle", func() {
 				},
 			)
 
-			It("Should hold a write back until a sync of the handle returns", func() {
+			It("Should let a write pass a sync of the handle, and sync it at the next "+
+				"sync", func() {
 				h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
 				write(h, "1.seg")
 				release := fs.Hold()
@@ -219,21 +220,39 @@ var _ = Describe("Handle", func() {
 					fs.Held(),
 				).WithTimeout(syncTimeout).
 					Should(Receive(Equal("1.seg")))
-				wrote := make(chan error, 1)
-				go func() {
-					_, err := h.WriteAt([]byte("2.seg"), 0)
-					wrote <- err
-				}()
-				Consistently(wrote).ShouldNot(Receive())
+				Expect(h.WriteAt([]byte("2.seg"), 0)).To(Equal(5))
 				fs.Unhold()
 				close(release)
 				Eventually(synced).WithTimeout(syncTimeout).Should(Receive(BeNil()))
-				Eventually(wrote).WithTimeout(syncTimeout).Should(Receive(BeNil()))
 				Expect(syncOf(h)).To(Succeed())
 				Expect(fs.Ops()).To(Equal([]string{
 					"open 1.seg", "sync 1.seg", "syncdir ", "sync 1.seg",
 				}))
 				Expect(read(h, 5)).To(Equal("2.seg"))
+				Expect(h.Close()).To(Succeed())
+			})
+
+			It("Should keep the sync of a handle that the budget closed during a "+
+				"directory sync of the handle", func() {
+				h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
+				release := fs.Hold()
+				synced := make(chan error, 1)
+				go func() { synced <- syncOf(h) }()
+				Eventually(
+					fs.Held(),
+				).WithTimeout(syncTimeout).
+					Should(Receive(Equal("")))
+				fs.Unhold()
+				write(h, "1.seg")
+				second := MustSucceed(b.Create(fs, "2.seg"))
+				close(release)
+				Eventually(synced).WithTimeout(syncTimeout).Should(Receive(BeNil()))
+				Expect(syncOf(h)).To(Succeed())
+				Expect(fs.Ops()).To(Equal([]string{
+					"open 1.seg", "sync 1.seg", "close 1.seg", "open 2.seg", "syncdir ",
+				}))
+				Expect(second.Close()).To(Succeed())
+				Expect(read(h, 5)).To(Equal("1.seg"))
 				Expect(h.Close()).To(Succeed())
 			})
 
@@ -251,11 +270,7 @@ var _ = Describe("Handle", func() {
 						Should(Receive(Equal("1.seg")))
 					second := make(chan error, 1)
 					go func() { second <- syncOf(h) }()
-					wrote := make(chan error, 1)
-					go func() {
-						_, err := h.WriteAt([]byte("x"), 0)
-						wrote <- err
-					}()
+					Expect(h.WriteAt([]byte("x"), 0)).To(Equal(1))
 					Consistently(fs.Held()).ShouldNot(Receive())
 					fs.FailSync("1.seg", nil)
 					fs.Unhold()
@@ -268,10 +283,10 @@ var _ = Describe("Handle", func() {
 						second,
 					).WithTimeout(syncTimeout).
 						Should(Receive(MatchError(errInjected)))
-					Eventually(
-						wrote,
-					).WithTimeout(syncTimeout).
-						Should(Receive(MatchError(errInjected)))
+					Expect(
+						h.WriteAt([]byte("x"), 0),
+					).Error().
+						To(MatchError(errInjected))
 					Expect(fs.Ops()).ToNot(ContainElement("sync 1.seg"))
 					Expect(h.Close()).To(Succeed())
 				},

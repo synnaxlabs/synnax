@@ -788,6 +788,9 @@ var _ = Describe("Type Unification", func() {
 			Expect(err.Constraint.Reason).To(Equal("assignment"))
 			Expect(err.Left).To(Equal(types.I32()))
 			Expect(err.Right).To(Equal(types.F64()))
+			Expect(err).To(MatchError(Equal(
+				"type mismatch: i32 is not compatible with f64 in assignment",
+			)))
 		})
 
 		It("Should be returned by UnifyConstraint on type mismatch", func() {

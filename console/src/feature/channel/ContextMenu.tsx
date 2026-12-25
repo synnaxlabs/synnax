@@ -62,7 +62,7 @@ export const ContextMenu = ({
   const { rename } = Tree.useMenuCommands();
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
-  const openDescription = Channel.useDescriptionModal();
+  const openEdit = Channel.useEditModal();
   const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
@@ -96,17 +96,11 @@ export const ContextMenu = ({
           )}
           {single != null && !single.builtin && (
             <Menu.Item
-              itemKey="editDescription"
-              onClick={() =>
-                openDescription({
-                  channelKey: single.key,
-                  name: single.name,
-                  initialValue: single.description,
-                })
-              }
+              itemKey="edit"
+              onClick={() => openEdit({ payload: single.payload })}
             >
-              <Icon.Text />
-              Edit description
+              <Icon.Edit />
+              Edit channel
             </Menu.Item>
           )}
           {editMenuItems}

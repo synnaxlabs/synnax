@@ -980,6 +980,20 @@ var _ = Describe("Completion", func() {
 		})
 
 		It(
+			"should suggest each channel once inside authority block",
+			func(ctx SpecContext) {
+				content := "authority (\n    200\n    \n)"
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, 2, 4)
+				labels := make([]string, 0, len(completions.Items))
+				for _, item := range completions.Items {
+					labels = append(labels, item.Label)
+				}
+				Expect(labels).To(ConsistOf("vent_vlv_cmd", "press_vlv_cmd"))
+			},
+		)
+
+		It(
 			"should not suggest non-channel symbols inside authority block",
 			func(ctx SpecContext) {
 				content := "authority (\n    200\n    \n)"
@@ -1013,53 +1027,6 @@ var _ = Describe("Completion", func() {
 			Expect(HasCompletion(completions.Items, "vent_vlv_cmd")).To(BeTrue())
 			Expect(HasCompletion(completions.Items, "press_vlv_cmd")).To(BeFalse())
 		})
-	})
-
-	It("should filter out an already-listed dashed channel", func(ctx SpecContext) {
-		channels := []symbol.Symbol{{
-			Name: "vent-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.U8()),
-			ID:   1,
-		}, {
-			Name: "press-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.U8()),
-			ID:   2,
-		}}
-		server = MustSucceed(lsp.New(lsp.Config{
-			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			AllowDashedNames: true,
-		}))
-		server.SetClient(&MockClient{})
-		content := "authority (\n    200\n    vent-1 100\n    \n)"
-		OpenArcDocument(server, ctx, docURI, content)
-		completions := Completion(server, ctx, docURI, 3, 4)
-		Expect(HasCompletion(completions.Items, "vent-1")).To(BeFalse())
-		Expect(HasCompletion(completions.Items, "press-1")).To(BeTrue())
-	})
-
-	It("should complete a partly typed dashed name", func(ctx SpecContext) {
-		channels := []symbol.Symbol{{
-			Name: "ox-pt-1",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F64()),
-			ID:   1,
-		}, {
-			Name: "pt-2",
-			Kind: symbol.KindChannel,
-			Type: types.Chan(types.F64()),
-			ID:   2,
-		}}
-		server = MustSucceed(lsp.New(lsp.Config{
-			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
-			AllowDashedNames: true,
-		}))
-		server.SetClient(&MockClient{})
-		OpenArcDocument(server, ctx, docURI, "func f() {\n    x := ox-p\n}")
-		completions := Completion(server, ctx, docURI, 1, 13)
-		Expect(HasCompletion(completions.Items, "ox-pt-1")).To(BeTrue())
-		Expect(HasCompletion(completions.Items, "pt-2")).To(BeFalse())
 	})
 
 	Describe("Loop Keyword Completion", func() {
@@ -2296,15 +2263,6 @@ var _ = Describe("Completion", func() {
 				uint32(2),
 				uint32(8),
 				"next",
-			),
-			Entry("sequence body offers inline",
-				"sequence main() {\n    \n}", uint32(1), uint32(4), "inline"),
-			Entry(
-				"stage body offers inline",
-				"sequence main() {\n    stage cat {\n        \n    }\n}",
-				uint32(2),
-				uint32(8),
-				"inline",
 			),
 		)
 	})

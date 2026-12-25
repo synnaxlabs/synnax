@@ -21,6 +21,9 @@
       "include": "#strings"
     },
     {
+      "include": "#channel-paths"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -121,6 +124,9 @@
               "include": "#strings"
             },
             {
+              "include": "#channel-paths"
+            },
+            {
               "include": "#flow-operators"
             },
             {
@@ -159,7 +165,7 @@
         },
         {
           "name": "keyword.other.arc",
-          "match": "\\b(func|sequence|stage|next|inline|authority|import|export|as)\\b"
+          "match": "\\b(func|sequence|stage|next|authority|import|export|as)\\b"
         }
       ]
     },
@@ -188,6 +194,21 @@
                 "0": { "name": "punctuation.definition.template-expression.end.arc" }
               },
               "patterns": [{ "include": "$self" }]
+            }
+          ]
+        }
+      ]
+    },
+    "channel-paths": {
+      "patterns": [
+        {
+          "name": "support.type.channel.arc",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.arc",
+              "match": "\\\\['\\\\nr]"
             }
           ]
         }

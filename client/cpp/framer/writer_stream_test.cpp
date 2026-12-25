@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -23,7 +24,11 @@
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+
+#include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
 namespace {
@@ -143,12 +148,14 @@ public:
 /// @brief a writer stream that answers the open, and then, like the Core, answers each
 /// request but a write with a response of its command. It refuses the request at
 /// position refused with a VALIDATION error, and holds back the responses until
-/// release. It ends once the writer closes its sending end.
+/// release. After hold_sends, a send that queues a response waits for release_sends
+/// before it returns. It ends once the writer closes its sending end.
 class AnsweringStream final : public WriterStream {
     mutable std::mutex mu;
     mutable std::condition_variable cv;
     mutable std::deque<grpc::framer::WriterResponse> responses;
     bool held = true;
+    bool sends_held = false;
     bool closed = false;
     bool answered = false;
     std::size_t reads = 0;
@@ -172,6 +179,19 @@ public:
         {
             std::lock_guard lock(this->mu);
             this->held = false;
+        }
+        this->cv.notify_all();
+    }
+
+    void hold_sends() {
+        std::lock_guard lock(this->mu);
+        this->sends_held = true;
+    }
+
+    void release_sends() {
+        {
+            std::lock_guard lock(this->mu);
+            this->sends_held = false;
         }
         this->cv.notify_all();
     }
@@ -221,6 +241,8 @@ public:
             this->responses.push_back(res);
         }
         this->cv.notify_all();
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] { return !this->sends_held; });
         return x::errors::NIL;
     }
 
@@ -269,6 +291,138 @@ public:
         return {std::move(s), x::errors::NIL};
     }
 };
+
+/// @brief a writer stream that answers the open with clocks, keeps the frame of the
+/// last write in written, and then ends.
+class ClockStream final : public WriterStream {
+    std::vector<std::uint32_t> clocks;
+    std::shared_ptr<std::string> written;
+    bool answered = false;
+
+public:
+    ClockStream(
+        std::vector<std::uint32_t> clocks,
+        std::shared_ptr<std::string> written
+    ):
+        clocks(std::move(clocks)), written(std::move(written)) {}
+
+    std::pair<grpc::framer::WriterResponse, x::errors::Error> receive() override {
+        grpc::framer::WriterResponse res;
+        if (this->answered) return {res, freighter::ERR_EOF};
+        this->answered = true;
+        res.mutable_clocks()->Add(this->clocks.begin(), this->clocks.end());
+        return {res, x::errors::NIL};
+    }
+
+    bool read(grpc::framer::WriterResponse &) override { return false; }
+
+    x::errors::Error send(grpc::framer::WriterRequest &req) const override {
+        if (req.command() == static_cast<std::int32_t>(WriterCommand::Write))
+            *this->written = req.buffer();
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+};
+
+/// @brief a writer transport that opens one ClockStream.
+class ClockStreamClient final : public WriterClient {
+    std::vector<std::uint32_t> clocks;
+    std::shared_ptr<std::string> written;
+
+public:
+    ClockStreamClient(
+        std::vector<std::uint32_t> clocks,
+        std::shared_ptr<std::string> written
+    ):
+        clocks(std::move(clocks)), written(std::move(written)) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<WriterStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {
+            std::make_unique<ClockStream>(this->clocks, this->written),
+            x::errors::NIL
+        };
+    }
+};
+
+/// @brief a channel transport that returns one stored float32 channel with key 1.
+class OneChannelRetrieve final : public channel::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::channel::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
+        ::api::channel::pb::RetrieveResponse res;
+        auto *ch = res.add_channels();
+        ch->set_key(1);
+        ch->set_name("one");
+        ch->set_data_type("float32");
+        ch->set_concurrency(::x::control::pb::CONCURRENCY_EXCLUSIVE);
+        return {res, x::errors::NIL};
+    }
+};
+
+/// @brief a client whose Core has the stored channel 1, answers the open of a writer
+/// with clocks, and puts the frame of its last write in written.
+Client clock_client(
+    const std::vector<std::uint32_t> &clocks,
+    const std::shared_ptr<std::string> &written = std::make_shared<std::string>()
+) {
+    return {
+        nullptr,
+        std::make_unique<ClockStreamClient>(clocks, written),
+        nullptr,
+        channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr)
+    };
+}
+}
+
+/// @brief it should send the time of a time_of writer under the one clock that the Core
+/// sent for the open.
+TEST(WriterStream, SendsTheTimeOfATimeOfWriterUnderItsClock) {
+    const auto written = std::make_shared<std::string>();
+    const auto client = clock_client({9}, written);
+    auto writer = ASSERT_NIL_P(
+        client.open_writer(WriterConfig{.channels = {1}, .time_of = 2})
+    );
+    x::telem::Frame frame(1, x::telem::Series(std::vector<float>{3, 4}));
+    frame.emplace_time(0, x::telem::Series(std::vector<std::int64_t>{5, 6}));
+    ASSERT_NIL(writer.write(frame));
+    Codec codec({1}, {x::telem::FLOAT32_T});
+    const auto got = ASSERT_NIL_P(codec.decode(
+        reinterpret_cast<const std::uint8_t *>(written->data()),
+        written->size()
+    ));
+    ASSERT_NE(got.times, nullptr);
+    ASSERT_EQ(got.times->size(), 1);
+    const auto &time = got.times->at(0).series;
+    EXPECT_EQ(time.clock, 9);
+    EXPECT_EQ(time.values<std::int64_t>(), (std::vector<std::int64_t>{5, 6}));
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got.series->at(0).values<float>(), (std::vector<float>{3, 4}));
+    ASSERT_NIL(writer.close());
+}
+
+/// @brief it should refuse the open of a time_of writer when the Core sends no clock
+/// for it.
+TEST(WriterStream, RefusesATimeOfWriterWithNoClock) {
+    const auto client = clock_client({});
+    const auto err = client.open_writer(WriterConfig{.channels = {1}, .time_of = 2})
+                         .second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "the writer declares time_of, but the Core sent 0 clocks. A Core older than "
+        "this client cannot take time_of"
+    );
 }
 
 /// @brief it should return the status of a stream that the Core ended, not a closed
@@ -373,6 +527,28 @@ TEST(WriterStream, WaitSkipsResponseOfUnackedSetAuthority) {
     stream->release();
     ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
     waiter.join();
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should hand an acked set_authority the end of the stream when wait()
+/// reads the response and stops before the set_authority takes the read lock.
+TEST(WriterStream, AckedSetAuthorityTakesEndOfStreamThatWaitRead) {
+    auto transport = std::make_unique<AnsweringStreamClient>(1);
+    auto *answering = transport.get();
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    auto *stream = answering->opened;
+    std::thread waiter([&writer] { writer.wait(); });
+    ASSERT_EVENTUALLY_GE(stream->read_count(), 1);
+    stream->hold_sends();
+    auto acked = std::async(std::launch::async, [&writer] {
+        return writer.set_authority({}, {50}, true);
+    });
+    ASSERT_EVENTUALLY_EQ(stream->sent_count(), 1);
+    stream->release();
+    waiter.join();
+    stream->release_sends();
+    ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 
