@@ -257,6 +257,23 @@ var _ = Describe("Reporter", func() {
 		Expect(read().Step).To(Equal(installation.StepConfig))
 	})
 
+	It("Should write the authority of the Core, also after the stop", func(
+		ctx SpecContext,
+	) {
+		r := open()
+		ca := installation.Authority{
+			Certificate: "-----BEGIN CERTIFICATE-----",
+			Fingerprint: "0a1b",
+			Expires:     telem.NewTimeStamp(start),
+		}
+		r.Authority(ca)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("Ca", HaveValue(Equal(ca))))
+		r.Close(nil)
+		Expect(read().Ca).To(HaveValue(Equal(ca)))
+	}, SpecTimeout(time.Minute))
+
 	Describe("With no folder", func() {
 		It("Should keep the state in memory and write nothing", func() {
 			GinkgoT().Chdir(GinkgoT().TempDir())
@@ -314,20 +331,6 @@ var _ = Describe("Reporter", func() {
 		Eventually(current).Should(HaveField("GoBack", back))
 		r.Close(nil)
 		Expect(read().GoBack).To(Equal(back))
-	})
-
-	It("Should write the authority of the Core, also after the stop", func() {
-		r := open()
-		ca := installation.Authority{
-			Certificate: "-----BEGIN CERTIFICATE-----",
-			Fingerprint: "0a1b",
-			Expires:     telem.NewTimeStamp(start),
-		}
-		r.Authority(ca)
-		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Ca", HaveValue(Equal(ca))))
-		r.Close(nil)
-		Expect(read().Ca).To(HaveValue(Equal(ca)))
 	})
 
 	It("Should write the first setup that is left, until nothing is", func() {

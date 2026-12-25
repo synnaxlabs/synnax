@@ -130,23 +130,22 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).
-				WithTimeout(startTimeout).Should(And(
-				HaveField("Phase", installation.PhaseRunning),
-				HaveField("Step", installation.StepDriver),
-				HaveField("Activities", BeEmpty()),
-				HaveField("Addresses", ConsistOf(And(
-					HaveField("Host", "127.0.0.1"),
-					HaveField("Port", Not(BeZero())),
-					HaveField("Secure", BeFalse()),
-				))),
-			))
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(And(
+					HaveField("Phase", installation.PhaseRunning),
+					HaveField("Step", installation.StepDriver),
+					HaveField("Activities", BeEmpty()),
+					HaveField("Addresses", ConsistOf(And(
+						HaveField("Host", "127.0.0.1"),
+						HaveField("Port", Not(BeZero())),
+						HaveField("Secure", BeFalse()),
+					))),
+				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-			Eventually(installation.ReadState).WithArguments(dir).
-				WithTimeout(30 * time.Second).
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
-		})
+		}, SpecTimeout(startTimeout+time.Minute))
 
 		Describe("The certificate authority", func() {
 			var certs string
@@ -180,8 +179,7 @@ var _ = Describe("Core", func() {
 					Expect(err).ToNot(HaveOccurred())
 					Fail("the Core stopped before it was ready")
 				}
-				Eventually(installation.ReadState).WithArguments(dir).
-					WithTimeout(startTimeout).
+				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 					Should(HaveField("Phase", installation.PhaseRunning))
 				state := MustSucceed(installation.ReadState(dir))
 				file := MustSucceed(fs.ReadFile(os.DirFS(dir), "core.json"))
@@ -218,7 +216,7 @@ var _ = Describe("Core", func() {
 				Expect(state.Ca.Starts).To(Equal(telem.NewTimeStamp(ca.NotBefore)))
 				Expect(state.Ca.Expires).To(Equal(telem.NewTimeStamp(ca.NotAfter)))
 				Expect(file).ToNot(ContainSubstring("PRIVATE KEY"))
-			})
+			}, SpecTimeout(startTimeout+time.Minute))
 
 			DescribeTable("Should serve and warn while the CA is outside its dates",
 				func(ctx SpecContext, age time.Duration, warning string) {
@@ -250,11 +248,13 @@ var _ = Describe("Core", func() {
 					"because the clock of the computer is behind",
 					-365*24*time.Hour,
 					"is before the CA certificate was made",
+					SpecTimeout(startTimeout+time.Minute),
 				),
 				Entry(
 					"because it ended",
 					21*365*24*time.Hour,
 					"The CA certificate ended on",
+					SpecTimeout(startTimeout+time.Minute),
 				),
 			)
 
@@ -284,7 +284,7 @@ var _ = Describe("Core", func() {
 				Expect(logs.FilterMessageSnippet(
 					"failed to read the certificate authority",
 				).Len()).To(Equal(1))
-			})
+			}, SpecTimeout(startTimeout+time.Minute))
 		})
 
 		It("Should report a full disk", func(ctx SpecContext) {

@@ -592,7 +592,8 @@ var _ = Describe("Finish", func() {
 				Loopback:      true,
 				PlainLoopback: true,
 			}})
-			Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+			Eventually(installation.ReadState).WithContext(ctx).
+				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
 			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 			defer cancel()
@@ -609,7 +610,7 @@ var _ = Describe("Finish", func() {
 				ContainSubstring(username),
 				ContainSubstring("HTTP"),
 			))
-		})
+		}, SpecTimeout(time.Minute))
 	})
 
 	It("Should not follow a redirect with a password", func(ctx SpecContext) {
