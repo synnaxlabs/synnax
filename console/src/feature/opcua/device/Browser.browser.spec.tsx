@@ -122,7 +122,7 @@ describe("Browser structures", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     // A server lists a node once for each hierarchical reference to it.
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [MOTOR, MOTOR] },
     });
     render(
@@ -561,7 +561,7 @@ describe("Browser limits", () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [TANK, TANK, PUMP], truncated: true },
     });
     const { wrapper } = await createConsoleWrapper({ client });
