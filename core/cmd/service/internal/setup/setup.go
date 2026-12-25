@@ -18,6 +18,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -26,31 +28,51 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// maxPassword is the most bytes of a password. It keeps a program from filling the
-// memory.
-const maxPassword = 1024
+const (
+	// maxPassword is the most bytes of a password. It keeps a program from filling the
+	// memory.
+	maxPassword = 1024
+	// maxInput is the most bytes that a program sends for such a password: Windows
+	// PowerShell can add two byte order marks before it and a line break after it.
+	maxInput = 2*len("\ufeff") + maxPassword + len("\r\n")
+)
 
-// ReadPassword reads the new password from r, up to its end. It drops one line break at
-// the end, which most programs add. It returns a validation error for more than 1024
-// bytes. No error of this package names a password.
+// ReadPassword reads the new password from r, up to its end. It drops what Windows
+// PowerShell adds to text in a pipe: byte order marks at the start, and one line break
+// at the end. It returns a validation error for more than 1024 bytes, and for a
+// password that nobody can type in the Console: one that is not UTF-8 text, or that
+// holds a control character. No error of this package names a password.
 func ReadPassword(r io.Reader) (string, error) {
-	// One more byte tells a password that is too long, and two hold the line break.
-	b, err := io.ReadAll(io.LimitReader(r, maxPassword+3))
+	// One more byte tells that the input goes on.
+	b, err := io.ReadAll(io.LimitReader(r, int64(maxInput)+1))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to read the password")
 	}
-	password := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
-	if len(password) > maxPassword {
-		return "", errors.Mark(
-			errors.Newf("Choose a password with at most %d bytes.", maxPassword),
-			validate.ErrValidation,
+	password := string(encoding.TrimBOM(b))
+	password = strings.TrimSuffix(strings.TrimSuffix(password, "\n"), "\r")
+	switch {
+	case len(b) > maxInput || len(password) > maxPassword:
+		err = errors.Newf("Choose a password with at most %d bytes.", maxPassword)
+	// UTF-16 text has a zero byte in each letter that UTF-8 writes as one byte.
+	case !utf8.ValidString(password) || strings.ContainsRune(password, 0):
+		err = errors.New(
+			"The password did not arrive as UTF-8 text. Use `synnax service setup` " +
+				"in a terminal and type the password there, or send it as UTF-8. In " +
+				"PowerShell, `$OutputEncoding` sets that.",
 		)
+	case strings.ContainsFunc(password, unicode.IsControl):
+		err = errors.New(
+			"Choose a password of one line with no tab or other control character.",
+		)
+	default:
+		return password, nil
 	}
-	return password, nil
+	return "", errors.Mark(err, validate.ErrValidation)
 }
 
 // Config is the installed Core that Finish sets up.

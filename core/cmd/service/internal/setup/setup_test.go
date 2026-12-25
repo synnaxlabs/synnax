@@ -68,14 +68,19 @@ var _ = Describe("ReadPassword", func() {
 		Entry("with a line break", "secret\n", "secret"),
 		Entry("with a line break of Windows", "secret\r\n", "secret"),
 		Entry("with spaces at its ends", " secret \n", " secret "),
+		Entry("with the byte order mark of PowerShell", "\ufeffsecret\r\n", "secret"),
+		Entry("with two of these marks", "\ufeff\ufeffsecret\r\n", "secret"),
 		Entry(
-			"with two line breaks, which only drops the last",
-			"secret\n\n",
-			"secret\n",
+			"with letters that are not ASCII",
+			"p\u00e4ss \u5bc6\r\n",
+			"p\u00e4ss \u5bc6",
 		),
 		Entry("that is empty", "", ""),
+		Entry("that is empty, after a mark", "\ufeff\r\n", ""),
 		Entry("with 1024 bytes", strings.Repeat("p", 1024)+"\r\n",
 			strings.Repeat("p", 1024)),
+		Entry("with 1024 bytes after two marks",
+			"\ufeff\ufeff"+strings.Repeat("p", 1024)+"\r\n", strings.Repeat("p", 1024)),
 	)
 
 	DescribeTable("Should refuse a password that is too long",
@@ -88,7 +93,38 @@ var _ = Describe("ReadPassword", func() {
 			))
 		},
 		Entry("by one byte", strings.Repeat("p", 1025)),
+		Entry("by one byte, after a mark", "\ufeff"+strings.Repeat("p", 1025)),
+		// A password must not lose its end to the limit.
+		Entry("with its marks", strings.Repeat("\ufeff", 4)+strings.Repeat("p", 1024)),
 		Entry("by far", strings.Repeat("p", 1<<20)),
+	)
+
+	DescribeTable(
+		"Should refuse a password that nobody can type in the Console",
+		func(input, text string) {
+			Expect(setup.ReadPassword(strings.NewReader(input))).Error().To(SatisfyAll(
+				matchInvalid(),
+				MatchError(ContainSubstring(text)),
+				MatchError(Not(ContainSubstring("abc"))),
+			))
+		},
+		Entry("UTF-16", "\xff\xfea\x00b\x00c\x00\r\x00\n\x00", "as UTF-8 text"),
+		Entry(
+			"UTF-16 with the big end first",
+			"\xfe\xff\x00a\x00b\x00c",
+			"as UTF-8 text",
+		),
+		Entry("UTF-16 with no mark", "a\x00b\x00c\x00\r\x00\n\x00", "as UTF-8 text"),
+		Entry("UTF-16 after a mark of UTF-8", "\ufeffa\x00b\x00c\x00", "as UTF-8 text"),
+		Entry("text of an old code page", "abc\xe4\r\n", "as UTF-8 text"),
+		Entry("a tab", "abc\tabc", "no tab or other control character"),
+		Entry("two lines", "abc\nabc\n", "a password of one line"),
+		Entry("two line breaks at the end", "abc\n\n", "a password of one line"),
+		Entry(
+			"a control character that is not ASCII",
+			"abc\u0085",
+			"control character",
+		),
 	)
 
 	It("Should return the error of the source", func() {
