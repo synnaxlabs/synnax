@@ -223,6 +223,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+diagtestutil
 diffable
 distchannel
 distframer
