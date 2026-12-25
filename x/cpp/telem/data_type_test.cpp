@@ -54,7 +54,7 @@ INSTANTIATE_TEST_SUITE_P(
 );
 
 /// @brief it should allow overriding the inferred data type.
-TEST(DataTypeTests, testInferOveride) {
+TEST(DataTypeTests, testInferOverride) {
     const auto dt = DataType::infer<int8_t>(INT16_T);
     ASSERT_EQ(dt, INT16_T);
 }
