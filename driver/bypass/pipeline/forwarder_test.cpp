@@ -2746,6 +2746,7 @@ protected:
     /// @returns the values from 0 to before n.
     [[nodiscard]] static std::vector<float> first_values(const size_t n) {
         std::vector<float> values;
+        values.reserve(n);
         for (size_t i = 0; i < n; i++)
             values.push_back(static_cast<float>(i));
         return values;
