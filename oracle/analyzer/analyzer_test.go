@@ -2473,6 +2473,24 @@ Node union on variant {
 					To(Equal("^(?:[a-z]+)?$"))
 			})
 
+			It("Should expand references in action field pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						key uuid @key
+						action Rename {
+							name string { @validate pattern "^{Lower}!$" }
+						}
+					}
+				`, "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(*validation.Parse(
+					findField(form.Actions[0].Fields, "name").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+			})
+
 			It("Should keep repeats, escaped braces, and an escaped final $", func() {
 				table, diag := Analyze(`
 					Cost = string { @validate pattern "^[0-9]+\\$$" }
