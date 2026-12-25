@@ -35,6 +35,10 @@ func (dt DataType) IsVariable() bool {
 	return dt == BytesT || dt == StringT || dt == JSONT || dt == VideoT
 }
 
+// HasKeyframes returns true if a sample of the data type can depend on the samples
+// before it, back to the last keyframe, which depends on none.
+func (dt DataType) HasKeyframes() bool { return dt == VideoT }
+
 const (
 	// Uint8T is a data type for an 8-bit unsigned integer, i.e., a single byte.
 	Uint8T DataType = DataType(DataTypeNameUint8)

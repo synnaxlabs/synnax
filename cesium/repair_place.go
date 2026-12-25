@@ -373,6 +373,7 @@ func (rp *repairer) searchClocks(
 				ID:       o.id,
 				DataType: uint8(code),
 				Clock:    clock,
+				Version:  segment.VersionOf(uint8(code)),
 				Variable: dt.IsVariable(),
 			})
 		}

@@ -180,19 +180,19 @@ var _ = Describe("Actions", Ordered, func() {
 			GinkgoHelper()
 			return create(ctx, virtual)
 		}, "double", `unknown data type "double"`),
-		Entry("to video, when stored", func(ctx context.Context) channel.Channel {
-			GinkgoHelper()
-			return create(ctx, channel.Channel{DataType: telem.BytesT})
-		}, "video", "a video channel must be virtual"),
 	)
 
-	It("Should change the data type of a virtual channel to video", func(
+	DescribeTable("Should change the data type to video", func(
 		ctx SpecContext,
+		ch channel.Channel,
 	) {
-		ch := create(ctx, virtual)
+		ch = create(ctx, ch)
 		Expect(apply(ctx, ch.Key(), set("data_type", "video"))).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).DataType).To(Equal(telem.VideoT))
-	})
+	},
+		Entry("of a virtual channel", virtual),
+		Entry("of a stored channel", stored),
+	)
 
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, stored)
@@ -244,7 +244,6 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
 		Entry("name", "name", "renamed"),
-		Entry("is_index", "is_index", false),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
 		Entry("operations", "operations", []any{}),
@@ -268,13 +267,13 @@ var _ = Describe("Actions", Ordered, func() {
 			channel.NewRemoveAction(channel.RemovePayload{Key: "name"}),
 		),
 		Entry(
-			"a remove of is_index",
-			channel.NewRemoveAction(channel.RemovePayload{Key: "is_index"}),
+			"a remove of virtual",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "virtual"}),
 		),
 		Entry(
-			"a move in is_index",
+			"a move in virtual",
 			channel.NewMoveAction(
-				channel.MovePayload{Path: []string{"is_index"}, Key: "a"},
+				channel.MovePayload{Path: []string{"virtual"}, Key: "a"},
 			),
 		),
 	)

@@ -11,6 +11,7 @@ package v5_test
 
 import (
 	"context"
+	"maps"
 	"math"
 	"strconv"
 	"uuid"
@@ -760,6 +761,57 @@ var _ = Describe("ResolveReadConfig", func() {
 				},
 				reads{"t", []channel.Key{12, 7}},
 				reads{"u", []channel.Key{11}},
+			),
+		)
+
+		DescribeTable("Should bind no channel that the upgrade removed",
+			func(
+				ctx SpecContext,
+				index string,
+				fields []v4.ReadField,
+				want ...reads,
+			) {
+				imported := maps.Clone(found)
+				for key, ch := range imported {
+					ch.Removed = ch.Index
+					imported[key] = ch
+				}
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key: "ep", Index: index, Fields: fields,
+				}), imported)
+				got := make([]reads, 0, 1+len(resolved.Further))
+				for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
+					Expect(c.Endpoints).To(HaveLen(1))
+					Expect(c.Endpoints[0].Messages).To(HaveLen(1))
+					rm := c.Endpoints[0].Messages[0]
+					got = append(got, reads{timeOf(resolved.ICD, rm), bound(rm)})
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("beside a field that it timed",
+				"t", []v4.ReadField{timeField("t", 6), value("p", 7)},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside a field on another index",
+				"t", []v4.ReadField{timeField("t", 6), value("q", 13)},
+				reads{"", []channel.Key{0, 13}},
+			),
+			Entry("alone",
+				"t", []v4.ReadField{timeField("t", 6)},
+				reads{"", []channel.Key{0}},
+			),
+			Entry("beside another one, each with a field",
+				"u", []v4.ReadField{
+					timeField("t", 6), value("p", 7), timeField("u", 9), value("l", 11),
+				},
+				reads{"u", []channel.Key{11}},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside another one, which timed the only other field",
+				"u", []v4.ReadField{
+					timeField("u", 9), timeField("t", 6), value("p", 7),
+				},
+				reads{"t", []channel.Key{0, 7}},
 			),
 		)
 

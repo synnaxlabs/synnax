@@ -119,6 +119,35 @@ export const renderHookSuspended = async <Result, Props>(
   return rendered;
 };
 
+/** The hooks of a record that {@link expectRename} renames. */
+export interface Renamable<K> {
+  use: (params: { key: K }) => { name: string } | null | undefined;
+  useRename: () => {
+    updateAsync: (params: { key: K; name: string }) => Promise<unknown>;
+  };
+}
+
+/**
+ * Renames the record from the name from to the name to through useRename, and waits
+ * until the record that use reads holds the new name.
+ */
+export const expectRename = async <K,>(
+  { use, useRename }: Renamable<K>,
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  from: string,
+  to: string,
+): Promise<void> => {
+  const useRenamed = () => ({ retrieve: use({ key }), rename: useRename() });
+  const { result } = await renderHookSuspended(useRenamed, { wrapper });
+  await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+  expect(result.current.retrieve?.name).toEqual(from);
+  await act(async () => {
+    await result.current.rename.updateAsync({ key, name: to });
+  });
+  await waitFor(() => expect(result.current.retrieve?.name).toEqual(to));
+};
+
 /**
  * Render a React component with a Synnax provider stack already mounted on the worker
  * side, so the component's Aether hooks register under the stack without the test

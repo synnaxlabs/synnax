@@ -69,15 +69,16 @@ const baseWriterConfigZ = z.object({
    * start sets where the time range that the writer claims begins. The claim keeps late
    * data and deletes of other callers out. With no start, the writer claims no time
    * until its first write, in every mode. A writer opened with timeOf needs a start,
-   * and it must be a stamp of that channel.
+   * and it must be a stored stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
-   * controlSubject sets the control subject of the writer. Without a name, the Core
-   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
-   * name or username.
+   * controlSubject says what opens the writer: a name, and the resource that it writes
+   * for as source. Without a name, the Core names it "<owner> (<qualifier>)": the user
+   * or rack that logged in, and its API key name or username. The Core makes the key of
+   * the subject, which the writer holds as subjectKey.
    */
-  controlSubject: control.subjectZ.partial({ name: true }).optional(),
+  controlSubject: control.writerSubjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -132,8 +133,10 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
-   * timeOf names a stored channel whose stamps the samples take, in order, from start.
-   * Use it to add data to times that are already stored.
+   * timeOf names a stored channel whose stamps the samples take. Use it to add data to
+   * times that are already stored. Each write holds `time`, and the Core refuses a
+   * write with a time at which that channel has no stored sample. While the disk of the
+   * Core is full, a write fails with a DiskFullError.
    */
   timeOf: channel.lookupZ.optional(),
 });
@@ -162,8 +165,11 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  // The key of the control subject of the writer, in the reply to an open.
+  subjectKey: z.string().optional(),
 });
 
 /** The result of a commit. */
@@ -179,6 +185,12 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * True if the Core streamed a write since the last commit and did not save it,
+   * because its disk was full. Each such write is reported at one commit only. The
+   * writer saves again once the disk has room.
+   */
+  unsaved: boolean;
 }
 
 const authorityParamsZ = z
@@ -257,6 +269,7 @@ export class Writer {
 
   private readonly stream: Stream<typeof reqZ, typeof resZ>;
   private readonly adapter: WriteAdapter;
+  private openedSubjectKey = "";
   // The calls that wait, in the order of their requests. The Core answers in order.
   private waiting: Waiting[] = [];
   private readonly endHandlers = new Set<EndHandler>();
@@ -288,12 +301,21 @@ export class Writer {
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    const { clocks } = await writer.execute({
+    const { clocks, subjectKey } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
+    writer.openedSubjectKey = subjectKey ?? "";
     return writer;
+  }
+
+  /**
+   * The key that the Core made for the control subject of the writer. The writer holds
+   * a channel when the subject in the control state of the channel has this key.
+   */
+  get subjectKey(): string {
+    return this.openedSubjectKey;
   }
 
   async write(
@@ -322,7 +344,7 @@ export class Writer {
    * follow these rules:
    *
    *    1. A write of stored channels holds `time`, unless the writer opened with
-   *       arrivalTimed or timeOf. Then no write holds it.
+   *       arrivalTimed. Then no write holds it.
    *    2. `time` and each channel have the same number of samples.
    *    3. The values of `time` increase from sample to sample and from write to write.
    *
@@ -399,8 +421,10 @@ export class Writer {
    */
   async commitResult(): Promise<CommitResult> {
     if (this.endErr != null) throw this.endErr;
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const { end, authorized, unsaved } = await this.execute({
+      command: WriterCommand.Commit,
+    });
+    return { end, authorized, unsaved };
   }
 
   /**

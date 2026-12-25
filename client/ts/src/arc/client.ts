@@ -195,10 +195,11 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => {
-          const { records, seq } = await this.execRetrieve(req);
-          return { records: records.map((a) => this.hydrate(a, seq)), seq };
-        },
+        fetch: async (req) =>
+          await this.store.track(async (since) => {
+            const { records, seq } = await this.execRetrieve(req);
+            return { records: records.map((a) => this.hydrate(a, since, seq)), seq };
+          }),
         matches: (a, req) => matches(LINES, a, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
@@ -504,22 +505,24 @@ export class Client extends query.Retriever<
   // server materializes text.
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
-    const { records: arcs, seq } = await this.execRetrieve({ where });
-    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
-    return this.hydrate(arcs[0], seq);
+    return await this.store.track(async (since) => {
+      const { records: arcs, seq } = await this.execRetrieve({ where });
+      util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+      return this.hydrate(arcs[0], since, seq);
+    });
   }
 
   // Answers reuse the identical store doc so selector references stay stable; a fresher
   // network doc replaces it and answers. While a locally replayed dispatch awaits its
   // echo the replayed doc stays, but the network doc answers: it carries the
   // server-materialized text.
-  private hydrate(a: Arc, seq?: number): Arc {
+  private hydrate(a: Arc, since: query.Stamp, seq?: number): Arc {
     if (this.dispatcher.hasPending(a.key)) {
-      this.store.ingest(a, { seq });
+      this.store.ingest(a, { since, seq });
       return a;
     }
     const prev = this.store.get(a.key);
-    this.store.ingest(a, { mode: "set", seq });
+    this.store.ingest(a, { mode: "set", since, seq });
     return prev != null && deep.equal(prev, a) ? prev : a;
   }
 

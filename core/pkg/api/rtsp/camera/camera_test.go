@@ -54,27 +54,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			cameraType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, cameraType)
 	}
 	// grantWrites lets u write any RTSP camera, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), cameraType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, cameraType, r.ResourceID())
 	}
 	retrieveCamera := func(ctx SpecContext, key camera.Key) camera.Camera {
 		GinkgoHelper()

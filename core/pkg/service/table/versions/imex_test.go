@@ -32,7 +32,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	text := func(c versions.CellConfig) versions.TextCellConfig {
 		GinkgoHelper()
 		cfg, ok := c.Variant.(versions.TextCellConfig)
-		return MustBeOk(cfg, ok)
+		return MustBeOK(cfg, ok)
 	}
 
 	type rowLayout struct {
@@ -90,9 +90,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(txt.Value).To(Equal("Pressure"))
 		Expect(txt.FillColor).To(Equal(fixed(1)))
 		Expect(txt.TextColor).To(BeNil())
-		value, ok := cell(t, "value").Variant.(versions.ValueCellConfig)
+		value, ok := cell(t, "value").Variant.(versions.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
-		Expect(value.FillColor).To(Equal(fixed(3)))
+		Expect(value.FillColor).To(BeNil())
 		Expect(value.TextColor).To(Equal(fixed(4)))
 		Expect(value.StalenessColor).To(Equal(fixed(5)))
 		Expect(value.StalenessTimeout).To(Equal(5 * telem.Second))
@@ -134,7 +134,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		}))
 		Expect(
 			cell(t, "c2").Variant,
-		).To(BeAssignableToTypeOf(versions.ValueCellConfig{}))
+		).To(BeAssignableToTypeOf(versions.ReadoutCellConfig{}))
 		Expect(text(cell(t, "c1")).Weight).To(Equal(700.0))
 	})
 

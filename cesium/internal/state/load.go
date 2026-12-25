@@ -233,11 +233,7 @@ func (s *segEntry) durable() Segment {
 // segment, for its last stamp in parts.
 func (c *core) snapshot() *Snapshot {
 	s := &Snapshot{Sequence: c.sequence, Limits: c.limits, Parted: c.parted}
-	keys := make([]uint32, 0, len(c.channels))
-	for k := range c.channels {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(c.channels))
 	for _, k := range keys {
 		entry := c.channels[k]
 		var segs []Segment
@@ -245,11 +241,7 @@ func (c *core) snapshot() *Snapshot {
 			if !seg.dur.created {
 				continue
 			}
-			d := seg.vis
-			d.Sealed, d.Length, d.TailCRC = seg.dur.sealed, seg.dur.length,
-				seg.dur.tailCRC
-			d.Pointers = seg.dur.pointers
-			segs = append(segs, d)
+			segs = append(segs, seg.durable())
 		}
 		if len(segs) > 0 || entry.oldest != 0 {
 			ch := NewChannel(k, segs...)
@@ -257,17 +249,11 @@ func (c *core) snapshot() *Snapshot {
 			s.Channels = append(s.Channels, ch)
 		}
 	}
-	s.Intents = c.intents.Slice()
-	slices.Sort(s.Intents)
-	if len(s.Intents) == 0 {
-		s.Intents = nil
-	}
+	s.Intents = slices.Sorted(maps.Keys(c.intents))
 	for _, k := range keys {
 		s.Kills = append(s.Kills, c.channels[k].kills...)
 	}
 	s.Kills = append(s.Kills, c.dropKills...)
-	if len(c.candidates) > 0 {
-		s.Candidates = slices.Sorted(maps.Keys(c.candidates))
-	}
+	s.Candidates = slices.Sorted(maps.Keys(c.candidates))
 	return s
 }

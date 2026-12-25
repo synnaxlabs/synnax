@@ -17,26 +17,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { Log } from "@/log";
 import { log } from "@/log/aether";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { aetherTest, createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
-
-// Stands in for the worker-side log and keeps each state the Log sends it.
-const createRecorder = () => {
-  const states: unknown[] = [];
-  class Recorder extends aether.Leaf<typeof log.logStateZ> {
-    static readonly TYPE = log.Log.TYPE;
-    override schema = log.logStateZ;
-
-    override afterUpdate(): void {
-      states.push(this.state);
-    }
-  }
-  return { registry: { [Recorder.TYPE]: Recorder }, last: () => states.at(-1) };
-};
 
 const client = createTestClient();
 
@@ -60,9 +45,9 @@ const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement =
 
 describe("Log", () => {
   let wrapper: FC<PropsWithChildren>;
-  let recorder: ReturnType<typeof createRecorder>;
+  let recorder: aetherTest.Recorded<typeof log.logStateZ>;
   beforeEach(async () => {
-    recorder = createRecorder();
+    recorder = aetherTest.createRecorder(log.Log.TYPE, log.logStateZ);
     const Synnax = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: recorder.registry,
