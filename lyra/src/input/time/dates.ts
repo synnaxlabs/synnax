@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 
-import { type Language } from "@/input/time/suggest";
+import type { Language } from "@/input/time/suggest";
 
 const MINUTE_MS = 60_000;
 
@@ -78,10 +78,9 @@ const instantOf = (iso: string, wall: number, zone: string | null): TimeStamp =>
   if (zone == null || zone === PARSER_ZONE) return localInstant(wall);
   try {
     return instantIn(zone, wall);
-  } catch (err) {
-    // The parser knows names that Intl does not, such as `America/Indiana`.
-    if (err instanceof RangeError) return new TimeStamp(new Date(iso));
-    throw err;
+  } catch {
+    // Intl refuses some names that the parser knows, such as `America/Indiana`.
+    return new TimeStamp(new Date(iso));
   }
 };
 

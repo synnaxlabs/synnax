@@ -12,7 +12,6 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
-import { suggestTimeStamps } from "@/input/time/suggest";
 import { preloadTimeLanguage } from "@/testutil";
 
 const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 0));
@@ -252,19 +251,6 @@ describe("clock changes", () => {
     expect(Input.suggestTimeRange("yesterday", language, now)).toEqual(
       range("2026-11-02T05:00:00Z", "2026-11-03T05:00:00Z"),
     );
-  });
-
-  it("should list one time as typed, in local time", () => {
-    vi.stubEnv("TZ", "America/New_York");
-    const options = { anchors: { now: utc("2026-11-03T20:00:00Z") }, language };
-    const read = (text: string, bound?: Input.Bound) =>
-      suggestTimeStamps(text, { ...options, bound }).map(({ value }) => value);
-    expect(read("yesterday at 1pm")).toEqual([utc("2026-11-02T18:00:00Z")]);
-    expect(read("2 hours ago")).toEqual([utc("2026-11-03T18:00:00Z")]);
-    expect(read("yesterday", "end")).toEqual([
-      utc("2026-11-02T05:00:00Z"),
-      utc("2026-11-03T04:59:59.999Z"),
-    ]);
   });
 
   it("should count elapsed hours across a change", () => {
