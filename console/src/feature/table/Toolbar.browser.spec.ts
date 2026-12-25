@@ -443,8 +443,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
-          b: { variant: "value", redline: { bands: [createBand("y", 10)] } },
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 10)] } },
         }),
       },
       preloadedState: (key) =>
@@ -460,8 +460,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
-          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
         }),
       },
       preloadedState: (key) =>
@@ -477,8 +477,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
-          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
         }),
       },
       preloadedState: (key) =>
@@ -493,7 +493,7 @@ describe("table/Toolbar", () => {
       const t = await client.tables.retrieve(key);
       const thresholds = ["a", "b"].map((k) => {
         const c = configOf(t, k);
-        return c?.variant === "value" ? c.redline.bands.map((b) => b.threshold) : [];
+        return c?.variant === "readout" ? c.redline.bands.map((b) => b.threshold) : [];
       });
       expect(thresholds).toEqual([[0], [0]]);
     });
@@ -506,11 +506,11 @@ describe("table/Toolbar", () => {
         name: uniqueName("table"),
         ...createCellRow({
           a: {
-            variant: "value",
+            variant: "readout",
             redline: { bands: [createBand("x1", 10), createBand("x2", 20)] },
           },
           b: {
-            variant: "value",
+            variant: "readout",
             redline: { bands: [createBand("y2", 20), createBand("y1", 10)] },
           },
         }),
@@ -528,8 +528,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { smooth: true } },
-          b: { variant: "value", redline: { smooth: false } },
+          a: { variant: "readout", redline: { smooth: true } },
+          b: { variant: "readout", redline: { smooth: false } },
         }),
       },
       preloadedState: (key) =>
@@ -540,7 +540,7 @@ describe("table/Toolbar", () => {
       const t = await client.tables.retrieve(key);
       const smooth = ["a", "b"].map((k) => {
         const c = configOf(t, k);
-        return c?.variant === "value" ? c.redline.smooth : undefined;
+        return c?.variant === "readout" ? c.redline.smooth : undefined;
       });
       expect(smooth).toEqual([false, false]);
     });
@@ -551,8 +551,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
-          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
         }),
       },
       preloadedState: (key) =>
@@ -564,7 +564,7 @@ describe("table/Toolbar", () => {
       const t = await client.tables.retrieve(key);
       const redlines = ["a", "b"].map((k) => {
         const c = configOf(t, k);
-        return c?.variant === "value"
+        return c?.variant === "readout"
           ? {
               smooth: c.redline.smooth,
               thresholds: c.redline.bands.map((b) => b.threshold),
@@ -583,8 +583,8 @@ describe("table/Toolbar", () => {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
-          a: { variant: "value", redline: { smooth: true } },
-          b: { variant: "value", redline: { smooth: false } },
+          a: { variant: "readout", redline: { smooth: true } },
+          b: { variant: "readout", redline: { smooth: false } },
         }),
       },
       preloadedState: (key) =>
@@ -596,7 +596,7 @@ describe("table/Toolbar", () => {
       const t = await client.tables.retrieve(key);
       const redlines = ["a", "b"].map((k) => {
         const c = configOf(t, k);
-        return c?.variant === "value"
+        return c?.variant === "readout"
           ? { smooth: c.redline.smooth, bands: c.redline.bands.length }
           : undefined;
       });
@@ -613,10 +613,10 @@ describe("table/Toolbar", () => {
         name: uniqueName("table"),
         ...createCellRow({
           a: {
-            variant: "value",
+            variant: "readout",
             redline: { bands: [{ ...createBand("x", 10), normal: true }] },
           },
-          b: { variant: "value", redline: { bands: [createBand("y", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 10)] } },
         }),
       },
       preloadedState: (key) =>
@@ -625,13 +625,13 @@ describe("table/Toolbar", () => {
     expect(await screen.findByText("Mixed")).toBeDefined();
   });
 
-  it("hides the redline when a selected cell is not a value cell", async () => {
+  it("hides the redline when a selected cell is not a readout cell", async () => {
     await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
           a: { variant: "text", value: "Cell A" },
-          b: { variant: "value" },
+          b: { variant: "readout" },
         }),
       },
       preloadedState: (key) =>
