@@ -378,6 +378,40 @@ describe("range/explorer/Explorer", () => {
       expect(screen.getByRole("button", { name: "last 7 days" })).toBeTruthy();
     });
 
+    /** Types a time into the From or To field of the time filter. */
+    const setBound = async (
+      time: HTMLElement,
+      name: string,
+      value: TimeStamp,
+    ): Promise<void> => {
+      fireEvent.click(within(time).getByRole("button", { name }));
+      const field = await waitFor(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
+        return el;
+      });
+      fireEvent.change(field, { target: { value: localMinute(value) } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    };
+
+    it.each([
+      { name: "From", offset: TimeSpan.days(2), start: TimeSpan.ZERO },
+      { name: "To", offset: TimeSpan.days(-60), start: TimeSpan.days(-7) },
+    ])(
+      "should keep a $name outside the last week as the first edit of the filter",
+      async ({ name, offset, start }) => {
+        const date = new Date(TimeStamp.now().add(offset).date());
+        date.setSeconds(0, 0);
+        const typed = new TimeStamp(date);
+        await renderExplorer();
+        const time = await openFilterProperty("Time");
+        await setBound(time, name, typed);
+        const from = typed.add(start);
+        const shown = new TimeRange(from, from.add(TimeSpan.days(7))).toPrettyString();
+        expect(await screen.findByRole("button", { name: shown })).toBeTruthy();
+      },
+    );
+
     it("should keep the ranges in a custom time range and show it in its chip", async () => {
       const token = uniqueToken();
       // The editor reads minutes, so the bounds fall on whole minutes.
@@ -393,19 +427,9 @@ describe("range/explorer/Explorer", () => {
       await search(token);
       await findItem(outside.name);
       const time = await openFilterProperty("Time");
-      const setBound = async (name: string, value: TimeStamp): Promise<void> => {
-        fireEvent.click(within(time).getByRole("button", { name }));
-        const field = await waitFor(() => {
-          const el = document.activeElement;
-          if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
-          return el;
-        });
-        fireEvent.change(field, { target: { value: localMinute(value) } });
-        fireEvent.keyDown(field, { key: "Enter" });
-      };
-      await setBound("From", from);
-      await setBound("To", to);
-      await setBound("To", from.sub(TimeSpan.hours(1)));
+      await setBound(time, "From", from);
+      await setBound(time, "To", to);
+      await setBound(time, "To", from.sub(TimeSpan.hours(1)));
       expect(await screen.findByText("End must not be before the start")).toBeTruthy();
       fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
       await waitFor(() => {

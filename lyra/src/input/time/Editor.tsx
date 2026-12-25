@@ -231,7 +231,10 @@ export const Editor = <V,>({
 
   const handleAction = (key: string): void => {
     const hit = actions?.find((a) => a.key === key);
-    if (hit != null) commit(hit.value());
+    if (hit == null) return;
+    const value = hit.value();
+    // A value like now can start to fail after the last render.
+    if (check?.(value) == null) commit(value);
   };
 
   const itemStatus = useItemStatus({

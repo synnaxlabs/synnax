@@ -19,7 +19,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Ranger } from "@synnaxlabs/pluto";
-import { TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { type StringTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -101,6 +101,9 @@ const TIME_PRESETS: TimePreset[] = [
   { key: "quarter", name: "Last 90 days", span: TimeSpan.days(90) },
 ];
 
+/** The length of the window that the first edit of an empty filter makes. */
+const DEFAULT_WINDOW = TimeSpan.days(7);
+
 const findPreset = (span: TimeSpan): TimePreset | undefined =>
   TIME_PRESETS.find((p) => p.span.equals(span));
 
@@ -113,7 +116,18 @@ const TimePicker = ({
   const range =
     value instanceof TimeRange
       ? value
-      : new TimeRange(now.sub(value ?? TimeSpan.days(7)), now);
+      : new TimeRange(now.sub(value ?? DEFAULT_WINDOW), now);
+  // An empty filter shows no other end, so the first edit picks one that fits.
+  const handleStart = (next: StringTimeStamp): void => {
+    const start = new TimeStamp(BigInt(next));
+    const fits = value != null || start.beforeEq(range.end);
+    onChange(new TimeRange(start, fits ? range.end : start.add(DEFAULT_WINDOW)));
+  };
+  const handleEnd = (next: StringTimeStamp): void => {
+    const end = new TimeStamp(BigInt(next));
+    const fits = value != null || end.afterEq(range.start);
+    onChange(new TimeRange(fits ? range.start : end.sub(DEFAULT_WINDOW), end));
+  };
   return (
     <Select.Frame<string, undefined>
       value={preset}
@@ -137,9 +151,7 @@ const TimePicker = ({
           <Input.Item x label="From" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
               value={value == null ? undefined : String(range.start.valueOf())}
-              onChange={(start) =>
-                onChange(new TimeRange(BigInt(start), range.end).makeValid())
-              }
+              onChange={handleStart}
               bound="start"
               check={value == null ? undefined : (to) => Ranger.checkStart(range, to)}
               resolution={TimeSpan.MINUTE}
@@ -150,9 +162,7 @@ const TimePicker = ({
           <Input.Item x label="To" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
               value={value == null ? undefined : String(range.end.valueOf())}
-              onChange={(end) =>
-                onChange(new TimeRange(range.start, BigInt(end)).makeValid())
-              }
+              onChange={handleEnd}
               bound="end"
               check={value == null ? undefined : (to) => Ranger.checkEnd(range, to)}
               resolution={TimeSpan.MINUTE}

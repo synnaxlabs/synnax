@@ -587,6 +587,18 @@ describe("Input.DateTime", () => {
       fireEvent.click(screen.getByText("Parent end"));
       expect(onChange).toHaveBeenCalledWith(parent.end);
     });
+
+    it("should check an action again when it is clicked", () => {
+      const onChange = vi.fn();
+      let refusal: string | null = null;
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={() => refusal} />,
+      );
+      open(container);
+      refusal = "Too late";
+      fireEvent.click(screen.getByText("Now"));
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   it("should commit the empty value when the field is cleared", () => {
