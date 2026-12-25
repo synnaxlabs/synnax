@@ -454,6 +454,11 @@ the last backup, the free disk space, and the recent log. When the disk is full,
 that data is not being saved, and which folder is on that disk. Only a user with the
 Owner role sees the page.
 
+On Linux, journald keeps the log, and the user of the service cannot read it. So the
+page shows only what the Core logged since its last start, up to 1 MB. For an older log,
+such as after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the
+page reads that file instead.
+
 To restart the Core from there, click **Restart**. The Console lists what the restart
 interrupts, and which tasks do not start again by themselves. The Core refuses the
 restart when the operating system would not start it again:
@@ -473,7 +478,8 @@ version, the state of the service, the last 10 MB of the log, the crash log, the
 that updates made, the free disk space, and the config file. Save it in one of these
 ways:
 
-- **Console** -> open **Settings**, then **Core**, and click **Save support file**.
+- **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
+  Linux, this file holds only the same log as the page. After a crash, use the terminal.
 - **Synnax Core tool** -> click **Save support file**. This also works when the Core
   cannot start.
 - **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`
