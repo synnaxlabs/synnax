@@ -471,6 +471,36 @@ var _ = Describe("Formatter", func() {
 			"import (\n    time\n)\n\nauthority 255\n\nfunc cat() {\n    time.now()\n}\n",
 			"import time\n\nauthority 255\n\nfunc cat() {\n    time.now()\n}\n",
 		),
+		Entry(
+			"single module keeps a space before code on its line",
+			"import (time) clock -> out",
+			"import time clock -> out\n",
+		),
+		Entry(
+			"multiple modules keep a space before code on their line",
+			"import (time math) clock -> out",
+			"import (\n    time\n    math\n) clock -> out\n",
+		),
+		Entry(
+			"single module keeps no space inside a paren on its line",
+			"import (time) (1 + 2) -> out",
+			"import time (1 + 2) -> out\n",
+		),
+		Entry(
+			"single module keeps no space inside a bracket on its line",
+			"import (time) [1, 2] -> out",
+			"import time [1, 2] -> out\n",
+		),
+		Entry(
+			"multiple modules keep no space inside a paren on their line",
+			"import (time math) (1 + 2) -> out",
+			"import (\n    time\n    math\n) (1 + 2) -> out\n",
+		),
+		Entry(
+			"multiple modules keep no space inside a bracket on their line",
+			"import (time math) [1, 2] -> out",
+			"import (\n    time\n    math\n) [1, 2] -> out\n",
+		),
 		Entry("empty is removed", "import ()", ""),
 		Entry("empty is removed and following declarations are preserved",
 			"import ()\n\nauthority 255\n",
@@ -822,6 +852,12 @@ var _ = Describe("Formatter", func() {
 		Entry("should add space after := before identifier", "x:=y", "x := y\n"),
 		Entry("should add space after + before paren", "x:=a+(b)", "x := a + (b)\n"),
 		Entry("should add space after + before bracket", "x:=a+[1]", "x := a + [1]\n"),
+		Entry("should add space after comma before paren", "f(1,(2))", "f(1, (2))\n"),
+		Entry(
+			"should add space after comma before bracket",
+			"x:=[[1,2],[3]]",
+			"x := [[1, 2], [3]]\n",
+		),
 	)
 
 	DescribeTable(
