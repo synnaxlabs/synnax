@@ -49,8 +49,9 @@ import {
   createMaster,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
+import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
-import { createNIDevice } from "@/feature/ni/task/testutil";
+import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -145,6 +146,46 @@ const createTask = async ({
   createdTasks.push(t.key);
   testTasks.push(t.key);
   if (running != null) await setRunning(t, running, drifted);
+  return t;
+};
+
+// A digital write task on a device with hardware, one channel per line of port 0, as the
+// form leaves it before its first deploy.
+const createDigitalWrite = async (
+  ...lines: number[]
+): Promise<task.Task<NI.Task.DigitalWriteSchemas>> => {
+  const dev = await createNIDevice(client, { hardware: createHardware() });
+  createdRacks.push(dev.rack);
+  const t = await client.tasks.create(
+    {
+      name: uniqueName("task"),
+      type: NI.Task.DIGITAL_WRITE_TYPE,
+      config: {
+        ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
+        channels: lines.map((line) => ({
+          ...NI.Task.createDOChannel(),
+          key: id.create(),
+          device: dev.key,
+          port: 0,
+          line,
+        })),
+      },
+    },
+    NI.Task.DIGITAL_WRITE_SCHEMAS,
+  );
+  createdTasks.push(t.key);
+  testTasks.push(t.key);
+  return t;
+};
+
+const createLabJackRead = async (): Promise<task.Task> => {
+  const t = await client.tasks.create({
+    name: uniqueName("task"),
+    type: LabJack.Task.READ_TYPE,
+    config: LabJack.Task.READ_SCHEMAS.config.parse({}),
+  });
+  createdTasks.push(t.key);
+  testTasks.push(t.key);
   return t;
 };
 
@@ -575,6 +616,85 @@ describe("task/Toolbar", () => {
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 
+  describe("start of a task that was never deployed", () => {
+    const clickStart = async (name: string): Promise<void> => {
+      const button = await screen.findByRole("button", { name: `Start ${name}` });
+      fireEvent.click(button);
+    };
+
+    const clickMenuStart = async (name: string): Promise<void> => {
+      await openContextMenuUntil(name, "Start");
+      fireEvent.click(screen.getByText("Start"));
+    };
+
+    // Renders the toolbar, starts the task, and returns the first command it gets. A
+    // start that sends no command shows as the stop that follows the failure.
+    const startAndRead = async (
+      t: Pick<task.Task, "key" | "name">,
+      start: (name: string) => Promise<void>,
+      failure?: string,
+    ): Promise<{ cmd: task.Command; statuses: Status.NotificationSpec[] }> => {
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      let statuses: Status.NotificationSpec[] = [];
+      await renderToolbar({ onStatuses: (next) => (statuses = next) });
+      await start(t.name);
+      if (failure != null) {
+        await waitFor(() =>
+          expect(statuses).toContainEqual(
+            expect.objectContaining({
+              name: t.name,
+              message: "Failed to start task",
+              description: expect.stringContaining(failure),
+            }),
+          ),
+        );
+        await client.tasks.executeCommand({ task: t.key, type: "stop" });
+      }
+      return { cmd: await awaitCommand(streamer, t.key), statuses };
+    };
+
+    it.each([
+      { from: "button", start: clickStart },
+      { from: "context menu", start: clickMenuStart },
+    ])("deploys the task from its $from", async ({ start }) => {
+      const t = await createDigitalWrite(0, 1);
+      const { cmd } = await startAndRead(t, start);
+      expect(cmd).toMatchObject({ type: "start", pinned: true });
+      const deployed = await client.tasks.retrieve({
+        key: t.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(cmd.configHash).toBe(deployed.configHash);
+      const keys = deployed.config.channels.flatMap((c) => [
+        c.cmdChannel,
+        c.stateChannel,
+      ]);
+      expect(keys).not.toContain(0);
+      expect(await client.channels.retrieve(keys)).toHaveLength(4);
+    });
+
+    it.each([
+      { from: "button", start: clickStart },
+      { from: "context menu", start: clickMenuStart },
+    ])("says that no device is selected from its $from", async ({ start }) => {
+      const t = await createLabJackRead();
+      const { cmd, statuses } = await startAndRead(t, start, "Device is required");
+      expect(cmd.type).toBe("stop");
+      expect(statuses[0].description).toContain("Open the task");
+    });
+
+    it("runs the checks of the form against the device", async () => {
+      const t = await createDigitalWrite(3, 3);
+      const { cmd } = await startAndRead(t, clickStart, "Open the task");
+      expect(cmd.type).toBe("stop");
+      const dev = t.config.channels[0].device;
+      assertDefined(dev);
+      const [target] = await NI.Device.retrieveTargets(client, [dev], "digitalOutput");
+      expect(target.channels.channels).toEqual({});
+    });
+  });
+
   describe("data saving button", () => {
     const getRow = (name: string): HTMLElement => {
       const row = screen.getByText(name).closest<HTMLElement>(".lyra-list__item");
@@ -702,7 +822,8 @@ describe("task/Toolbar", () => {
     });
 
     it("redeploys a drifted running task from the context menu", async () => {
-      const t = await createTask({ running: true, drifted: true });
+      const t = await createDigitalWrite(0);
+      await setRunning(t, true, true);
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       try {
         await renderToolbar();

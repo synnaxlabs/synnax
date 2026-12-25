@@ -291,6 +291,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
+  Task.assertPasses(uniqueTerminalsZ(dev.model), config);
+  Task.assertPasses(thermocoupleRateZ(dev.model), config);
+  Task.assertPasses(mux80AddressLinesZ(dev.model), config);
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
   // A newly stored port takes its terminal from the other ports, so a disabled channel
   // gets no channel where an enabled channel uses the terminal.

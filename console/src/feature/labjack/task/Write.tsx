@@ -240,6 +240,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
+  Task.assertPasses(uniqueTerminalsZ(dev.model), config);
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
   const commandChannelsToCreate: WriteChannel[] = [];
   const stateChannelsToCreate: WriteChannel[] = [];

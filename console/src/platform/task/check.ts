@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { deep } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { ConfigFieldError } from "@/platform/task/types";
 
 /** Reports an issue at a path in the checked value. A warning never blocks a deploy. */
 export interface ReportIssue {
@@ -30,3 +33,26 @@ export const check = <T>(fn: (value: T, report: ReportIssue) => void): z.ZodType
       }),
     ),
   );
+
+// Of a union, the member with the fewest issues is the one that the value means to be.
+const firstError = (issues: z.core.$ZodIssue[]): z.core.$ZodIssue | undefined => {
+  const issue = issues.find(
+    (i) => i.code !== "custom" || i.params?.variant !== "warning",
+  );
+  if (issue?.code !== "invalid_union") return issue;
+  const [member] = issue.errors
+    .filter(({ length }) => length > 0)
+    .toSorted((a, b) => a.length - b.length);
+  const inner = member == null ? undefined : firstError(member);
+  return inner == null ? issue : { ...inner, path: [...issue.path, ...inner.path] };
+};
+
+/**
+ * Runs a check on a config outside a form, for a deploy that no open form checks.
+ * @throws {ConfigFieldError} with the first issue that is not a warning.
+ */
+export const assertPasses = (schema: z.ZodType, config: unknown): void => {
+  const issue = firstError(schema.safeParse(config).error?.issues ?? []);
+  if (issue != null)
+    throw new ConfigFieldError(issue.path.join(deep.SEPARATOR), issue.message);
+};

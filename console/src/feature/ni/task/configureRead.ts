@@ -14,6 +14,7 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import { Device } from "@/feature/ni/device";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -29,6 +30,8 @@ interface ReadChannel extends Task.Channel {
 /** How a read task stores the data channels of its kind on a device. */
 export interface ReadSpec<C extends ReadChannel> {
   kind: Kind;
+  /** Returns the check of the config against the ports of the devices it uses. */
+  hardwareZ: (devices: Device.View[]) => z.ZodType;
   dataType: channel.New["dataType"];
   /** The key of a channel's port or line among the channels of its device. */
   keyOf: (channel: C) => string;
@@ -85,15 +88,17 @@ const configureDevice = async <C extends ReadChannel>(
  */
 export const configureRead = async <C extends ReadChannel>(
   client: Synnax,
-  channels: C[],
+  config: { channels: C[] },
   spec: ReadSpec<C>,
 ): Promise<rack.Key> => {
+  const { channels } = config;
   const keys = unique.unique(
     channels.map((c) => c.device).filter((key) => key != null),
   );
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, spec.kind);
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(spec.hardwareZ(targets), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     await configureDevice(

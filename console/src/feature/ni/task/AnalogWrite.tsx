@@ -255,6 +255,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, "analogOutput");
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(analogWriteHardwareZ(targets), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     const commanded = config.channels.filter(

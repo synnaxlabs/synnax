@@ -826,6 +826,36 @@ describe("wrapForm", () => {
       expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
     });
 
+    it("should deploy again after the Driver failed to configure the task", async () => {
+      const client = createTestClient();
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: rack.key });
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+        async (_client, config) => [config, rack.key],
+      );
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const { container } = await renderTaskFormTab(createRenderer({ onConfigure }), {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      const { key: cmd } = await awaitCommand(streamer, draft.key);
+      await client.statuses.set(
+        createTaskStatus({
+          owner: task.resourceID(draft.key),
+          variant: "error",
+          message: "Failed to configure task",
+          details: { cmd, rack: rack.key },
+        }),
+      );
+      await screen.findByText("Failed to configure task");
+      await screen.findByRole("button", { name: "Deploy and start" });
+      await clickDeploy(container);
+      expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
+      expect(onConfigure).toHaveBeenCalledTimes(2);
+    });
+
     it("should start a task whose status fails its status data schema", async () => {
       const client = createTestClient();
       const draft = await client.tasks.create(INITIAL_VALUES);

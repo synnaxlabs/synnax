@@ -14,44 +14,9 @@ import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
 import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
-import { CAN } from "@/feature/can";
-import { EtherCAT } from "@/feature/ethercat";
-import { HTTP } from "@/feature/http";
-import { Kafka } from "@/feature/kafka";
-import { LabJack } from "@/feature/labjack";
-import { Modbus } from "@/feature/modbus";
-import { MQTT } from "@/feature/mqtt";
-import { NI } from "@/feature/ni";
-import { OPCUA } from "@/feature/opcua";
-import { PagerDuty } from "@/feature/pagerduty";
-import { RTSP } from "@/feature/rtsp";
-import { Serial } from "@/feature/serial";
-import { Sift } from "@/feature/sift";
+import { FORMS } from "@/feature/task/forms";
 import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
-import { TCP } from "@/feature/tcp";
-import { UDP } from "@/feature/udp";
-import { WebSocket } from "@/feature/websocket";
 import { Panel } from "@/platform/panel";
-import type { Task } from "@/platform/task";
-
-const FORMS: Task.Forms = {
-  ...EtherCAT.Task.FORMS,
-  ...HTTP.Task.FORMS,
-  ...Kafka.Task.FORMS,
-  ...LabJack.Task.FORMS,
-  ...Modbus.Task.FORMS,
-  ...MQTT.Task.FORMS,
-  ...NI.Task.FORMS,
-  ...OPCUA.Task.FORMS,
-  ...PagerDuty.Task.FORMS,
-  ...RTSP.Task.FORMS,
-  ...Sift.Task.FORMS,
-  ...Serial.Task.FORMS,
-  ...TCP.Task.FORMS,
-  ...UDP.Task.FORMS,
-  ...WebSocket.Task.FORMS,
-  ...CAN.Task.FORMS,
-};
 
 const Content: Panel.Content = () => {
   const { key } = PPanel.useTabResource();

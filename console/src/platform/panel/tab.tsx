@@ -98,10 +98,13 @@ export interface Tab {
 
 export interface Tabs extends Record<string, Tab> {}
 
-/** A lazy component that specs can load before it first renders. */
+/** A lazy component whose module can load before it first renders. */
 export interface LazyComponent<
   P extends object = record.Empty,
+  C extends FC<P> = FC<P>,
 > extends LazyExoticComponent<FC<P>> {
+  /** Loads the component. The module loads only once. */
+  load: () => Promise<C>;
   /** Loads the module ahead of the first render. The module loads only once. */
   preload: () => Promise<void>;
 }
@@ -111,18 +114,23 @@ export interface LazyComponent<
  * keeping that module out of the startup bundle. Tabs render it inside a Suspense
  * boundary.
  */
-export const lazyComponent = <K extends string, P extends object = record.Empty>(
-  load: () => Promise<Record<K, FC<P>>>,
+export const lazyComponent = <
+  K extends string,
+  P extends object = record.Empty,
+  C extends FC<P> = FC<P>,
+>(
+  load: () => Promise<Record<K, C & FC<P>>>,
   name: K,
-): LazyComponent<P> => {
-  let loaded: Promise<FC<P>> | undefined;
-  const loadComponent = async (): Promise<FC<P>> => {
+): LazyComponent<P, C> => {
+  let loaded: Promise<C> | undefined;
+  const loadComponent = async (): Promise<C> => {
     loaded ??= load().then((module) => module[name]);
     return await loaded;
   };
   return Object.assign(
-    lazy(async () => ({ default: await loadComponent() })),
+    lazy(async () => ({ default: (await loadComponent()) as FC<P> })),
     {
+      load: loadComponent,
       preload: async () => {
         await loadComponent();
       },

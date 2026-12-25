@@ -21,7 +21,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
-import { caseconv, deep, narrow, primitive } from "@synnaxlabs/x";
+import { caseconv, deep, narrow, patch, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 
@@ -30,7 +30,9 @@ import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
 import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
+import { assertPasses } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
+import { useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
 import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
 import { useStatus } from "@/platform/task/useStatus";
@@ -86,7 +88,27 @@ export interface FormTabProps {
   taskKey: task.Key;
 }
 
-export interface Forms extends Record<string, Panel.LazyComponent<FormTabProps>> {}
+export interface DeployParams {
+  client: Synnax;
+  key: task.Key;
+  /** Keeps the deploy from starting the task once it aborts. */
+  signal: AbortSignal;
+}
+
+/** The form of a task type, with the deploy of its tasks. */
+export interface TaskForm extends FC<FormTabProps> {
+  /**
+   * Deploys and starts the stored task as Start in the form does, with no form open.
+   * @returns false when the signal aborted before the start command went out.
+   * @throws {ConfigFieldError} if the config fails a check of the form.
+   */
+  deploy: (params: DeployParams) => Promise<boolean>;
+}
+
+export interface Forms extends Record<
+  string,
+  Panel.LazyComponent<FormTabProps, TaskForm>
+> {}
 
 // Puts each class instance of original, such as a DataType, back in copy, where
 // structuredClone made it a plain object.
@@ -110,7 +132,19 @@ const copyConfig = <T,>(config: T): T => {
   return copy;
 };
 
-const STILL_RUNS = "The task still runs its last deployed config.";
+export const STILL_RUNS = "The task still runs its last deployed config.";
+
+/** @returns the name and message of the status of a deploy that failed. */
+export const deployFailureHeading = ({
+  name,
+  status,
+}: Pick<task.Payload, "name" | "status">) => ({
+  name,
+  message:
+    status?.details.running === true
+      ? "Failed to deploy changes"
+      : "Failed to start task",
+});
 
 const useDefaultRedeployTooltip = (): undefined => undefined;
 
@@ -222,7 +256,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   showHeader = true,
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
-}: WrapFormParams<S>): FC<FormTabProps> => {
+}: WrapFormParams<S>): TaskForm => {
   const useForm = PTask.createForm({ schemas });
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
@@ -245,10 +279,8 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const canEdit = Access.useUpdateGranted(task.resourceID(taskKey));
 
     const deployChecked = useRef(false);
-    const [configuring, setConfiguring] = useState(false);
+    const deploys = useDeploys();
     const [failure, setFailure] = useState<Controls.DeployFailure>();
-    // A Stop while a start configures cancels the start.
-    const startCancelled = useRef(false);
 
     // The footer shows a failed deploy, so it toasts only where no one sees the footer.
     const toastUnlessShown = async (exc: unknown, heading: Status.Heading) => {
@@ -261,29 +293,18 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       handleError(exc, heading);
     };
 
-    const handleDeploy = async () => {
-      startCancelled.current = false;
-      setFailure(undefined);
-      setConfiguring(true);
-      try {
-        await deploy();
-      } catch (e) {
-        const { name, status: current, configHash } = form.value();
-        const running = current?.details.running === true;
-        const heading = {
-          name,
-          message: running ? "Failed to deploy changes" : "Failed to start task",
-        };
-        if (e instanceof ConfigFieldError) fieldErrors.show(e.path, e.message);
-        const failed = status.fromException(e, heading);
-        if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
-        void toastUnlessShown(e, heading);
-        setFailure({ status: failed, taskStatusTime: current?.time, configHash });
-      }
-      setConfiguring(false);
+    const handleDeployError = (e: unknown) => {
+      const { name, status: current, configHash } = form.value();
+      const running = current?.details.running === true;
+      const heading = deployFailureHeading({ name, status: current });
+      if (e instanceof ConfigFieldError) fieldErrors.show(e.path, e.message);
+      const failed = status.fromException(e, heading);
+      if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
+      void toastUnlessShown(e, heading);
+      setFailure({ status: failed, taskStatusTime: current?.time, configHash });
     };
 
-    const deploy = async () => {
+    const deploy = async (signal: AbortSignal) => {
       if (client == null) throw new DisconnectedError();
       // A start replaces the field errors of the last one.
       fieldErrors.clear();
@@ -318,7 +339,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         if (!(await flush())) return;
         await client.tasks.settled(taskKey);
       }
-      if (startCancelled.current) return;
+      if (signal.aborted) return;
       // A pinned start runs only the config this form shows. The Driver refuses it
       // when another client changed the config since.
       await client.tasks.executeCommand({
@@ -330,8 +351,14 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       capture("task_started", { type });
     };
 
+    const handleDeploy = () => {
+      setFailure(undefined);
+      void deploys.run(taskKey, { deploy, onError: handleDeployError });
+    };
+
     const handleStop = () => {
-      startCancelled.current = true;
+      // A Stop while a start configures cancels the start.
+      deploys.cancel(taskKey);
       handleError(async () => {
         if (client == null) throw new DisconnectedError();
         await client.tasks.executeCommand({ task: taskKey, type: "stop" });
@@ -370,9 +397,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             </Section.Section>
             {showControls && (
               <TaskControls
-                configuring={configuring}
+                configuring={deploys.isActive(taskKey)}
                 failure={failure}
-                onDeploy={() => void handleDeploy()}
+                onDeploy={handleDeploy}
                 onStop={handleStop}
               />
             )}
@@ -382,5 +409,36 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     );
   };
   Wrapped.displayName = `Form(${Form.displayName ?? Form.name})`;
-  return Wrapped;
+  return Object.assign(Wrapped, {
+    deploy: async ({ client, key, signal }: DeployParams): Promise<boolean> => {
+      const { name, rack, config: stored } = await client.tasks.retrieve({ key });
+      const config = stored as z.infer<S["config"]>;
+      assertPasses(schemas.config, config);
+      assertPasses(deployConfigZ, config);
+      const [newConfig, newRack] = await onConfigure(
+        client,
+        copyConfig(config),
+        name,
+        key,
+      );
+      // Another client can edit the task while onConfigure runs, so only the values
+      // onConfigure changed are written.
+      const changes: task.Action[] = patch
+        .diff(schemas.config, config, newConfig)
+        .map((action) => patch.prefix(action, ["config"]));
+      if (primitive.isNonZero(newRack) && newRack !== rack)
+        changes.push(task.set({ path: ["rack"], value: newRack }));
+      if (changes.length > 0) await client.tasks.dispatch(key, changes);
+      await client.tasks.settled(key);
+      if (signal.aborted) return false;
+      const { configHash } = await client.tasks.retrieve({ key });
+      await client.tasks.executeCommand({
+        task: key,
+        type: "start",
+        configHash,
+        pinned: true,
+      });
+      return true;
+    },
+  });
 };

@@ -484,6 +484,10 @@ export class Client extends query.Retriever<
             // the Driver answers.
             const held = statuses.ownedBy(resourceID(changed.task));
             if (held == null) return;
+            if (changed.type === "start" && this.isUnassigned(changed.task)) {
+              this.refuseUnassigned(changed, held.key);
+              return;
+            }
             const optimistic = this.optimisticStatus(changed, held.key);
             this.setLocal(optimistic);
             this.awaitReply(changed, optimistic);
@@ -791,6 +795,37 @@ export class Client extends query.Retriever<
       description: down.description,
       details: { ...details, cmd: cmd.key, running: false },
     });
+  }
+
+  private isUnassigned(key: Key): boolean {
+    const cached = this.store.get(key);
+    return cached != null && primitive.isZero(cached.rack);
+  }
+
+  // Each Driver takes the commands of the tasks on its rack, so none answers a start of
+  // a task that has no rack.
+  private refuseUnassigned(cmd: Command, key: status.Key): void {
+    const pending = this.pendingCommands.get(cmd.task);
+    if (pending != null) this.forget(pending);
+    const latest = this.latestStatusOf(cmd.task);
+    this.setLocal(
+      status.create<StatusDetailsZodObject>({
+        key,
+        name: this.store.get(cmd.task)?.name ?? latest?.name ?? "",
+        owner: resourceID(cmd.task),
+        variant: "error",
+        message: "Failed to start task",
+        description:
+          "The task has no Driver to run it. Select a device or a Driver for the " +
+          "task, then start it again.",
+        details: {
+          cmd: cmd.key,
+          configHash: latest?.details.configHash ?? "",
+          rack: latest?.details.rack,
+          running: false,
+        },
+      }),
+    );
   }
 
   private awaitReply(cmd: Command, optimistic: Status): void {

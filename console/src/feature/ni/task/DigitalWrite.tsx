@@ -193,6 +193,7 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
   if (keys.length === 0) throw new Error("No devices selected");
   const targets = await Device.retrieveTargets(client, keys, "digitalOutput");
   PlatformDevice.checkFound(keys, targets);
+  Task.assertPasses(digitalHardwareZ(targets, "output"), config);
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     await configureDevice(

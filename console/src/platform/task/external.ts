@@ -17,6 +17,7 @@ export * from "@/platform/task/CoefficientsField";
 export * from "@/platform/task/controls";
 export * from "@/platform/task/createCommand";
 export * from "@/platform/task/CreateMenuItem";
+export { useDeploys } from "@/platform/task/deploys";
 export * from "@/platform/task/EnabledCheckbox";
 export * from "@/platform/task/fields";
 export * from "@/platform/task/Form";
