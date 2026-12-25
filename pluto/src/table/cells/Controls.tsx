@@ -13,7 +13,6 @@ import type { channel, table } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, location, primitive, TimeSpan } from "@synnaxlabs/x";
@@ -30,6 +29,7 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
 import type { CellProps } from "@/table/cells/Cells";
+import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
@@ -92,7 +92,6 @@ interface UseCommandProps {
   cellKey: string;
   commandChannel: channel.Key;
   stateChannel?: channel.Key;
-  disabled?: boolean;
 }
 
 interface UseCommandReturn {
@@ -104,17 +103,15 @@ interface UseCommandReturn {
 // Registers the command of a cell with the control of the table.
 const useCommand = (
   variant: Variant,
-  { cellKey, commandChannel, stateChannel = 0, disabled = false }: UseCommandProps,
+  { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
   const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
-  const { guard } = Control.Parts.usePart(
-    cellKey,
-    CONTROL_NAMES[variant],
-    disabled ? [] : [commandChannel],
-  );
+  const { guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
+    commandChannel,
+  ]);
   return {
     deleted,
-    disabled: disabled || deleted || primitive.isZero(commandChannel),
+    disabled: deleted || primitive.isZero(commandChannel),
     guard,
   };
 };
@@ -143,49 +140,39 @@ const Frame = ({
   state,
   controlRef,
   children,
-}: FrameProps): ReactElement => {
-  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
-  const style = { width: box.width(b) };
-  return (
-    <Base
-      id={cellKey}
-      selected={selected}
-      height={box.height(b)}
-      onClick={handleSelect}
-      onContextMenu={handleSelect}
-      style={style}
-      className={CSS.cls(
-        Menu.CONTEXT_TARGET,
-        selected && Menu.CONTEXT_SELECTED,
-        CSS.BEM("table", "cell", "control"),
-      )}
-    >
-      {deleted ? (
-        <Channel.Deleted />
-      ) : (
-        <>
-          {state}
-          <div
-            ref={controlRef}
-            className={CSS.cls(
-              CSS.BE("table", "control"),
-              CSS.BEM("table", "control", variant),
-            )}
-            inert={editable}
-          >
-            {children}
-          </div>
-        </>
-      )}
-      <Control.Parts.Icon
-        part={cellKey}
-        inert={editable}
-        propagateClick={editable}
-        room
-      />
-    </Base>
-  );
-};
+}: FrameProps): ReactElement => (
+  <Base
+    cellKey={cellKey}
+    box={b}
+    selected={selected}
+    onSelect={onSelect}
+    className={CSS.BEM("table", "cell", "control")}
+  >
+    {deleted ? (
+      <Channel.Deleted />
+    ) : (
+      <>
+        {state}
+        <div
+          ref={controlRef}
+          className={CSS.cls(
+            CSS.BE("table", "control"),
+            CSS.BEM("table", "control", variant),
+          )}
+          inert={editable}
+        >
+          {children}
+        </div>
+      </>
+    )}
+    <Control.Parts.Icon
+      part={cellKey}
+      inert={editable}
+      propagateClick={editable}
+      room
+    />
+  </Base>
+);
 
 /** Button is a cell that sends a command on a press. */
 export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement => {
@@ -235,11 +222,11 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   const { set, value: commanded } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: Command.numberSink(commandChannel),
-    source: Value.numberSource({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel }),
   });
   const { key, stale } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
-    source: Value.numberSource({ channel: stateChannel }),
+    source: telem.streamChannelValue({ channel: stateChannel }),
     options: SWITCH_STATES,
     stalenessTimeout,
   });
@@ -346,7 +333,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: Command.numberSink(commandChannel),
-    source: Value.numberSource({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (
     <Frame
@@ -411,7 +398,7 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: Command.numberSink(commandChannel),
-    source: Value.numberSource({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (
     <Frame

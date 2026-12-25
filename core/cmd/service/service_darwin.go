@@ -77,7 +77,7 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
 				GoBack: findGoBack,
-				Resume: func(context.Context) error { return core().RequestResume() },
+				Resume: func(context.Context) error { return RequestResume() },
 			})
 		},
 	}, &cobra.Command{
@@ -159,20 +159,17 @@ func install(ctx context.Context, out io.Writer) error {
 	if err = os.Chmod(ConfigPath(), 0o600); err != nil {
 		return err
 	}
-	if err = core().Install(exe); err != nil {
+	if err = core().Install(out, exe); err != nil {
 		return err
 	}
 	return installTool(ctx, out, tool())
 }
 
-func uninstall(ctx context.Context, _ io.Writer) error {
+func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	if err := core().Uninstall(); err != nil {
-		return err
-	}
-	return tool().Remove(ctx)
+	return core().Uninstall(ctx, out, tool())
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves. For
@@ -183,6 +180,11 @@ func start() error {
 	}
 	return core().Start()
 }
+
+// RequestResume makes the control job install the update that waits, unless something
+// records. It needs root, and it does not wait for the update, which goes on when this
+// process ends.
+func RequestResume() error { return core().RequestResume() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.

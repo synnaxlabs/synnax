@@ -335,10 +335,11 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const (
-	secretsKeyFilename   = "secrets.key"
-	rootPasswordFilename = "root-password"
-)
+const secretsKeyFilename = "secrets.key"
+
+// RootPasswordFilename is the file in the data folder that gets the password that a new
+// Core makes for the root user.
+const RootPasswordFilename = "root-password"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -489,6 +490,9 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if b.cfg.Reporter != nil {
 		b.lifetimes.Go(serviceLife, "activity", func(ctx context.Context) error {
 			return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
+		}, nil)
+		b.lifetimes.Go(serviceLife, "setup", func(ctx context.Context) error {
+			return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup)
 		}, nil)
 	}
 	if err = b.commitUpdate(); err != nil {
@@ -725,7 +729,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		RootPasswordFile: lo.Ternary(
 			*b.cfg.memBacked,
 			"",
-			filepath.Join(b.cfg.dataPath, rootPasswordFilename),
+			filepath.Join(b.cfg.dataPath, RootPasswordFilename),
 		),
 		ReportRootPassword: b.reportRootPassword,
 		FIPS:               new(lo.FromPtr(b.cfg.fips)),

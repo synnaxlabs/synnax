@@ -211,8 +211,12 @@ func (s *Server) bind(ctx context.Context) error {
 	s.initBranches()
 	s.bound = make([]boundListener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
-	for _, l := range s.Listeners {
-		bound, err := listen(ctx, s.Listen, l)
+	taken, err := findTaken(ctx, s.Listeners...)
+	if err != nil {
+		return err
+	}
+	for i, l := range s.Listeners {
+		bound, err := listen(ctx, s.Listen, l, taken[i])
 		if err != nil {
 			return err
 		}

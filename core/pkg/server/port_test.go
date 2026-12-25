@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,11 +58,32 @@ var _ = Describe("Listener", func() {
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should check a listener with no host like one on every interface",
+			func(ctx SpecContext, network, address string) {
+				if network == "tcp6" {
+					skipWithoutIPv6()
+				}
+				held := DeferClose(MustSucceed(net.Listen(network, address)))
+				addr, ok := held.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				listener := server.Listener{
+					Address: xnet.Address{Port: new(uint16(addr.Port))},
+				}
+				inUse := MustBeOK(
+					errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+				)
+				Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			},
+			Entry("on the IPv4 loopback interface", "tcp4", "127.0.0.1:0"),
+			Entry("on the IPv6 loopback interface", "tcp6", "[::1]:0"),
+		)
 	})
 
 	DescribeTable(
 		"Should refuse a port that a program holds",
-		func(ctx SpecContext, loopback bool, network, address string) {
+		func(ctx SpecContext, host string, loopback bool, network, address string) {
 			if network == "tcp6" {
 				skipWithoutIPv6()
 			}
@@ -69,10 +91,7 @@ var _ = Describe("Listener", func() {
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			listener := server.Listener{
-				Address: xnet.Address{
-					Host: "localhost",
-					Port: new(uint16(addr.Port)),
-				},
+				Address:  xnet.Address{Host: host, Port: new(uint16(addr.Port))},
 				Loopback: loopback,
 			}
 			inUse := MustBeOK(
@@ -87,60 +106,165 @@ var _ = Describe("Listener", func() {
 				HavePrefix("port %d is in use by %s", inUse.Port, inUse.Program),
 			))
 		},
-		Entry("on the IPv4 loopback interface", false, "tcp4", "127.0.0.1:0"),
-		Entry("on the IPv6 loopback interface", false, "tcp6", "[::1]:0"),
-		Entry("on every IPv4 interface", false, "tcp4", "0.0.0.0:0"),
+		Entry(
+			"on the IPv4 loopback interface",
+			"localhost", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on the IPv6 loopback interface",
+			"localhost", false, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on every IPv4 interface",
+			"localhost", false, "tcp4", "0.0.0.0:0",
+		),
 		Entry(
 			"on the IPv6 loopback interface, for a listener with Loopback set",
-			true,
-			"tcp6",
-			"[::1]:0",
+			"localhost", true, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on the IPv4 loopback interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on the IPv6 loopback interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp6", "[::1]:0",
+		),
+		Entry(
+			"on every IPv4 interface, for a listener on every IPv4 interface",
+			"0.0.0.0", false, "tcp4", "0.0.0.0:0",
+		),
+		Entry(
+			"on the IPv4 loopback interface, for a listener on every IPv6 interface",
+			"::", false, "tcp4", "127.0.0.1:0",
+		),
+		Entry(
+			"on every IPv4 interface, for a listener on every IPv6 interface",
+			"::", false, "tcp4", "0.0.0.0:0",
 		),
 	)
 
 	It(
-		"Should serve IPv4 on a fixed port of a computer with no IPv6",
+		"Should refuse a port that a program holds at the address of the listener",
 		func(ctx SpecContext) {
-			MustOpenContext(server.Open(ctx, server.Config{
-				Security: server.SecurityConfig{Insecure: new(true)},
-				Listeners: []server.Listener{{
-					Address:  xnet.Address{Host: "localhost", Port: new(uint16(9090))},
-					Loopback: true,
-				}},
-				Listen: func(
-					ctx context.Context,
-					network, address string,
-				) (net.Listener, error) {
-					if address == "[::1]:9090" {
-						return nil, syscall.EADDRNOTAVAIL
-					}
-					// Another program can hold port 9090.
-					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
-				},
-			}))
+			external := externalIPv4()
+			if external == "" {
+				Skip("no non-loopback IPv4 interface")
+			}
+			free := MustSucceed(net.Listen("tcp", external+":0"))
+			addr, ok := free.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			Expect(free.Close()).To(Succeed())
+			listener := server.Listener{
+				Address: xnet.Address{Host: external, Port: new(uint16(addr.Port))},
+			}
+			Expect(listener.CheckPort(ctx)).To(Succeed())
+			DeferClose(MustSucceed(net.Listen("tcp", addr.String())))
+			inUse := MustBeOK(
+				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+			)
+			Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			Expect(inUse.Program).ToNot(BeEmpty())
 		},
 	)
 
-	It("Should serve at the name of this computer on a network while a program holds "+
-		"the port on the loopback interface", func(ctx SpecContext) {
-		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+	DescribeTable(
+		"Should serve on every interface again right after a stop",
+		func(ctx SpecContext, host string) {
+			serve := func(port uint16) (*server.Server, func(context.Context)) {
+				GinkgoHelper()
+				return start(server.Config{
+					Security: server.SecurityConfig{Insecure: new(true)},
+					Listeners: []server.Listener{
+						{Address: xnet.Address{Host: host, Port: &port}},
+					},
+				})
+			}
+			first, stop := serve(0)
+			address := first.Addresses()[0]
+			// The system keeps a connection that the server closes for some time.
+			DeferClose(MustSucceed(net.Dial("tcp", onLoopback(address))))
+			stop(ctx)
+			serve(*address.Port)
+		},
+		Entry("on every IPv4 interface", "0.0.0.0"),
+		Entry("on every IPv6 interface", "::"),
+	)
+
+	It("Should serve on every interface beside its own loopback listener", func() {
+		held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
 		addr, ok := held.Addr().(*net.TCPAddr)
 		Expect(ok).To(BeTrue())
-		MustOpenContext(server.Open(ctx, server.Config{
+		Expect(held.Close()).To(Succeed())
+		port := uint16(addr.Port)
+		run(server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: xnet.Address{
-				Host: "core.example.com",
-				Port: new(uint16(addr.Port)),
-			}}},
-			// Linux refuses the port that the spec holds.
+			Listeners: []server.Listener{
+				{
+					Address:  xnet.Address{Host: "127.0.0.1", Port: &port},
+					Loopback: true,
+				},
+				{Address: xnet.Address{Host: "0.0.0.0", Port: &port}},
+			},
+			// Linux refuses the second bind of the port.
 			Listen: func(
 				ctx context.Context,
-				network, _ string,
+				network, address string,
 			) (net.Listener, error) {
+				if !strings.HasPrefix(address, "127.0.0.1:") {
+					address = "127.0.0.1:0"
+				}
+				return (&net.ListenConfig{}).Listen(ctx, network, address)
+			},
+		})
+	})
+
+	It("Should serve IPv4 on a fixed port of a computer with no IPv6", func() {
+		run(server.Config{
+			Security: server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{
+				Address:  xnet.Address{Host: "localhost", Port: new(uint16(9090))},
+				Loopback: true,
+			}},
+			Listen: func(
+				ctx context.Context,
+				network, address string,
+			) (net.Listener, error) {
+				if address == "[::1]:9090" {
+					return nil, syscall.EADDRNOTAVAIL
+				}
+				// Another program can hold port 9090.
 				return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
 			},
-		}))
+		})
 	})
+
+	DescribeTable(
+		"Should serve on a network while a program holds the port on the loopback "+
+			"interface",
+		func(host string) {
+			held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			run(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{Address: xnet.Address{
+					Host: host,
+					Port: new(uint16(addr.Port)),
+				}}},
+				// Linux refuses the port that the spec holds.
+				Listen: func(
+					ctx context.Context,
+					network, _ string,
+				) (net.Listener, error) {
+					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+				},
+			})
+		},
+		Entry("at the name of this computer", "core.example.com"),
+		// RFC 5737 keeps this address for documents.
+		Entry("at an address that a router has for this computer", "192.0.2.1"),
+	)
 })
 
 var _ = Describe("PortInUseError", func() {

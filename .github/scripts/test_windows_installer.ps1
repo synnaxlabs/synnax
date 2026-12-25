@@ -194,6 +194,33 @@ function Invoke-Core([string[]]$arguments) {
 
 function Start-Core { return Invoke-Core "service", "start" }
 
+# Waits until the state names the user that a first setup is left for, or nobody when
+# $username is empty. The Core finds that out after it serves.
+function Wait-Setup([string]$username) {
+    $core = "$state\state\core.json"
+    $deadline = (Get-Date).AddSeconds(30)
+    while ([string](Get-Content $core -Raw | ConvertFrom-Json).setup.username -ne `
+        $username) {
+        Assert ((Get-Date) -lt $deadline) `
+            "after 30 s, the first setup in the state is not for '$username'"
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# Pipes a password to the first setup, and checks that the user can log in with it.
+function Set-Password([string]$chosen) {
+    # As in Invoke-Core.
+    $ErrorActionPreference = "Continue"
+    $chosen | & $synnax service setup
+    Assert ($LASTEXITCODE -eq 0) "the setup exited with $LASTEXITCODE"
+    $proof = @{ method = "password"; username = "synnax"; password = $chosen }
+    $answer = Invoke-RestMethod -Method Post -ContentType "application/json" `
+        -Uri "http://localhost:$port/api/v1/auth/session/create" `
+        -Body (@{ proof = $proof } | ConvertTo-Json) -ErrorAction Stop
+    Assert ([bool]$answer.token) "the new password does not log in"
+    Assert (-not (Test-Path $password)) "the file with the old password is left"
+}
+
 # Checks what the management tool shows about the last update.
 function Assert-Update([string]$phase, [string]$from, [string]$to, [bool]$undo) {
     $update = Get-Content "$state\state\update.json" -Raw | ConvertFrom-Json
@@ -276,6 +303,8 @@ Test-Check "A fresh silent install starts the service" {
     $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
     Assert ($path -contains $program) "the installer did not add $program to the PATH"
     Wait-Tool $oldVersion
+    $open = Get-Process synnax-manager -ErrorAction SilentlyContinue
+    Assert ($null -eq $open) "a silent install opened the tool"
     $printed = & "$program\synnax.bat" version
     Assert ("$printed" -match [regex]::Escape($oldVersion)) `
         "the synnax command printed '$printed', not the version $oldVersion"
@@ -337,6 +366,21 @@ Test-Check "A silent install of the same version starts a stopped Core" {
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
+}
+
+Test-Check "A silent install puts back a Core that an update lost" {
+    # A power loss between the two renames of an update leaves the service with no Core.
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $configHash = Get-Hash $config
+    $process = (Get-Core).ProcessId
+    & $synnax service stop
+    Wait-Process -Id $process -ErrorAction SilentlyContinue
+    Remove-Item $synnax
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $answer = Wait-Core $newVersion
+    Assert ($answer.cluster_key -eq $cluster) "the Core started with new data"
+    Assert ((Get-Hash $config) -eq $configHash) "the installer changed $config"
 }
 
 Test-Check "A refused update exits with an error and keeps the Core running" {
@@ -528,8 +572,88 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
         "a Core installed again does not open the kept data"
 }
 
-Test-Check "A fresh silent install does not read the old default config file" {
+Test-Check "An uninstall that cannot remove the tool finishes later" {
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $null = Invoke-Core "service", "stop"
+    # Like a program that reads the file, this lets nobody move it.
+    $lock = [IO.File]::Open($tool, "Open", "Read", "Read")
+    try { $first = Invoke-Core "service", "uninstall" } finally { $lock.Close() }
+    Assert ($first.Code -ne 0) "the uninstall kept the tool, but the exit code is 0"
+    foreach ($file in $tool, "$(Split-Path $tool)\version") {
+        Assert (Test-Path $file) "the uninstall that failed removed $file"
+    }
+    $second = Invoke-Core "service", "uninstall"
+    Assert ($second.Code -eq 0) "the second uninstall failed: $($second.Output)"
+    Assert ($null -eq (Get-Core)) "the uninstall left the $name service"
+    Assert-NoTool
+    $third = Invoke-Core "service", "uninstall"
+    Assert ($third.Output -match "not installed") "the uninstall found something left"
+
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
+        "a Core installed again does not open the kept data"
+}
+
+Test-Check "The first setup replaces the password that the Core made" {
+    Wait-Setup "synnax"
+    # The password is new for each test and only opens this throwaway Core.
+    $chosen = [guid]::NewGuid().ToString("N")
+    # As in Invoke-Core.
+    $ErrorActionPreference = "Continue"
+    Set-Password $chosen
+    Wait-Setup ""
+    $chosen | & $synnax service setup
+    Assert ($LASTEXITCODE -ne 0) "a second setup exited with 0"
+    $holds = Select-String -SimpleMatch $chosen -Path $log, "$state\state\*.json"
+    Assert (-not $holds) "a log or the state holds the password"
+
+    # A setup that stops before it deletes the file leaves the password to replace. With
+    # both of these encodings, PowerShell puts two byte order marks before the text.
+    [IO.File]::WriteAllText($password, $chosen)
+    $OutputEncoding = [Text.Encoding]::UTF8
+    $before = [Console]::InputEncoding
+    [Console]::InputEncoding = [Text.Encoding]::UTF8
+    try { Set-Password ([guid]::NewGuid().ToString("N")) }
+    finally { [Console]::InputEncoding = $before }
+}
+
+Test-Check "An uninstaller that cannot remove the tool can start again" {
+    $null = Wait-Core $newVersion
+    # As in the check of the command, this lets nobody move the file.
+    $lock = [IO.File]::Open($tool, "Open", "Read", "Read")
+    # With _?=, the uninstaller makes no copy of itself, so it gives its exit code.
+    try {
+        $code = (Start-Process "$program\uninstall.exe" -Wait -PassThru `
+            -ArgumentList "/S _?=$program").ExitCode
+    } finally { $lock.Close() }
+    Assert ($code -ne 0) "the uninstaller kept the tool, but the exit code is 0"
+    foreach ($path in $tool, $synnax, "$program\uninstall.exe", $listed) {
+        Assert (Test-Path $path) "the uninstaller that failed removed $path"
+    }
+    $folders = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
+    Assert ($folders -contains $program) "the uninstaller that failed changed the PATH"
     Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
+}
+
+Test-Check "The uninstaller removes a Core that Windows cannot start" {
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    $null = Invoke-Core "service", "stop"
+    Set-Content $synnax "no program"
+    # This also waits until the service is gone.
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
+    Assert (Test-Path $data) "the uninstaller removed the data"
+}
+
+Test-Check "A fresh silent install does not read the old default config file" {
+    if (Test-Path $program) { Uninstall-Core }
     $unread = "$env:SystemDrive\usr\local\synnax\config.yaml"
     New-Item -ItemType File -Force $unread -Value "insecure: [true" | Out-Null
     try { $code = Install-Core $New } finally { Remove-Item $unread }

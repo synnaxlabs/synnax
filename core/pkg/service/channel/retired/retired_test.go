@@ -129,6 +129,8 @@ var _ = Describe("Held", func() {
 		Entry("a write and an entry of another channel",
 			"authority (50 ai_0 200)\ntrig -> valve", ai0, valve),
 		Entry("a write under a default", "authority 50\ntrig -> 'rig.ai 1'", ai1),
+		Entry("a write by a call of write with no input names",
+			"authority 50\ntrig -> write(ai_0)", ai0),
 		Entry("a call for one channel",
 			"cmd -> control.set_authority(value=5, channel=ai_0)", ai0),
 		Entry("a call for every channel beside the write of a function",
@@ -944,6 +946,9 @@ var _ = Describe("Convert", func() {
 		),
 		Entry("by a path in quotes",
 			"stamp_in -> 'rig.daq time'", "stamp_in -> 'rig.daq extra'", spaced),
+		Entry("by a call of write with no input names",
+			"stamp_in -> write(daq_time)", "stamp_in -> write(daq_time_extra)",
+			daqTime),
 		Entry("in a stage that commands a valve",
 			"func f() {\n    daq_time = stamp_in\n}\n\nsequence {\n    stage {\n"+
 				"        trig -> f()\n        trig -> valve\n    }\n}",

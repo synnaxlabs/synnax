@@ -147,6 +147,14 @@ GoBack struct {
     @doc value "is the undo of the last update of a Core."
 }
 
+Setup struct {
+    username string {
+        @doc value "is the username of the user that needs a password."
+    }
+
+    @doc value "is what a person must still do before the first login."
+}
+
 State struct {
     version    string          {
         @doc value "is the version of the Core."
@@ -187,6 +195,12 @@ State struct {
     }
     go_back    GoBack?         {
         @doc value "is the undo of the last update, when this computer can do it."
+    }
+    setup      Setup?          {
+        @doc value """
+            is the first setup, while the password that the Core made at its first start
+            still logs in.
+        """
     }
 
     @doc value "is what an installed Core tells the users of its own computer."

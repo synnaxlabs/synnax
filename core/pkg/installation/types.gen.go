@@ -584,6 +584,12 @@ type GoBack struct {
 	RemovesTool bool `json:"removes_tool" msgpack:"removes_tool"`
 }
 
+// Setup is what a person must still do before the first login.
+type Setup struct {
+	// Username is the username of the user that needs a password.
+	Username string `json:"username" msgpack:"username"`
+}
+
 // State is what an installed Core tells the users of its own computer.
 type State struct {
 	// Version is the version of the Core.
@@ -611,6 +617,9 @@ type State struct {
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`
 	// GoBack is the undo of the last update, when this computer can do it.
 	GoBack *GoBack `json:"go_back,omitzero" msgpack:"go_back,omitempty"`
+	// Setup is the first setup, while the password that the Core made at its first
+	// start still logs in.
+	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -22,8 +22,8 @@ pub use windows::{
 };
 
 use std::fs::File;
-use std::io::{Read, Write};
-use std::path::Path;
+use std::io::{Cursor, Read, Write};
+use std::path::PathBuf;
 
 use crate::snapshot::Change;
 
@@ -42,40 +42,54 @@ impl<E: std::error::Error> From<E> for Refusal {
     }
 }
 
-/// The content of a file for an update. The command that installs it has more rights than
-/// this tool, so it gets the content and never the path.
+/// What a person gives for a change. No page and no log gets it back.
+#[derive(Default)]
+pub struct Input {
+    /// The file that the person chose last.
+    pub file: Option<PathBuf>,
+    pub password: Option<String>,
+}
+
+/// What a command reads from this tool. The command has more rights than this tool, so
+/// it gets the content of a file and never the path. A password never goes in the
+/// arguments, which every program can read.
 struct Content {
-    file: File,
+    source: Box<dyn Read>,
     /// The size as the command gets it, before the content.
     size: [u8; 8],
 }
 
 impl Content {
-    fn open(path: &Path) -> std::io::Result<Self> {
-        let file = File::open(path)?;
-        let size = file.metadata()?.len();
-        Ok(Self {
-            file,
+    fn new(source: impl Read + 'static, size: u64) -> Self {
+        Self {
+            source: Box::new(source),
             size: size.to_be_bytes(),
-        })
+        }
     }
 
     /// Sends all that comes after the size.
     fn send(self, to: &mut impl Write) -> std::io::Result<()> {
-        std::io::copy(&mut self.file.take(u64::from_be_bytes(self.size)), to)?;
+        std::io::copy(&mut self.source.take(u64::from_be_bytes(self.size)), to)?;
         Ok(())
     }
 }
 
-/// Opens the file that an update installs. None for each other change.
-fn open_content(change: Change, file: Option<&Path>) -> Result<Option<Content>, Refusal> {
-    let Change::UpdateFile { .. } = change else {
-        return Ok(None);
-    };
-    let Some(path) = file else {
-        return Err(Refusal::Failed("no file is chosen".into()));
-    };
-    Ok(Some(Content::open(path)?))
+/// Returns what the change sends from `input`. None for a change that sends nothing.
+fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal> {
+    let missing = |what: &str| Refusal::Failed(format!("no {what} is given"));
+    Ok(Some(match change {
+        Change::UpdateFile { .. } => {
+            let file = File::open(input.file.ok_or_else(|| missing("file"))?)?;
+            let size = file.metadata()?.len();
+            Content::new(file, size)
+        }
+        Change::Setup => {
+            let password = input.password.ok_or_else(|| missing("password"))?;
+            let size = password.len() as u64;
+            Content::new(Cursor::new(password), size)
+        }
+        _ => return Ok(None),
+    }))
 }
 
 /// Reads the answer of a `synnax` command: "ok", or why it failed.
@@ -93,9 +107,9 @@ pub mod testutil {
 
     /// Returns one of each change, in the order of the contract. A hold matters only for
     /// the start.
-    pub fn changes() -> [Change; 11] {
+    pub fn changes() -> Vec<Change> {
         let version = "0.64.0".parse().unwrap();
-        [
+        vec![
             Change::Start,
             Change::Stop,
             Change::Restart,
@@ -113,6 +127,9 @@ pub mod testutil {
             Change::ResumeUpdate,
             Change::CancelUpdate,
             Change::GoBack,
+            Change::Setup,
+            #[cfg(target_os = "macos")]
+            Change::Uninstall,
         ]
     }
 
@@ -127,25 +144,54 @@ pub mod testutil {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+
+    fn give_file(path: &Path) -> Input {
+        Input {
+            file: Some(path.to_owned()),
+            ..Input::default()
+        }
+    }
 
     #[test]
     fn sends_the_size_and_the_content_of_a_file() {
         let path = std::env::temp_dir().join(format!("synnax-content-{}", std::process::id()));
         std::fs::write(&path, "a Core").unwrap();
         let update = Change::UpdateFile { when_idle: false };
-        let content = open_content(update, Some(&path)).unwrap().unwrap();
+        let content = open_content(update, give_file(&path)).unwrap().unwrap();
         assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, 6]);
         // The command reads no more than the size that it got.
         std::fs::write(&path, "a Core that grew").unwrap();
         let mut sent = Vec::new();
         content.send(&mut sent).unwrap();
         assert_eq!(sent, b"a Core");
-        assert!(open_content(Change::GoBack, Some(&path)).unwrap().is_none());
+        assert!(
+            open_content(Change::GoBack, give_file(&path))
+                .unwrap()
+                .is_none()
+        );
         std::fs::remove_file(&path).unwrap();
-        for file in [Some(path.as_path()), None] {
-            assert!(open_content(update, file).is_err());
+        for input in [give_file(&path), Input::default()] {
+            assert!(open_content(update, input).is_err());
         }
+    }
+
+    #[test]
+    fn sends_the_size_and_the_bytes_of_a_password() {
+        for (password, size) in [("", 0), ("a b", 3), ("påss", 5)] {
+            let input = Input {
+                password: Some(password.into()),
+                ..Input::default()
+            };
+            let content = open_content(Change::Setup, input).unwrap().unwrap();
+            assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
+            let mut sent = Vec::new();
+            content.send(&mut sent).unwrap();
+            assert_eq!(sent, password.as_bytes());
+        }
+        assert!(open_content(Change::Setup, Input::default()).is_err());
     }
 
     #[test]

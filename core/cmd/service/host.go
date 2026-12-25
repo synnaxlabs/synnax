@@ -35,8 +35,8 @@ const flagAnswer = "answer"
 
 // AnswerTool makes execute the work of c, and lets the management tool ask for c with
 // the rights of an administrator. The tool then gets the error of execute as the
-// answer, and execute gets the content of the file that the tool sends. For a person,
-// tool is nil.
+// answer, and execute gets the content that the tool sends, such as a file or a
+// password. For a person, tool is nil.
 func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,
@@ -85,12 +85,8 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, installed, err := installedBinary(); err != nil {
+	if err = requireInstalled(); err != nil {
 		return err
-	} else if !installed {
-		return errors.New(
-			"the Core service is not installed. Run `synnax service install`",
-		)
 	}
 	if err = launch.CheckStart(StateDir(), core()); err != nil {
 		return err
@@ -105,6 +101,16 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 		Save:    saveConfig,
 		Restart: func() error { return restart(ctx, w) },
 	})
+}
+
+func requireInstalled() error {
+	_, installed, err := installedBinary()
+	if err == nil && !installed {
+		err = errors.New(
+			"the Core service is not installed. Run `synnax service install`",
+		)
+	}
+	return err
 }
 
 func saveConfig(data []byte) error {

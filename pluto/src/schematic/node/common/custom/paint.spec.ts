@@ -246,7 +246,13 @@ describe("Custom.usePaints", () => {
       entries: [
         { key: "closed", value: 0, name: "Closed", color: fixed("#ff0000") },
         { key: "open", value: 1, name: "Open", color: fixed("#00ff00") },
-        { key: "fault", value: 2, name: "Fault", color: fixed("#000080") },
+        {
+          key: "fault",
+          value: 2,
+          name: "Fault",
+          abnormal: true,
+          color: fixed("#000080"),
+        },
         { key: "stop", value: 3, name: "Stop", color: fixed("#d6453d") },
       ],
     });
@@ -572,7 +578,7 @@ describe("Custom.usePaints", () => {
     });
   });
 
-  describe("useUnmatched", () => {
+  describe("useMatch", () => {
     // The entry fill shows once the enumeration loads.
     const createStateSpec = () =>
       createSpec({
@@ -585,21 +591,22 @@ describe("Custom.usePaints", () => {
       });
 
     it.each([
-      ["a value that names no entry", new Map([["active", 5]]), true],
-      ["a value that names an entry", new Map([["active", 2]]), false],
-      ["no value", new Map<string, number>(), false],
-      ["one number for every state", 5, false],
-    ] as const)("should read %s", async (_, value, unmatched) => {
+      ["a value that names no entry", new Map([["active", 5]]), true, false],
+      ["a value that names an entry", new Map([["active", 1]]), false, false],
+      ["a value that names an abnormal entry", new Map([["active", 2]]), false, true],
+      ["no value", new Map<string, number>(), false, false],
+      ["one number for every state", 5, false, false],
+    ] as const)("should read %s", async (_, value, unmatched, abnormal) => {
       const spec = createStateSpec();
       const { result } = renderHook(
         () => ({
-          unmatched: Custom.useUnmatched(spec, value),
+          match: Custom.useMatch(spec, value),
           paints: Custom.usePaints(spec, value),
         }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.paints).not.toHaveLength(0));
-      expect(result.current.unmatched).toBe(unmatched);
+      expect(result.current.match).toEqual({ unmatched, abnormal });
     });
   });
 });

@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
@@ -249,5 +250,7 @@ func (l *Loader) readAll(name string) ([]byte, error) {
 			)
 		}
 	}()
-	return io.ReadAll(f)
+	data, err := io.ReadAll(f)
+	// pem.Decode does not find a block after a byte order mark on the same line.
+	return encoding.TrimBOM(data), err
 }

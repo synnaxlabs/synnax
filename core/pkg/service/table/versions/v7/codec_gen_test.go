@@ -78,7 +78,6 @@ var (
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
 	}
 	fullyPopulatedSetpointConfig = vis.SetpointConfig{
 		CommandChannel: channel.Key(2),
@@ -88,8 +87,7 @@ var (
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
-		Units:            "test_8",
+		Units:            "test_7",
 	}
 	fullyPopulatedSelectConfig = vis.SelectConfig{
 		CommandChannel: channel.Key(2),
@@ -99,8 +97,7 @@ var (
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
-		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 	}
 )
 
