@@ -1388,7 +1388,7 @@ class TestDigest:
         text = slack(result)
         assert text is not None
         assert [line[:12] for line in text.split("\n")[1:]] == [
-            "• `integrati",
+            "• `integrati",  # cspell:ignore integrati
             "• `Nightly /",
         ]
 
