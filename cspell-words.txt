@@ -2,6 +2,7 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
 aexpression
@@ -510,6 +511,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -878,6 +880,7 @@ xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
 xstg
 xstrconv
