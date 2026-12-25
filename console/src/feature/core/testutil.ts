@@ -44,6 +44,7 @@ const ACTIVITIES = [
 interface InfoOptions {
   activities?: object[];
   diskFull?: boolean;
+  host?: string;
 }
 
 /**
@@ -53,6 +54,7 @@ interface InfoOptions {
 export const createInfo = ({
   activities = ACTIVITIES,
   diskFull = false,
+  host = "test-cell-2",
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
@@ -63,7 +65,7 @@ export const createInfo = ({
       process: 412,
       started: String(STARTED),
       updated: String(STARTED),
-      addresses: [{ host: "test-cell-2", port: 9090, secure: true }],
+      addresses: [{ host, port: 9090, secure: true }],
       activities,
       disk_full: diskFull,
     },
@@ -89,6 +91,8 @@ const LOG: object[] = [
   },
 ];
 
+type Answer = () => Response | Promise<Response>;
+
 /**
  * Answers the requests for the service of the Core, because no test Core is one. Other
  * requests reach the test Core.
@@ -98,14 +102,14 @@ const LOG: object[] = [
 export const answerAsService = ({
   retrieve = () => json(createInfo()),
   retrieveLog = () => json({ entries: LOG }),
-}: Partial<Record<"retrieve" | "retrieveLog", () => Response>> = {}) => {
+}: Partial<Record<"retrieve" | "retrieveLog", Answer>> = {}) => {
   const spies = {
     retrieve: vi.fn(retrieve),
     retrieveLog: vi.fn(retrieveLog),
     supportFile: vi.fn(() => new Response(new Uint8Array([80, 75]))),
     restart: vi.fn(() => json({})),
   };
-  const endpoints: Record<string, () => Response> = {
+  const endpoints: Record<string, Answer> = {
     retrieve: spies.retrieve,
     "log/retrieve": spies.retrieveLog,
     "support-file": spies.supportFile,
@@ -115,7 +119,7 @@ export const answerAsService = ({
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const [, name] = url.split("?")[0].split("/api/v1/installation/");
-    return name == null ? await real(input, init) : endpoints[name]();
+    return await (name == null ? real(input, init) : endpoints[name]());
   });
   onTestFinished(() => spy.mockRestore());
   return spies;

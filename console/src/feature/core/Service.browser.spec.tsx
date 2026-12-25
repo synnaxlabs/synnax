@@ -11,7 +11,7 @@ import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/feature/core";
 import { answerAsService, createInfo, json } from "@/feature/core/testutil";
@@ -27,6 +27,9 @@ const CONNECTED: connection.Status = {
   variant: "success",
   message: "Connected",
 };
+
+/** Longer than the wait between two reads, in milliseconds. */
+const READ_AGAIN = 6_000;
 
 const renderService = async (): Promise<StatusHarness> =>
   await renderWithStatus(
@@ -121,6 +124,47 @@ describe("Core.Service", () => {
     await act(async () => {});
     expect(screen.getByText("Running")).toBeTruthy();
     expect(log.textContent).toContain("opened the store");
+  });
+
+  it("should wait for an answer before it reads again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    const { retrieve } = answerAsService({ retrieve: () => promise });
+    await renderService();
+    await waitFor(() => expect(retrieve).toHaveBeenCalledOnce());
+    retrieve.mockImplementation(() => json(createInfo({ host: "test-cell-3" })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_AGAIN);
+    });
+    expect(retrieve).toHaveBeenCalledOnce();
+    resolve(json(createInfo()));
+    expect(await screen.findByText("test-cell-2:9090")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_AGAIN);
+    });
+    expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
+    expect(screen.queryByText("test-cell-2:9090")).toBeNull();
+  });
+
+  it("should show nothing of the last Core after a change of the Core", async () => {
+    const { retrieve, retrieveLog } = answerAsService();
+    const { setClient } = await renderService();
+    expect(await screen.findByText("test-cell-2:9090")).toBeTruthy();
+    const log = await screen.findByLabelText("Log");
+    await waitFor(() => expect(log.textContent).toContain("opened the store"));
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    retrieve.mockImplementation(() => promise);
+    retrieveLog.mockImplementation(() => new Response("no file", { status: 500 }));
+    act(() => setClient(createTestClient()));
+    expect(screen.queryByText("test-cell-2:9090")).toBeNull();
+    expect(screen.queryByText(/opened the store/)).toBeNull();
+    resolve(json(createInfo({ host: "test-cell-3" })));
+    expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
+    expect(await screen.findByText("Failed to read the log")).toBeTruthy();
+    expect(screen.queryByText(/opened the store/)).toBeNull();
   });
 
   it("should show the log, and copy it with a header", async () => {
