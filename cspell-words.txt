@@ -2,6 +2,7 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
 aexpression
@@ -302,6 +303,7 @@ gbytes
 gctx
 genrule
 getconf
+getfixturevalue
 getrandom
 gexec
 gfni
@@ -463,6 +465,7 @@ memtable
 microfortnight
 microfortnights
 milliday
+millidays
 millihertz
 minisign
 mjson
@@ -479,6 +482,7 @@ modicon
 monostate
 mosquitto
 mqttbroker
+mqtts
 mqttv
 msgpcode
 multiedit
@@ -518,6 +522,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -566,6 +571,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -728,6 +734,7 @@ swiftshader
 symboltest
 symboltestutil
 symbolv
+symtestutil
 syncdir
 syncer
 synchron
@@ -763,6 +770,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+thans
 thermowell
 thrmcpl
 thrmstr
@@ -827,6 +835,8 @@ unmarshalled
 unmarshals
 unmigrated
 unminimize
+unpaced
+unpaces
 unpadded
 unparam
 unpark
@@ -866,6 +876,7 @@ versionless
 vmihailenco
 vmsgpack
 vxcan
+wago
 warningf
 wazero
 webglcontextlost
@@ -876,6 +887,7 @@ wordmark
 wrapf
 wrapverb
 writeback
+wsadata
 xcolor
 xconfig
 xcontrol
@@ -887,6 +899,7 @@ xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
 xstg
 xstrconv

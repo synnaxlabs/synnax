@@ -360,8 +360,7 @@ var _ = Describe("Enumeration", func() {
 		DescribeTable(
 			"Should return the default of a number or boolean field",
 			func(variant icd.JSONFieldVariant, expected float64) {
-				v, ok := icd.NumberDefault(icd.JSONField{Variant: variant})
-				Expect(ok).To(BeTrue())
+				v := MustBeOK(icd.NumberDefault(icd.JSONField{Variant: variant}))
 				Expect(v).To(Equal(expected))
 			},
 			Entry("float", icd.FloatJSONField{Default: new(payload.Float(0.5))}, 0.5),
