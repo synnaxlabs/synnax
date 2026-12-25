@@ -83,6 +83,7 @@ int LJM_eWriteAddresses(
 }
 
 int LJM_eWriteName(int, const char *name, const double value) {
+    if (value != driver::labjack::device::WRITE_VALUE) return FAILURE;
     registers[address_of(name)] = value;
     return 0;
 }

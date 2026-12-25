@@ -56,13 +56,14 @@ extern std::mt19937 random_generator(const std::string &suite_name);
 /// @return a unique channel name.
 extern std::string make_unique_channel_name(const std::string &base_name);
 
+/// @brief creates a virtual channel with a unique name that starts with name.
 synnax::channel::Channel create_virtual_channel(
     const synnax::Synnax &client,
-    const x::telem::DataType &data_type = x::telem::FLOAT32_T
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T,
+    const std::string &name = "virtual"
 );
 
-/// @brief creates a channel that the Core stores, with no index channel. A writer gives
-/// its time by group.
+/// @brief creates a channel that the Core stores. A writer gives its time by group.
 synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T

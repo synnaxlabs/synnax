@@ -341,18 +341,15 @@ func createData(ctx context.Context) channel.Channel {
 	return ch
 }
 
-// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
-func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
+// createIndex stores an index channel, as a v0.62 Core left it, that timed the channels
+// of timed.
+func createIndex(ctx context.Context, timed ...channel.Key) channel.Channel {
 	GinkgoHelper()
 	idx := createData(ctx)
 	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
-	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
-	for _, ch := range channels {
-		ch.LocalIndex = idx.LocalKey
-	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-			Set(ctx, append(channels, &idx)...)
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), timed...)
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, &idx)
 	})).To(Succeed())
 	return idx
 }
@@ -365,15 +362,31 @@ func write(
 	values telem.Series,
 ) {
 	GinkgoHelper()
+	writeTogether(ctx, channel.Keys{ch.Key()}, stamps, values)
+}
+
+// writeTogether writes the samples of keys at stamps to storage, on one clock, with one
+// series of values for each key.
+func writeTogether(
+	ctx context.Context,
+	keys channel.Keys,
+	stamps []telem.TimeStamp,
+	values ...telem.Series,
+) {
+	GinkgoHelper()
+	types := make(map[channel.Key]telem.DataType, len(keys))
+	for i, key := range keys {
+		types[key] = values[i].DataType
+	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           channel.Keys{ch.Key()},
+		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
-		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
+		DataTypes:      types,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
-		channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
-		[]telem.Series{telem.NewSeries(stamps), values},
+		append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
+		append([]telem.Series{telem.NewSeries(stamps)}, values...),
 	)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }

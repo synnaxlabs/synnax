@@ -308,7 +308,7 @@ func benchTable(proj project.Key, n int, take func() channel.Key) table.Table {
 	for r := range 10 {
 		row := table.Row{Key: fmt.Sprintf("row_%d", r), Size: 36}
 		for c := range 5 {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = take()
 			row.Cells = append(row.Cells, table.Cell{
@@ -379,7 +379,7 @@ func (w benchWorkspace) decodeBundle(
 	ctx context.Context,
 	files zip.Files,
 ) bundle.Bundle {
-	return MustSucceed(w.layer.Bundle.Decode(ctx, files, "bench", readAll))
+	return MustSucceed(w.layer.Bundle.Decode(ctx, files, "bench", readAll, nil))
 }
 
 // BenchmarkExport measures the export of a project bundle that links 5,000 channels.

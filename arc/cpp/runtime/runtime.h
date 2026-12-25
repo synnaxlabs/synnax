@@ -109,6 +109,22 @@ struct Config {
 /// @brief callback invoked when a fatal error occurs in the runtime.
 using ErrorHandler = std::function<void(const x::errors::Error &)>;
 
+/// @brief the message of a warning of a skip.
+constexpr auto SKIPPED_SAMPLES = "Skipped samples of a channel";
+
+/// @brief returns the description of a warning that reader did not use the samples of
+/// skip.
+inline std::string
+skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
+    const auto key = std::to_string(skip.key);
+    const auto name = skip.name.empty() ? "channel " + key : skip.name;
+    return reader + " may have left out some samples of " + name +
+           (skip.name.empty() ? "" : " (" + key + ")") +
+           ", because their times did not arrive. The stored data is complete. Check "
+           "the writer that gives the times of " +
+           name + ".";
+}
+
 class Runtime {
     x::breaker::Breaker breaker;
     std::thread run_thread;
@@ -142,14 +158,20 @@ class Runtime {
             );
     }
 
+    /// @brief warns of each channel whose samples now lost their times.
+    void report_skips() {
+        for (const auto &skip: this->state->take_skips())
+            this->report(SKIPPED_SAMPLES, skipped_samples("The automation", skip));
+    }
+
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
     /// @brief the channels of each stored output group with no index, in group order.
     /// The writer of the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
-    /// @brief the type of each output that is not an index, as the program was compiled
-    /// for it. The writer of the outputs names these types.
+    /// @brief the type of each output, as the program was compiled for it. The writer
+    /// of the outputs names these types.
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     Runtime(
         const Config &cfg,
@@ -241,6 +263,7 @@ public:
                 Output out;
                 out.authority_changes = this->state->flush_authority_changes();
                 this->clock.advance(this->state->flush_into(out.frame, cycle.now));
+                this->report_skips();
                 if ((!out.frame.empty() || !out.authority_changes.empty()) &&
                     (!this->outputs.push(std::move(out)))) {
                     if (this->outputs.closed()) break;
@@ -324,6 +347,13 @@ public:
         std::vector<std::size_t> &used
     ) const {
         return this->state->use_times(times, by_clock, used);
+    }
+
+    /// @brief returns and clears the channels whose samples lost their times, at most
+    /// one for each channel until a stop. Call it only on a runtime that is not
+    /// started.
+    [[nodiscard]] std::vector<stl::channels::Skip> take_skips() {
+        return this->state->take_skips();
     }
 
     /// @brief keeps the times of frame for samples that come later, with no cycle. Call

@@ -25,6 +25,7 @@ const customState: Table.State = {
   hideIndicators: true,
   centered: true,
   propertiesTab: "style",
+  controlStatus: "acquired",
 };
 
 const storeWith = (slice: Table.SliceState) =>
@@ -92,6 +93,17 @@ describe("table selector hooks", () => {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
     expect(result.current).toBe("style");
+  });
+
+  it("should return whether the table has control", () => {
+    const { result } = renderHook(
+      () => [
+        Table.useSelectControlIsAcquired(),
+        Table.useSelectControlIsAcquired({ key: "absent" }),
+      ],
+      { wrapper: wrapperFor(createCustomStore(), KEY) },
+    );
+    expect(result.current).toEqual([true, false]);
   });
 
   it("should return the selected cell keys", () => {

@@ -571,6 +571,7 @@ var _ = Describe("Text", func() {
 			Entry("typed milliseconds from seconds", `d i64 ms := 5s`, 5*telem.Second),
 			Entry("typed nanoseconds", `d i64 ns := 5s`, 5*telem.Second),
 			Entry("negated", `d := -5s`, -5*telem.Second),
+			Entry("double negated", `d := --5s`, 5*telem.Second),
 			Entry("a rate into a typed time span",
 				`d i64 ms := 10hz`, 100*telem.Millisecond),
 			Entry("an integer above 2^53",
@@ -5792,6 +5793,40 @@ time.wait(duration=500ms) -> output`
 						findNodeByKey(inter.Nodes, falseEdge.Target.Node).Type,
 					).To(Equal("write"))
 				},
+			)
+
+			DescribeTable(
+				"Should give a func the type of the variable that heads its branch",
+				func(ctx SpecContext, value string, t types.Type) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10110,
+						},
+						{
+							Name: "out",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(t),
+							ID:   10111,
+						},
+					}
+					source := `
+				x := ` + value + `
+				func g() {v ` + t.String() + `} ` + t.String() + ` {
+				    return v
+				}
+
+				flag -> select() -> {
+				    true: x -> g() -> out
+				}`
+					inter := mustAnalyze(ctx, source, resolver...)
+					g := findNodeByType(inter.Nodes, "g")
+					Expect(g.Inputs[0].Type).To(Equal(t))
+				},
+				Entry("an integer", "1", types.U8()),
+				Entry("a float", "1.5", types.F32()),
 			)
 
 			It(

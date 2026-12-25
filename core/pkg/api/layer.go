@@ -663,14 +663,16 @@ func (l *Layer) BindTo(t Transport) {
 		t.ConnectivityCheck,
 	)
 
-	// Session and key upkeep skip the gate so a client can renew its session or key and
-	// log out of an unlicensed Core.
+	// Session, key, and password upkeep skip the gate so a client can renew its session
+	// or key and log out of an unlicensed Core. A person sets their password there
+	// before they add the license.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
 		t.AuthAPIKeyRotate,
+		t.AuthPasswordSet,
 	)
 
 	// The license endpoints skip the gate so an unlicensed Core can be activated.
@@ -697,7 +699,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
-		t.AuthPasswordSet,
 
 		// AVATAR
 		t.AvatarSet,
@@ -1531,7 +1532,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcLSP.BindHandler(l.Arc.LSP)
 
 	// IMPORT/EXPORT
-	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
+	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
 	l.binder.RejectKeys(t.all()...)
 }
@@ -1659,6 +1660,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
+		Activity:        cfg.Service.Activity,
 	}); err != nil {
 		return nil, err
 	}

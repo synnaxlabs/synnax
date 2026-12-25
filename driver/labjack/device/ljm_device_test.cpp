@@ -75,8 +75,8 @@ TEST(LJMDeviceTest, testWritesRegisters) {
     std::array<double, 2> values = {1, 2};
     ASSERT_NIL(dev.e_write_names(2, names.data(), values.data(), &error_index));
     EXPECT_EQ(read_dacs(dev), std::vector<double>({1, 2}));
-    ASSERT_NIL(dev.e_write_name("DAC1", 3));
-    EXPECT_EQ(read_dacs(dev), std::vector<double>({1, 3}));
+    ASSERT_NIL(dev.e_write_name("DAC1", WRITE_VALUE));
+    EXPECT_EQ(read_dacs(dev), std::vector<double>({1, WRITE_VALUE}));
 
     values = {4, 5};
     ASSERT_NIL(dev.e_write_addrs(
@@ -238,6 +238,14 @@ TEST(LJMDeviceTest, testReadWarnsOfDefaultCalibration) {
     EXPECT_TRUE(dev.calibration_invalid());
     ASSERT_NIL(start_stream(dev));
     EXPECT_TRUE(dev.calibration_invalid());
+}
+
+/// @brief it should pass the value to the library, and return the error of a write
+/// that fails.
+TEST(LJMDeviceTest, testWriteName) {
+    const LJMDevice dev(open_fake_api(), WORKING_HANDLE);
+    ASSERT_NIL(dev.e_write_name("DAC0", WRITE_VALUE));
+    ASSERT_OCCURRED_AS(dev.e_write_name("DAC0", WRITE_VALUE + 1), FAKE_FAILURE);
 }
 
 /// @brief it should open a device whose open warns of a default calibration, and report

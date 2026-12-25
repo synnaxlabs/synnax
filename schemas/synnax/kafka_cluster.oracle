@@ -98,7 +98,7 @@ Read struct {
         @doc value         "is the channel that holds the samples of the value."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 

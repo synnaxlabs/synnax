@@ -27,6 +27,8 @@ constexpr int DAC0_ADDRESS = 1000;
 constexpr int DAC1_ADDRESS = 1002;
 /// @brief the serial number of the one device that the fake library lists.
 constexpr int LISTED_SERIAL = 470000001;
+/// @brief the only value that the fake LJM_eWriteName accepts.
+constexpr double WRITE_VALUE = 2.5;
 /// @brief a device handle whose first LATE_SCANS_EMPTY_READS stream reads return
 /// LJME_NO_SCANS_RETURNED.
 constexpr int LATE_SCANS_HANDLE = 4;

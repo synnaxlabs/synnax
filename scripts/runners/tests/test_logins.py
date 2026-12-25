@@ -33,7 +33,8 @@ def stored() -> tuple[Secrets, Logins, Login]:
 
 
 def login(**fields: Any) -> Login:
-    return Login(**{"name": "login-ada", "arn": "a", "agent": "claude"} | fields)
+    base: dict[str, Any] = {"name": "login-ada", "arn": "a", "agent": "claude"}
+    return Login(**base | fields)
 
 
 class TestLogin:

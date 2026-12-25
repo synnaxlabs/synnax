@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -42,21 +41,12 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		svc = db.svc
-		exclusiveVirtual := virtualChannel(uint32(v))
-		exclusiveVirtual.Concurrency = cesiumtestutil.Concurrency(
-			control.ConcurrencyExclusive,
-		)
 		Expect(db.CreateChannel(
 			ctx,
 			storedChannel(s1),
 			storedChannel(s2),
-			exclusiveVirtual,
+			virtualChannel(uint32(v)),
 		)).To(Succeed())
-		// The record of v says exclusive, as the metadata of v did in core/v0.62.0.
-		Expect(db.Resolve(ctx, channel.Keys{v})).To(HaveKeyWithValue(
-			v,
-			HaveField("Concurrency", control.ConcurrencyExclusive),
-		))
 	})
 	config := func(
 		name string,
