@@ -545,6 +545,29 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
         "a Core installed again does not open the kept data"
 }
 
+Test-Check "An uninstall that cannot remove the tool finishes later" {
+    $cluster = (Wait-Core $newVersion).cluster_key
+    $null = Invoke-Core "service", "stop"
+    # Like a program that reads the file, this lets nobody move it.
+    $lock = [IO.File]::Open($tool, "Open", "Read", "Read")
+    try { $first = Invoke-Core "service", "uninstall" } finally { $lock.Close() }
+    Assert ($first.Code -ne 0) "the uninstall kept the tool, but the exit code is 0"
+    foreach ($file in $tool, "$(Split-Path $tool)\version") {
+        Assert (Test-Path $file) "the uninstall that failed removed $file"
+    }
+    $second = Invoke-Core "service", "uninstall"
+    Assert ($second.Code -eq 0) "the second uninstall failed: $($second.Output)"
+    Assert ($null -eq (Get-Core)) "the uninstall left the $name service"
+    Assert-NoTool
+    $third = Invoke-Core "service", "uninstall"
+    Assert ($third.Output -match "not installed") "the uninstall found something left"
+
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
+        "a Core installed again does not open the kept data"
+}
+
 Test-Check "The first setup replaces the password that the Core made" {
     $core = "$state\state\core.json"
     $left = (Get-Content $core -Raw | ConvertFrom-Json).setup

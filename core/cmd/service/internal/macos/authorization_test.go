@@ -256,16 +256,16 @@ var _ = Describe("Authorization", func() {
 			))).To(BeEmpty())
 		})
 
-		It("Should go with the service", func() {
+		It("Should go with the service", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
 			Expect(security.rule()).ToNot(BeAnExistingFile())
 		})
 
-		It("Should let the service go when it is gone already", func() {
+		It("Should let the service go when it is gone already", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(os.Remove(security.rule())).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, newTool(root, host))).To(Succeed())
 		})
 	})
 })

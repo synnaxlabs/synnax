@@ -14,7 +14,7 @@ package manager_test
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,65 +26,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/manager"
+	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// paths returns the folders of the archive, and the paths of the program and the
-// version in it.
-func paths() (folders []string, program, version string) {
-	if runtime.GOOS == "windows" {
-		return nil, "synnax-manager.exe", "version"
-	}
-	const contents = "Synnax Core.app/Contents"
-	return []string{
-		"Synnax Core.app", contents, contents + "/MacOS", contents + "/Resources",
-	}, contents + "/MacOS/synnax-manager", contents + "/Resources/version"
-}
-
-// pack returns a file system that holds an archive of entries.
-func pack(entries ...tar.Header) fstest.MapFS {
-	GinkgoHelper()
-	return packWith(nil, entries...)
-}
-
-func packWith(content map[string][]byte, entries ...tar.Header) fstest.MapFS {
-	GinkgoHelper()
-	var out bytes.Buffer
-	zipped := MustSucceed(gzip.NewWriterLevel(&out, gzip.BestSpeed))
-	archive := tar.NewWriter(zipped)
-	for _, entry := range entries {
-		entry.Size = int64(len(content[entry.Name]))
-		Expect(archive.WriteHeader(&entry)).To(Succeed())
-		MustSucceed(archive.Write(content[entry.Name]))
-	}
-	Expect(archive.Close()).To(Succeed())
-	Expect(zipped.Close()).To(Succeed())
-	return fstest.MapFS{"manager.tar.gz": &fstest.MapFile{Data: out.Bytes()}}
-}
 
 // packTool returns a file system with the archive of the tool in the given version. Its
 // program is a copy of the test binary.
 func packTool(version string) fstest.MapFS {
 	GinkgoHelper()
-	folders, program, versionFile := paths()
 	self := MustSucceed(os.Executable())
-	var entries []tar.Header
-	for _, folder := range folders {
-		entries = append(entries, tar.Header{
-			Name: folder + "/", Typeflag: tar.TypeDir, Mode: 0o700,
-		})
-	}
-	return packWith(
-		map[string][]byte{
-			program:     MustSucceed(os.ReadFile(filepath.Clean(self))),
-			versionFile: []byte(version + "\n"),
-		},
-		append(
-			entries,
-			tar.Header{Name: program, Typeflag: tar.TypeReg, Mode: 0o700},
-			tar.Header{Name: versionFile, Typeflag: tar.TypeReg, Mode: 0o600},
-		)...,
-	)
+	return testutil.PackTool(version, MustSucceed(os.ReadFile(filepath.Clean(self))))
 }
 
 var _ = Describe("Tool", func() {
@@ -101,7 +52,7 @@ var _ = Describe("Tool", func() {
 			Dir:     filepath.Join(dir, "installed"),
 			Staging: filepath.Join(dir, "staging"),
 		}
-		_, program, version = paths()
+		_, program, version = testutil.Paths()
 		program = filepath.Join(tool.Dir, filepath.FromSlash(program))
 		version = filepath.Join(tool.Dir, filepath.FromSlash(version))
 		calls = filepath.Join(dir, "calls")
@@ -223,18 +174,18 @@ var _ = Describe("Tool", func() {
 			}, "invalid header"),
 			Entry(
 				"no version",
-				func() fstest.MapFS { return pack() },
+				func() fstest.MapFS { return testutil.Pack(nil) },
 				"has no version",
 			),
 			Entry("a link", func() fstest.MapFS {
-				return pack(tar.Header{
+				return testutil.Pack(nil, tar.Header{
 					Name: "link", Linkname: "/etc", Typeflag: tar.TypeSymlink,
 				})
 			}, "link is not a folder or a file"),
 			Entry("a path outside of the folder", func() fstest.MapFS {
-				_, _, version := paths()
+				_, _, version := testutil.Paths()
 				folders := filepath.ToSlash(filepath.Dir(version))
-				return packWith(
+				return testutil.Pack(
 					map[string][]byte{version: []byte("0.63.0")},
 					tar.Header{Name: folders + "/", Typeflag: tar.TypeDir},
 					tar.Header{Name: version, Typeflag: tar.TypeReg},
@@ -281,15 +232,80 @@ var _ = Describe("Tool", func() {
 			Eventually(done).Should(BeClosed())
 		}, SpecTimeout(time.Minute))
 
-		It("Should remove the files also when the tool fails", func(ctx SpecContext) {
-			Expect(tool.Update(ctx)).To(Succeed())
-			GinkgoT().Setenv(envFail, "no rights")
-			Expect(tool.Remove(ctx)).To(MatchError(
-				ContainSubstring("did not unregister itself: no rights"),
-			))
-			Expect(program).ToNot(BeAnExistingFile())
-			Expect(tool.Staging).ToNot(BeADirectory())
-		})
+		DescribeTable("Should finish a removal that failed",
+			func(
+				ctx SpecContext,
+				fail func(SpecContext) (repair func(), remove context.Context),
+				message string,
+			) {
+				Expect(tool.Update(ctx)).To(Succeed())
+				repair, removeCtx := fail(ctx)
+				Expect(tool.Remove(removeCtx)).To(MatchError(ContainSubstring(message)))
+				Expect(tool.Installed()).To(BeTrue())
+				repair()
+				Expect(tool.Remove(ctx)).To(Succeed())
+				Expect(tool.Installed()).To(BeFalse())
+				Expect(program).ToNot(BeAnExistingFile())
+				Expect(version).ToNot(BeAnExistingFile())
+				Expect(tool.Staging).ToNot(BeADirectory())
+			},
+			Entry(
+				"to unpack the tool",
+				func(ctx SpecContext) (func(), context.Context) {
+					Expect(os.WriteFile(tool.Staging, nil, 0o600)).To(Succeed())
+					return func() {
+						Expect(os.Remove(tool.Staging)).To(Succeed())
+					}, ctx
+				},
+				"mkdir",
+			),
+			Entry(
+				"to unregister the tool, and keep an open tool open",
+				func(ctx SpecContext) (func(), context.Context) {
+					GinkgoT().Setenv(envFail, "no rights")
+					return func() {
+						Expect(version).To(BeAnExistingFile())
+						open()()
+						GinkgoT().Setenv(envFail, "")
+					}, ctx
+				},
+				"did not unregister itself: no rights",
+			),
+			Entry(
+				"to move the files, and keep an open tool open",
+				func(ctx SpecContext) (func(), context.Context) {
+					// The entry of the archive that holds the program.
+					rel := MustSucceed(filepath.Rel(tool.Dir, program))
+					entry, _, _ := strings.Cut(rel, string(filepath.Separator))
+					release := testutil.Hold(filepath.Join(tool.Dir, entry))
+					return func() {
+						Expect(version).To(BeAnExistingFile())
+						open()()
+						release()
+					}, ctx
+				},
+				"rename",
+			),
+			Entry(
+				"to delete the moved files",
+				func(ctx SpecContext) (func(), context.Context) {
+					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
+					stuck := filepath.Join(tool.Staging, "stuck")
+					Expect(os.WriteFile(stuck, nil, 0o600)).To(Succeed())
+					release := testutil.Hold(stuck)
+					// The spec does not wait as long as an open tool can need.
+					removeCtx, cancel := context.WithCancel(ctx)
+					go func() {
+						defer GinkgoRecover()
+						defer cancel()
+						Eventually(program).WithContext(ctx).
+							ShouldNot(BeAnExistingFile())
+					}()
+					return release, removeCtx
+				},
+				"the management tool is still open",
+			),
+		)
 
 		It("Should do nothing more for a tool that is gone", func(ctx SpecContext) {
 			Expect(tool.Remove(ctx)).To(Succeed())
@@ -298,6 +314,7 @@ var _ = Describe("Tool", func() {
 
 		It("Should do nothing in a Core with no tool", func(ctx SpecContext) {
 			tool.FS = fstest.MapFS{}
+			Expect(tool.Installed()).To(BeFalse())
 			Expect(tool.Remove(ctx)).To(Succeed())
 			Expect(calls).ToNot(BeAnExistingFile())
 		})
