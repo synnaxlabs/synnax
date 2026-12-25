@@ -69,8 +69,8 @@ const baseWriterConfigZ = z.object({
    * start sets where the time range that the writer claims begins. The claim keeps late
    * data of other callers out, and that of a writer that only persists also keeps their
    * deletes out. With no start, the writer claims no time until its first write, in
-   * every mode. A writer opened with timeOf needs a start, and it must be a stored stamp
-   * of that channel.
+   * every mode. A writer opened with timeOf needs a start, and it must be a stored
+   * stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**

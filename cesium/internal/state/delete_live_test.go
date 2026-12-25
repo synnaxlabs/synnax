@@ -157,6 +157,19 @@ var _ = Describe("A delete while a writer records", func() {
 			expectEnd(s, 6, all, 130)
 		})
 
+		It("Should keep only the newest sample after a move to a writer whose stretch "+
+			"began before the samples", func(ctx SpecContext) {
+			durable(late)
+			cfg := clockWriter(50, false, 9, 6)
+			cfg.Inheriting = true
+			next := open(cfg)
+			Expect(w.MoveTo(ctx, next, []uint32{6})).To(BeTrue())
+			c9, m := MustSucceed(next.NewSegment(9)), MustSucceed(next.NewAlignment())
+			Expect(next.Commit(nil, commit(1, m, 0, 50, 50, slot(c9, 8)))).Error().
+				To(Succeed())
+			expectEnd(s, 6, all, 130)
+		})
+
 		It("Should take all samples of a key that an idle writer lists", func() {
 			durable(late)
 			Expect(w.Close()).To(Succeed())
@@ -216,6 +229,49 @@ var _ = Describe("A delete while a writer records", func() {
 			)
 			expectEnd(s, 7, all, 100)
 		})
+
+		Describe("After a move of the key to a writer that goes on before that data",
+			func() {
+				var (
+					next *state.Writer
+					c9   uint64
+					m    uint32
+				)
+				BeforeEach(func(ctx SpecContext) {
+					cfg := clockWriter(50, false, 9, 6)
+					cfg.Inheriting = true
+					next = open(cfg)
+					c9 = MustSucceed(next.NewSegment(9))
+					m = MustSucceed(next.NewAlignment())
+					first := commit(1, m, 0, 50, 50, slot(c9, 8))
+					Expect(next.Commit(nil, first)).Error().To(Succeed())
+					Expect(w.MoveTo(ctx, next, []uint32{6})).To(BeTrue())
+					durable(late, create(c9, 9, 9), first)
+				})
+
+				It("Should refuse the range, and keep the newest sample of the writer",
+					func() {
+						moved := MustSucceed(next.NewSegment(6))
+						on := commit(2, m, 1, 140, 150, slot(c9, 24), slot(moved, 8))
+						Expect(next.Commit(nil, on)).Error().To(Succeed())
+						durable(create(moved, 6, 9), on)
+						Expect(s.BeginDelete([]uint32{6}, s.Drops(), 0, 1000)).Error().
+							To(MatchError(ContainSubstring(
+								"the channel also holds newer data",
+							)))
+						expectEnd(s, 6, telem.TimeRange{Start: 0, End: 500}, 150)
+					})
+
+				It(
+					"Should keep the stamps that samples a commit withheld can still need",
+					func() {
+						on := commit(2, m, 1, 140, 150, slot(c9, 24))
+						Expect(next.Commit([]uint32{6}, on)).Error().To(Succeed())
+						durable(on)
+						expectEnd(s, 9, telem.TimeRange{Start: 0, End: 500}, 50)
+					},
+				)
+			})
 
 		DescribeTable("Should take a range that covers one of them",
 			func(tr telem.TimeRange, end int64) {
@@ -279,6 +335,26 @@ var _ = Describe("A delete while a writer records", func() {
 				Expect(ends(5, 6)).To(Equal(map[uint32]telem.TimeStamp{
 					5: 150, 6: 150,
 				}))
+			})
+
+		It("Should keep them when the writer went back in time before the commit",
+			func(ctx SpecContext) {
+				Expect(w.ClaimFrom(ctx, 50)).To(Succeed())
+				back := commit(
+					2,
+					MustSucceed(w.NewAlignment()),
+					0,
+					50,
+					60,
+					slot(c5, 48),
+					slot(c6, 24),
+				)
+				Expect(w.Commit([]uint32{7}, back)).Error().To(Succeed())
+				durable(late, back)
+				d := MustSucceed(s.BeginDelete([]uint32{5, 6}, s.Drops(), 0, 100))
+				Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(60)))
+				Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(50)))
+				Expect(d.Release()).To(Succeed())
 			})
 
 		It("Should keep the stamps from the start of a writer against them on", func() {

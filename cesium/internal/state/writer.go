@@ -111,8 +111,11 @@ type WriterConfig struct {
 type claim struct {
 	w          *Writer
 	start, end telem.TimeStamp
-	bounded    bool
-	pinned     bool
+	// since is the first stamp that w can store at since it got the claim. start can go
+	// back before it, to the start of a stretch that w was in before.
+	since   telem.TimeStamp
+	bounded bool
+	pinned  bool
 	// idle is true until ClaimFrom of its writer. An idle claim holds no time.
 	idle bool
 	// withheld is true only inside a call that keeps the claim over samples that its
@@ -206,6 +209,9 @@ type Writer struct {
 	// they stored in it.
 	stretch uint32
 	from    telem.TimeStamp
+	// gained is the latest start of a claim that w got from or after another writer, or
+	// zero with none.
+	gained telem.TimeStamp
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
@@ -233,7 +239,8 @@ func (w *Writer) withheldFrom() telem.TimeStamp {
 			continue
 		}
 		start := c.start
-		if p, some := w.lastOf(key); some {
+		// Time can go back between two stretches, but not inside one.
+		if p, some := w.lastOf(key); some && p.Alignment.DomainIndex() == w.stretch {
 			start = max(start, p.Last+1)
 		}
 		from = min(from, start)
@@ -356,6 +363,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 			w:       w,
 			start:   start,
 			end:     end,
+			since:   start,
 			bounded: w.cfg.Bounded,
 			pinned:  !written,
 			idle:    w.cfg.Idle && written,
@@ -1249,8 +1257,10 @@ func (s *State) commitVisible(r *commitRequest) error {
 	w.withheld = append(w.withheld[:0], r.withheld...)
 	for _, cl := range w.claims {
 		switch {
-		case cl.pinned || cl.withheld:
-			cl.start, cl.withheld = min(cl.start, entered), false
+		case cl.withheld:
+			cl.start, cl.withheld = min(cl.start, entered, w.from), false
+		case cl.pinned:
+			cl.start = min(cl.start, entered)
 		case entered < telem.TimeStampMax:
 			cl.start = w.from
 		default:
@@ -1269,6 +1279,11 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
+			if start.first < w.gained {
+				cl := w.claims[seg.key]
+				cl.start = min(cl.start, start.first)
+				cl.since = min(cl.since, start.first)
+			}
 			ch, last := s.core.channels[seg.key], telem.TimeStamp(c.Last)
 			if ch.last() > last {
 				r.backfills = append(r.backfills, Backfill{
@@ -1851,7 +1866,8 @@ func passClaim(w, to *Writer, key uint32) {
 		false,
 	)
 	w.unclaimed[key] = refusal
-	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
+	c.w, c.start, c.end, c.since, c.idle = to, start, end, start, to.cfg.Idle
+	to.gained = max(to.gained, start)
 	to.claims[key] = c
 	delete(w.claims, key)
 	delete(to.unclaimed, key)
@@ -1966,7 +1982,8 @@ func (s *State) claimFree(
 	for _, key := range claimed {
 		ch := s.core.channel(key)
 		start, end := w.claimFrom(w.startAfter(key))
-		c := &claim{w: w, start: start, end: end, idle: w.cfg.Idle}
+		c := &claim{w: w, start: start, end: end, since: start, idle: w.cfg.Idle}
+		w.gained = max(w.gained, start)
 		w.claims[key] = c
 		ch.claims = append(ch.claims, c)
 		delete(w.unclaimed, key)
@@ -2077,10 +2094,10 @@ func (s *State) claimFrom(
 	}
 	for _, c := range w.claims {
 		if c.idle {
-			c.start, c.end, c.idle = start, end, false
-		} else if first < c.start {
-			c.start = first
+			c.start, c.end, c.since, c.idle = start, end, start, false
+			continue
 		}
+		c.start, c.since = min(c.start, first), min(c.since, first)
 	}
 	// A later MoveTo gives w the claims of another writer from here.
 	if w.cfg.Idle || first < w.cfg.Start {
@@ -2253,7 +2270,7 @@ func (s *State) takeClock(
 		return nil, err
 	}
 	w.pin = w.claims[w.cfg.Clock]
-	c := &claim{w: w, start: start, end: end, bounded: w.cfg.Bounded}
+	c := &claim{w: w, start: start, end: end, since: start, bounded: w.cfg.Bounded}
 	w.claims[w.cfg.Clock] = c
 	ch := s.core.channel(w.cfg.Clock)
 	ch.claims = append(ch.claims, c)

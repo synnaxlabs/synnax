@@ -678,17 +678,18 @@ func (c *keyEntry) unsaved(start telem.TimeStamp) iter.Seq2[*Writer, span] {
 }
 
 // tip returns the last stamp of the pointer of c that the writer of cl can go on with:
-// the one that it stored last, or else the last one that starts before cl. It returns
-// telem.TimeStampMin when it finds none. The records of pre stand for the segments that
-// a part holds.
+// the one that it stored last since it got cl, or else the last one that was there
+// before. It returns telem.TimeStampMin when it finds none. The records of pre stand
+// for the segments that a part holds.
 func (c *keyEntry) tip(cl *claim, pre *Preload) telem.TimeStamp {
-	if p, ok := cl.w.lastOf(c.key); ok && p.Last >= cl.start {
+	start := max(cl.start, cl.since)
+	if p, ok := cl.w.lastOf(c.key); ok && p.Last >= start {
 		return p.Last
 	}
 	tip := telem.TimeStampMin
 	for seg := range c.stored(pre) {
 		for _, p := range seg.Pointers.All() {
-			if p.First < cl.start {
+			if p.First < start {
 				tip = max(tip, p.Last)
 			}
 		}
