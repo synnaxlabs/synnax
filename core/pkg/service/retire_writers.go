@@ -22,15 +22,17 @@ import (
 
 // warnWritten warns of each record of effects that keeps an index of retiring as a
 // channel that it writes, such as a schematic with a button. No other channel takes the
-// samples that it writes, so the record shows a deleted channel. It does nothing when
-// no record writes one.
+// samples that it writes, so the record shows a deleted channel. It leaves out a
+// device, which lets go of the channel, as a person edits only its task. It does
+// nothing when no
+// record writes one.
 func (p *retirePass) warnWritten(
 	ctx context.Context,
 	retiring channel.Keys,
 	effects gorp.DeleteEffects,
 ) error {
 	writers := make(map[channel.Key][]string)
-	for _, e := range slices.Concat(effects.Weak, effects.Detaches) {
+	for _, e := range effects.Weak {
 		if !writes(e) {
 			continue
 		}
