@@ -387,13 +387,14 @@ func skipWithoutIPv6() {
 }
 
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
-// an empty string when it has none.
+// an empty string when it has none. It skips a link-local address, which an interface
+// with no network gives itself and which can refuse a connection.
 func externalIPv4() string {
 	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
+		if !ok || !ipNet.IP.IsGlobalUnicast() || ipNet.IP.To4() == nil {
 			continue
 		}
 		return ipNet.IP.String()

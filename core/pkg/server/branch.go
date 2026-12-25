@@ -31,6 +31,10 @@ type BranchContext struct {
 	// TLS is the TLS configuration of the Listener the branch serves. It is nil in
 	// insecure mode.
 	TLS *tls.Config
+	// PlainLoopback is true when Lis accepts the connections that a Core that serves
+	// TLS
+	// takes without it: see the PlainLoopback of Listener.
+	PlainLoopback bool
 	// Debug is a flag to enable debugging endpoints and utilities.
 	Debug bool
 	// FaultGuard checks each panic that the branch recovers from a request handler.
@@ -53,23 +57,41 @@ const (
 	RoutingPolicyServeOnInsecureIfSecure
 	// RoutingPolicyServeAlwaysPreferSecure serves the Branch with TLS if the server is
 	// running in secure mode and without TLS if the server is running in insecure mode.
+	// In secure mode, a Listener with PlainLoopback set also serves it without TLS to a
+	// loopback address.
 	RoutingPolicyServeAlwaysPreferSecure
 	// RoutingPolicyServeAlwaysPreferInsecure serves the Branch without TLS regardless
 	// of the server mode.
 	RoutingPolicyServeAlwaysPreferInsecure
 )
 
-// ShouldServe returns true if the Branch should be served under the given listening
-// conditions.
-func (r RoutingPolicy) ShouldServe(insecure, insecureMux bool) bool {
+// connKind is the kind of connection that a multiplexer carries.
+type connKind int
+
+const (
+	// connKindTLS is a connection that used TLS.
+	connKindTLS connKind = iota + 1
+	// connKindPlain is a connection without TLS.
+	connKindPlain
+	// connKindPlainLoopback is a connection without TLS from a loopback address, on a
+	// Listener that serves them although the server uses TLS.
+	connKindPlainLoopback
+)
+
+// serves returns true if a server that runs in insecure mode or not serves the Branch
+// on connections of the given kind.
+func (r RoutingPolicy) serves(insecure bool, kind connKind) bool {
 	switch {
-	case !insecure && !insecureMux:
+	case !insecure && kind == connKindTLS:
 		return r == RoutingPolicyServeAlwaysPreferSecure ||
 			r == RoutingPolicyServeOnlyIfSecure
-	case !insecure && insecureMux:
+	case !insecure && kind == connKindPlain:
 		return r == RoutingPolicyServeOnInsecureIfSecure ||
 			r == RoutingPolicyServeAlwaysPreferInsecure
-	case insecure && insecureMux:
+	case !insecure && kind == connKindPlainLoopback:
+		return r == RoutingPolicyServeAlwaysPreferSecure ||
+			r == RoutingPolicyServeAlwaysPreferInsecure
+	case insecure && kind == connKindPlain:
 		return r == RoutingPolicyServeAlwaysPreferInsecure ||
 			r == RoutingPolicyServeOnlyIfInsecure ||
 			r == RoutingPolicyServeAlwaysPreferSecure

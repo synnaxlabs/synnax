@@ -46,6 +46,10 @@ type Listener struct {
 	// because clients can resolve localhost to ::1 first. When false, the Listener
 	// binds the port on every interface.
 	Loopback bool
+	// PlainLoopback also serves a connection from a loopback address without TLS. The
+	// address of the peer decides, never what the client sends. Every other connection
+	// needs TLS. It changes nothing in insecure mode.
+	PlainLoopback bool
 }
 
 const (
@@ -318,13 +322,17 @@ func (l *sharedListener) Close() error {
 }
 
 func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
+	if l.PlainLoopback {
+		// This multiplexer comes first, so no other one gets its connections.
+		s.servePlainLoopback(sCtx, l, root)
+	}
 	var (
 		insecure = newMux(root.Match(cmux.HTTP1Fast()))
 		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
-	s.startBranches(sCtx, l, secure /*insecureMux*/, false)
-	s.startBranches(sCtx, l, insecure /*insecureMux*/, true)
+	s.startBranches(sCtx, l, secure, connKindTLS)
+	s.startBranches(sCtx, l, insecure, connKindPlain)
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
@@ -338,7 +346,7 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 }
 
 func (s *Server) serveInsecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
-	s.startBranches(sCtx, l, root /*insecureMux*/, true)
+	s.startBranches(sCtx, l, root, connKindPlain)
 	return filterCloserError(root.Serve())
 }
 
@@ -353,10 +361,10 @@ func (s *Server) startBranches(
 	sCtx signal.Context,
 	l Listener,
 	mux cmux.CMux,
-	insecureMux bool,
+	kind connKind,
 ) {
 	branches := lo.Filter(s.Branches, func(b Branch, _ int) bool {
-		return b.Routing().Policy.ShouldServe(*s.Security.Insecure, insecureMux)
+		return b.Routing().Policy.serves(*s.Security.Insecure, kind)
 	})
 	if len(branches) == 0 {
 		return
@@ -366,7 +374,7 @@ func (s *Server) startBranches(
 		"starting branches",
 		zap.String("listener", xnet.HostPort(l.Address, 0)),
 		zap.Strings("branches", branchKeys(branches)),
-		zap.Bool("insecure_mux", insecureMux),
+		zap.Bool("tls", kind == connKindTLS),
 	)
 
 	listeners := make([]net.Listener, len(branches))
@@ -389,6 +397,7 @@ func (s *Server) startBranches(
 		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
+	bc.PlainLoopback = kind == connKindPlainLoopback
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]
