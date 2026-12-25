@@ -353,8 +353,7 @@ func digitalReadServiceConfig(
 }
 
 // digitalWriteServiceConfig returns the config of the store of digital write tasks,
-// whose
-// devices the service devices holds.
+// whose devices the service devices holds.
 func digitalWriteServiceConfig(
 	cfg ServiceConfig,
 	devices *device.Service,
