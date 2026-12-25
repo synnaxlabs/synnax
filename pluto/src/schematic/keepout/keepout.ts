@@ -32,11 +32,16 @@ export interface Store {
   /** icons holds the box of the control icon of each node that has it on a side, at a
    * scale of one. Lines may cross it. */
   icons: () => ReadonlyMap<string, box.Box>;
+  /** refits counts the reads that refit asked for. Each notifies the subscribers of the
+   * items. */
+  refits: () => number;
   /**
    * report queues a read of the parts of the node element el. The store reads every
    * queued node in one pass on the next frame, then notifies once if any box changed.
    */
   report: (node: string, el: HTMLElement) => void;
+  /** refit reports a node whose readout takes a size that no live value gave it. */
+  refit: (node: string, el: HTMLElement) => void;
   delete: (node: string) => void;
 }
 
@@ -123,6 +128,8 @@ export const createStore = (
   const itemListeners = new observe.Observer<void>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
+  let refits = 0;
+  let refitted = false;
   const publish = (next: Map<string, Part[]>): void => {
     current = next;
     listeners.notify();
@@ -142,7 +149,9 @@ export const createStore = (
   const read = (): void => {
     scheduled = false;
     let next: Map<string, Part[]> | null = null;
-    let itemChanged = false;
+    let itemChanged = refitted;
+    if (refitted) refits += 1;
+    refitted = false;
     for (const [node, el] of queued) {
       const { parts, readout, icon } = measure(el);
       if (setBox(readouts, node, readout)) itemChanged = true;
@@ -156,17 +165,23 @@ export const createStore = (
     if (next != null) publish(next);
     if (itemChanged) itemListeners.notify();
   };
+  const report = (node: string, el: HTMLElement): void => {
+    queued.set(node, el);
+    if (scheduled) return;
+    scheduled = true;
+    frame(read);
+  };
   return {
     subscribe: (onChange) => listeners.onChange(onChange),
     get: () => current,
     subscribeItems: (onChange) => itemListeners.onChange(onChange),
     readouts: () => readouts,
     icons: () => icons,
-    report: (node, el) => {
-      queued.set(node, el);
-      if (scheduled) return;
-      scheduled = true;
-      frame(read);
+    refits: () => refits,
+    report,
+    refit: (node, el) => {
+      refitted = true;
+      report(node, el);
     },
     delete: (node) => {
       queued.delete(node);
@@ -223,5 +238,20 @@ export const useRemeasure = (inner: RefObject<Element | null>, key: unknown): vo
     const node = el?.dataset.id;
     if (store == null || el == null || node == null) return;
     store.report(node, el);
+  }, [store, inner, key]);
+};
+
+/**
+ * useRefit reports that the readout of the node that holds inner takes a new size that
+ * no live value gave it. key is what sizes the readout, such as the names that it can
+ * show, and is null until that loads. The control icons then find their spots again.
+ */
+export const useRefit = (inner: RefObject<Element | null>, key: unknown): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    const el = nodeOf(inner);
+    const node = el?.dataset.id;
+    if (store == null || el == null || node == null || key == null) return;
+    store.refit(node, el);
   }, [store, inner, key]);
 };

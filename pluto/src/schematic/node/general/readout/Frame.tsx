@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type ReactElement, type ReactNode, useRef } from "react";
 
+import { Keepout } from "@/schematic/keepout";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -78,6 +79,8 @@ export const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const reading = useRef<HTMLDivElement>(null);
+  // The default width of a number and the names of an entry load after the box mounts.
+  Keepout.useRefit(reading, minWidth == null ? null : (names ?? []).join("\n"));
   // The content can widen the box past inlineSize, so a drag starts from what it draws.
   const resize = Grid.useInlineResize(
     inlineSize ?? Primitive.DEFAULT_WIDTH,

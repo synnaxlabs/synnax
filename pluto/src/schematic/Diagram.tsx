@@ -336,7 +336,7 @@ const useControlPlacement = (
       const drawn = lines.get();
       return {
         bodies,
-        drawing: [edgesRef.current, configsRef.current],
+        drawing: [edgesRef.current, configsRef.current, keepouts.refits()],
         lines: {
           texts: drawn.flatMap(({ labels }) => labels.map(Edge.Lines.areaOf)),
           shapes: drawn.flatMap(({ points, width }) => rect.ofLine(points, width)),

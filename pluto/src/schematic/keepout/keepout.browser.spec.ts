@@ -193,6 +193,38 @@ describe("Keepout.createStore", () => {
     });
   });
 
+  describe("refits", () => {
+    it("should count a refit and notify, also when no box changes", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      const { el } = createNode();
+      store.report("a", el);
+      frames.run();
+      expect(store.refits()).toBe(0);
+      const onItems = vi.fn();
+      store.subscribeItems(onItems);
+      store.refit("a", el);
+      expect(store.refits()).toBe(0);
+      frames.run();
+      expect(store.refits()).toBe(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
+      store.report("a", el);
+      frames.run();
+      expect(store.refits()).toBe(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
+    });
+
+    it("should count the refits of many nodes in one frame once", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      store.refit("a", createNode().el);
+      store.refit("b", createNode().el);
+      expect(frames.count()).toBe(1);
+      frames.run();
+      expect(store.refits()).toBe(1);
+    });
+  });
+
   describe("icons", () => {
     const setup = (className: string, style: string) => {
       const frames = createFrames();

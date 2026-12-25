@@ -14,6 +14,7 @@ import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
@@ -67,7 +68,7 @@ const Number = ({
     (s) => s.nodeLookup.get(nodeKey)?.internals.positionAbsolute.y ?? 0,
   );
   // The box is empty until the first measure, and a value draws nothing in it then.
-  const { layout: slot } = Grid.useSlot();
+  const { layout: slot, body } = Grid.useSlot();
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
     { x, y },
     `${layout} ${slot}`,
@@ -87,6 +88,8 @@ const Number = ({
     minWidth: 0,
     placeholder: Primitive.PLACEHOLDER,
   });
+  // The canvas measures the default width after the box mounts.
+  Keepout.useRefit(body, groupWidth == null ? null : true);
   return (
     <Primitive.Box
       {...rest}
@@ -101,6 +104,7 @@ const Number = ({
 };
 
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
+  Keepout.useRefit(Grid.useSlot().body, rest.names?.join("\n"));
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
   const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;

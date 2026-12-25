@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createRequestHold,
+  createTestClient,
+  requestsTo,
+  spyOnSend,
+} from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
 import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -20,6 +25,7 @@ import {
   type color,
   type direction,
   type location,
+  scale,
   sleep,
   TimeSpan,
   uuid,
@@ -30,6 +36,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
@@ -495,6 +502,8 @@ interface RenderOptions {
   theme?: Theming.ThemeSpec;
   /** Who has control of the channels. Without one, the schematic has no controller. */
   control?: TestControl;
+  /** Worker components that take the place of the usual ones. */
+  registry?: aether.ComponentRegistry;
 }
 
 const renderSchematic = async (
@@ -509,6 +518,7 @@ const renderSchematic = async (
     listed = "valve",
     accessory,
     control,
+    registry,
   }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
@@ -529,6 +539,7 @@ const renderSchematic = async (
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
       ...control?.registry,
+      ...registry,
     },
     renderContext: canvasTest.record(),
     telemFactories: [],
@@ -6602,6 +6613,151 @@ describe("Schematic editing", () => {
         expect(box.areaIsZero(box.intersection(readout(), boxIn("a", FLOATING)))).toBe(
           true,
         );
+      });
+    });
+
+    describe("beside a readout that takes its size late", () => {
+      interface Late {
+        /** node is a symbol at (300, 200) whose readout takes its size on release. */
+        node: NewNode;
+        options: RenderOptions;
+        release: () => void;
+      }
+
+      const lateNames = async (
+        node: (state: channel.Key, enumeration: string) => NewNode["config"],
+      ): Promise<Late> => {
+        const { key } = await client.enumerations.create({
+          name: uuid.create(),
+          entries: [
+            {
+              key: uuid.create(),
+              name: "Closed and locked by the interlock",
+              value: 0,
+            },
+            { key: uuid.create(), name: "Open", value: 1 },
+          ],
+        });
+        const { middleware, engage, release } = createRequestHold((target) =>
+          target.endsWith("/enumeration/retrieve"),
+        );
+        engage();
+        return {
+          node: {
+            key: "r",
+            position: { x: 300, y: 200 },
+            config: node(await createChannel(), key),
+          },
+          options: { viewer: createTestClient({ middleware: [middleware] }) },
+          release,
+        };
+      };
+
+      // The canvas of a spec draws nothing, so release draws each number once.
+      const lateNumber = async (
+        node: (rate: channel.Key) => NewNode["config"],
+      ): Promise<Late> => {
+        const draws = new Map<string, () => void>();
+        class LateValue extends value.Value {
+          override afterUpdate(ctx: aether.Context): void {
+            super.afterUpdate(ctx);
+            draws.set(this.key, () =>
+              this.afterDraw(
+                this.layout({
+                  region: box.ZERO,
+                  canvases: ["upper2d"],
+                  pointer: null,
+                  viewportScale: scale.XY.IDENTITY,
+                }),
+              ),
+            );
+          }
+        }
+        return {
+          node: {
+            key: "r",
+            position: { x: 300, y: 200 },
+            config: node(await createChannel()),
+          },
+          options: { registry: { [value.Value.TYPE]: LateValue } },
+          release: () => draws.forEach((draw) => draw()),
+        };
+      };
+
+      it.each<[string, () => Promise<Late>, string, xy.XY]>([
+        [
+          "the names of a state",
+          async () =>
+            await lateNames((state, enumeration) => ({
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [
+                { key: "active", enumeration, source: { type: "channel", key: state } },
+              ],
+            })),
+          ".pluto-symbol__readout",
+          { x: 420, y: 213 },
+        ],
+        [
+          "the names of a readout symbol",
+          async () =>
+            await lateNames((channel, enumeration) => ({
+              variant: "readout",
+              channel,
+              enumeration,
+            })),
+          ".pluto-readout",
+          { x: 420, y: 150 },
+        ],
+        [
+          "the default width of a number",
+          async () =>
+            await lateNumber((rate) => ({
+              variant: "symbol",
+              spec: { type: "builtin", name: "pump" },
+              states: [
+                {
+                  key: "rate",
+                  source: { type: "channel", key: rate },
+                  precision: 10,
+                },
+              ],
+            })),
+          ".pluto-symbol__readout",
+          { x: 365, y: 213 },
+        ],
+        [
+          "the default width of a readout symbol",
+          async () =>
+            await lateNumber((channel) => ({
+              variant: "readout",
+              channel,
+              precision: 10,
+            })),
+          ".pluto-readout",
+          { x: 380, y: 150 },
+        ],
+      ])("should move an icon out of the way of %s", async (_, late, readout, at) => {
+        const { node, options, release } = await late();
+        const command = await createChannel();
+        const control = createControl();
+        await renderSchematic([node, pump("b", at, command)], [], [], {
+          ...options,
+          control,
+        });
+        await control.hold({ channel: command, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        const before = boxIn("b", FLOATING);
+        const small = boxIn("r", readout);
+        await act(async () => release());
+        await waitFor(() =>
+          expect(box.width(boxIn("r", readout))).toBeGreaterThan(box.width(small)),
+        );
+        await settle();
+        const wide = boxIn("r", readout);
+        expect(box.areaIsZero(box.intersection(wide, before))).toBe(false);
+        expect(box.areaIsZero(box.intersection(wide, boxIn("b", FLOATING)))).toBe(true);
       });
     });
 

@@ -41,8 +41,8 @@ export interface Body {
 
 export interface UsePlacementProps {
   /**
-   * read returns the bodies of the schematic, and the lines and their labels. The items
-   * of drawing are what a person edits, and each gets a new identity on an edit.
+   * read returns the bodies of the schematic, and the lines and their labels. An item
+   * of drawing changes when a person edits, and when what sizes a readout loads.
    */
   read: () => { bodies: Body[]; lines: Drawn; drawing: readonly unknown[] };
   /** subscribe calls back when what read returns can differ. */
