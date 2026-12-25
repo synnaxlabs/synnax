@@ -207,21 +207,30 @@ class TestAptInstall:
         assert len([c for c in calls if c.startswith(f"{BOUND} apt-get {call}")]) == 2
         assert calls[-1] == "apt-get install -y autoconf"
 
-    @pytest.mark.parametrize("stalls", [0, 1, 2])
-    def test_drops_the_first_mirror_only_after_a_stall(
-        self, harness: Harness, stalls: int
+    @pytest.mark.parametrize(
+        ("stalls", "azure", "archive"), [(0, 1, 2), (1, 2, 1), (2, 1, 2)]
+    )
+    def test_swaps_the_first_two_mirrors_after_each_stall(
+        self, harness: Harness, stalls: int, azure: int, archive: int
     ) -> None:
-        first = "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
-        others = (
-            "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+        mirrors = (
+            "http://azure.archive.ubuntu.com/ubuntu/\tpriority:{}\n"
+            "https://archive.ubuntu.com/ubuntu/\tpriority:{}\n"
             "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
         )
-        harness.mirrors.write_text(first + others)
+        harness.mirrors.write_text(mirrors.format(1, 2))
         harness.stall("update", times=stalls)
         result = harness.run("autoconf")
         assert result.returncode == 0, result.stderr
-        assert harness.mirrors.read_text() == (others if stalls else first + others)
-        assert result.stdout.count("uses the second mirror") == min(stalls, 1)
+        assert harness.mirrors.read_text() == mirrors.format(azure, archive)
+
+    def test_keeps_a_list_with_one_mirror(self, harness: Harness) -> None:
+        mirror = "https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
+        harness.mirrors.write_text(mirror)
+        harness.stall("update", times=1)
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.mirrors.read_text() == mirror
 
     @pytest.mark.parametrize(
         ("call", "download"),
