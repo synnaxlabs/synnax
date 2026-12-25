@@ -38,15 +38,20 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-var _ = Describe("Cutover location", func() {
-	var (
-		svc     *http.Service
-		devices *device.Service
-		dev     device.Device
-		ic      icd.ICD
-		logs    *observer.ObservedLogs
-		ins     alamos.Instrumentation
-	)
+// locationCutover moves a v0.62.1 HTTP device with a location to a server.
+type locationCutover struct {
+	svc     *http.Service
+	devices *device.Service
+	dev     device.Device
+	ic      icd.ICD
+	logs    *observer.ObservedLogs
+	ins     alamos.Instrumentation
+}
+
+// newLocationCutover registers a BeforeEach that opens the services of the move and
+// returns the fixture that it fills.
+func newLocationCutover() *locationCutover {
+	c := &locationCutover{}
 	BeforeEach(func(ctx SpecContext) {
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -58,11 +63,11 @@ var _ = Describe("Cutover location", func() {
 			),
 			HealthCheckInterval: telem.Hour,
 		}))
-		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		c.devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 		}))
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
+		c.svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
 			Channel:     channelSvc,
 			ICD:         icdSvc,
@@ -71,7 +76,7 @@ var _ = Describe("Cutover location", func() {
 			Secret:      secretSvc,
 			Certificate: certSvc,
 		}))
-		dev = device.Device{
+		c.dev = device.Device{
 			Key:   uuid.New().String(),
 			Rack:  racks.EmbeddedKey,
 			Make:  "http",
@@ -79,96 +84,102 @@ var _ = Describe("Cutover location", func() {
 			Name:  uuid.New().String(),
 		}
 		core, observed := observer.New(zap.DebugLevel)
-		logs = observed
-		ins = alamos.New("test", alamos.WithLogger(MustSucceed(
+		c.logs = observed
+		c.ins = alamos.New("test", alamos.WithLogger(MustSucceed(
 			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
 		)))
 	})
+	return c
+}
 
-	// upgrade stores a device at location with props and one read task that sends GET
-	// /status with params, and starts the move.
-	upgrade := func(
-		ctx SpecContext,
-		location string,
-		props map[string]any,
-		params ...icd.HTTPParameter,
-	) error {
-		GinkgoHelper()
-		dev.Location, dev.Properties = location, props
-		msg := icd.Message{
-			Key:     uuid.New(),
-			Name:    "GET /status",
-			Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
-			HTTP: &icd.HTTPRequest{
-				Method:     xhttp.MethodGet,
-				Path:       "/status",
-				Parameters: params,
-			},
+// upgrade stores a device at location with props and one read task that sends GET
+// /status with params, and starts the move.
+func (c *locationCutover) upgrade(
+	ctx SpecContext,
+	location string,
+	props map[string]any,
+	params ...icd.HTTPParameter,
+) error {
+	GinkgoHelper()
+	c.dev.Location, c.dev.Properties = location, props
+	msg := icd.Message{
+		Key:     uuid.New(),
+		Name:    "GET /status",
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+		HTTP: &icd.HTTPRequest{
+			Method:     xhttp.MethodGet,
+			Path:       "/status",
+			Parameters: params,
+		},
+	}
+	c.ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{msg}}
+	cfg := http.ReadConfig{
+		Device: new(device.TypedKey(c.dev.Key)),
+		Endpoints: []http.ReadEndpoint{{
+			Key:     uuid.New().String(),
+			ICD:     new(c.ic.Key),
+			Request: &icd.WriteMessage{Message: msg.Key},
+		}},
+	}
+	cfg.SetKey(uuid.New())
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := icdSvc.NewWriter(tx).Create(ctx, &c.ic); err != nil {
+			return err
 		}
-		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{msg}}
-		cfg := http.ReadConfig{
-			Device: new(device.TypedKey(dev.Key)),
-			Endpoints: []http.ReadEndpoint{{
-				Key:     uuid.New().String(),
-				ICD:     new(ic.Key),
-				Request: &icd.WriteMessage{Message: msg.Key},
-			}},
+		if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
+			Entry(&cfg).
+			Exec(ctx, tx); err != nil {
+			return err
 		}
-		cfg.SetKey(uuid.New())
+		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &c.dev)
+	})).To(Succeed())
+	// The specs share one store, so a device that stops the move must not stay.
+	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := icdSvc.NewWriter(tx).Create(ctx, &ic); err != nil {
-				return err
-			}
-			if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
-				Entry(&cfg).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+			return c.devices.Delete(ctx, tx, c.dev.Key)
 		})).To(Succeed())
-		// The specs share one store, so a device that stops the move must not stay.
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return devices.Delete(ctx, tx, dev.Key)
-			})).To(Succeed())
-		})
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.DeviceMigration(devices).Run(ctx, tx, ins)
-		})
-	}
+	})
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return c.svc.DeviceMigration(c.devices).Run(ctx, tx, c.ins)
+	})
+}
 
-	moved := func(ctx SpecContext) server.Server {
-		GinkgoHelper()
-		var s server.Server
-		Expect(svc.Servers.NewRetrieve().
-			Where(server.MatchKeys(device.TypedKey(dev.Key))).
-			Entry(&s).
-			Exec(ctx, db)).To(Succeed())
-		return s
-	}
+func (c *locationCutover) moved(ctx SpecContext) server.Server {
+	GinkgoHelper()
+	var s server.Server
+	Expect(c.svc.Servers.NewRetrieve().
+		Where(server.MatchKeys(device.TypedKey(c.dev.Key))).
+		Entry(&s).
+		Exec(ctx, db)).To(Succeed())
+	return s
+}
 
-	// parameters returns the parameters of the request of the task.
-	parameters := func(ctx SpecContext) []icd.HTTPParameter {
-		GinkgoHelper()
-		var got icd.ICD
-		Expect(icdSvc.NewRetrieve().
-			Where(icd.MatchKeys(ic.Key)).
-			Entry(&got).
-			Exec(ctx, db)).To(Succeed())
-		return got.Messages[0].HTTP.Parameters
-	}
+// parameters returns the parameters of the request of the task.
+func (c *locationCutover) parameters(ctx SpecContext) []icd.HTTPParameter {
+	GinkgoHelper()
+	var got icd.ICD
+	Expect(icdSvc.NewRetrieve().
+		Where(icd.MatchKeys(c.ic.Key)).
+		Entry(&got).
+		Exec(ctx, db)).To(Succeed())
+	return got.Messages[0].HTTP.Parameters
+}
 
-	// reports returns the texts of the statuses that name the device.
-	reports := func(ctx SpecContext) string {
-		GinkgoHelper()
-		var all []status.Status[any]
-		Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
-		return strings.Join(lo.FilterMap(all, func(
-			s status.Status[any], _ int,
-		) (string, bool) {
-			return s.Message + ": " + s.Description, s.Name == dev.Name
-		}), "\n")
-	}
+// reports returns the texts of the statuses that name the device.
+func (c *locationCutover) reports(ctx SpecContext) string {
+	GinkgoHelper()
+	var all []status.Status[any]
+	Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+	return strings.Join(lo.FilterMap(all, func(
+		s status.Status[any], _ int,
+	) (string, bool) {
+		return s.Message + ": " + s.Description, s.Name == c.dev.Name
+	}), "\n")
+}
+
+var _ = Describe("Cutover location", func() {
+	c := newLocationCutover()
+	upgrade, moved, parameters, reports := c.upgrade, c.moved, c.parameters, c.reports
 
 	// curl took each of these logins in v0.62.1 and sent it as basic auth.
 	DescribeTable("Should keep a device whose login curl took",
@@ -459,7 +470,7 @@ var _ = Describe("Cutover location", func() {
 				Default:  new("1"),
 			})).To(Succeed())
 			Expect(reports(ctx)).ToNot(ContainSubstring("hunter"))
-			for _, e := range logs.All() {
+			for _, e := range c.logs.All() {
 				Expect(fmt.Sprint(e.Message, e.ContextMap())).
 					ToNot(ContainSubstring("hunter"))
 			}

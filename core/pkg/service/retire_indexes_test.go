@@ -45,6 +45,9 @@ import (
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -596,6 +599,26 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		))
 		second := MustOpenContext(layer.Open(ctx, n))
 		Expect(told(ctx, second, "Time channels")).To(ConsistOf(statuses))
+	})
+
+	It("Should drop the index from a device that binds it, with no warning", func(
+		ctx SpecContext,
+	) {
+		dev := modbustestutil.NewServer(rack.NewKey(1, 1))
+		dev.Reads = []modbus.Read{{
+			Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
+			Channel:  daqTime.Key(),
+		}}
+		Expect(gorp.WrapWriter[modbus.Key, *modbus.Server](n.DB).
+			Set(ctx, &dev)).To(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
+		var got modbus.Server
+		Expect(l.Modbus.Servers.NewRetrieve().
+			Where(modbus.MatchKeys(dev.Key)).
+			Entry(&got).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(got.Reads).To(BeEmpty())
 	})
 
 	// storeKafkaRead stores a task that writes the field sent of each record to

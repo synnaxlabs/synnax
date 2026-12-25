@@ -199,9 +199,11 @@ describe("schematic/control/Icon", () => {
     });
 
     it("should keep the room of an icon that a person placed", async () => {
-      const { icon, container } = mount({ floating: false });
+      const style = { translate: "4px 2px" };
+      const { icon, container } = mount({ floating: false, style });
       expect(icon()).toBeNull();
-      expect(container.querySelector(".pluto-control-icon__room")).not.toBeNull();
+      const room = container.querySelector<HTMLElement>(".pluto-control-icon__room");
+      expect(room?.style.translate).toEqual(style.translate);
     });
 
     it("should show in the Controls lens while nobody has control", () => {

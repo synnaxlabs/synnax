@@ -74,7 +74,7 @@ const Shown = ({
   const store = useStore();
   const { disabled, takeParts, returnParts } = useActions();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const { pointing: _, ...pointer } = usePointing([part], point);
+  const pointer = usePointing([part], point);
   const idle = disabled || inert;
   const locked = isLocked(holder);
   const state = describe(holder, lost);
@@ -143,7 +143,9 @@ export const Icon = ({
   const [settled, setSettled] = useState(0);
   if (concealed && !noticed) return null;
   if (!concealed && !persistent && holder == null)
-    return room ? <div className={CSS.BE("control-icon", "room")} /> : null;
+    return room ? (
+      <div className={CSS.BE("control-icon", "room")} style={rest.style} />
+    ) : null;
   return (
     <Shown
       {...rest}
