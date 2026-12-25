@@ -1,0 +1,86 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Reruns the failed jobs of the CI run of a pull request, once the run ends. The OK job
+# wakes the shepherd while jobs that OK does not need, such as the benchmarks, still
+# run, and GitHub reruns no job of an active run. Agent - Shepherd run dispatches this,
+# so the wait does not hold the pull request's turn in Agent - Shepherd. rerun_ci.py
+# holds the rules.
+
+name: Agent - Rerun
+run-name: "Rerun CI run ${{ inputs.run }} of #${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request number
+        required: true
+        type: string
+      run:
+        description: The failed CI run
+        required: true
+        type: string
+      attempt:
+        description: The attempt of the run that failed
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: agent-rerun-${{ inputs.run }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun
+    # The wait can be long, so it does not take a runner of the control pool.
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    timeout-minutes: 200
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Rerun the failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          RUN: ${{ inputs.run }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: python3 .github/scripts/rerun_ci.py "$PR" "$RUN" "$ATTEMPT"

@@ -9,15 +9,15 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Prints the work a pull request needs before it is done, one item per line, and
-# nothing when it is done. Usage: shepherd_work.sh <pr>. The items are "conflict", "ci
-# <run id>" for a failed CI run on the head, "codeql <path>:<line> <rule> <message>"
+# Prints the work a pull request needs before it is done, one item per line, and nothing
+# when it is done. Usage: shepherd_work.sh <pr>. The items are "conflict", "ci <run id>
+# <attempt>" for a failed CI run on the head, "codeql <path>:<line> <rule> <message>"
 # for each open alert that blocks a merge when the CodeQL check or the CodeQL gate
 # failed, "queue [<run id>]" for a merge queue removal after the head commit, with the
 # failed merge group run when found, "queue-gate" for such a removal when only the
 # Review gate of the merge group failed, "threads <count>" for review threads that need
-# action, "review <id> <changed> <url>" for each review body that needs action, with
-# the time of its last change, and "outside-diff" for open Sedosaur findings outside the
+# action, "review <id> <changed> <url>" for each review body that needs action, with the
+# time of its last change, and "outside-diff" for open Sedosaur findings outside the
 # diff. Reviews count only from people with write access and Sedosaur.
 
 set -euo pipefail
@@ -41,15 +41,15 @@ fi
 
 RUNS="repos/${REPO}/actions/workflows/ci.yaml/runs"
 QUERY="head_sha=${SHA}&event=pull_request&per_page=1"
-read -r RUN CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
-    --jq '.workflow_runs[0] | "\(.id) \(.conclusion)"')
+read -r RUN ATTEMPT CONCLUSION < <("$GH_API" "${RUNS}?${QUERY}" \
+    --jq '.workflow_runs[0] | "\(.id) \(.run_attempt) \(.conclusion)"')
 # CI wakes the shepherd from inside the run, once its OK job fails.
 if [ "$RUN" != null ] && [ "$CONCLUSION" = null ]; then
     CONCLUSION=$("$GH_API" "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" \
         --paginate --jq '.jobs[] | select(.name == "OK") | .conclusion')
 fi
 if [ "$CONCLUSION" = failure ]; then
-    echo "ci $RUN"
+    echo "ci $RUN $ATTEMPT"
 fi
 
 # The CodeQL check fails on new alerts at the failure threshold of the repository, which

@@ -100,7 +100,13 @@ class Harness:
     ) -> None:
         """Serves the CI and CodeQL runs on the head, then the merge group runs."""
         runs = [
-            {"id": i + 1, "conclusion": c, "status": status, "head_branch": "branch"}
+            {
+                "id": i + 1,
+                "run_attempt": 2,
+                "conclusion": c,
+                "status": status,
+                "head_branch": "branch",
+            }
             for i, c in enumerate(conclusions)
         ]
         runs += [
@@ -259,7 +265,7 @@ class TestShepherdWork:
 
     def test_should_report_a_failed_ci_run_on_the_head(self, gh: Harness) -> None:
         gh.runs("failure")
-        assert gh.run() == ["ci 1"]
+        assert gh.run() == ["ci 1 2"]
 
     def test_should_ignore_a_ci_run_still_in_progress(self, gh: Harness) -> None:
         gh.runs("")
@@ -270,7 +276,7 @@ class TestShepherdWork:
     ) -> None:
         gh.runs(None)
         gh.ok("failure")
-        assert gh.run() == ["ci 1"]
+        assert gh.run() == ["ci 1 2"]
 
     def test_should_skip_the_ok_job_without_a_ci_run(self, gh: Harness) -> None:
         gh.pull(state="dirty")
@@ -431,7 +437,7 @@ class TestShepherdWork:
         gh.comments(outside=True)
         assert gh.run() == [
             "conflict",
-            "ci 1",
+            "ci 1 2",
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",
