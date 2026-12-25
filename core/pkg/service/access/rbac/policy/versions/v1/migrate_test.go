@@ -77,7 +77,7 @@ var _ = Describe("NameMigration", func() {
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")
 	DescribeTable(
-		"Should name only nameless policys",
+		"Should name only nameless policies",
 		func(ctx SpecContext, name, expected string) {
 			Expect(migrated(ctx, v1.Policy{Key: key, Name: name}).Name).
 				To(Equal(expected))
