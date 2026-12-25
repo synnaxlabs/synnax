@@ -340,6 +340,9 @@ type ReadResponse struct {
 		bounds telem.TimeRange,
 		contiguous bool,
 	) (*framer.Iterator, error)
+	// StoredTypes returns the data types of the stored samples of a channel in
+	// TimeRanges, maybe with repeats. They can differ from the type of its record.
+	StoredTypes func(ctx context.Context, key channel.Key) ([]telem.DataType, error)
 	// Name returns err with each channel error in it naming its channel for the
 	// caller of the read. An encoder runs after the middleware that names errors
 	// returns, so it passes each error of its iterators through Name.
@@ -395,6 +398,20 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
 				Contiguous:  contiguous,
 			})
+		},
+		StoredTypes: func(
+			ctx context.Context,
+			key channel.Key,
+		) ([]telem.DataType, error) {
+			var types []telem.DataType
+			for _, tr := range ranges {
+				stored, err := s.channel.DataTypes(ctx, key, tr)
+				if err != nil {
+					return nil, err
+				}
+				types = append(types, stored...)
+			}
+			return types, nil
 		},
 		Name: func(ctx context.Context, err error) error {
 			return s.namer.Name(ctx, subject, err)
