@@ -121,14 +121,14 @@ const receivePreloadedStateAndListen = async <
             console.error(`failed to send state to ${emitter}`, err),
           );
     });
-    if (typeof preloadedState === "function")
-      return resetInitialState<S>(defaultWindowProps, debug, await preloadedState());
-    return resetInitialState<S>(defaultWindowProps, debug, preloadedState);
+    const state =
+      typeof preloadedState === "function" ? await preloadedState() : preloadedState;
+    return resetInitialState<S>(defaultWindowProps, debug, state);
   }
 
   // A non-main window asks the main window for its state. It subscribes before it asks,
   // so the reply cannot arrive before the listener.
-  const statePromise = await new Promise<S | undefined>((resolve, reject) => {
+  return await new Promise<S | undefined>((resolve, reject) => {
     const startListening = async () => {
       try {
         await runtime.subscribe(({ action, emitter, state }) => {
@@ -148,7 +148,6 @@ const receivePreloadedStateAndListen = async <
     };
     void startListening();
   });
-  return statePromise;
 };
 
 /**

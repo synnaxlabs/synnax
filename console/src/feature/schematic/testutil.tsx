@@ -31,6 +31,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren, ReactElement } from "react";
+import { onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -40,6 +41,11 @@ import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
+import {
+  createControlRegistry,
+  inPointer,
+  POINTER_REGISTRY,
+} from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -54,6 +60,9 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
+/** The lazily loaded canvas of a schematic tab. */
+export const TabContent = TAB.Content;
+
 /**
  * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
  * the cold load runs while the file imports, which no timeout bounds.
@@ -64,20 +73,9 @@ export const preloadTab = async (): Promise<void> => {
 
 const stubStateZ = z.looseObject({});
 
-// The real diagram worker needs a canvas, and the published ether entry does not export
-// the control workers.
+// The real diagram worker needs a canvas.
 class DiagramStub extends aether.Composite<typeof stubStateZ> {
   static readonly TYPE = "Diagram";
-  override schema = stubStateZ;
-}
-
-class ControllerStub extends aether.Composite<typeof stubStateZ> {
-  static readonly TYPE = "Controller";
-  override schema = stubStateZ;
-}
-
-class LegendStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "Legend";
   override schema = stubStateZ;
 }
 
@@ -102,18 +100,23 @@ class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GridStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "diagram-grid";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
- * and lines render with no GPU.
+ * and lines render with no GPU. The schematic sends commands to one channel.
  */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
-  [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
+  ...createControlRegistry(1),
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
   [BackdropStub.TYPE]: BackdropStub,
+  [GridStub.TYPE]: GridStub,
 };
 
 /**
@@ -173,13 +176,17 @@ export const createPreloadedState = (
   },
 });
 
-// Canvas.useRegion measures against the lower2d canvas and bails without it, so the
-// diagram never reads as sized.
-const mountCanvas = (): void => {
-  if (document.querySelector(".pluto-canvas--lower2d") != null) return;
-  const canvas = document.createElement("div");
-  canvas.className = "pluto-canvas--lower2d";
-  document.body.appendChild(canvas);
+/**
+ * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
+ * passes presses through, but the stand-in takes them, so the element at a point is the
+ * one that paints on top.
+ */
+export const mountCanvasText = (): HTMLElement => {
+  const text = document.createElement("div");
+  Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+  document.body.appendChild(text);
+  onTestFinished(() => text.remove());
+  return text;
 };
 
 export interface RenderSchematicOptions {
@@ -190,8 +197,8 @@ export interface RenderSchematicOptions {
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
   /**
-   * Selects the panel and its tab and mounts a canvas, so the diagram renders its
-   * contents.
+   * Selects the panel and its tab in the pointer scope of a canvas, so the diagram
+   * renders its contents.
    */
   visible?: boolean;
   /** Keys bound beside the schematic's own commands, by command. */
@@ -227,7 +234,7 @@ export const renderSchematic = async (
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
-    additionalRegistry,
+    additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -238,12 +245,12 @@ export const renderSchematic = async (
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {
-    mountCanvas();
     store.dispatch(Session.Panel.select({ key: panelKey }));
     store.dispatch(
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
+  const Content = visible ? inPointer(Component) : Component;
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
@@ -251,7 +258,7 @@ export const renderSchematic = async (
     result = render(
       <PlutoPanel.Scope.Provider value={panelKey}>
         <PlutoPanel.TabScope.Provider value={tabKey}>
-          <Component />
+          <Content />
           <Modals.Stack />
         </PlutoPanel.TabScope.Provider>
       </PlutoPanel.Scope.Provider>,
@@ -505,14 +512,19 @@ export const symbolNames = async (key: group.Key): Promise<string[]> =>
 
 /**
  * Renders the toolbar of a new schematic that holds the nodes, keyed by node key, with
- * every node selected and the properties tab open.
+ * every node selected and the properties tab open. A node with no entry in names has no
+ * name.
  */
-export const renderSelected = async (configs: Record<string, schematic.NodeConfig>) => {
+export const renderSelected = async (
+  configs: Record<string, schematic.NodeConfig>,
+  names: Record<string, string> = {},
+) => {
   const keys = Object.keys(configs);
   return await renderSchematic(TabToolbar, {
     schematic: {
       nodes: keys.map((key) => ({
         key,
+        name: names[key],
         position: { x: 0, y: 0 },
         config: configs[key],
       })),
@@ -538,7 +550,7 @@ export const pickSymbol = async (name: string): Promise<void> => {
     assertDefined(el);
     return el;
   });
-  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+  fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
@@ -575,20 +587,23 @@ export const createActiveBinding = async (): Promise<schematic.StateBinding> => 
   return { key: "active", source: { type: "channel", key, command } };
 };
 
-/** Creates the config of a node that draws the built-in valve, labeled "Valve". */
+/** Creates the config of a node that draws the built-in valve. */
 export const createValveNode = (
   input: Partial<PSchematic.Node.Input<"symbol">> = {},
 ): schematic.NodeConfig =>
   PSchematic.Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name: "valve" },
-    label: { label: "Valve" },
     ...input,
   });
 
 /** Returns the node configs of the schematic on the test Core, by node key. */
 export const retrieveConfigs = async (key: string) =>
   client.schematics.configsOf(await client.schematics.retrieve(key));
+
+/** Returns the node and line names of the schematic on the test Core, by key. */
+export const retrieveNames = async (key: string): Promise<Record<string, string>> =>
+  Object.fromEntries(client.schematics.namesOf(await client.schematics.retrieve(key)));
 
 /** Returns the layers panel of the rendered schematic, open or closed. */
 export const getLayers = (): HTMLElement => {

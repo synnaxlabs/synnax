@@ -71,7 +71,7 @@ class TestMQTTReadTask:
         assert entry.icd == icd_key
         message = entry.messages[0]
         assert message.message == message_key
-        assert message.index is None
+        assert message.time is None
         assert message.bindings[0].field == field_key
         assert message.bindings[0].channel == 12
         assert message.bindings[0].data_type is None
@@ -177,12 +177,7 @@ class TestMQTTReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-read-task",
-            type="mqtt_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-read-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         parsed = sy.mqtt.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
@@ -350,12 +345,7 @@ class TestMQTTWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-write-task",
-            type="mqtt_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-write-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         target = sy.mqtt.WriteTask(created).config.targets[0]
         assert isinstance(target, sy.mqtt.PlainWriteTarget)
@@ -417,12 +407,7 @@ class TestMQTTEdgeTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-edge-task",
-            type="mqtt_sparkplug_edge",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-edge-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         cfg = sy.mqtt.EdgeTask(created).config
         assert cfg.edge_node == "Line1"
@@ -504,7 +489,9 @@ class TestMQTTBrokerClient:
         """Should raise a ValidationError when the edit moves the broker to a rack
         that does not run MQTT."""
         plain = client.racks.create(name=f"Plain {uuid4()}")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="does not run the mqtt integration"
+        ):
             client.mqtt.brokers.dispatch(
                 mqtt_broker.key,
                 sy.mqtt.broker.set(
@@ -594,7 +581,6 @@ class TestMQTTBrokerResource:
                         "type": "plain",
                         "topic": "plant/temp",
                         "message": message,
-                        "index": 1,
                         "channel": 2,
                     },
                     {
@@ -602,7 +588,6 @@ class TestMQTTBrokerResource:
                         "group": "Plant",
                         "edge_node": "Line1",
                         "tag": "Pressure",
-                        "index": 1,
                         "channel": 3,
                     },
                 ],
@@ -612,7 +597,8 @@ class TestMQTTBrokerResource:
                         "topic": "plant/valve",
                         "field": field,
                         "channel": 4,
-                    }
+                    },
+                    {"type": "message", "topic": "plant/pump", "channel": 6},
                 ],
                 "edge_commands": [
                     {"group": "Plant", "edge_node": "Synnax", "tag": "Sp", "channel": 5}
@@ -624,6 +610,7 @@ class TestMQTTBrokerResource:
         assert isinstance(broker.reads[1], sy.mqtt.broker.SparkplugRead)
         assert broker.reads[1].device == ""
         assert isinstance(broker.writes[0], sy.mqtt.broker.PlainWrite)
+        assert isinstance(broker.writes[1], sy.mqtt.broker.MessageWrite)
         assert broker.edge_commands[0].channel == 5
 
     def test_parses_tls_and_credentials(self) -> None:

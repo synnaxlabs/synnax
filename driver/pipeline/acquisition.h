@@ -13,12 +13,17 @@
 #include <mutex>
 #include <optional>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/base.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline {
 /// @brief a batch of authority changes to apply to a writer.
@@ -128,6 +133,10 @@ public:
     /// the Core may have dropped frames. The writer stays open.
     [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
 
+    /// @returns true when the Core streamed a frame that the last commit covers and did
+    /// not store it, because its disk is full. The writer stays open.
+    [[nodiscard]] virtual bool unsaved() const { return false; }
+
     /// @brief closes the writer, returning any error that occurred during normal
     /// operation. After a transient error (synnax::errors::classify), the acquisition
     /// pipeline backs off and retries with no retry limit, unless a read error of the
@@ -208,6 +217,8 @@ public:
 class SynnaxWriter final : public pipeline::Writer {
     /// @brief the internal Synnax writer that this writer wraps.
     synnax::framer::Writer internal;
+    /// @brief CommitResult::unsaved of the last commit.
+    bool last_unsaved = false;
 
 public:
     explicit SynnaxWriter(synnax::framer::Writer internal);
@@ -221,6 +232,9 @@ public:
 
     /// @brief implements pipeline::Writer to commit the writes to Synnax.
     [[nodiscard]] x::errors::Error commit() override;
+
+    /// @brief implements pipeline::Writer to report a full disk.
+    [[nodiscard]] bool unsaved() const override { return this->last_unsaved; }
 
     /// @brief implements pipeline::Writer to close the writer.
     [[nodiscard]] x::errors::Error close() override;

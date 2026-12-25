@@ -1,0 +1,87 @@
+{
+  "description": "Each case is an HTTP request of an ICD message: its path and its parameters, each with the string value that a task binds to it, its default, or neither. A case expects the path that the request sends, with each path parameter filled in as one encoded path segment, and the query parameters that it sends, in any order. A parameter takes its bound value, else its default, and a parameter with neither is not sent. A {name} that names no path parameter stays as it is. The Core, the Driver, the Console, and the Python client fill a request by these cases.",
+  "cases": [
+    {
+      "name": "a path with no parameters",
+      "path": "/status",
+      "parameters": [],
+      "expected": { "path": "/status", "query": [] }
+    },
+    {
+      "name": "a path parameter named twice, a default, and an empty query value",
+      "path": "/items/{id}/{id}",
+      "parameters": [
+        { "name": "sort", "location": "query", "value": "" },
+        { "name": "id", "location": "path", "value": "7" },
+        { "name": "page", "location": "query", "default": "1" }
+      ],
+      "expected": {
+        "path": "/items/7/7",
+        "query": [
+          { "parameter": "sort", "value": "" },
+          { "parameter": "page", "value": "1" }
+        ]
+      }
+    },
+    {
+      "name": "a path parameter value encoded as one segment",
+      "path": "/units/{unit}/status{other}",
+      "parameters": [{ "name": "unit", "location": "path", "value": "pump 1/a%" }],
+      "expected": { "path": "/units/pump%201%2Fa%25/status{other}", "query": [] }
+    },
+    {
+      "name": "the marks that a segment holds as they are, and a UTF-8 character",
+      "path": "/units/{unit}",
+      "parameters": [
+        { "name": "unit", "location": "path", "value": "-._~!$&'()*+,;=:@é" }
+      ],
+      "expected": { "path": "/units/-._~!$&'()*+,;=:@%C3%A9", "query": [] }
+    },
+    {
+      "name": "a bound value over a default",
+      "path": "/units/{unit}",
+      "parameters": [
+        { "name": "unit", "location": "path", "value": "5", "default": "1" },
+        { "name": "page", "location": "query", "value": "2", "default": "1" }
+      ],
+      "expected": {
+        "path": "/units/5",
+        "query": [{ "parameter": "page", "value": "2" }]
+      }
+    },
+    {
+      "name": "a default of a path parameter",
+      "path": "/units/{unit}/readings",
+      "parameters": [{ "name": "unit", "location": "path", "default": "3" }],
+      "expected": { "path": "/units/3/readings", "query": [] }
+    },
+    {
+      "name": "no query parameter of a header or of a parameter with no value",
+      "path": "/items",
+      "parameters": [
+        { "name": "page", "location": "query" },
+        { "name": "Accept", "location": "header", "default": "text/plain" },
+        { "name": "X-Unit", "location": "header" }
+      ],
+      "expected": { "path": "/items", "query": [] }
+    },
+    {
+      "name": "a brace that opens no parameter",
+      "path": "/a/{other}/{",
+      "parameters": [{ "name": "q", "location": "query", "value": "x" }],
+      "expected": {
+        "path": "/a/{other}/{",
+        "query": [{ "parameter": "q", "value": "x" }]
+      }
+    },
+    {
+      "name": "one name in a path and in a query parameter",
+      "path": "/{p}",
+      "parameters": [
+        { "name": "p", "location": "path", "value": "a" },
+        { "name": "p", "location": "query", "value": "b" }
+      ],
+      "expected": { "path": "/a", "query": [{ "parameter": "p", "value": "b" }] }
+    }
+  ]
+}

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -162,7 +161,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		tbl := table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key}
 		row := table.Row{Key: "r0", Size: 30}
 		for i, k := range keys {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = k
 			sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -170,7 +169,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 			cfg := defaults.Fill(table.CellConfig{
-				Variant: table.ValueCellConfig{Channel: k},
+				Variant: table.ReadoutCellConfig{Channel: k},
 			})
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  fmt.Sprintf("c%d", i),
@@ -201,7 +200,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Exec(ctx, c.db)).To(Succeed())
 		keys := make([]channel.Key, len(sch.Nodes))
 		for i, n := range sch.Nodes {
-			value, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			keys[i] = value.Channel
 		}
@@ -217,7 +216,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Exec(ctx, c.db)).To(Succeed())
 		keys := make([]channel.Key, len(tbl.Rows[0].Cells))
 		for i, cell := range tbl.Rows[0].Cells {
-			value, ok := cell.Config.Variant.(table.ValueCellConfig)
+			value, ok := cell.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			keys[i] = value.Channel
 		}
@@ -242,7 +241,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		Expect(old.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
-		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		never := live.Key() + 1000
 		sch, tbl := storeUpgraded(ctx, old, never, dead.Key(), live.Key())
 		c := clearLinks(ctx, old)
 		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal(
@@ -257,7 +256,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		"saves and its compile names the input", func(ctx SpecContext) {
 		old := openOld(ctx)
 		live := createChannel(ctx, old)
-		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		never := live.Key() + 1000
 		g := graph.Graph{
 			Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
 			Edges: graph.Edges{{
@@ -304,34 +303,47 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			)))
 	})
 
-	It("Should keep a key leased to another node", func(ctx SpecContext) {
+	It("Should keep a key of another node of an old cluster up to the last stored "+
+		"one, and clear a later key, which a new channel can take", func(ctx SpecContext) {
 		old := openOld(ctx)
-		live := createChannel(ctx, old)
-		other := distchannel.NewKey(node.Key(2), live.LocalKey+500)
-		sch, tbl := storeUpgraded(ctx, old, other)
+		last := channel.Channel{
+			RawKey:   distchannel.NewKey(3, 9),
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](old.db).
+			Set(ctx, &last)).To(Succeed())
+		dead, later := distchannel.NewKey(3, 4), distchannel.NewKey(4, 1)
+		sch, tbl := storeUpgraded(ctx, old, dead, later)
 		c := clearLinks(ctx, old)
-		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal([]channel.Key{other}))
-		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal([]channel.Key{other}))
+		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal([]channel.Key{dead, 0}))
+		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal([]channel.Key{dead, 0}))
 	})
 
-	It("Should let a write hold a key leased to another node", func(ctx SpecContext) {
-		c := openOld(ctx)
-		live := createChannel(ctx, c)
-		var value schematic.ValueNodeConfig
-		value.SetDefaults()
-		value.Channel = distchannel.NewKey(node.Key(2), live.LocalKey+600)
-		sch := schematic.Schematic{
-			Name:    "other node",
-			Project: &proj.Key,
-			Nodes: []schematic.Node{{
-				Key:    "value",
-				Config: schematic.NodeConfig{Variant: value},
-			}},
-		}
-		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return c.layer.Schematic.NewWriter(tx).Create(ctx, &sch)
-		})).To(Succeed())
-	})
+	It(
+		"Should let a write hold a key of another node of an old cluster up to the last "+
+			"stored one",
+		func(ctx SpecContext) {
+			c := openOld(ctx)
+			Expect(c.node.Channel.Reserve(
+				ctx, channel.Keys{distchannel.NewKey(3, 9)},
+			)).To(Succeed())
+			write := func(key channel.Key) error {
+				return c.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return c.layer.Schematic.NewWriter(tx).
+						Create(ctx, &schematic.Schematic{
+							Name:    "other node",
+							Project: &proj.Key,
+							Nodes:   []schematic.Node{readoutNode(key)},
+						})
+				})
+			}
+			Expect(write(distchannel.NewKey(3, 4))).To(Succeed())
+			Expect(write(distchannel.NewKey(4, 1))).
+				To(MatchError(ContainSubstring("was never issued")))
+		},
+	)
 
 	It("Should let the removal of an upgraded symbol be undone", func(ctx SpecContext) {
 		old := openOld(ctx)
@@ -339,7 +351,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		sch, _ := storeUpgraded(
 			ctx,
 			old,
-			distchannel.NewKey(live.Leaseholder, live.LocalKey+3000),
+			live.Key()+3000,
 		)
 		c := clearLinks(ctx, old)
 		apply := func(act schematic.Action) error {
@@ -366,7 +378,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	) {
 		old := openOld(ctx)
 		last := createChannel(ctx, old)
-		never := distchannel.NewKey(last.Leaseholder, last.LocalKey+1)
+		never := last.Key() + 1
 		sch, _ := storeUpgraded(ctx, old, never)
 		c := clearLinks(ctx, old)
 		next := createChannel(ctx, c)

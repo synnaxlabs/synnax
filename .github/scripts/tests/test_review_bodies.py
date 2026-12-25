@@ -58,6 +58,12 @@ class Harness:
         self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
         self.reviews()
         self.comments()
+        self.permission("someone", "write")
+
+    def permission(self, login: str, permission: str) -> None:
+        self.gh.serve(
+            f"api */collaborators/{login}/permission", {"permission": permission}
+        )
 
     def reviews(self, *reviews: dict[str, Any]) -> None:
         pull = {"author": {"login": "agent"}, "reviews": {"nodes": list(reviews)}}
@@ -66,11 +72,19 @@ class Harness:
     def comments(self, *comments: dict[str, Any]) -> None:
         self.gh.serve("api */comments*", list(comments))
 
-    def run(self) -> list[int]:
-        result = subprocess.run(
-            [str(SCRIPT), "7"], env=self.env, capture_output=True, text=True, check=True
+    def execute(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(SCRIPT), "7"], env=self.env, capture_output=True, text=True
         )
-        return [json.loads(line)["id"] for line in result.stdout.splitlines()]
+
+    def records(self) -> list[dict[str, Any]]:
+        """Runs the script and returns the reviews it prints."""
+        result = self.execute()
+        assert result.returncode == 0, result.stderr
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def run(self) -> list[int]:
+        return [r["id"] for r in self.records()]
 
 
 @pytest.fixture
@@ -94,17 +108,16 @@ class TestReviewBodies:
 
     def test_should_print_the_fields_of_the_review(self, gh: Harness) -> None:
         gh.reviews(review(1))
-        result = subprocess.run(
-            [str(SCRIPT), "7"], env=gh.env, capture_output=True, text=True, check=True
-        )
-        assert json.loads(result.stdout) == {
-            "id": 1,
-            "author": "someone",
-            "state": "COMMENTED",
-            "changed": SUBMITTED,
-            "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
-            "body": "1. A bug.",
-        }
+        assert gh.records() == [
+            {
+                "id": 1,
+                "author": "someone",
+                "state": "COMMENTED",
+                "changed": SUBMITTED,
+                "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
+                "body": "1. A bug.",
+            }
+        ]
 
     @pytest.mark.parametrize(
         "skipped",
@@ -122,6 +135,36 @@ class TestReviewBodies:
         self, gh: Harness, skipped: dict[str, Any]
     ) -> None:
         gh.reviews(skipped)
+        assert gh.run() == []
+
+    @pytest.mark.parametrize(
+        ("permission", "expected"),
+        [("admin", [1, 2]), ("write", [1, 2]), ("read", [1]), ("none", [1])],
+    )
+    def test_should_print_only_bodies_from_people_with_write_access(
+        self, gh: Harness, permission: str, expected: list[int]
+    ) -> None:
+        gh.permission("other", permission)
+        gh.reviews(review(1), review(2, login="other"))
+        assert gh.run() == expected
+
+    def test_should_skip_a_person_github_does_not_know(self, gh: Harness) -> None:
+        gh.gh.fail("api */collaborators/other/permission", "gh: Not Found (HTTP 404)")
+        gh.reviews(review(1), review(2, login="other"))
+        assert gh.run() == [1]
+
+    def test_should_print_nothing_when_a_permission_cannot_be_read(
+        self, gh: Harness
+    ) -> None:
+        gh.gh.fail("api */collaborators/other/permission", "HTTP 403")
+        gh.reviews(review(1), review(2, login="other"))
+        result = gh.execute()
+        assert result.returncode != 0
+        assert result.stdout == ""
+
+    def test_should_skip_a_person_named_like_sedosaur(self, gh: Harness) -> None:
+        gh.permission("sedosaur", "read")
+        gh.reviews(review(1, login="sedosaur"))
         assert gh.run() == []
 
     def test_should_skip_a_review_an_agent_answered(self, gh: Harness) -> None:

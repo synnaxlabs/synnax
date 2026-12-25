@@ -18,12 +18,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -53,19 +51,10 @@ var _ = Describe("Service", func() {
 		ch         channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		groups := env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -134,17 +123,15 @@ var _ = Describe("Service", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   ch[0],
 			Channel: ch[1],
 		}}
 	}
-	sparkplugRead := func(device, tag string) broker.Read {
+	sparkplugRead := func(device string) broker.Read {
 		return broker.Read{Variant: broker.SparkplugRead{
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Device:   device,
-			Tag:      tag,
-			Index:    ch[0],
+			Tag:      "Pressure",
 			Channel:  ch[1],
 		}}
 	}
@@ -154,6 +141,9 @@ var _ = Describe("Service", func() {
 			Field:   field,
 			Channel: ch[2],
 		}}
+	}
+	messageWrite := func(topic string) broker.Write {
+		return broker.Write{Variant: broker.MessageWrite{Topic: topic, Channel: ch[2]}}
 	}
 	sparkplugWrite := func(tag string) broker.Write {
 		return broker.Write{Variant: broker.SparkplugWrite{
@@ -308,37 +298,31 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("channel 99999 does not exist")))
 		})
 
-		DescribeTable("Should keep a channel that a broker binds from being deleted",
+		DescribeTable("Should drop the binding of a deleted channel",
 			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
 				b := newBroker()
 				key := bind(&b)
 				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"because mqtt_broker %s references it",
-						b.Key,
-					)),
-				))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(Succeed())
+				got := retrieve(ctx, b.Key)
+				Expect(got.Reads).To(BeEmpty())
+				Expect(got.Writes).To(BeEmpty())
+				Expect(got.EdgeCommands).To(BeEmpty())
 			},
-			Entry("a plain read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return ch[0]
-			}),
 			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
 				return ch[1]
 			}),
-			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-				return ch[0]
-			}),
 			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				b.Reads = []broker.Read{sparkplugRead("")}
 				return ch[1]
 			}),
 			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
 				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
+				return ch[2]
+			}),
+			Entry("a whole message write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{messageWrite("plant/valve")}
 				return ch[2]
 			}),
 			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {
@@ -395,7 +379,7 @@ var _ = Describe("Service", func() {
 			}
 			b.Reads = []broker.Read{
 				plainRead("plant/temp", "/t", uuid.New()),
-				sparkplugRead("", "Pressure"),
+				sparkplugRead(""),
 			}
 			b.Writes = []broker.Write{
 				plainWrite("plant/valve", uuid.New()),
@@ -416,8 +400,8 @@ var _ = Describe("Service", func() {
 				plainRead("plant/temp", "/p", message),
 				plainRead("plant/temp", "/t", uuid.New()),
 				plainRead("plant/other", "/t", message),
-				sparkplugRead("", "Pressure"),
-				sparkplugRead("Pump", "Pressure"),
+				sparkplugRead(""),
+				sparkplugRead("Pump"),
 			}
 			field := uuid.New()
 			b.Writes = []broker.Write{
@@ -467,8 +451,8 @@ var _ = Describe("Service", func() {
 			}, "reads.1"),
 			Entry("a duplicate Sparkplug read", func(b *broker.Broker) {
 				b.Reads = []broker.Read{
-					sparkplugRead("Pump", "Pressure"),
-					sparkplugRead("Pump", "Pressure"),
+					sparkplugRead("Pump"),
+					sparkplugRead("Pump"),
 				}
 			}, "reads.1"),
 			Entry("a duplicate plain write", func(b *broker.Broker) {
@@ -689,7 +673,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			b := newBroker()
-			b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+			b.Reads = []broker.Read{sparkplugRead("")}
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
@@ -707,7 +691,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			b := create(ctx)
-			reads := []broker.Read{sparkplugRead("", "Pressure")}
+			reads := []broker.Read{sparkplugRead("")}
 			writes := []broker.Write{sparkplugWrite("Speed")}
 			edgeCommands := []broker.EdgeCommand{edgeCommand("Setpoint")}
 			Expect(svc.NewWriter(tx).Apply(

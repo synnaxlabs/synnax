@@ -1,0 +1,842 @@
+{
+  "edges": [
+    {
+      "key": "value-to-value",
+      "source": {
+        "node": "value-plain",
+        "param": "2"
+      },
+      "target": {
+        "node": "value-turned",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "text-to-text",
+      "source": {
+        "node": "text-plain",
+        "param": "2"
+      },
+      "target": {
+        "node": "text-narrow",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "state-to-state",
+      "source": {
+        "node": "state-small",
+        "param": "2"
+      },
+      "target": {
+        "node": "state-medium",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "turned-to-empty",
+      "source": {
+        "node": "state-turned",
+        "param": "2"
+      },
+      "target": {
+        "node": "state-empty",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "text-to-state",
+      "source": {
+        "node": "text-plain",
+        "param": "4"
+      },
+      "target": {
+        "node": "state-small",
+        "param": "3"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    }
+  ],
+  "name": "Readouts",
+  "nodes": [
+    {
+      "key": "value-full",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Full value",
+          "level": "p",
+          "orientation": "bottom",
+          "direction": "x",
+          "max_inline_size": 90,
+          "align": "start"
+        },
+        "orientation": "right",
+        "channel": 1048583,
+        "rolling_average": 5,
+        "precision": 3,
+        "notation": "scientific",
+        "staleness_timeout": "10000000000",
+        "staleness_color": "#ffcc00",
+        "position": {
+          "x": 4,
+          "y": 6
+        },
+        "stroke_color": "#3774d0",
+        "text_color": "#d0372f",
+        "fill_color": "#10203040",
+        "tooltip": ["ro_number"],
+        "redline": {
+          "bands": [
+            {
+              "key": "low",
+              "threshold": 0,
+              "color": "#00ff0040",
+              "flashing": false
+            },
+            {
+              "key": "high",
+              "threshold": 80,
+              "color": "#ff000080",
+              "flashing": true
+            }
+          ],
+          "smooth": true
+        },
+        "units": "kPa",
+        "inline_size": 120,
+        "level": "h3",
+        "location": {
+          "x": "right",
+          "y": "top"
+        }
+      }
+    },
+    {
+      "key": "value-plain",
+      "position": {
+        "x": 220,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Plain value",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "value-turned",
+      "position": {
+        "x": 440,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Turned value",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "psi",
+        "inline_size": 70,
+        "level": "h4",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "value-narrow",
+      "position": {
+        "x": 660,
+        "y": 0
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "value",
+        "label": {
+          "label": "Narrow value",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "tooltip": [],
+        "redline": {
+          "bands": [],
+          "smooth": false
+        },
+        "units": "",
+        "inline_size": 1,
+        "level": "small",
+        "location": {
+          "x": "left",
+          "y": "center"
+        }
+      }
+    },
+    {
+      "key": "text-full",
+      "position": {
+        "x": 0,
+        "y": 120
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "string_display",
+        "label": {
+          "label": "Full text",
+          "level": "h5",
+          "orientation": "left",
+          "direction": "y",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "bottom",
+        "staleness_timeout": "7000000000",
+        "staleness_color": "#ffcc00",
+        "stroke_color": "#1a7f37",
+        "text_color": "#8250df",
+        "tooltip": ["ro_text"],
+        "inline_size": 160,
+        "channel": 1048584,
+        "level": "h2"
+      }
+    },
+    {
+      "key": "text-plain",
+      "position": {
+        "x": 220,
+        "y": 120
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "string_display",
+        "label": {
+          "label": "Plain text",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "tooltip": [],
+        "inline_size": 100,
+        "channel": 0,
+        "level": "h4"
+      }
+    },
+    {
+      "key": "text-narrow",
+      "position": {
+        "x": 440,
+        "y": 120
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "string_display",
+        "label": {
+          "label": "Narrow text",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "tooltip": [],
+        "inline_size": 1,
+        "channel": 1048584,
+        "level": "h4"
+      }
+    },
+    {
+      "key": "text-two",
+      "position": {
+        "x": 660,
+        "y": 120
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "string_display",
+        "label": {
+          "label": "Two pixel text",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "tooltip": [],
+        "inline_size": 2,
+        "channel": 1048584,
+        "level": "h4"
+      }
+    },
+    {
+      "key": "state-tiny",
+      "position": {
+        "x": 0,
+        "y": 240
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "State tiny",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "6000000000",
+        "staleness_color": "#ffcc00",
+        "channel": 1048585,
+        "stroke_color": "#3774d0",
+        "inline_size": 100,
+        "options": [
+          {
+            "key": "idle",
+            "name": "Idle",
+            "value": 0,
+            "color": "#6e7681"
+          },
+          {
+            "key": "fill",
+            "name": "Filling",
+            "value": 1,
+            "color": "#1a7f37"
+          },
+          {
+            "key": "hold",
+            "name": "",
+            "value": 2
+          },
+          {
+            "key": "safe",
+            "name": "Safe (vent/é_1)",
+            "value": 3
+          }
+        ],
+        "size": "tiny"
+      }
+    },
+    {
+      "key": "state-small",
+      "position": {
+        "x": 220,
+        "y": 240
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "State small",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "6000000000",
+        "staleness_color": "#ffcc00",
+        "channel": 1048585,
+        "stroke_color": "#3774d0",
+        "inline_size": 100,
+        "options": [
+          {
+            "key": "idle",
+            "name": "Idle",
+            "value": 0,
+            "color": "#6e7681"
+          },
+          {
+            "key": "fill",
+            "name": "Filling",
+            "value": 1,
+            "color": "#1a7f37"
+          },
+          {
+            "key": "hold",
+            "name": "",
+            "value": 2
+          },
+          {
+            "key": "safe",
+            "name": "Safe (vent/é_1)",
+            "value": 3
+          }
+        ],
+        "size": "small"
+      }
+    },
+    {
+      "key": "state-medium",
+      "position": {
+        "x": 440,
+        "y": 240
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "State medium",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "6000000000",
+        "staleness_color": "#ffcc00",
+        "channel": 1048585,
+        "stroke_color": "#3774d0",
+        "inline_size": 100,
+        "options": [
+          {
+            "key": "idle",
+            "name": "Idle",
+            "value": 0,
+            "color": "#6e7681"
+          },
+          {
+            "key": "fill",
+            "name": "Filling",
+            "value": 1,
+            "color": "#1a7f37"
+          },
+          {
+            "key": "hold",
+            "name": "",
+            "value": 2
+          },
+          {
+            "key": "safe",
+            "name": "Safe (vent/é_1)",
+            "value": 3
+          }
+        ],
+        "size": "medium"
+      }
+    },
+    {
+      "key": "state-large",
+      "position": {
+        "x": 660,
+        "y": 240
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "State large",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "6000000000",
+        "staleness_color": "#ffcc00",
+        "channel": 1048585,
+        "stroke_color": "#3774d0",
+        "inline_size": 100,
+        "options": [
+          {
+            "key": "idle",
+            "name": "Idle",
+            "value": 0,
+            "color": "#6e7681"
+          },
+          {
+            "key": "fill",
+            "name": "Filling",
+            "value": 1,
+            "color": "#1a7f37"
+          },
+          {
+            "key": "hold",
+            "name": "",
+            "value": 2
+          },
+          {
+            "key": "safe",
+            "name": "Safe (vent/é_1)",
+            "value": 3
+          }
+        ],
+        "size": "large"
+      }
+    },
+    {
+      "key": "state-huge",
+      "position": {
+        "x": 880,
+        "y": 240
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "State huge",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "6000000000",
+        "staleness_color": "#ffcc00",
+        "channel": 1048585,
+        "stroke_color": "#3774d0",
+        "inline_size": 100,
+        "options": [
+          {
+            "key": "idle",
+            "name": "Idle",
+            "value": 0,
+            "color": "#6e7681"
+          },
+          {
+            "key": "fill",
+            "name": "Filling",
+            "value": 1,
+            "color": "#1a7f37"
+          },
+          {
+            "key": "hold",
+            "name": "",
+            "value": 2
+          },
+          {
+            "key": "safe",
+            "name": "Safe (vent/é_1)",
+            "value": 3
+          }
+        ],
+        "size": "huge"
+      }
+    },
+    {
+      "key": "state-turned",
+      "position": {
+        "x": 0,
+        "y": 360
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "Turned state",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "staleness_timeout": "5000000000",
+        "channel": 1048585,
+        "inline_size": 140,
+        "options": [
+          {
+            "key": "off",
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "key": "on",
+            "name": "On",
+            "value": 1
+          }
+        ],
+        "size": "medium"
+      }
+    },
+    {
+      "key": "state-empty",
+      "position": {
+        "x": 220,
+        "y": 360
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "Empty state",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "channel": 1048585,
+        "inline_size": 100,
+        "options": [],
+        "size": "medium"
+      }
+    },
+    {
+      "key": "state-narrow",
+      "position": {
+        "x": 440,
+        "y": 360
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "state_indicator",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "staleness_timeout": "5000000000",
+        "channel": 1048585,
+        "inline_size": 2,
+        "options": [
+          {
+            "key": "off",
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "key": "on",
+            "name": "On",
+            "value": 1
+          }
+        ],
+        "size": "medium"
+      }
+    },
+    {
+      "key": "gauge",
+      "position": {
+        "x": 0,
+        "y": 480
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "gauge",
+        "label": {
+          "label": "Gauge",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "position": {
+          "x": 3,
+          "y": 2
+        },
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "bar_width": 10,
+        "location": {
+          "x": "right",
+          "y": "top"
+        },
+        "units": "%",
+        "level": "h5"
+      }
+    },
+    {
+      "key": "scale",
+      "position": {
+        "x": 220,
+        "y": 480
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "scale",
+        "label": {
+          "label": "Scale",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "top",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_hidden": false,
+        "scale_hidden": false,
+        "side": "right",
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 3,
+          "y": 2
+        },
+        "dimensions": {
+          "width": 34,
+          "height": 160
+        }
+      }
+    },
+    {
+      "key": "tank",
+      "position": {
+        "x": 440,
+        "y": 480
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "Tank",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 1048583,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 3,
+          "y": 2
+        },
+        "dimensions": {
+          "width": 125,
+          "height": 200
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      }
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

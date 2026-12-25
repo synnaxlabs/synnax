@@ -836,7 +836,7 @@ var _ = Describe("Field", func() {
 			e := MustSucceed(xjson.NewEncoder(xjson.Field{DataType: telem.Uint64T}))
 			n, ok := MustSucceed2(e.Number(sample[uint64](math.MaxUint64)))
 			Expect(ok).To(BeTrue())
-			Expect(MustBeOk(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
+			Expect(MustBeOK(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
 		})
 
 		It("Should return no number for a sample that matches an enum", func() {
@@ -877,6 +877,14 @@ var _ = Describe("Field", func() {
 			Entry("JSON as a number", telem.JSONT, xjson.Number),
 			Entry("bytes as a number", telem.BytesT, xjson.Number),
 		)
+
+		It("Should reject video, which no JSON value holds", func() {
+			f := xjson.Field{DataType: telem.VideoT, Type: xjson.String}
+			Expect(xjson.NewEncoder(f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot convert video to a JSON value")),
+			))
+		})
 	})
 
 	It("Should round trip bytes through base64", func() {

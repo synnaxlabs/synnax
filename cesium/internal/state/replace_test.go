@@ -136,6 +136,38 @@ var _ = Describe("Candidates", func() {
 		Expect(candidates(s)).To(Equal([]uint64{2}))
 	})
 
+	Describe("A segment that a part holds", func() {
+		// short is sample() with segment 2 above the dead share.
+		short := func(d *draft) {
+			d.five[0].Pointers = state.NewPointers(pointer(1, 0, 10, 10, 0, 8, 1))
+		}
+		// parted hands s the head of generation 5 with tags.
+		parted := func(s *state.State, tags ...state.Tag) {
+			GinkgoHelper()
+			Expect(s.Parted(5, tags, nil, nil, nil, func(uint64) {})).To(Succeed())
+		}
+
+		It("Should name no segment that a part holds at open", func() {
+			s := MustSucceed(state.Open(rewriting(&appended{}), sample(
+				short,
+				func(d *draft) { d.five[0].Part = 1 },
+			)))
+			run(s)
+			Expect(candidates(s)).To(BeEmpty())
+		})
+
+		It("Should take a segment out of the candidates once a part holds it, and "+
+			"name it again once the tag clears", func() {
+			s := MustSucceed(state.Open(rewriting(&appended{}), sample(short)))
+			run(s)
+			Expect(candidates(s)).To(Equal([]uint64{2}))
+			parted(s, state.Tag{Part: 1, Segment: segments(s.Channel(5))[0]})
+			Expect(candidates(s)).To(BeEmpty())
+			parted(s, state.Tag{Part: 2, Segment: state.Segment{ID: 2}})
+			Expect(candidates(s)).To(Equal([]uint64{2}))
+		})
+	})
+
 	DescribeTable(
 		"Should name a segment only when the entry of its Replace fits in the entry "+
 			"limit of the smallest log file",
@@ -159,6 +191,32 @@ var _ = Describe("Candidates", func() {
 		},
 		Entry("at the most pointers", log.ReplacePointers(smallestEntry), true),
 		Entry("past the most pointers", log.ReplacePointers(smallestEntry)+1, false),
+	)
+
+	DescribeTable(
+		"Should compare a segment with the format version of its data type",
+		func(version uint16, named bool) {
+			cfg := rewriting(&appended{})
+			cfg.Versions = set.New[uint16](1, 4)
+			cfg.Version = func(dataType uint8) uint16 {
+				if dataType == 4 {
+					return 4
+				}
+				return 1
+			}
+			s := MustSucceed(state.Open(cfg, sample(func(d *draft) {
+				d.six[0].Version = version
+			})))
+			Expect(s.Replay(10, []log.Record{sealThree, cutThree})).To(Succeed())
+			run(s)
+			if named {
+				Expect(candidates(s)).To(Equal([]uint64{3}))
+				return
+			}
+			Expect(candidates(s)).To(BeEmpty())
+		},
+		Entry("of that version", uint16(4), true),
+		Entry("of the version of another type", uint16(1), false),
 	)
 
 	It("Should not name a segment of another format version", func() {
@@ -220,7 +278,7 @@ var _ = Describe("Replace", func() {
 				pointer(1, 2, 30, 30, 4, 4, 1),
 			),
 		}}))
-		r := MustBeOk(ch.At(1))
+		r := MustBeOK(ch.At(1))
 		Expect(r.Segment.ID).To(Equal(uint64(9)))
 		Expect(r.Pointer).To(Equal(pointer(1, 2, 30, 30, 4, 4, 1)))
 		Expect(ch.At(2)).To(BeZero())

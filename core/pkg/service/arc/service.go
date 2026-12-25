@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/lsp"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
@@ -36,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -110,6 +110,16 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// ImportRetired returns the index channels of v0.62 that the texts of an Arc of a
+	// v0.62 file can still name, for its import.
+	//
+	// [OPTIONAL] - Defaults to nil, which moves no Arc off an index channel.
+	ImportRetired func(
+		ctx context.Context,
+		tx gorp.Tx,
+		a Arc,
+		opts imex.ImportOptions,
+	) (RetiredIndexes, error)
 	// TextSweepQuiescence is how long an Arc's text must go unedited before its
 	// tombstoned characters become eligible to be reclaimed.
 	//
@@ -144,7 +154,6 @@ type ServiceConfig struct {
 		ctx context.Context,
 		automation AutomationArc,
 		root *symbol.Symbol,
-		opts ...arc.Option,
 	) (arc.Program, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
@@ -167,6 +176,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.ImportRetired = override.Nil(c.ImportRetired, other.ImportRetired)
 	c.TextSweepQuiescence = override.Numeric(
 		c.TextSweepQuiescence,
 		other.TextSweepQuiescence,
@@ -246,22 +256,25 @@ type Service struct {
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
 // channel name and module the same way for its lifetime, so build one per compile. The
-// returned guard reads a bare name for the kept channels with keys, the lists of the
-// Arc that the root compiles (resolver.BareGuard).
+// returned guard checks the bare names of the text for the kept channels with keys, the
+// lists of the Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	keys []channel.Key,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
-	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	channels := readOnlyTimes{
+		Resolver:     resolver.NewChecked(s.cfg.Channel, snap, lookups),
+		calculations: s.cfg.Calculation,
+		snap:         snap,
+	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
 		s.cfg.Channel,
 		snap,
 		lookups,
 		channels,
-		nil,
 		keys,
 		nil,
 	)
@@ -283,20 +296,17 @@ func (s *Service) newRoot(
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Channels:           modules,
 		Ambient:            standardSymbols,
-		Config:             cfg,
 		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,
 		standardSymbols(),
 		symbol.WithModules(loader),
-		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
 	)
@@ -344,7 +354,6 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 		) (*symbol.Symbol, lsp.Check, error) {
 			return s.newDocumentRoot(ctx, cfg.Allowed, doc)
 		},
-		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
 			sym *symbol.Symbol,
@@ -460,7 +469,6 @@ func (s *Service) newDocumentRoot(
 		s.cfg.DB,
 		new(resolver.Lookups),
 		access.channels,
-		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
 		kept,
 		predicate,
 	)
@@ -568,9 +576,11 @@ func (s *Service) newReadAccess(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *readAccess {
 	a := &readAccess{read: allowed}
-	a.channels = resolver.NewConsistent(
-		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
-	)
+	a.channels = resolver.NewConsistent(readOnlyTimes{
+		Resolver:     resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
+		calculations: s.cfg.Calculation,
+		snap:         s.cfg.DB,
+	})
 	return a
 }
 
@@ -622,12 +632,6 @@ func (s *Service) Close() error {
 // NewDirectoryRetrieve opens a query for Arc directories.
 func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
 	return s.directories.NewRetrieve()
-}
-
-// allowDashedNames reports whether Arc may treat '-' as an identifier character, which
-// is permitted exactly when channel-name validation is disabled.
-func (s *Service) allowDashedNames() bool {
-	return resolver.AllowDashedNames(s.cfg.Channel)
 }
 
 // CompileProgram compiles the program of the automation with key, compiling again when
@@ -715,7 +719,7 @@ func (s *Service) recordDeploy(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	if len(tasks) == 0 || tasks[0].Rack != driver {
+	if len(tasks) == 0 || tasks[0].Rack == nil || *tasks[0].Rack != driver {
 		return nil
 	}
 	var a Arc
@@ -1035,22 +1039,19 @@ func (s *Service) compileWith(
 	root *symbol.Symbol,
 	automation AutomationArc,
 ) (arc.Program, error) {
-	return s.cfg.Compile(
-		ctx, automation, root, arc.WithAllowDashedNames(s.allowDashedNames()),
-	)
+	return s.cfg.Compile(ctx, automation, root)
 }
 
 func compileSource(
 	ctx context.Context,
 	automation AutomationArc,
 	root *symbol.Symbol,
-	opts ...arc.Option,
 ) (arc.Program, error) {
 	switch src := automation.Source.Variant.(type) {
 	case TextSource:
-		return arc.CompileText(ctx, src.Text.Materialize(), root, opts...)
+		return arc.CompileText(ctx, src.Text.Materialize(), root)
 	case GraphSource:
-		return arc.CompileGraph(ctx, src.Graph, root, opts...)
+		return arc.CompileGraph(ctx, src.Graph, root)
 	}
 	return arc.Program{}, errors.Newf("automation %s has no source", automation.Key)
 }
@@ -1093,12 +1094,11 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	parsed, diag := arctext.Parse(src.Text.Materialize(), cfg)
+	parsed, diag := arctext.Parse(src.Text.Materialize())
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}
-	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root, cfg)
+	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root)
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}
@@ -1309,6 +1309,33 @@ func (s *Service) TaskKeys(
 	keys ...Key,
 ) ([]task.Key, error) {
 	return retrieveTaskKeys(ctx, s.cfg.Task, snap, s.cfg.MatchTasks(keys...))
+}
+
+// AutoStarts returns the name of each task in snap that runs the Arc with key and
+// starts when its Driver starts.
+func (s *Service) AutoStarts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]string, error) {
+	var tasks []task.Task
+	if err := s.cfg.Task.NewRetrieve().
+		Where(s.cfg.MatchTasks(key)).
+		Entries(&tasks).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, t := range tasks {
+		var cfg taskversions.Config
+		if err := t.Config.Unmarshal(&cfg); err != nil {
+			return nil, err
+		}
+		if cfg.AutoStart {
+			names = append(names, t.Name)
+		}
+	}
+	return names, nil
 }
 
 // Idempotency returns the idempotency index of Arcs.

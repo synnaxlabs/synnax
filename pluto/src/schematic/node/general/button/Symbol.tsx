@@ -8,20 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Button as BaseButton } from "@/vis/button";
+import { Command } from "@/vis/command";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   onConfigChange,
   config: {
@@ -29,19 +32,21 @@ export const Symbol = ({
     orientation = "left",
     commandChannel,
     control,
+    places,
     mode,
     fillColor,
     ...rest
   },
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.booleanSink(commandChannel);
-  const { onClick, onMouseDown, onMouseUp } = BaseButton.use({
-    aetherKey: nodeKey,
-    sink,
-    mode,
-  });
+  const sink = Command.booleanSink(commandChannel);
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
+  const handlers = BaseButton.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel),
+    lost: taken || deleted,
+  });
   return (
     <Grid.Grid
       orientation={orientation}
@@ -49,22 +54,23 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
     >
       <Control.State
+        nodeKey={nodeKey}
         config={control}
         channels={[commandChannel]}
-        onChange={onConfigChange}
         deleted={deleted}
       />
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
+        text={label.text || name}
         mode={mode}
-        onClick={onClick}
-        onMouseDown={onMouseDown}
-        onMouseUp={onMouseUp}
         orientation={orientation}
         fillColor={resolve(fillColor)}
+        {...handlers}
         {...rest}
         disabled={deleted}
       />
@@ -78,5 +84,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} text="Button" fillColor={resolve(fillColor)} />;
 };

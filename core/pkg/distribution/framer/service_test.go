@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -37,7 +38,21 @@ var _ = Describe("Service", func() {
 		store storagetestutil.Layer
 	)
 	BeforeEach(func() {
-		store = DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+		next := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
+		store = DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					keys := make([]cesium.ChannelKey, n)
+					for i := range keys {
+						keys[i] = next
+						next++
+					}
+					return keys, nil
+				},
+			},
+		))
+		store.TS.SetRecordedClocks(nil)
 		svc = MustSucceed(framer.OpenService(framer.ServiceConfig{TS: store.TS}))
 	})
 	stream := func(
@@ -93,15 +108,19 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should not block a write once the relay stops",
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
+				resolved := records{key: {
+					RawKey:   key,
+					Virtual:  true,
+					DataType: telem.TimestampT,
+				}}
 				if stored {
 					key = channel.NewKey(1, 1)
-					Expect(store.TS.CreateChannel(ctx, cesium.Channel{
-						Key:      cesium.ChannelKey(key),
-						IsIndex:  true,
+					resolved = records{key: {
+						RawKey:   key,
 						DataType: telem.TimestampT,
-					})).To(Succeed())
+					}}
 				}
-				svc.SetChannelResolver(noRecords{})
+				svc.SetChannelResolver(resolved)
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -116,6 +135,9 @@ var _ = Describe("Service", func() {
 					for i := range 4_100 {
 						stamp := telem.SecondTS + telem.TimeStamp(i)
 						fr := frame.NewUnary(key, telem.NewSeriesV(stamp))
+						if stored {
+							fr = fr.Append(w.Clocks[key], telem.NewSeriesV(stamp))
+						}
 						MustSucceed(w.Write(fr))
 					}
 					Expect(w.Close()).To(Succeed())
@@ -129,29 +151,67 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("NewTimedStreamWriter", func() {
+		It("Should return the clock that storage picked for a stored channel",
+			func(ctx SpecContext) {
+				clock := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
+				store := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+					ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+						return []cesium.ChannelKey{clock}, nil
+					},
+				}))
+				store.TS.SetRecordedClocks(nil)
+				svc := MustSucceed(
+					framer.OpenService(framer.ServiceConfig{TS: store.TS}),
+				)
+				key := channel.NewKey(1, 1)
+				svc.SetChannelResolver(records{key: {
+					RawKey:   key,
+					DataType: telem.Int64T,
+				}})
+				StartRun(svc.Run)
+				w, picked := MustSucceed2(svc.NewTimedStreamWriter(
+					ctx,
+					framer.WriterConfig{
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						ControlSubject: testSubject,
+					},
+				))
+				Expect(picked).To(Equal(writer.PickedClocks{key: channel.Key(clock)}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				in, _ := confluencetestutil.Attach(w, 1)
+				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				in.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			},
+		)
+	})
+
 	Describe("Control", func() {
 		var (
-			idx  = channel.NewKey(1, 1)
-			data = channel.NewKey(1, 2)
-			keys = channel.Keys{idx, data}
-			low  = control.Subject{Key: "low", Name: "Low"}
+			a    = channel.NewKey(1, 1)
+			b    = channel.NewKey(1, 2)
+			keys = channel.Keys{a, b}
+			low  = control.Subject{
+				Key: "low", Name: "Low",
+				Source: &control.Reference{Type: "schematic", Key: "1"},
+				Owner:  &control.Reference{Type: "user", Key: "2"},
+			}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
-		BeforeEach(func(ctx SpecContext) {
-			Expect(store.TS.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(idx),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
+		BeforeEach(func() {
+			svc.SetChannelResolver(records{
+				a: {
+					RawKey:   a,
+					DataType: telem.Float64T,
 				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(data),
-					Index:    cesium.ChannelKey(idx),
+				b: {
+					RawKey:   b,
 					DataType: telem.Int64T,
 				},
-			)).To(Succeed())
-			svc.SetChannelResolver(noRecords{})
+			})
 		})
 		open := func(
 			ctx SpecContext,
@@ -180,7 +240,7 @@ var _ = Describe("Service", func() {
 							Authority: 10,
 						}
 					}
-					Expect(svc.ControlStates()).To(ConsistOf(state(idx), state(data)))
+					Expect(svc.ControlStates()).To(ConsistOf(state(a), state(b)))
 					Expect(w.Close()).To(Succeed())
 					Expect(svc.ControlStates()).To(BeEmpty())
 				},
@@ -217,10 +277,9 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func() {
 				svc.SetChannelResolver(records{v: {
-					Leaseholder: 1,
-					LocalKey:    3,
-					Virtual:     true,
-					DataType:    telem.Float64T,
+					RawKey:   v,
+					Virtual:  true,
+					DataType: telem.Float64T,
 				}})
 			})
 			openLeased := func(ctx context.Context) (*framer.Writer, error) {
@@ -309,14 +368,4 @@ func (r records) Resolve(
 		}
 	}
 	return resolved, nil
-}
-
-// noRecords resolves no channel to a record.
-type noRecords struct{}
-
-func (noRecords) Resolve(
-	context.Context,
-	channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	return nil, nil
 }

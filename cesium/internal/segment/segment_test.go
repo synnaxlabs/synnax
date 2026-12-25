@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,6 +51,14 @@ var (
 		DataType: 9,
 		Clock:    0x00200001,
 		Version:  version,
+		Variable: true,
+	}
+	keyframeCfg = segment.Config{
+		DB:       7,
+		ID:       3,
+		DataType: uint8(telem.CodeOf(telem.VideoT)),
+		Clock:    0x00200001,
+		Version:  segment.KeyframeVersion,
 		Variable: true,
 	}
 )
@@ -227,7 +236,8 @@ var _ = Describe("Segment", func() {
 						length, tail := w.Commit()
 						Expect(w.Write(pattern(segment.BlockSize))).To(Succeed())
 						w.PutBack()
-						Expect(w.Len()).To(Equal(int64(length)))
+						pending, _ := w.Pending()
+						Expect(pending).To(Equal(length))
 						Expect(w.Write(data[20:])).To(Succeed())
 						again, againTail := w.Commit()
 						Expect(again).To(Equal(uint32(len(data))))
@@ -344,7 +354,8 @@ var _ = Describe("Segment", func() {
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring("ends inside a sample")),
 						))
-						Expect(w.Len()).To(Equal(starts[1]))
+						pending, _ := w.Pending()
+						Expect(int64(pending)).To(Equal(starts[1]))
 						Expect(w.Write(stream[starts[1]:])).To(Succeed())
 						Expect(h.Close()).To(Succeed())
 						expectVariableTrailers(fileBytes(), stream, starts)
@@ -418,7 +429,8 @@ var _ = Describe("Segment", func() {
 			Expect(w.Write(chunk)).To(Succeed())
 		}
 		Expect(w.Write(chunk[:1<<20-1])).To(Succeed())
-		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		pending, _ := w.Pending()
+		Expect(pending).To(BeEquivalentTo(limit - 1))
 		Expect(w.Write(chunk[:2])).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
@@ -426,7 +438,8 @@ var _ = Describe("Segment", func() {
 					"3145728",
 			)),
 		))
-		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		pending, _ = w.Pending()
+		Expect(pending).To(BeEquivalentTo(limit - 1))
 		Expect(w.Write(chunk[:1])).To(Succeed())
 		length, _ := w.Commit()
 		Expect(length).To(Equal(uint32(limit)))
@@ -455,6 +468,7 @@ var _ = Describe("Segment", func() {
 		Entry("fixed, inside a block", cfg, pattern(512)),
 		Entry("fixed, over blocks", cfg, pattern(3*segment.BlockSize)),
 		Entry("variable, over blocks", varCfg, first(samples(200_000, 7))),
+		Entry("keyframes, over blocks", keyframeCfg, first(samples(200_000, 7))),
 	)
 
 	DescribeTable(
@@ -469,6 +483,8 @@ var _ = Describe("Segment", func() {
 		Entry("variable, inside the first block", varCfg, int64(65_535), int64(65_535)),
 		Entry("variable, second block", varCfg, int64(65_536), int64(65_552)),
 		Entry("variable, third block", varCfg, int64(131_073), int64(131_105)),
+		Entry("keyframes, second block", keyframeCfg, int64(65_536), int64(65_556)),
+		Entry("keyframes, third block", keyframeCfg, int64(131_073), int64(131_113)),
 	)
 
 	DescribeTable(

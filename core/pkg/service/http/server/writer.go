@@ -108,7 +108,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -133,7 +133,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = prepare(&updated); err != nil {
+			if err := prepare(&updated); err != nil {
 				return nil, err
 			}
 			next = updated

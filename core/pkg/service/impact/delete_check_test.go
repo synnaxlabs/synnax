@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,19 +41,26 @@ var _ = Describe("Delete checks", func() {
 		return impact.Plan{Records: channel.ResourceIDsFromKeys(keys)}
 	}
 
-	It(
-		"Should detach a record that holds the index the delete of a calculation removes",
+	It("Should keep the input of a deleted calculation, the time channel that v0.62 "+
+		"stored for the input, and each record that holds that channel",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
 			layer := MustOpenContext(svclayer.Open(ctx, node))
+			oldTime := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+			}
 			input := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
-				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &input)
+				w := layer.Channel.NewWriter(tx)
+				if err := w.Create(ctx, &oldTime); err != nil {
+					return err
+				}
+				return w.Create(ctx, &input)
 			})).To(Succeed())
 			calc := MustSucceed(calctestutil.Creator{
 				DB:          db,
@@ -62,20 +70,22 @@ var _ = Describe("Delete checks", func() {
 				Name:       UniqueChannelName(),
 				Expression: "return " + input.Name + " * 2",
 			}))
-			Expect(calc.Index()).ToNot(BeZero())
-			// The socket holds the calculation's synthesized index, which the delete of
-			// the calculation also removes.
-			sock := createSocket(ctx, layer, db, calc.Index())
+			sock := createSocket(ctx, layer, db, oldTime.Key())
+			held := readChannelsOf(ctx, layer, db, sock.Key)
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = apply(ctx, layer, tx, calc.Key())
 				return err
 			})).To(Succeed())
-			Expect(MustSucceed(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(calc.Index())).
-				Exists(ctx, db))).To(BeFalse())
 			Expect(applied).To(Equal(emptyPlanOf(calc.Key())))
-			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
+			kept := set.New(input.Key(), oldTime.Key())
+			for _, key := range []channel.Key{calc.Key(), input.Key(), oldTime.Key()} {
+				Expect(MustSucceed(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(key)).
+					Exists(ctx, db))).To(Equal(kept.Contains(key)))
+			}
+			Expect(held).To(ContainElement(oldTime.Key()))
+			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(Equal(held))
 		},
 	)
 })

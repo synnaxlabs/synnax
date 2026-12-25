@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -21,21 +22,24 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -69,6 +73,12 @@ func markAppliedBefore(
 	markApplied(ctx, db, namespace, keys...)
 }
 
+// hostKeyV062 returns the key that a v0.62 Core gave to channel i of the host, which
+// counts from 1.
+func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
+	return distchannel.NewKey(n.Identity.HostKey, i)
+}
+
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
 // name passes applied, a channel v1 record for each name, and the folders. edit changes
 // the records before they are stored. It returns the records.
@@ -84,7 +94,7 @@ func storeV062(
 		ctx,
 		n.DB,
 		"Channel",
-		channelversions.NewMigrations(1, parser.Config{}),
+		channelversions.NewMigrations(1),
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
@@ -92,9 +102,9 @@ func storeV062(
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:    name,
+			RawKey:  distchannel.FreeKey,
+			Virtual: true,
 		}
 	}
 	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
@@ -103,7 +113,7 @@ func storeV062(
 		stored[i] = channelv1.Channel{
 			Name:        k.Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    k.LocalKey,
+			LocalKey:    k.Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
@@ -175,6 +185,40 @@ func storeArcs(
 	return keys
 }
 
+// storeArcV062 makes n hold an Arc with the text source raw in the shape that a v0.62
+// Core stored, with each v0.63 step of the Arc table still to run. It returns the key
+// of the Arc.
+func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	return storeNamedArcV062(ctx, n, "text", arcv4.Source{Variant: arcv4.TextSource{
+		Text: text.Text{Doc: text.Create(raw)},
+	}})
+}
+
+// storeNamedArcV062 is storeArcV062 for any name and source.
+func storeNamedArcV062(
+	ctx context.Context,
+	n testutil.Node,
+	name string,
+	source arcv4.Source,
+) svcarc.Key {
+	GinkgoHelper()
+	markAppliedBefore(
+		ctx,
+		n.DB,
+		"Arc",
+		arcversions.NewMigrations(uuid.Nil()),
+		"v61_arcs_root_directory",
+	)
+	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
+		Key:    uuid.New(),
+		Name:   name,
+		Source: source,
+	}}}
+	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
+	return a.Base().Key
+}
+
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
 // the text raw in its root directory. It returns the key of the module.
 func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
@@ -191,7 +235,8 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	return b.Key
 }
 
-// sourceOf returns the text of the Arc with key, or the body of its graph function.
+// sourceOf returns the text of the Arc with key, or the body of the function of a graph
+// Arc, also when the upgrade wrote the graph as text.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
@@ -200,12 +245,33 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 		Exec(ctx, n.DB)).To(Succeed())
 	switch src := a.Base().Source.Variant.(type) {
 	case svcarc.TextSource:
-		return src.Text.Materialize().Raw
+		raw := src.Text.Materialize().Raw
+		if a.Base().Name == "graph" {
+			return graphBodies(raw)[0]
+		}
+		return raw
 	case svcarc.GraphSource:
 		return src.Graph.Functions[0].Body.Raw
 	}
 	Fail("unexpected source")
 	return ""
+}
+
+// graphBodies returns the body of each function of a graph that the upgrade wrote as
+// the text raw. The graphs of these specs hold no nodes, so no declaration has a list
+// of triggers, and the body starts at the first brace after the inputs.
+func graphBodies(raw string) []string {
+	GinkgoHelper()
+	decls := strings.Split("\n"+raw, "\nfunc ")[1:]
+	bodies := make([]string, 0, len(decls))
+	for _, decl := range decls {
+		_, rest, ok := strings.Cut(decl, ")")
+		Expect(ok).To(BeTrue(), raw)
+		i := strings.Index(rest, "{")
+		Expect(i).To(BeNumerically(">=", 0), raw)
+		bodies = append(bodies, strings.TrimSpace(rest[i:]))
+	}
+	return bodies
 }
 
 // expressionOf returns the expression of the stored calculation that writes the channel
@@ -220,6 +286,35 @@ func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string 
 		&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
+}
+
+// stampsAt returns the samples of the timestamp channel at path.
+func stampsAt(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	path string,
+) (stamps []telem.TimeStamp) {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(l.Channel.NewRetrieve().
+		Where(channel.MatchPaths(path)).
+		Entry(&ch).
+		Exec(ctx, n.DB)).To(Succeed())
+	Expect(ch.DataType).To(Equal(telem.TimestampT))
+	it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+		telem.TimeSpanMax,
+	) {
+		for _, s := range it.Value().Get(ch.Key()).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+	}
+	return stamps
 }
 
 // folderName returns the name of the stored channel folder with key.
@@ -442,7 +537,7 @@ var _ = Describe("Name upgrade", func() {
 		check()
 	})
 
-	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+	It("Should index the text that the upgrade rewrites, so a rename plan edits it",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -454,40 +549,19 @@ var _ = Describe("Name upgrade", func() {
 			)
 			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
-			StartRun(l.Arc.Run)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
-			// The bare name keeps the channel through the lists of a compile that read
-			// it at the top.
-			Eventually(ctx, func(g Gomega) []channel.Key {
-				var a svcarc.Arc
-				g.Expect(l.Arc.NewRetrieve().
-					Where(svcarc.MatchKeys(arcs[0])).
-					Entry(&a).
-					Exec(ctx, n.DB)).To(Succeed())
-				return a.Base().Reads
-			}).Should(Equal([]channel.Key{key}))
-			// A folder whose name holds a space makes the bare name rebind.
-			rig := group.Group{
-				Name:  "rig " + uuid.New().String(),
-				Scope: resource.TypeChannel,
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
-					return err
-				}
-				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
-			})).To(Succeed())
-			planned := MustSucceed(l.Impact.Plan(
+			planned := MustSucceed(l.Tree.PlanRename(
 				ctx,
 				n.DB,
-				[]resource.ID{channel.ResourceID(key)},
+				key,
+				"cpu",
+				nil,
 				impact.PlanOptions{},
 			))
 			Expect(planned.Entries).To(ContainElement(impact.Entry{
 				Record: svcarc.ResourceID(arcs[0]),
-				Effect: impact.EffectKeep,
-				Notes:  []impact.Note{impact.NoteBareRebind},
+				Effect: impact.EffectUpdateText,
 			}))
 		}, SpecTimeout(time.Minute))
 

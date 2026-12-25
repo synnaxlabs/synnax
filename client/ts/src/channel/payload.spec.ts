@@ -132,7 +132,17 @@ describe("lookups", () => {
   });
 });
 
-describe("lookupOf", () => {
+describe("paramsZ", () => {
+  it("should hold keys and paths in one list", () => {
+    expect(channel.paramsZ.parse([12, "stand.pt", "12"])).toEqual([
+      12,
+      "stand.pt",
+      "12",
+    ]);
+  });
+});
+
+describe("recordLookup", () => {
   it.each([
     ["12", 12],
     ["0012", 12],
@@ -142,6 +152,6 @@ describe("lookupOf", () => {
     [" 12", " 12"],
     ["stand.pt", "stand.pt"],
   ])("should read %j as %j", (text, lookup) => {
-    expect(channel.lookupOf(text)).toEqual(lookup);
+    expect(channel.recordLookup(text)).toEqual(lookup);
   });
 });

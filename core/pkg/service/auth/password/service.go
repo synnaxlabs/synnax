@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -157,6 +158,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
 
+// Observe returns an observable that notifies on each committed change to the stored
+// passwords.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Password]] {
+	return s.table.Observe()
+}
+
 // NewRetrieve opens a query for stored passwords.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
@@ -242,7 +249,8 @@ func (s *Service) verify(
 	return p, h, plain, nil
 }
 
-// acquire waits for a free hash slot and returns the function that frees it.
+// acquire waits for a free hash slot and returns the function that frees it. When the
+// context has ended by the time the wait expires, acquire returns the context's error.
 func (s *Service) acquire(ctx context.Context) (func(), error) {
 	release := func() { <-s.slots }
 	select {
@@ -258,6 +266,9 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, auth.ErrBusy
 	}
 }

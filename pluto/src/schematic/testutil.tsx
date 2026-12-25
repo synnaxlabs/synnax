@@ -10,7 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
-import { expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Menu as SchematicMenu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
@@ -59,6 +59,47 @@ export const expectHandlesInBox = (spec: schematic.symbol.Spec): void => {
     expect(position.y).toBeGreaterThanOrEqual(0);
     expect(position.y).toBeLessThanOrEqual(1);
   }
+};
+
+/** Sides are the keys of the handles of a part, each with the side it sits on. */
+export type Sides = Array<[key: string, side: string]>;
+
+/**
+ * describeSteelParts specifies that each part keeps its handles on their sides and in
+ * its box, draws in pixels with strokes that keep their width, and changes no whole
+ * drawing.
+ */
+export const describeSteelParts = (parts: Array<[name: string, sides: Sides]>): void =>
+  describe.each(parts)("%s", (name, sides) => {
+    it("should keep its handle keys on their sides", () => {
+      expect(
+        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
+      ).toEqual(sides);
+    });
+
+    it("should keep each handle on the edge of its box or inside it", () => {
+      expectHandlesInBox(specOf(name));
+    });
+
+    it("should draw in pixels, with strokes that keep their width", () => {
+      const spec = specOf(name);
+      expect(spec.scale).toBe(1);
+      expect(spec.strokeScaled).toBe(false);
+    });
+
+    it("should change no whole drawing, so its steel keeps its grays", () => {
+      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
+    });
+  });
+
+/** @returns the handle of spec with the key. */
+export const handleOf = (
+  spec: schematic.symbol.Spec,
+  key: string,
+): schematic.symbol.Handle => {
+  const handle = spec.handles.find((h) => h.key === key);
+  if (handle == null) throw new Error(`expected handle ${key}`);
+  return handle;
 };
 
 /** @returns the look of spec with the key. */

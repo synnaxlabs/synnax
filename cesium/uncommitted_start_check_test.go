@@ -12,9 +12,10 @@ package cesium_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,26 +24,27 @@ import (
 var _ = Describe("Check: a writer of data whose start the clock wrote and did not "+
 	"commit yet", func() {
 	// Every client commits each write of the clock by default. With no such commit,
-	// the data still anchors on the written stamp equal to its start.
+	// the data has no stamp yet, so its write fails and stores nothing. The writer then
+	// takes the same write once the clock commits.
 	DescribeTable("Should store the samples at their own stamps, whether or not each "+
 		"write of the clock commits", func(
 		ctx SpecContext,
 		autoCommit bool,
-		want []int64,
-		reported types.GomegaMatcher,
-		opts ...cesium.Option,
 	) {
 		var reports []error
-		db := openDBOnFS(ctx, xfs.NewMem(), append(opts, cesium.WithErrorHandler(
+		db := openDBOnFS(ctx, xfs.NewMem(), cesium.WithErrorHandler(
 			func(err error) { reports = append(reports, err) },
-		))...)
+		))
 		stop := StartRun(db.Run)
 		DeferCleanup(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -51,6 +53,7 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 				Start:    10 * telem.SecondTS,
 				// The writer of data commits by hand in each case.
 				EnableAutoCommit: new(autoCommit && key == idx),
+				Types:            types,
 			}))
 		}
 		clock, w := open(idx), open(data)
@@ -63,8 +66,15 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 			GinkgoHelper()
 			MustSucceed2(w.Write(ctx, telem.UnaryFrame(data, telem.NewSeries(v)), nil))
 		}
+		if !autoCommit {
+			Expect(w.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11)),
+				nil,
+			)).Error().To(MatchError(index.ErrDiscontinuous))
+			MustSucceed2(clock.Commit(ctx, nil))
+		}
 		write(10, 11)
-		MustSucceed2(clock.Commit(ctx, nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		writeStamps(ctx, clock, idx, 12, 13)
 		write(12, 13)
@@ -73,9 +83,10 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		// needs.
 		Expect(clock.Close(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(waitCheckValues(ctx, db, data)).To(Equal(want))
+		Expect(waitCheckValues(ctx, db, data)).To(Equal([]int64{10, 11, 12, 13}))
 		// Each stored sample is at the stamp of its own write.
-		for _, v := range want {
+		for v := range int64(4) {
+			v += 10
 			at := telem.TimeStamp(v) * telem.SecondTS
 			var got []int64
 			for _, s := range MustSucceed(db.Read(
@@ -87,22 +98,9 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 			}
 			Expect(got).To(Equal([]int64{v}))
 		}
-		Expect(reports).To(reported)
+		Expect(reports).To(BeEmpty())
 	},
-		Entry("old layout, no commit", false, []int64{10, 11, 12, 13}, BeEmpty()),
-		Entry(
-			"pointer log, a commit of each write",
-			true,
-			[]int64{10, 11, 12, 13},
-			BeEmpty(),
-			cesium.WithPointerLog(),
-		),
-		Entry(
-			"pointer log, no commit",
-			false,
-			[]int64{10, 11, 12, 13},
-			BeEmpty(),
-			cesium.WithPointerLog(),
-		),
+		Entry("a commit of each write", true),
+		Entry("no commit", false),
 	)
 })

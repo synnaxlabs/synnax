@@ -14,45 +14,84 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Group lists the keys to write on one index. Include Index in Keys to write its
-// stamps. Without it, the writer uses stored stamps from Start until a write includes
-// Index. Each later write must then include Index.
+// Group lists the keys to write on one clock, which the open picks: the clock that the
+// most of its channels stored their newest samples on, or else a new key from
+// WithClockKeys. It picks no clock that has a channel, that another open writer writes,
+// or that holds a stamp at or after the start of the writer. Writer.Clocks returns the
+// clock, and each frame that holds a series of the group holds its stamps under that
+// key.
+//
+// A group with TimeOf writes each sample at the stored sample of the source with the
+// same time. Each frame holds those times under the key that Writer.Clocks returns: the
+// clock of the source at Start, also after the source moved to another clock. The times
+// of a frame go forward and may leave out samples of the source. When the samples move
+// to another clock, the commit splits there, and each key starts a new segment on the
+// new clock. Each series that a write returns names the clock of its samples.
 type Group struct {
-	// Index identifies the channel that supplies the timestamps.
-	Index channel.Key
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
-	// SyncClock makes the stamps of Index durable, for a group whose Keys leave Index
-	// out. The writer calls it once when the stamps of its commits against the stored
-	// stamps of Index are not durable, with no lock of the database held: in Sync and
-	// in a Commit that syncs before it waits for them, and in Close on a background
-	// context. Close does not wait: when the stamps are still not durable, it takes
-	// back the commits that no sync made durable, and its error keeps the error of
-	// SyncClock. The writer does not call SyncClock for stamps that the clock took
-	// back, so a caller that synced every writer of the clock may hold the lock that
-	// SyncClock takes.
+	// TimeOf identifies a channel of data whose stamps time Keys, from a sample at the
+	// start of the writer. The writer claims no channel of the source. Keys cannot hold
+	// it, and the clock of the source at the start is the clock of no other group.
+	//
+	// [OPTIONAL]
+	TimeOf channel.Key
+	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
+	// The writer calls it when the stamps of its commits are not durable, with no lock
+	// of the database held: in Sync, in a Write that follows the source to another
+	// clock, and in Close on a background context. Close does not wait: when those
+	// stamps are still not durable, it takes back the commits that no sync made
+	// durable, and its error keeps the error of SyncClock. The writer does not call
+	// SyncClock for stamps that the clock took back, so a caller that synced every
+	// writer of the clock may hold the lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
+	// Adaptive lets a frame hold some of Keys, with the stamps of the group's clock. A
+	// frame that holds only the stamps stores nothing. A key pauses when a frame of the
+	// group leaves it out after one that held it. A key that pauses often moves to
+	// another clock. The returned frame names the clock of each series of the group in
+	// its Clock, and holds the stamps of each clock of a series. Clocks still names the
+	// clock of the group. A group with a TimeOf cannot be adaptive, and a Bounded or
+	// Unstored writer moves no key.
+	//
+	// [OPTIONAL]
+	Adaptive bool
+	// Clock is the clock of an Unstored group, such as the clock of a stored writer
+	// that the group streams in place of. The group then picks no clock.
+	//
+	// [OPTIONAL]
+	Clock channel.Key
 }
+
+// ErrNoSampleAtStart is the error of an open of a writer whose group has TimeOf, when
+// the source holds no stored sample at its start.
+var ErrNoSampleAtStart = errors.Wrap(
+	validate.ErrValidation,
+	"start is not a sample of the source",
+)
+
+// errTimeOfTakeover is the error of a Takeover that would move a key into or out of a
+// group that has TimeOf. The Takeover moves nothing.
+var errTimeOfTakeover = errors.Wrap(
+	errors.ErrUnsupported,
+	"a takeover moves no key into or out of a group with a source",
+)
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
-	// Groups sets the groups of the writer on the pointer log layout, each with an
-	// index of its own. Start, Bounded, Inheriting, Unstored, and Holder apply to every
-	// group. Leave Clock and Channels unset when you supply groups.
+	// Groups sets the groups of the writer, each with a clock of its own. A channel is
+	// in at most one group. Start, Bounded, Inheriting, Unstored, Streamed, and Holder
+	// apply to every group. Leave Clock, Channels, and SyncClock unset with groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -62,16 +101,22 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock. On
-	// the pointer log layout, it also writes the clock from its first write that holds
-	// a series of the clock, and each later write must hold one.
+	// channels without their clock writes against the stored stamps of the clock. It
+	// also writes the clock from its first write that holds a series of the clock, and
+	// each later write must hold one.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
-	// Clock is the key of the clock that times every channel of the writer.
+	// Clock is the key of the clock that times every channel of the writer. Only specs
+	// use it, to store samples as an older release did, and CopyUnusedStamps, whose
+	// channel is its own clock: other callers use Groups.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key
+	// SyncClock is the Group.SyncClock of a writer that sets Clock. Only specs use it.
+	//
+	// [OPTIONAL]
+	SyncClock func(ctx context.Context) error
 	// Start marks the start of the writer's claim. When Start is zero, the writer
 	// claims no time until its first write. If a sample exists for any channel at a
 	// non-zero Start, the writer fails to open. The domains of the clock start at the
@@ -90,35 +135,49 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
 	// Inheriting opens the writer to take channels from another writer through
-	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
-	// channel that another writer that is not Bounded claims. Its writes of that
-	// channel fail until a Handoff moves the channel to it, and fail for its whole life
-	// when no Handoff does. Without Inheriting, the open fails on such a channel.
+	// DB.Takeover. The writer then takes no claim on a channel that another writer that
+	// is not Bounded claims. Its writes of that channel fail until a Takeover moves the
+	// channel to it, or until that writer closes. Without Inheriting, the open fails on
+	// such a channel.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Inheriting bool
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
-	// clock's stamps. It stamps its series in an alignment domain of its own. On the
-	// pointer log layout it takes no claim, so it opens beside a writer of the same
-	// channels and at any start. On the old layout, its commit ends the stored data of
-	// each channel at the last stored sample that the commit holds, never at its own
-	// stamps, and Commit still returns the end of its own stamps. A writer of channels
-	// without their clock commits even when the clock holds no stamp for its last
-	// sample: Commit then returns the end of the last commit.
+	// clock's stamps. It stamps its series in an alignment domain of its own. It takes
+	// no claim, so it opens beside a writer of the same channels and at any start.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
+	// Streamed is for a caller that streams the frames that Write returns. A writer of
+	// channels without their clock then also returns, after the series of the samples
+	// that lie on stamps of a clock that follow each other, those stamps as a series of
+	// the clock at the same alignment.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Streamed bool
+	// SkipsLate makes the writer refuse a write whose time does not fit with a
+	// LateError and stay open: a write out of order, or one whose time holds stored
+	// samples or the claim of a bounded writer. It also lets the writer go on past
+	// stored samples in front of it. Without SkipsLate, each of these breaks the
+	// writer.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SkipsLate bool
+	// Types sets the data type of each key that the writer writes, and of Clock. A key
+	// missing from Types is a validation error that names the key, and keys that the
+	// writer does not write are ignored. A key may hold segments of another type: the
+	// writer starts a new segment in the type that Types gives, and older segments keep
+	// their stored type.
+	//
+	// [REQUIRED]
+	Types map[channel.Key]telem.DataType
 	// Holder names the writer in the HeldError of a refusal that reaches its time
 	// range. Cesium copies it into the refusal and never reads it.
 	//
 	// [OPTIONAL]
 	Holder any
 }
-
-// commitsNeverPersist is the persist interval of the internal writers. Their commits
-// never persist the index: Writer.Sync and Writer.Close do.
-const commitsNeverPersist = telem.TimeSpanMax
 
 var _ config.Config[WriterConfig] = WriterConfig{}
 
@@ -131,21 +190,43 @@ func (c WriterConfig) Validate() error {
 	} else {
 		v.Ternary(
 			"groups",
-			c.Clock != 0 || len(c.Channels) > 0,
-			"cannot set clock or channels with groups",
+			c.Clock != 0 || len(c.Channels) > 0 || c.SyncClock != nil,
+			"cannot set clock, channels, or sync_clock with groups",
 		)
-		v.Unique("groups", "index", len(c.Groups), func(i int) any {
-			return c.Groups[i].Index
-		})
-		grouped := make(set.Set[channel.Key])
+		grouped := make(map[channel.Key]int)
 		for i, g := range c.Groups {
 			path := fmt.Sprintf("groups.%d.", i)
-			v.Ternary(path+"index", g.Index == 0, "must be set")
 			v.NotEmptySlice(path+"keys", g.Keys)
-			key, ok := lo.Find(g.Keys, grouped.Contains)
-			v.Ternaryf(path+"keys", ok, "channel %d is in an earlier group", key)
-			if i < len(c.Groups)-1 {
-				grouped.Add(g.Keys...)
+			v.Ternary(path+"keys", slices.Contains(g.Keys, 0), "keys must be nonzero")
+			if g.TimeOf != 0 {
+				v.Ternaryf(
+					path+"keys",
+					slices.Contains(g.Keys, g.TimeOf),
+					"channel %d is the source of the group",
+					g.TimeOf,
+				)
+				v.Ternary(path+"time_of", c.Start.IsZero(), "needs a start")
+			}
+			v.Ternary(
+				path+"clock",
+				g.Clock != 0 && (!c.Unstored || g.TimeOf != 0),
+				"needs an unstored writer and no time_of",
+			)
+			v.Ternary(
+				path+"adaptive",
+				g.Adaptive && g.TimeOf != 0,
+				"cannot be set with time_of",
+			)
+			for _, key := range g.Keys {
+				j, ok := grouped[key]
+				v.Ternaryf(
+					path+"keys",
+					ok && j != i,
+					"channel %d is also in group %d",
+					key,
+					j,
+				)
+				grouped[key] = i
 			}
 		}
 	}
@@ -158,76 +239,55 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
+	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
+	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	c.Bounded = c.Bounded || other.Bounded
 	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
+	c.Streamed = c.Streamed || other.Streamed
+	c.SkipsLate = c.SkipsLate || other.SkipsLate
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c
 }
 
-func (c WriterConfig) unaryConfig() unary.WriterConfig {
-	return unary.WriterConfig{
-		EnableAutoCommit:         new(true),
-		AutoIndexPersistInterval: commitsNeverPersist,
-		Start:                    c.Start,
-		Bounded:                  new(c.Bounded),
-		Unstored:                 new(c.Unstored),
-		Holder:                   c.Holder,
-	}
-}
-
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed.
-func (db *DB) OpenWriter(
-	ctx context.Context,
-	cfgs ...WriterConfig,
-) (w *Writer, err error) {
+// ErrDBClosed if db is closed. It refuses a writer that stores data while the recovery
+// entry of Open is pending, and returns the cause. When a group needs a new clock, it
+// returns the error of the function of WithClockKeys, or an error when db has none.
+func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
 	db.guard.check()
 	cfg, err := config.New(WriterConfig{EnableAutoCommit: new(false)}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	if db.engine != nil {
-		groups, err := db.openLogWriters(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		w := assembleWriter(cfg, nil, &db.guard)
-		w.groups = groups
-		return w, nil
-	}
-	if len(cfg.Groups) > 0 {
-		return nil, validate.PathedError(
-			validate.Errorf("groups require the pointer log"), "groups",
-		)
-	}
-	cfg.Channels = lo.Uniq(cfg.Channels)
-	if err = db.checkStart(cfg); err != nil {
-		return nil, err
-	}
-	cfg, dbs, err := db.channelDBsFor(cfg)
+	groups, err := db.openLogWriters(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	idx, err := openClockWriter(ctx, dbs, cfg)
-	if err != nil {
+	w := &Writer{
+		lock:       groups[0].lock,
+		order:      db.writers.Add(1),
+		autoCommit: *cfg.EnableAutoCommit,
+		guard:      &db.guard,
+		groups:     groups,
+		due:        groups[0].due,
+		db:         db,
+	}
+	if invariants.Enabled {
+		w.guarded = w.callSkip
+	}
+	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err
 	}
-	return assembleWriter(cfg, idx, &db.guard), nil
+	return w, nil
 }
 
-// checkStart refuses a writer of cfg that does not write its clock and has no start, on
-// either layout, since it writes against stamps that its clock already stores.
+// checkStart refuses a writer of cfg that does not write its clock and has no start,
+// since it writes against stamps that its clock already stores.
 func (db *DB) checkStart(cfg WriterConfig) error {
 	if !cfg.Start.IsZero() || slices.Contains(cfg.Channels, cfg.Clock) {
-		return nil
-	}
-	db.mu.RLock()
-	_, ok := db.channelOf(cfg.Clock)
-	db.mu.RUnlock()
-	if !ok {
 		return nil
 	}
 	return channel.Wrap(cfg.Channels[0], errors.Wrap(
@@ -237,126 +297,4 @@ func (db *DB) checkStart(cfg WriterConfig) error {
 		),
 		"writer needs a start to write the channel without its index",
 	))
-}
-
-// assembleWriter returns a Writer of cfg over idx, which is nil on the pointer log
-// layout.
-func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer {
-	w := &Writer{
-		idx:        idx,
-		autoCommit: *cfg.EnableAutoCommit,
-		guard:      guard,
-	}
-	if invariants.Enabled {
-		w.guarded = w.callSkip
-	}
-	return w
-}
-
-// channelDBsFor returns cfg, and the DBs of its clock and of its channels. Writers open
-// on these copies with db.mu unlocked, because an open can block on the file system. It
-// returns ErrDBClosed if db is closed.
-func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	if db.closed.Load() {
-		return WriterConfig{}, channelDBs{}, ErrDBClosed
-	}
-	dbs := channelDBs{unary: make(map[ChannelKey]unary.DB, len(cfg.Channels)+1)}
-	clock, ok := db.mu.dbs.unary[cfg.Clock]
-	if !ok {
-		return WriterConfig{}, channelDBs{}, db.noChannelError(cfg.Clock)
-	}
-	dbs.unary[cfg.Clock] = clock
-	for _, key := range cfg.Channels {
-		u, ok := db.mu.dbs.unary[key]
-		if !ok {
-			return WriterConfig{}, channelDBs{}, db.noChannelError(key)
-		}
-		dbs.unary[key] = u
-	}
-	return cfg, dbs, nil
-}
-
-// openClockWriter opens the writers of the clock of cfg and of each channel of cfg that
-// it times. Alignment is not decided here: data channels resolve it from their clock on
-// every write, so a writer that joins an existing claim cannot end up in a different
-// alignment space than the clock it writes against.
-func openClockWriter(
-	ctx context.Context,
-	dbs channelDBs,
-	cfg WriterConfig,
-) (_ *idxWriter, err error) {
-	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Combine(err, idx.Close(ctx))
-		}
-	}()
-	// The clock opens first, so that it holds its claim before its channels do.
-	if slices.Contains(cfg.Channels, cfg.Clock) {
-		if err = openChannelWriter(ctx, dbs, cfg, idx, cfg.Clock); err != nil {
-			return nil, err
-		}
-		idx.writingToIdx = true
-	}
-	for _, key := range cfg.Channels {
-		if key == cfg.Clock {
-			continue
-		}
-		u := dbs.unary[key]
-		if ch := u.Channel(); ch.IsIndex || ch.Index != cfg.Clock {
-			return nil, channel.Wrap(key, errors.Wrapf(
-				validate.ErrValidation,
-				"channel is not timed by the writer clock %v",
-				idx.idx.ch,
-			))
-		}
-		if err = openChannelWriter(ctx, dbs, cfg, idx, key); err != nil {
-			return nil, err
-		}
-	}
-	return idx, nil
-}
-
-// openChannelWriter opens the unary writer of key and adds it to idx.
-func openChannelWriter(
-	ctx context.Context,
-	dbs channelDBs,
-	cfg WriterConfig,
-	idx *idxWriter,
-	key ChannelKey,
-) error {
-	u := dbs.unary[key]
-	uW, err := u.OpenWriter(ctx, cfg.unaryConfig())
-	if err != nil {
-		return err
-	}
-	idx.internal[key] = &unaryWriterState{Writer: *uW}
-	return nil
-}
-
-func openDomainIdxWriter(
-	u unary.DB,
-	cfg WriterConfig,
-) (*idxWriter, error) {
-	if !u.Channel().IsIndex {
-		return nil, channel.Wrap(u.Channel().Key, errors.Wrap(
-			validate.ErrValidation,
-			"writer clock is not an index",
-		))
-	}
-	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState)}
-	w.idx.ch = u.Channel()
-	w.idx.Domain = u.Index()
-	w.idx.db = &u
-	w.idx.highWaterMark = cfg.Start
-	w.writingToIdx = false
-	w.unstored = cfg.Unstored
-	w.start = cfg.Start
-	w.lastCommitEnd = cfg.Start
-	return w, nil
 }

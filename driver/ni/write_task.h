@@ -73,13 +73,27 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
+        std::set<synnax::channel::Key> states;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
-            if (ch->free_running)
+            if (ch->free_running) {
                 this->generators.push_back(std::move(ch));
-            else
-                this->channels[ch->cmd_ch_key] = std::move(ch);
+                return;
+            }
+            if (!states.insert(ch->state_ch_key).second) {
+                ch_cfg.field_err(
+                    "state_channel",
+                    "another channel in the task writes its state to it"
+                );
+                return;
+            }
+            const auto key = ch->cmd_ch_key;
+            if (!this->channels.try_emplace(key, std::move(ch)).second)
+                ch_cfg.field_err(
+                    "cmd_channel",
+                    "another channel in the task takes commands from it"
+                );
         });
         if (channels.empty() && generators.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
@@ -622,7 +636,10 @@ private:
             }
             bool flagged = false;
             auto err = this->hw_writer->write(this->active);
-            if (err.matches(daqmx::WRITE_LATE)) {
+            // After a wait that reports two writes in one tick, DAQmx reports them
+            // again on the next write, and still applies that write at its own tick.
+            if (err.matches(daqmx::WRITE_LATE) ||
+                err.matches(daqmx::MULTIPLE_WRITES_PER_CLOCK)) {
                 flagged = true;
                 err = x::errors::NIL;
             }

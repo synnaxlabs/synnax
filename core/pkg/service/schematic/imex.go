@@ -53,11 +53,11 @@ func (*Service) RequiresLinks() bool { return false }
 // opts.Retrievable allows the symbol and each enumeration that the node needs. A copy
 // goes in the group of its symbol, so the import needs create on symbols and update on
 // that group. The schematic clears each channel key the Core never issued. It drops
-// each named color and each enumeration that the Core does not hold, so a select or
-// state indicator that loses its enumeration draws no states. A node whose custom
-// symbol the Core does not hold draws a missing symbol with the same key, and every
-// other node or line drops the bindings that its kind orphans. An unknown envelope
-// version is a path-scoped validation error.
+// each named color and each enumeration that the Core does not hold, so a select that
+// loses its enumeration draws no states and a readout draws the number. A node whose
+// custom symbol the Core does not hold draws a missing symbol with the same key, and
+// every other node or line drops the bindings that its kind orphans. An unknown
+// envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -91,6 +91,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		if err := s.fitLines(&sch); err != nil {
+			return resource.ID{}, err
+		}
+		if err = s.table.MoveTargets(ctx, tx, &sch, opts.Move); err != nil {
 			return resource.ID{}, err
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {

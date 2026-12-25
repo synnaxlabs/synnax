@@ -17,6 +17,7 @@ import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 
@@ -86,6 +87,12 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder } = setup({ value: "Open", state: { faded: true } });
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
@@ -116,12 +123,23 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["ARMED"]);
     });
 
-    it("should start the text at the box's left edge and center it vertically", () => {
+    // The middle baseline centers the em box, which sits below the capitals.
+    it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
+      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
       const [call] = calls(recorder, "fillText");
-      expect(call.args.slice(1, 3)).toEqual([box.left(BOX), box.center(BOX).y]);
+      expect(call.args.slice(1, 3)).toEqual([
+        box.left(BOX),
+        box.center(BOX).y + recorder.text.capHeight(font) / 2,
+      ]);
       expect(calls(recorder, "set:textAlign").at(-1)?.args[0]).toBe("left");
-      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("middle");
+      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("alphabetic");
+    });
+
+    it("should center text that fits when its justify is center", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "center" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
     // The glyph atlas holds a fixed set of characters and drops the rest.
@@ -129,7 +147,7 @@ describe("stringValue.StringValue", () => {
       const { recorder } = setup({ value: "état 👍" });
       const [call] = calls(recorder, "fillText");
       expect(call.args[0]).toBe("état 👍");
-      expect(call.args[3]).toEqual({});
+      expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
     it("should draw with tabular digits at the configured level", () => {
@@ -182,6 +200,16 @@ describe("stringValue.StringValue", () => {
     it("should fade out the end of a value too long for the box", () => {
       const { recorder } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
       expect(fillTexts(recorder)).toEqual(["ABCDEFGHIJ"]);
+      expect(fades(recorder)).toEqual([FADE]);
+    });
+
+    it("should start a centered value too long for the box at the left edge", () => {
+      const { recorder } = setup({
+        value: "ABCDEFGHIJ",
+        state: { box: narrow, justify: "center" },
+      });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.left(narrow));
       expect(fades(recorder)).toEqual([FADE]);
     });
 
@@ -252,6 +280,27 @@ describe("stringValue.StringValue", () => {
     });
   });
 
+  describe("placeholder", () => {
+    it("should draw the placeholder in the rest gray while the value is empty", () => {
+      const configured = color.construct("#00ff00");
+      const { recorder } = setup({
+        value: "",
+        state: { placeholder: "--", color: configured },
+      });
+      expect(fillTexts(recorder)).toEqual(["--"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
+    });
+
+    it("should draw the value in its own color once the source sends one", () => {
+      const { source, recorder } = setup({ value: "", state: { placeholder: "--" } });
+      recorder.clear();
+      source.setValue("ARMED");
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(fillTexts(recorder)).toEqual(["ARMED"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
+    });
+  });
+
   describe("staleness", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -288,6 +337,18 @@ describe("stringValue.StringValue", () => {
       recorder.clear();
       draw();
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
+    });
+
+    it("should redraw in the staleness color once the source goes quiet", () => {
+      const stalenessColor = color.construct("#ffaa00");
+      const { source, recorder } = setup({
+        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds, stalenessColor },
+      });
+      source.setValue("ARMED");
+      recorder.clear();
+      vi.advanceTimersByTime(1250);
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(lastFillStyle(recorder)).toBe(color.hex(stalenessColor));
     });
 
     it("should restart the countdown on every received value", () => {

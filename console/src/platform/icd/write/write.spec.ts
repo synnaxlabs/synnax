@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, icd } from "@synnaxlabs/client";
+import { type channel, http, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -29,6 +29,7 @@ const createMessage = (payload: icd.Message["payload"]): icd.Message => ({
   key: uuid.create(),
   name: "command",
   payload,
+  replies: [],
 });
 
 const createJSONMessage = (fields: icd.JSONField[]): icd.Message =>
@@ -259,6 +260,24 @@ describe("ICD.Write.addMessages", () => {
     const [stored] = (await client.icds.retrieve({ key })).messages;
     expect(stored.payload).toEqual(payload);
   });
+
+  it("should give a message the HTTP request that it names", async () => {
+    const http = icd.httpRequestZ.parse({ method: "PUT", path: "/valves" });
+    const { icd: key, messages } = await ICD.Write.addMessages({
+      client,
+      formats: new Map(),
+      targets: [],
+      name: uniqueName("valves"),
+      messages: [
+        { name: "PUT /valves", fields: [], http },
+        { name: "command", fields: [] },
+      ],
+    });
+    onTestFinished(async () => await client.icds.delete(key));
+    expect(messages.map((m) => m.http)).toEqual([http, undefined]);
+    const stored = (await client.icds.retrieve({ key })).messages;
+    expect(stored.map((m) => m.http)).toEqual([http, undefined]);
+  });
 });
 
 describe("ICD.Write.create", () => {
@@ -374,6 +393,9 @@ describe("ICD.Write.configureChannels", () => {
       })
     ).key;
 
+  /** @returns the name of the channel at key. */
+  const nameOf = async (key: channel.Key) => (await client.channels.retrieve(key)).name;
+
   it("should give a field the channel of a removed field of its name at its address", async () => {
     const prefix = uniqueName("pump");
     const { x, write } = await createWrite(prefix, "PUT /a");
@@ -398,9 +420,76 @@ describe("ICD.Write.configureChannels", () => {
       const [binding] = write.message.bindings;
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       expect(binding.channel).not.toBe(former);
+      expect(await nameOf(binding.channel)).toBe(
+        `${ICD.Write.commandName(prefix, x)}_2`,
+      );
       expect(record[`PUT /a#${x.key}`]).toBe(binding.channel);
     },
   );
+
+  describe("whole message", () => {
+    /** @returns the key of a channel whose name no command channel of a field takes. */
+    const createWhole = async (dataType = "float64") =>
+      (
+        await client.channels.create({
+          name: uniqueName("renamed"),
+          dataType,
+          virtual: true,
+        })
+      ).key;
+
+    it("should give the only field with a channel the channel of its message, and drop the entry", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole();
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).toEqual([onChannel(x, whole)]);
+      expect(record).toEqual({ [`T#${x.key}`]: whole });
+    });
+
+    it("should drop the entry when a field already has its channel", async () => {
+      const { x, y, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole();
+      write.message.bindings = [onChannel(x, whole), onChannel(y)];
+      const record: Record<string, channel.Key> = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).toContainEqual(onChannel(x, whole));
+      expect(record[`T#${x.key}`]).toBe(whole);
+      expect(record).not.toHaveProperty(["T#"]);
+    });
+
+    it("should create a channel for each field when two fields have one", async () => {
+      const { x, y, write } = await createWrite(uniqueName("pump"), "T");
+      write.message.bindings = [onChannel(x), onChannel(y)];
+      const whole = await createWhole();
+      const record: Record<string, channel.Key> = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).not.toContainEqual(onChannel(x, whole));
+      expect(write.message.bindings).not.toContainEqual(onChannel(y, whole));
+      expect(record["T#"]).toBe(whole);
+      expect(Object.keys(record)).toHaveLength(3);
+    });
+
+    it("should create a channel when the channel of the message cannot carry the field", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole("string");
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).not.toEqual([onChannel(x, whole)]);
+      expect(record["T#"]).toBe(whole);
+    });
+
+    it("should not take the channel of a message that another task binds", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const other = await createWrite(uniqueName("valve"), "U");
+      const whole = await createWhole();
+      other.write.message.bindings = [onChannel(other.x, whole)];
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], [other.write]);
+      expect(write.message.bindings).not.toEqual([onChannel(x, whole)]);
+      expect(record["T#"]).toBe(whole);
+    });
+  });
 
   it("should not take the channel of another write at its address", async () => {
     const prefix = uniqueName("pump");
@@ -414,6 +503,9 @@ describe("ICD.Write.configureChannels", () => {
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(held);
+    expect(await nameOf(binding.channel)).toBe(
+      `${ICD.Write.commandName(prefix, pump.x)}_2`,
+    );
     expect(record).toEqual({
       [`T#${valve.x.key}`]: held,
       [`T#${pump.x.key}`]: binding.channel,
@@ -432,7 +524,7 @@ describe("ICD.Write.configureChannels", () => {
     ).rejects.toThrow();
     const [binding] = valve.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
-    expect(binding.channel).not.toBe(0);
+    expect(await nameOf(binding.channel)).toBe(ICD.Write.commandName(prefix, valve.x));
     expect(record).toEqual({ [`T#${valve.x.key}`]: binding.channel });
     expect(pump.write.message.bindings).toEqual([onChannel(pump.x)]);
   });
@@ -448,6 +540,9 @@ describe("ICD.Write.configureChannels", () => {
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(former);
+    expect(await nameOf(binding.channel)).toBe(
+      `${ICD.Write.commandName(prefix, pump.x)}_2`,
+    );
   });
 
   it.each([
@@ -466,10 +561,66 @@ describe("ICD.Write.configureChannels", () => {
       const [binding] = pump.write.message.bindings;
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       expect(binding.channel).not.toBe(held);
+      expect(await nameOf(binding.channel)).toBe(
+        `${ICD.Write.commandName(prefix, pump.x)}_2`,
+      );
       expect(record).toEqual({
         [`T#${valve.x.key}`]: held,
         [`T#${pump.x.key}`]: binding.channel,
       });
     },
   );
+});
+
+describe("ICD.Write.retrieveOthers", () => {
+  const client = createTestClient();
+
+  it("should read the messages of each ICD that icdsOf names for another task", async () => {
+    const { key: rack } = await client.racks.create({ name: uniqueName("http_rack") });
+    const server = await client.http.servers.create({
+      rack,
+      name: uniqueName("http_server"),
+      address: { host: "api.example.com" },
+    });
+    const message = icd.messageZ.parse({
+      name: "PUT /valves",
+      payload: { format: "json", fields: [createField("setpoint", "float")] },
+      http: icd.httpRequestZ.parse({ method: "PUT", path: "/valves" }),
+    });
+    const { key } = await client.icds.create({
+      name: uniqueName("valves"),
+      messages: [message],
+    });
+    const config = http.writeConfigZ.parse({
+      device: server.key,
+      endpoints: [
+        { key: "e1", disabled: true, icd: key, message: { message: message.key } },
+      ],
+    });
+    const written = await client.tasks.create({
+      name: "write",
+      type: "http_write",
+      rack,
+      config,
+    });
+    onTestFinished(async () => {
+      await client.tasks.delete(written.key);
+      await client.icds.delete(key);
+    });
+    const read: ICD.Messages[] = [];
+    await ICD.Write.retrieveOthers(
+      client,
+      { type: "http_write", task: null, device: server.key },
+      {
+        config: http.writeConfigZ,
+        icdsOf: ({ endpoints }) => endpoints.flatMap(({ icd }) => icd ?? []),
+        targetsOf: (_, messages) => {
+          read.push(messages);
+          return [];
+        },
+      },
+    );
+    expect(read).toHaveLength(1);
+    expect(read[0].get(key)?.map(({ key }) => key)).toEqual([message.key]);
+  });
 });

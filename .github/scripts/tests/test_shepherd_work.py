@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "shepherd_work.sh"
 
@@ -56,13 +55,13 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "SHEPHERD_RETRY_SECONDS": "0",
-            "GH_API_RETRY_DELAY": "0",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            SHEPHERD_RETRY_SECONDS="0",
+            GH_API_RETRY_DELAY="0",
+        )
+        self.permission("write")
         self.thread_count = 0
         self.review_count = 0
         self.queue_events: list[dict[str, Any]] = []
@@ -75,6 +74,12 @@ class Harness:
         self.codeql(check="success")
         self.graphql()
         self.comments()
+
+    def permission(self, permission: str) -> None:
+        """Serves the permission of the person who left the threads and reviews."""
+        self.gh.serve(
+            "api */collaborators/someone/permission", {"permission": permission}
+        )
 
     def pull(self, state: str = "clean") -> None:
         self.gh.serve(
@@ -234,6 +239,13 @@ class TestShepherdWork:
         gh.pull(state="dirty")
         gh.gh.fail(pattern, STREAM_ERROR)
         assert gh.run() == ["conflict"]
+
+    def test_should_report_no_review_work_of_a_reader(self, gh: Harness) -> None:
+        gh.permission("read")
+        gh.runs("success")
+        gh.threads(2)
+        gh.reviews(1)
+        assert gh.run() == []
 
     def test_should_report_a_conflict(self, gh: Harness) -> None:
         gh.pull(state="dirty")

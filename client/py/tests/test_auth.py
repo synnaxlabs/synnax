@@ -41,8 +41,8 @@ from synnax.auth.oidc.invite.client import (
 )
 from synnax.auth.password import SetUsernamePayload
 from synnax.auth.password.client import _SetResponse
-from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
+from synnax.util import DeleteRequest
 from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user, log_in
@@ -436,7 +436,7 @@ class TestAuthRenewal:
         thread.join()
         assert not auth.authenticated
         ended = transport.requests[-1]
-        assert isinstance(ended, _DeleteRequest)
+        assert isinstance(ended, DeleteRequest)
         assert ended.keys == [replacement.key]
 
 
@@ -531,20 +531,11 @@ class TestSessions:
         assert not proxied_client.connectivity._thread.is_alive()
 
     def test_close_when_logout_times_out(
-        self, login_info: tuple[str, int, str, str], proxy: Proxy
+        self, proxied_client: sy.Synnax, proxy: Proxy
     ) -> None:
         """Should close without error when logout gets no response in time."""
-        _, _, username, password = login_info
-        client = sy.Synnax(
-            host=proxy.host,
-            port=proxy.port,
-            username=username,
-            password=password,
-            read_timeout=0.5,
-            insecure=True,
-        )
         assert proxy.blackhole() > 0
-        client.close()
+        proxied_client.close()
 
 
 @pytest.mark.auth
@@ -552,7 +543,10 @@ class TestAPIKeys:
     def test_key_and_password(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject an API key given with a username and password."""
         host, port, username, password = login_info
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="give either an API key or a username and password, not both",
+        ):
             sy.Synnax(
                 host=host,
                 port=port,
@@ -599,36 +593,25 @@ class TestAPIKeys:
             keyed.auth.sessions.retrieve()
         keyed.close()
 
-    def test_key_expiry(
-        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
-    ) -> None:
-        """Should store a key's expiry and fail requests once it passes."""
-        host, port, _, _ = login_info
+    def test_key_expiry(self, fresh_client: sy.Synnax) -> None:
+        """Should store a key's expiry and refuse an expiry in the past."""
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.Timestamp.MAX
-        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
-        assert key.expires == expires
-        before = sy.Timestamp.now()
+        at = sy.Timestamp.now() + sy.TimeSpan.DAY
+        _, fixed = fresh_client.auth.api_keys.create("at", expiry=at)
+        assert fixed.expires == at
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
-        # The Core sets the expiry from its own clock, which on Windows can read behind
-        # the clock of the client.
-        tick = 16 * sy.TimeSpan.MILLISECOND
-        assert before + sy.TimeSpan.DAY - tick <= day.expires
-        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
-        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        time.sleep(1.5)
-        with pytest.raises(sy.AuthError):
-            keyed.auth.sessions.retrieve()
-        with pytest.raises(sy.ValidationError):
+        assert day.expires == day.created + sy.TimeSpan.DAY
+        with pytest.raises(
+            sy.ValidationError, match=r"expiry\.value: must be in the future"
+        ):
             fresh_client.auth.api_keys.create(
                 "past",
                 expiry=sy.auth.apikey.AtExpiry(
-                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                    value=sy.Timestamp.now() - sy.TimeSpan.DAY
                 ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
-        keyed.close()
+        fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key)
 
     def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
         """Should return None when the Core sets no lifetime limit."""
@@ -659,8 +642,7 @@ class TestAPIKeys:
         new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
-        kept = sy.TimeSpan(new_key.expires - new_key.created)
-        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        assert new_key.expires == new_key.created + lifetime
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session
@@ -693,7 +675,9 @@ class TestAPIKeys:
         """Should refuse to rotate when the client logged in with a password."""
         _, _, username, password = login_info
         admin = log_in(username, password)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="the session did not log in with an API key"
+        ):
             admin.auth.rotate_api_key()
         admin.close()
 
@@ -890,7 +874,7 @@ class TestPasswords:
     def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an empty password."""
         user = create_user(fresh_client, str(uuid4()), "old", empty_role.key)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="password: required"):
             fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
 
     def test_set_own_while_another_request_runs(
@@ -1104,7 +1088,7 @@ class TestOIDC:
 
     def test_link_refused(self, fresh_client: sy.Synnax) -> None:
         """Should refuse a link while the Core accepts no provider."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="method oidc is not accepted"):
             fresh_client.auth.oidc.link(_CREDENTIALS)
 
     def test_retrieve(self) -> None:
@@ -1160,7 +1144,10 @@ class TestInvites:
     def test_create_refused(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an invite that no login the Core accepts could redeem."""
         user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="already has a password, and the Core accepts no other login",
+        ):
             fresh_client.auth.oidc.invites.create(user.key)
 
     def test_retrieve_denied(

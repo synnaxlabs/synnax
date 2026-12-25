@@ -28,24 +28,23 @@ describe("Line states", () => {
   });
 
   it.each([
-    ["hose", ["active", "contents", "rate"]],
-    ["jacketed", ["active", "contents", "rate"]],
-    ["pneumatic", ["active", "contents", "rate"]],
-    ["hydraulic", ["active", "contents", "rate"]],
+    ["hose", ["contents", "flow"]],
+    ["jacketed", ["contents", "flow"]],
+    ["pneumatic", ["contents", "flow"]],
+    ["hydraulic", ["contents", "flow"]],
     ["capillary", ["contents"]],
-    ["electric", ["rate"]],
-    ["power", ["rate"]],
-    ["vacuum", ["rate"]],
-    ["connection", ["rate"]],
+    ["electric", ["flow"]],
+    ["power", ["flow"]],
+    ["vacuum", ["flow"]],
+    ["connection", ["flow"]],
     ["data", []],
   ] as const)("retains only the pipe bindings supported by %s", (variant, keys) => {
     const config = schematic.edgeConfigZ.parse({
       variant: "pipe",
       states: [
-        { key: "active", source: { type: "local", value: 1 } },
         { key: "contents", source: { type: "local", value: 1 } },
         {
-          key: "rate",
+          key: "flow",
           source: { type: "channel", key: 12 },
           bounds: { lower: 0, upper: 8 },
         },

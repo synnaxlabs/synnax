@@ -40,14 +40,8 @@
       "lyra-list__virtualizer"
     ],
     "console/src/feature/schematic/toolbar/Toolbar.css": [
-      "lyra-icon",
-      "lyra-input",
       "lyra-list__item",
-      "lyra-list__virtualizer",
-      "lyra-tabs__selector",
-      "lyra-tabs__tab",
-      "lyra-text",
-      "pluto-symbol-primitive"
+      "lyra-list__virtualizer"
     ],
     "console/src/feature/task/Toolbar.css": ["lyra-icon", "lyra-list__item"],
     "console/src/feature/theme/Modal.css": ["lyra-modal__body"],
@@ -99,8 +93,7 @@
     "console/src/platform/shell/Shell.css": [
       "lyra--square",
       "lyra-header",
-      "lyra-list__item",
-      "lyra-orbital__stage"
+      "lyra-list__item"
     ],
     "console/src/platform/task/views/Panes.css": ["lyra-divider", "lyra-header"],
     "console/src/platform/task/views/Tree.css": [
@@ -134,19 +127,6 @@
       "lyra-tabs__selector--scrollable",
       "lyra-tabs__tab"
     ],
-    "pluto/src/schematic/node/common/orientation/select.css": [
-      "lyra-btn",
-      "lyra-form-section__body",
-      "lyra-form-sections",
-      "lyra-input__item"
-    ],
-    "pluto/src/schematic/node/common/primitive/primitive.css": [
-      "lyra--disabled",
-      "lyra-btn",
-      "lyra-btn--filled",
-      "lyra-btn--outlined",
-      "lyra-select__label"
-    ],
     "pluto/src/schematic/node/general/button/button.css": [
       "lyra-btn",
       "lyra-btn--filled"
@@ -155,18 +135,10 @@
       "lyra-icon",
       "lyra-text"
     ],
-    "pluto/src/schematic/node/general/select/select.css": [
-      "lyra-btn",
-      "lyra-dialog__frame",
-      "lyra-dialog__trigger",
-      "lyra-input"
-    ],
-    "pluto/src/schematic/node/general/stringDisplay/stringDisplay.css": ["lyra-text"],
-    "pluto/src/schematic/node/general/value/value.css": ["lyra-text"],
+    "pluto/src/schematic/node/general/select/select.css": ["lyra-input"],
     "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
     "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],
-    "pluto/src/telem/control/Legend.css": ["lyra-icon"],
     "pluto/src/vis/legend/Container.css": ["lyra-text"],
     "pluto/src/vis/properties/Tabs.css": [
       "lyra-icon",
@@ -273,7 +245,6 @@
     "site/docs/src/components/channel/Type.astro",
     "site/docs/src/components/channel/Types.astro",
     "site/docs/src/components/code/Block.astro",
-    "site/docs/src/components/console/ControlChip.astro",
     "site/docs/src/components/details/Details.astro",
     "site/docs/src/components/edition/Compare.astro",
     "site/docs/src/components/edition/Enterprise.astro",

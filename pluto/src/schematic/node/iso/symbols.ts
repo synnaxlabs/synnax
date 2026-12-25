@@ -29,7 +29,7 @@ import crossBeamAgitator from "@/schematic/node/iso/CrossBeamAgitator.svg?raw";
 import diaphragmPump from "@/schematic/node/iso/DiaphragmPump.svg?raw";
 import {
   create,
-  createFill,
+  createFills,
   type CreateParams,
   createVessel,
 } from "@/schematic/node/iso/drawing";
@@ -416,7 +416,7 @@ const DRAWN: Record<string, Drawn> = {
     svg: solenoidValve,
     family: "normallyOpenValve",
     parts: NORMALLY_OPEN_PARTS,
-    fills: [createFill(0, "valve"), createFill(1, "coil")],
+    fills: [...createFills(0, "valve"), ...createFills(1, "coil")],
     handles: [
       ["1", 0.022989, 0.695652, "left"],
       ["2", 0.977011, 0.695652, "right"],
