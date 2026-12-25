@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
+import { readDates } from "@/input/time/dates";
 import {
   type Anchors,
   parseTimeSpan,
@@ -115,8 +116,6 @@ const expandAbbreviations = (text: string): string =>
     (_, n: string, unit: string) =>
       `${n} ${ABBREVIATIONS[unit] ?? ABBREVIATIONS[unit.toLowerCase()]}`,
   );
-
-const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Moves `value` to the calendar day of `day`, keeping its time of day. */
 const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
@@ -243,15 +242,12 @@ export const suggestTimeStamps = (
 
   const phrase = expandAbbreviations(trimmed).toLowerCase();
   const doc = language(phrase);
-  const ctx = { today: now.date(), timezone: localZone() };
-  const dates = doc.dates(ctx).get();
-  for (const d of dates) {
-    if (d.start == null) continue;
-    const start = new TimeStamp(new Date(d.start));
-    const wholeDay = d.unit != null && d.unit !== "time";
-    out.push(stamp(start, wholeDay ? `start of ${phrase}` : phrase));
-    if (wholeDay && bound === "end" && d.end != null)
-      out.push(stamp(new TimeStamp(new Date(d.end)), `end of ${phrase}`));
+  const dates = readDates(doc, now);
+  for (const { start, end, calendar } of dates) {
+    if (start == null) continue;
+    out.push(stamp(start, calendar ? `start of ${phrase}` : phrase));
+    if (calendar && bound === "end" && end != null && !end.equals(start))
+      out.push(stamp(end.sub(TimeSpan.MILLISECOND), `end of ${phrase}`));
   }
   if (dates.length === 0 && unitRun == null)
     for (const d of doc.durations().get()) {
@@ -371,8 +367,6 @@ export const suggestTimeSpans = (
   return distinct(out);
 };
 
-const LAST_MILLISECOND = TimeSpan.milliseconds(999).valueOf();
-
 /**
  * Reads a phrase as the span it names: all of a calendar unit (`yesterday`, `last
  * week`), the time between two times (`1pm to 2pm`), or nothing for an instant (`2
@@ -384,21 +378,13 @@ const readPhrase = (
   now: TimeStamp,
 ): TimeRange | null => {
   const doc = language(expandAbbreviations(text).toLowerCase());
-  const dates = doc.dates({ today: now.date(), timezone: localZone() });
   // Words outside the phrase, such as `test` in `monday test`, name a range instead.
-  if (dates.text() !== doc.text()) return null;
-  const found = dates.get();
+  if (doc.dates().text() !== doc.text()) return null;
+  const found = readDates(doc, now);
   if (found.length !== 1) return null;
-  const [{ start, end, unit }] = found;
+  const [{ start, end }] = found;
   if (start == null) return null;
-  const from = new TimeStamp(new Date(start));
-  const to = end == null ? from : new TimeStamp(new Date(end));
-  // A day, week, or month ends on its last millisecond, and a range excludes its end. A
-  // time of day gets the last millisecond of its day too, which is not a real end.
-  if (to.valueOf() % TimeSpan.SECOND.valueOf() !== LAST_MILLISECOND)
-    return new TimeRange(from, to);
-  if (unit == null || unit === "time") return new TimeRange(from, from);
-  return new TimeRange(from, to.add(TimeSpan.MILLISECOND));
+  return new TimeRange(start, end ?? start);
 };
 
 const TIME_OF_DAY_RE =

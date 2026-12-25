@@ -9,9 +9,10 @@
 
 import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
+import { suggestTimeStamps } from "@/input/time/suggest";
 import { preloadTimeLanguage } from "@/testutil";
 
 const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 0));
@@ -154,5 +155,183 @@ describe("Input.suggestTimeRange", () => {
   it("should read nothing for text that names no time", () => {
     expect(Input.suggestTimeRange("purple", language, NOW)).toBeNull();
     expect(Input.suggestTimeRange("", language, NOW)).toBeNull();
+  });
+});
+
+describe("clock changes", () => {
+  preloadTimeLanguage();
+  let language: Input.Language;
+  beforeAll(() => {
+    const { result } = renderHook(() => Input.useLanguage());
+    if (result.current == null) throw new Error("time language not loaded");
+    language = result.current;
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const utc = (iso: string): TimeStamp => new TimeStamp(new Date(iso));
+  const range = (start: string, end: string): TimeRange =>
+    new TimeRange(utc(start), utc(end));
+
+  // The parser keeps the clock changes of one year. The dates of a change move by up to
+  // a week between years, so the days after a change in each of these years cover both
+  // sides of its error.
+  interface Change {
+    zone: string;
+    name: string;
+    days: [year: number, month: number, date: number][];
+  }
+  const CHANGES: Change[] = [
+    {
+      zone: "America/New_York",
+      name: "spring",
+      days: [
+        [2024, 3, 10],
+        [2025, 3, 9],
+        [2026, 3, 8],
+        [2027, 3, 14],
+      ],
+    },
+    {
+      zone: "America/New_York",
+      name: "fall",
+      days: [
+        [2024, 11, 3],
+        [2025, 11, 2],
+        [2026, 11, 1],
+        [2027, 11, 7],
+      ],
+    },
+    {
+      zone: "Europe/Berlin",
+      name: "spring",
+      days: [
+        [2024, 3, 31],
+        [2025, 3, 30],
+        [2026, 3, 29],
+        [2027, 3, 28],
+      ],
+    },
+    {
+      zone: "Europe/Berlin",
+      name: "fall",
+      days: [
+        [2024, 10, 27],
+        [2025, 10, 26],
+        [2026, 10, 25],
+        [2027, 10, 31],
+      ],
+    },
+    { zone: "Asia/Kolkata", name: "no", days: [[2026, 11, 1]] },
+    { zone: "UTC", name: "no", days: [[2026, 11, 1]] },
+  ];
+
+  describe.each(CHANGES)("around the $name change in $zone", ({ zone, days }) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
+
+    it.each(days)("should keep the typed times near %i-%i-%i", (year, month, date) => {
+      for (let day = date - 8; day <= date + 8; day++) {
+        const at = (d: number, hour: number): TimeStamp =>
+          new TimeStamp(new Date(year, month - 1, d, hour));
+        const now = at(day, 15);
+        const read = (text: string) => Input.suggestTimeRange(text, language, now);
+        expect(read("yesterday from 1pm to 2pm")).toEqual(
+          new TimeRange(at(day - 1, 13), at(day - 1, 14)),
+        );
+        expect(read("yesterday")).toEqual(new TimeRange(at(day - 1, 0), at(day, 0)));
+      }
+    });
+  });
+
+  it("should name the right day late in the evening after a change", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const now = utc("2026-11-04T04:30:00Z"); // 23:30 on November 3
+    expect(Input.suggestTimeRange("yesterday", language, now)).toEqual(
+      range("2026-11-02T05:00:00Z", "2026-11-03T05:00:00Z"),
+    );
+  });
+
+  it("should list one time as typed, in local time", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const options = { anchors: { now: utc("2026-11-03T20:00:00Z") }, language };
+    const read = (text: string, bound?: Input.Bound) =>
+      suggestTimeStamps(text, { ...options, bound }).map(({ value }) => value);
+    expect(read("yesterday at 1pm")).toEqual([utc("2026-11-02T18:00:00Z")]);
+    expect(read("2 hours ago")).toEqual([utc("2026-11-03T18:00:00Z")]);
+    expect(read("yesterday", "end")).toEqual([
+      utc("2026-11-02T05:00:00Z"),
+      utc("2026-11-03T04:59:59.999Z"),
+    ]);
+  });
+
+  it("should count elapsed hours across a change", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const now = utc("2026-11-01T07:30:00Z"); // 02:30, after the repeated hour
+    const read = (text: string) => Input.suggestTimeRange(text, language, now);
+    expect(read("3 hours ago to 1 hour ago")).toEqual(
+      range("2026-11-01T04:30:00Z", "2026-11-01T06:30:00Z"),
+    );
+    expect(read("last 3 hours")).toEqual(
+      range("2026-11-01T04:30:00Z", "2026-11-01T07:30:00Z"),
+    );
+  });
+
+  it("should read a repeated time as the first and move a skipped time forward", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const read = (text: string, now: string) =>
+      Input.suggestTimeRange(text, language, utc(now))?.start;
+    expect(read("yesterday 1:30am", "2026-11-02T20:00:00Z")).toEqual(
+      utc("2026-11-01T05:30:00Z"),
+    );
+    expect(read("yesterday 2:30am", "2026-03-09T20:00:00Z")).toEqual(
+      utc("2026-03-08T07:30:00Z"),
+    );
+  });
+
+  it("should end a day at midnight when its last hour repeats", () => {
+    vi.stubEnv("TZ", "America/Santiago");
+    const now = utc("2026-04-05T19:00:00Z");
+    expect(Input.suggestTimeRange("yesterday", language, now)).toEqual(
+      range("2026-04-04T03:00:00Z", "2026-04-05T04:00:00Z"),
+    );
+  });
+
+  describe("in a zone the text names", () => {
+    const read = (text: string, now: string) =>
+      Input.suggestTimeRange(text, language, utc(now))?.start;
+
+    it("should use the clock changes of that zone", () => {
+      vi.stubEnv("TZ", "UTC");
+      expect(read("yesterday 1pm eastern time", "2026-11-03T20:00:00Z")).toEqual(
+        utc("2026-11-02T18:00:00Z"),
+      );
+      expect(read("yesterday 1pm eastern time", "2026-03-10T20:00:00Z")).toEqual(
+        utc("2026-03-09T17:00:00Z"),
+      );
+      expect(read("yesterday 1:30am eastern time", "2026-11-02T20:00:00Z")).toEqual(
+        utc("2026-11-01T05:30:00Z"),
+      );
+      expect(read("yesterday 2:30am eastern time", "2026-03-09T20:00:00Z")).toEqual(
+        utc("2026-03-08T07:30:00Z"),
+      );
+    });
+
+    it("should read UTC and GMT apart from local time", () => {
+      vi.stubEnv("TZ", "America/New_York");
+      for (const zone of ["utc", "gmt"])
+        expect(read(`yesterday 1pm ${zone}`, "2026-11-03T20:00:00Z")).toEqual(
+          utc("2026-11-02T13:00:00Z"),
+        );
+    });
+
+    it("should use the offset of the parser for a zone Intl does not know", () => {
+      vi.stubEnv("TZ", "UTC");
+      expect(read("yesterday 1pm etc/gmt+13", "2026-11-03T20:00:00Z")).toEqual(
+        utc("2026-11-03T02:00:00Z"),
+      );
+    });
   });
 });
