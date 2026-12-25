@@ -635,7 +635,9 @@ describe("sliceStateZ", () => {
       tooltipsDisabled: true,
       viewport: { position: { x: 5, y: 10 }, zoom: 2, mode: "select" },
     };
-    const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1: stored } } });
+    // The slice no longer has this key, so the parse drops it and keeps the rest.
+    const s1 = { ...stored, fitViewOnResize: true };
+    const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1 } } });
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({
       ...stored,
