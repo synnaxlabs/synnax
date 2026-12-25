@@ -50,7 +50,11 @@ ignoreRegExpList:
   - "GHSA(-[a-z0-9]{4}){3}"
   # Escapes that touch the word after them, such as "\x1b[31mred".
   - '\\(x1b|u001b|033)\[[0-9;]*[A-Za-z]'
-  - '\\ufeff'
+  - '\\u[0-9a-f]{4}'
+  # Codes of a CA certificate, such as XJ4B-NP4P-AHH6-UQKB.
+  - '\b[A-Z2-7]{4}(-[A-Z2-7]{4}){3}\b'
+  # Access rules of Windows, such as (A;;GA;;;SY).
+  - '\([AD];;[A-Z]+;;;[A-Z]+\)'
   # Compiler warning flags, such as -Wmaybe-uninitialized.
   - "-W[a-z][\\w-]*"
 ignorePaths:
