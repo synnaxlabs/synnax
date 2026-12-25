@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -20,6 +21,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
+import { Version } from "@/platform/version";
 import {
   callsOf,
   clearUpdater,
@@ -33,6 +35,24 @@ import {
 import { awaitGranted, createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
+
+const createInstallation = (
+  updateBlocks: installation.UpdateBlock[],
+): installation.Info =>
+  installation.infoZ.parse({
+    state: {
+      version: "1.5.0",
+      data: "/var/lib/synnax",
+      phase: "running",
+      step: "driver",
+      process: 412,
+      started: 1n,
+      updated: 1n,
+      addresses: [],
+      activities: [],
+    },
+    updateBlocks,
+  });
 
 /** Renders a Provider for a Core at coreVersion and returns its notifications. */
 const renderNotifications = async (
@@ -71,6 +91,53 @@ describe("version Core notice", () => {
           message: "Version v1.6.0 available",
           description:
             "Run `synnax update 1.6.0` as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at https://docs.synnaxlabs.com/reference/enterprise/upgrade.",
+        }),
+      ),
+    );
+  });
+
+  it("should lead to the Core page when the Console can update the Core", async () => {
+    mockLatestCore("1.6.0");
+    const user = await createTestClientWithGrants(client, { update: [RESOURCE_ID] });
+    await awaitGranted(user, RESOURCE_ID, "update");
+    const retrieve = vi.spyOn(user.installation, "retrieve");
+    retrieve.mockResolvedValue(createInstallation([]));
+    const { result } = renderHook(() => Status.useNotifications().statuses, {
+      wrapper: await createWrapper({ client: user }),
+    });
+    await waitFor(() =>
+      expect(result.current).toContainEqual(
+        expect.objectContaining({
+          key: `${Version.CORE_UPDATE_KEY_PREFIX}-1.6.0`,
+          message: "Version v1.6.0 available",
+          description: "Install it on the Core page in Settings.",
+        }),
+      ),
+    );
+  });
+
+  it.each<[string, () => Promise<installation.Info | null>]>([
+    ["is blocked", async () => createInstallation(["setting_off"])],
+    [
+      "fails to answer",
+      async () => {
+        throw new Error("no answer");
+      },
+    ],
+  ])("should keep the command when the update %s", async (_, retrieve) => {
+    mockLatestCore("1.6.0");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const user = await createTestClientWithGrants(client, { update: [RESOURCE_ID] });
+    await awaitGranted(user, RESOURCE_ID, "update");
+    vi.spyOn(user.installation, "retrieve").mockImplementation(retrieve);
+    const { result } = renderHook(() => Status.useNotifications().statuses, {
+      wrapper: await createWrapper({ client: user }),
+    });
+    await waitFor(() =>
+      expect(result.current).toContainEqual(
+        expect.objectContaining({
+          key: "coreUpdate-1.6.0",
+          description: expect.stringContaining("`synnax update 1.6.0`"),
         }),
       ),
     );

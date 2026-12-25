@@ -24,7 +24,8 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { TimeStamp, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { useConnected, useInfo, usePoll } from "@/feature/core/poll";
+import { retrieveInfo, useConnected, usePoll } from "@/feature/core/poll";
+import { Update } from "@/feature/core/Update";
 import { useConfirmRestart } from "@/feature/core/useConfirmRestart";
 import { Connection } from "@/platform/connection";
 import { CoreLog } from "@/platform/core-log";
@@ -133,9 +134,11 @@ const RestartEntry = (): ReactElement => {
 
 interface FactsProps {
   info: installation.Info;
+  /** Reads the info again. */
+  refresh: () => void;
 }
 
-const Facts = ({ info }: FactsProps): ReactElement => {
+const Facts = ({ info, refresh }: FactsProps): ReactElement => {
   const { state, lastBackup, freeSpace } = info;
   const diskFull = useConnected() && state.diskFull;
   return (
@@ -167,6 +170,7 @@ const Facts = ({ info }: FactsProps): ReactElement => {
           {Version.format(state.version)}
         </Text.Text>
       </PlatformSettings.Entry>
+      <Update info={info} refresh={refresh} />
       <PlatformSettings.Entry label="Last backup">
         <Text.Text color={lastBackup == null ? 9 : 10}>
           {lastBackup == null ? "None" : formatBackup(lastBackup)}
@@ -253,14 +257,15 @@ const Log = ({ state }: StateProps): ReactElement => {
 
 /**
  * The service that runs the Core, for its administrators: its state, its log, a support
- * file, and a restart. Shows nothing for a Core that does not run as a service.
+ * file, an update, and a restart. Shows nothing for a Core that does not run as a
+ * service.
  */
 export const Service = (): ReactElement | null => {
-  const info = useInfo();
+  const { data: info, refresh } = usePoll(retrieveInfo);
   if (info == null) return null;
   return (
     <>
-      <Facts info={info} />
+      <Facts info={info} refresh={refresh} />
       <Log state={info.state} />
       <Page.Card>
         <SupportFileEntry />

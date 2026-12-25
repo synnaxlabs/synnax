@@ -44,7 +44,24 @@ const ACTIVITIES = [
 interface InfoOptions {
   activities?: object[];
   diskFull?: boolean;
+  version?: string;
+  update?: object;
+  updateBlocks?: installation.UpdateBlock[];
 }
+
+/** Creates an update from 0.63.0 to 0.64.0, as the Core sends it. */
+export const createUpdate = (overrides: object = {}): object => ({
+  from: "0.63.0",
+  to: "0.64.0",
+  phase: "running" satisfies installation.UpdatePhase,
+  step: "download" satisfies installation.UpdateStep,
+  when_idle: false,
+  undo: false,
+  process: 511,
+  started: String(STARTED),
+  updated: String(STARTED),
+  ...overrides,
+});
 
 /**
  * Creates the answer of a Core that runs as a service, as the Core sends it: with times
@@ -53,22 +70,35 @@ interface InfoOptions {
 export const createInfo = ({
   activities = ACTIVITIES,
   diskFull = false,
+  version = "0.63.0",
+  update,
+  updateBlocks = [],
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
-      version: "0.63.0",
+      version,
       data: "/var/lib/synnax",
       phase: "running",
       step: "driver",
       process: 412,
       started: String(STARTED),
       updated: String(STARTED),
-      addresses: [{ host: "test-cell-2", port: 9090, secure: true }],
+      addresses: [
+        {
+          host: "test-cell-2",
+          port: 9090,
+          secure: true,
+          loopback: false,
+          plain_loopback: false,
+        },
+      ],
       activities,
       disk_full: diskFull,
     },
     last_backup: { time: String(STARTED), version: "0.62.1" },
     free_space: 120_500_000_000,
+    update,
+    update_blocks: updateBlocks,
   },
 });
 
@@ -89,33 +119,50 @@ const LOG: object[] = [
   },
 ];
 
+type Answer = () => Response | Promise<Response>;
+
+const LATEST_PATH = "/releases/core/latest.json";
+
 /**
- * Answers the requests for the service of the Core, because no test Core is one. Other
- * requests reach the test Core.
- * @param answers - The answers that differ from those of a Core that works.
+ * Answers the requests for the service of the Core, because no test Core is one, and
+ * for its newest release. Other requests reach the test Core.
+ * @param answers - The answers that differ from those of a Core that works and has the
+ * newest version.
  * @returns a spy for each endpoint.
  */
 export const answerAsService = ({
   retrieve = () => json(createInfo()),
   retrieveLog = () => json({ entries: LOG }),
-}: Partial<Record<"retrieve" | "retrieveLog", () => Response>> = {}) => {
+  latest = () => json({ version: "0.63.0" }),
+}: Partial<Record<"retrieve" | "retrieveLog" | "latest", Answer>> = {}) => {
   const spies = {
     retrieve: vi.fn(retrieve),
     retrieveLog: vi.fn(retrieveLog),
     supportFile: vi.fn(() => new Response(new Uint8Array([80, 75]))),
     restart: vi.fn(() => json({})),
+    update: vi.fn<(body: unknown) => Response | Promise<Response>>(() => json({})),
+    resumeUpdate: vi.fn<Answer>(() => json({})),
+    cancelUpdate: vi.fn<Answer>(() => json({})),
+    latest: vi.fn(latest),
   };
-  const endpoints: Record<string, () => Response> = {
+  const endpoints: Record<string, Answer> = {
     retrieve: spies.retrieve,
     "log/retrieve": spies.retrieveLog,
     "support-file": spies.supportFile,
     restart: spies.restart,
+    "update/resume": spies.resumeUpdate,
+    "update/cancel": spies.cancelUpdate,
   };
   const real = globalThis.fetch;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
-    const [, name] = url.split("?")[0].split("/api/v1/installation/");
-    return name == null ? await real(input, init) : endpoints[name]();
+    const [path] = url.split("?");
+    if (path.endsWith(LATEST_PATH)) return await spies.latest();
+    const [, name] = path.split("/api/v1/installation/");
+    if (name == null) return await real(input, init);
+    if (name === "update")
+      return await spies.update(await new Request(input, init).json());
+    return await endpoints[name]();
   });
   onTestFinished(() => spy.mockRestore());
   return spies;

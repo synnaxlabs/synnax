@@ -11,7 +11,9 @@ import type { Notifications } from "@/platform/notifications";
 import { Notification } from "@/platform/version/Notification";
 
 export * from "@/platform/version/Badge";
+export { CORE_UPDATE_KEY_PREFIX } from "@/platform/version/CoreNotice";
 export * from "@/platform/version/format";
+export { useNewerCore } from "@/platform/version/latestCore";
 export * from "@/platform/version/Notification";
 export * from "@/platform/version/Update";
 export * from "@/platform/version/Updater";

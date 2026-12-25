@@ -7,26 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax as Client } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { semver } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
-import * as z from "zod";
 
-import { isDev } from "@/platform/version/build";
 import type { Target } from "@/platform/version/check";
 import { format } from "@/platform/version/format";
+import { fetchNewerCore } from "@/platform/version/latestCore";
 import { Session } from "@/session";
 
-const RELEASE_URL = "https://docs.synnaxlabs.com/releases/core/latest.json";
 const UPGRADE_URL = "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 
-const releaseZ = z.object({ version: semver.versionZ });
+/** The start of the key of a status about a Core that the Console can update. */
+export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
 
-const fetchLatest = async (signal: AbortSignal): Promise<string> => {
-  const res = await fetch(RELEASE_URL, { signal });
-  if (!res.ok) throw new Error(`${RELEASE_URL} returned ${res.status}`);
-  return releaseZ.parse(await res.json()).version;
+const canUpdateHere = async (client: Client | null): Promise<boolean> => {
+  if (client == null) return false;
+  try {
+    const info = await client.installation.retrieve();
+    return info != null && info.updateBlocks.length === 0;
+  } catch (error) {
+    // The command works also when the Console cannot tell.
+    console.warn(error);
+    return false;
+  }
 };
 
 interface CoreNoticeProps {
@@ -39,34 +45,34 @@ interface CoreNoticeProps {
  * version, or the grant changes. Renders nothing.
  */
 export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => {
+  const client = Synnax.use();
   const addStatus = Status.useAdder();
   useAsyncEffect(
     async (signal) => {
-      if (
-        Session.Runtime.CORE_EMBEDDED ||
-        target == null ||
-        !target.latestGranted ||
-        isDev(target.version)
-      )
+      if (Session.Runtime.CORE_EMBEDDED || target == null || !target.latestGranted)
         return;
-      let latest: string;
+      let latest: string | null;
       try {
-        latest = await fetchLatest(signal);
+        latest = await fetchNewerCore(target.version, signal);
       } catch (error) {
         // A network with no internet access cannot reach the docs site.
         if (!signal.aborted) console.warn(error);
         return;
       }
-      if (signal.aborted || !semver.newer(latest, target.version)) return;
+      if (signal.aborted || latest == null) return;
+      const here = await canUpdateHere(client);
+      if (signal.aborted) return;
       addStatus({
-        key: `coreUpdate-${latest}`,
+        key: `${here ? CORE_UPDATE_KEY_PREFIX : "coreUpdate"}-${latest}`,
         variant: "info",
         name: "Core",
         message: `Version ${format(latest)} available`,
-        description: `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
+        description: here
+          ? "Install it on the Core page in Settings."
+          : `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
       });
     },
-    [target?.endpoint, target?.version, target?.latestGranted],
+    [client, target?.endpoint, target?.version, target?.latestGranted],
   );
   return null;
 };

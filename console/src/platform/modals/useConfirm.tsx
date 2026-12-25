@@ -79,7 +79,14 @@ const CancelButton = ({
     {label}
   </Button.Button>
 );
+
+interface AlternativeProps extends Pick<ButtonProps, "label" | "variant"> {
+  onClick: () => void;
+}
+
 export interface ConfirmLayoutProps extends ConfirmParams, PropsWithChildren {
+  /** A second way to go on. Its button comes before the Confirm button. */
+  alternative?: AlternativeProps;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -92,6 +99,7 @@ export const ConfirmLayout = ({
   cancel = {},
   title = "Confirm",
   icon,
+  alternative,
   onConfirm,
   onCancel,
   children,
@@ -110,6 +118,15 @@ export const ConfirmLayout = ({
       <Modal.Footer>
         <Nav.Bar.End x align="center">
           <CancelButton {...cancel} onClick={onCancel} />
+          {alternative != null && (
+            <Button.Button
+              variant="outlined"
+              status={alternative.variant}
+              onClick={alternative.onClick}
+            >
+              {alternative.label}
+            </Button.Button>
+          )}
           <ConfirmButton {...confirm} onClick={onConfirm} />
         </Nav.Bar.End>
       </Modal.Footer>

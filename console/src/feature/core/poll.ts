@@ -27,15 +27,23 @@ interface Poll<Data> {
   error: Error | null;
 }
 
+interface UsePollReturn<Data> extends Poll<Data> {
+  /** Reads again now. */
+  refresh: () => void;
+}
+
 /**
  * Reads from the Core again and again while the Console is connected. A Flux query
  * loses its answer when a read fails. This keeps the last one, so that the page stays.
  * @param read - Reads the answer. It must be the same function in each render.
  */
-export const usePoll = <Data>(read: (client: Client) => Promise<Data>): Poll<Data> => {
+export const usePoll = <Data>(
+  read: (client: Client) => Promise<Data>,
+): UsePollReturn<Data> => {
   const client = Synnax.use();
   const connected = useConnected();
   const [poll, setPoll] = useState<Poll<Data>>({ data: null, error: null });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (client == null || !connected) return;
     let stopped = false;
@@ -55,11 +63,12 @@ export const usePoll = <Data>(read: (client: Client) => Promise<Data>): Poll<Dat
       stopped = true;
       clearInterval(interval);
     };
-  }, [client, connected, read]);
-  return poll;
+  }, [client, connected, read, attempt]);
+  return { ...poll, refresh: () => setAttempt((prev) => prev + 1) };
 };
 
-const retrieveInfo = async (client: Client): Promise<installation.Info | null> =>
+/** Reads the state of the service of the Core. */
+export const retrieveInfo = async (client: Client): Promise<installation.Info | null> =>
   await client.installation.retrieve();
 
 /** @returns the state of the service of the Core, or null when there is none yet. */
