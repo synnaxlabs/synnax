@@ -101,7 +101,7 @@ Read union on type {
             @doc value         "is the channel that holds the samples of the value."
             @ref direction     write
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -131,7 +131,7 @@ Read union on type {
             @doc value         "is the channel that holds the samples of the tag."
             @ref direction     write
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -161,7 +161,7 @@ Write union on type {
             @doc value         "is the channel whose commands publish the message."
             @ref direction     read
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -191,7 +191,7 @@ Write union on type {
             @doc value         "is the channel whose commands write the tag."
             @ref direction     read
             @ref kind          use
-            @ref on_delete     restrict
+            @ref on_delete     detach
             @validate required
         }
 
@@ -222,7 +222,7 @@ EdgeCommand struct {
         @doc value         "is the command channel of the tag."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 
