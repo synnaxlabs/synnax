@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
-	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -553,7 +553,7 @@ var _ = Describe("Host", func() {
 					stuck := filepath.Join(tool.Staging, "stuck")
 					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
 					Expect(os.WriteFile(stuck, nil, 0o600)).To(Succeed())
-					release := testutil.Hold(stuck)
+					release := Hold(stuck)
 					// The spec does not wait as long as an open tool can need.
 					uninstallCtx, cancel := context.WithCancel(ctx)
 					installed := filepath.Join(tool.Dir, bundle)

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -76,7 +77,7 @@ if [ -e '%s/refuse' ]; then echo no rights; exit 1; fi
 // function that it returns.
 func held(path func() string) func(SpecContext) (func(), context.Context) {
 	return func(ctx SpecContext) (func(), context.Context) {
-		return testutil.Hold(path()), ctx
+		return Hold(path()), ctx
 	}
 }
 

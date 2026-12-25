@@ -27,6 +27,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -277,7 +278,7 @@ var _ = Describe("Tool", func() {
 					// The entry of the archive that holds the program.
 					rel := MustSucceed(filepath.Rel(tool.Dir, program))
 					entry, _, _ := strings.Cut(rel, string(filepath.Separator))
-					release := testutil.Hold(filepath.Join(tool.Dir, entry))
+					release := Hold(filepath.Join(tool.Dir, entry))
 					return func() {
 						Expect(version).To(BeAnExistingFile())
 						open()()
@@ -292,7 +293,7 @@ var _ = Describe("Tool", func() {
 					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
 					stuck := filepath.Join(tool.Staging, "stuck")
 					Expect(os.WriteFile(stuck, nil, 0o600)).To(Succeed())
-					release := testutil.Hold(stuck)
+					release := Hold(stuck)
 					// The spec does not wait as long as an open tool can need.
 					removeCtx, cancel := context.WithCancel(ctx)
 					go func() {

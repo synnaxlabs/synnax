@@ -7,19 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil makes archives of a management tool for specs, and files that no
-// program can remove.
+// Package testutil makes archives of a management tool for specs.
 package testutil
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"runtime"
-	"sync"
 	"testing/fstest"
 
 	"github.com/onsi/ginkgo/v2"
@@ -78,26 +73,4 @@ func PackTool(version string, program []byte) fstest.MapFS {
 			tar.Header{Name: versionPath, Typeflag: tar.TypeReg, Mode: 0o600},
 		)...,
 	)
-}
-
-// Hold keeps every program from moving or removing the file at path until release. On
-// macOS, path can also be a folder.
-func Hold(path string) (release func()) {
-	ginkgo.GinkgoHelper()
-	if runtime.GOOS == "windows" {
-		// Go opens a file without the right of others to move or remove it.
-		f := MustSucceed(os.Open(filepath.Clean(path)))
-		release = func() { Expect(f.Close()).To(Succeed()) }
-	} else {
-		lock := func(flag string) {
-			ginkgo.GinkgoHelper()
-			Expect(exec.Command("chflags", flag, path).Run()).To(Succeed())
-		}
-		lock("uchg")
-		release = func() { lock("nouchg") }
-	}
-	release = sync.OnceFunc(release)
-	// The system removes the folder of a spec after it.
-	ginkgo.DeferCleanup(release)
-	return release
 }
