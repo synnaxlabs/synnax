@@ -1320,38 +1320,23 @@ TEST(ArcErrorHandling, NodeWarningSendsItsOwnMessage) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_nyquist_test_rack"))
-    );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_nyquist_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_nyquist_test", arc_prog);
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     const auto now = x::telem::Timestamp::now();
-    x::telem::Frame fr(2);
-    auto idx_series = x::telem::Series(
-        std::vector<x::telem::Timestamp>{
-            now,
-            now + x::telem::MILLISECOND * 10,
-            now + x::telem::MILLISECOND * 20,
-            now + x::telem::MILLISECOND * 30,
-        }
+    x::telem::Frame fr(1);
+    add_samples(
+        fr,
+        io.input_ch,
+        {now,
+         now + x::telem::MILLISECOND * 10,
+         now + x::telem::MILLISECOND * 20,
+         now + x::telem::MILLISECOND * 30},
+        std::vector<double>{1, 2, 3, 4}
     );
-    idx_series.alignment = x::telem::Alignment(1, 0);
-    auto value_series = x::telem::Series(std::vector<double>{1, 2, 3, 4});
-    value_series.alignment = x::telem::Alignment(1, 0);
-    // The mock streamer stands in for the Core, which stamps each series' clock.
-    idx_series.clock = io.input_idx.key;
-    value_series.clock = io.input_idx.key;
-    fr.emplace(io.input_idx.key, std::move(idx_series));
-    fr.emplace(io.input_ch.key, std::move(value_series));
     input_frames->push_back(std::move(fr));
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {io.input_idx.key, io.input_ch.key},
+        {io.input_ch.key},
         input_frames
     );
     auto ctx = create_context(client);
