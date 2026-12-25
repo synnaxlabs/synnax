@@ -13,11 +13,12 @@ import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/cli
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { box, color, id, scheduler, TimeSpan } from "@synnaxlabs/x";
+import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import {
@@ -37,6 +38,13 @@ import { value } from "@/vis/value/aether";
 
 const COMMAND = 11;
 const STATE = 12;
+
+const LAYOUT = {
+  region: box.construct(xy.ZERO, 240, 36),
+  canvases: ["upper2d" as const],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
+};
 
 const client = createTestClient();
 
@@ -73,10 +81,22 @@ const setup = async (
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
+  let number: () => string | undefined = () => undefined;
+  // Reads the number that a cell draws on the canvas.
+  class NumberProbe extends value.Value {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      number = () => this.layout(LAYOUT)?.text;
+    }
+    override afterDelete(): void {
+      super.afterDelete();
+      number = () => undefined;
+    }
+  }
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
-      ...value.REGISTRY,
+      [value.Value.TYPE]: NumberProbe,
       ...setpoint.REGISTRY,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
@@ -128,6 +148,7 @@ const setup = async (
     sent: () => sinks.get(config.commandChannel ?? COMMAND)?.values ?? [],
     receive: async (channel: number, sample: number) =>
       await act(async () => sources.get(channel)?.setValue(sample)),
+    number: () => number(),
     renders: () => counts.get("c1") ?? 0,
     resetRenders: reset,
   };
@@ -219,8 +240,26 @@ describe("Cell.Switch", () => {
     const plain = await look({}, 1);
     const colored = await look({ fillColor }, 1);
     expect(colored.track).not.toBe(plain.track);
-    expect(colored.knob).not.toBe(plain.knob);
     expect(await look({ fillColor }, 0)).toEqual(await look({}, 0));
+  });
+
+  it.each([
+    ["dark", "#C2410C", 1],
+    ["light", "#FDE047", -1],
+  ])("should shade the knob of a %s color from its track", async (_, hex, sign) => {
+    const fillColor = { type: "fixed", value: color.construct(hex) } as const;
+    const s = await setup({ ...SWITCH, fillColor }, { values: { [STATE]: 1 } });
+    const track = s.find(".lyra-input__switch-indicator");
+    const oklch = (pseudo?: string): number[] =>
+      getComputedStyle(track, pseudo)
+        .backgroundColor.replace(/^oklch\(|\)$/g, "")
+        .split(" ")
+        .map(Number);
+    const [lightness, ...hue] = oklch();
+    await expect
+      .poll(() => (oklch("::before")[0] - lightness) * sign)
+      .toBeCloseTo(0.12, 2);
+    expect(oklch("::before").slice(1)).toEqual(hue);
   });
 
   describe("with a hold", () => {
@@ -361,6 +400,25 @@ describe("Cell.Select", () => {
     expect(state()).toBe("Slow");
     await s.receive(stateChannel, 2);
     await expect.poll(state).toBe("Fast");
+  });
+
+  it("should show a state with no name as its number, and no state as blank", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client },
+    );
+    const state = () => ({
+      name: s.find(".pluto-table__control-state").textContent,
+      number: s.number(),
+    });
+    await s.receive(stateChannel, 1);
+    await expect.poll(state).toEqual({ name: "Slow", number: undefined });
+    await s.receive(stateChannel, 7);
+    await expect.poll(state).toEqual({ name: "", number: "7.00" });
+    await s.receive(stateChannel, NaN);
+    await expect.poll(state).toEqual({ name: "", number: undefined });
   });
 
   it("should show a stale state in the staleness color alone", async () => {

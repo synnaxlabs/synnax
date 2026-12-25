@@ -34,6 +34,7 @@ import { Control } from "@/telem/control";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
+import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Staleness } from "@/vis/staleness";
 import { StateIndicator } from "@/vis/stateIndicator";
@@ -370,38 +371,30 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
   );
 };
 
-interface OptionStateProps
-  extends
-    Pick<
-      CellProps<table.SelectCellConfig>,
-      "cellKey" | "box" | "stateChannel" | "stalenessTimeout"
-    >,
-    Pick<Command.SelectFieldProps, "options"> {}
-
-const OptionState = ({
-  cellKey,
-  box: b,
-  stateChannel,
-  stalenessTimeout,
-  options,
-}: OptionStateProps): ReactElement => {
+// OptionState shows the name of the state that the device reports. A number that no
+// entry names shows as itself.
+const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => {
+  const { cellKey, box: b, stateChannel, enumeration, stalenessTimeout } = props;
   const theme = Theming.use();
-  const { key, stale } = StateIndicator.use({
-    aetherKey: stateKey(cellKey),
-    source: Value.numberSource({ channel: stateChannel }),
-    options,
+  const { entry, unnamed, stale } = Readout.useEntry({
+    aetherKey: `${cellKey}-option`,
+    loading: false,
+    channel: stateChannel,
+    enumeration,
     stalenessTimeout,
   });
-  const option = options.find((o) => o.key === key);
+  if (unnamed) return <NumberState {...props} level="h5" />;
   return (
     <State box={b}>
-      <Text.Text
-        level="h5"
-        overflow="fade"
-        color={stale ? Staleness.resolveColor(undefined, theme) : 11}
-      >
-        {option == null ? "-" : Options.optionName(option)}
-      </Text.Text>
+      {entry != null && (
+        <Text.Text
+          level="h5"
+          overflow="fade"
+          color={stale ? Staleness.resolveColor(undefined, theme) : 11}
+        >
+          {Options.optionName(entry)}
+        </Text.Text>
+      )}
     </State>
   );
 };
@@ -425,11 +418,7 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
       {...props}
       variant="select"
       deleted={deleted}
-      state={
-        showsState(props, MIN_WIDTHS.select) && (
-          <OptionState {...props} options={options} />
-        )
-      }
+      state={showsState(props, MIN_WIDTHS.select) && <OptionState {...props} />}
     >
       <Command.SelectField
         value={options.find((o) => o.value === value)?.key ?? null}

@@ -60,9 +60,14 @@
     pointer-events: none;
 }
 
+/* The knob is a lighter shade of the track, as it is on a switch with no color. A light
+   track takes a darker one. */
 .pluto-table__switch.pluto--colored {
     --pluto-switch-on-track: var(--pluto-symbol-display);
-    --pluto-switch-on-knob: var(--pluto-symbol-contrast);
+    --pluto-switch-on-knob: oklch(
+        from var(--pluto-symbol-display) calc(l + 0.12 * clamp(-1, (0.7 - l) * 1e6, 1))
+            c h
+    );
 }
 
 /* The cell sizes it, to match the box that the canvas draws a number in. */
