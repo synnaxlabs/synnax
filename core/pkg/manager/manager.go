@@ -86,25 +86,53 @@ func (t Tool) Update(ctx context.Context) (err error) {
 	return t.replace(staged)
 }
 
-// Remove removes the tool from the computer, and waits until an open tool closes. It
-// does nothing when FS has no tool. When a step fails, Remove still does the others.
-func (t Tool) Remove(ctx context.Context) error {
-	staged, err := t.stage()
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// hasArchive reports whether FS has a tool.
+func (t Tool) hasArchive() (bool, error) {
+	_, err := fs.Stat(t.FS, archivePath)
+	return err == nil, errors.Skip(err, fs.ErrNotExist)
+}
+
+// Installed reports whether the computer has the tool, or files that a Remove which
+// failed left. It is false when FS has no tool.
+func (t Tool) Installed() (bool, error) {
+	if ok, err := t.hasArchive(); !ok || err != nil {
+		return false, err
 	}
+	for _, path := range []string{
+		filepath.Join(t.Dir, filepath.FromSlash(programPath)),
+		filepath.Join(t.Dir, filepath.FromSlash(versionPath)),
+		t.Staging,
+	} {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			return err == nil, err
+		}
+	}
+	return false, nil
+}
+
+// Remove removes the tool from the computer, and waits until an open tool closes. It
+// does nothing when FS has no tool. After a failure, another Remove finishes the work.
+// An open tool stays open until its files are gone, so a person can ask it for that.
+func (t Tool) Remove(ctx context.Context) error {
+	if ok, err := t.hasArchive(); !ok || err != nil {
+		return err
+	}
+	staged, err := t.stage()
 	if err != nil {
 		return err
 	}
-	return errors.Join(
-		t.call(ctx, staged, verbUnregister),
-		t.moveAside(staged),
-		t.removeStaging(ctx),
-	)
+	if err = t.call(ctx, staged, verbUnregister); err != nil {
+		return err
+	}
+	if err = t.moveAside(staged); err != nil {
+		return err
+	}
+	return t.removeStaging(ctx)
 }
 
 // moveAside moves the installed file or folder of each entry in the folder staged to
-// Staging, and removes Dir when it is empty then.
+// Staging, and removes Dir when it is empty then. The version comes after the program,
+// so an open tool stays open when a move fails.
 func (t Tool) moveAside(staged string) error {
 	entries, err := os.ReadDir(staged)
 	if err != nil {
@@ -115,16 +143,18 @@ func (t Tool) moveAside(staged string) error {
 		return err
 	}
 	for _, entry := range entries {
-		err = errors.Combine(err, errors.Skip(os.Rename(
+		if err = errors.Skip(os.Rename(
 			filepath.Join(t.Dir, entry.Name()),
 			filepath.Join(aside, entry.Name()),
-		), fs.ErrNotExist))
+		), fs.ErrNotExist); err != nil {
+			return err
+		}
 	}
-	left, readErr := os.ReadDir(t.Dir)
-	if readErr != nil || len(left) > 0 {
-		return errors.Combine(err, errors.Skip(readErr, fs.ErrNotExist))
+	left, err := os.ReadDir(t.Dir)
+	if err != nil || len(left) > 0 {
+		return errors.Skip(err, fs.ErrNotExist)
 	}
-	return errors.Combine(err, os.Remove(t.Dir))
+	return os.Remove(t.Dir)
 }
 
 // removeStaging removes Staging. Windows refuses that while a tool in it is open.
@@ -156,9 +186,6 @@ func (t Tool) clean() error {
 
 // stage unpacks the archive to a new folder in Staging.
 func (t Tool) stage() (string, error) {
-	if _, err := fs.Stat(t.FS, archivePath); err != nil {
-		return "", err
-	}
 	if err := os.MkdirAll(t.Staging, 0o700); err != nil {
 		return "", err
 	}

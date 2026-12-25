@@ -14,12 +14,14 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,14 +69,19 @@ var _ = Describe("ReadPassword", func() {
 		Entry("with a line break", "secret\n", "secret"),
 		Entry("with a line break of Windows", "secret\r\n", "secret"),
 		Entry("with spaces at its ends", " secret \n", " secret "),
+		Entry("with the byte order mark of PowerShell", "\ufeffsecret\r\n", "secret"),
+		Entry("with two of these marks", "\ufeff\ufeffsecret\r\n", "secret"),
 		Entry(
-			"with two line breaks, which only drops the last",
-			"secret\n\n",
-			"secret\n",
+			"with letters that are not ASCII",
+			"p\u00e4ss \u5bc6\r\n",
+			"p\u00e4ss \u5bc6",
 		),
 		Entry("that is empty", "", ""),
+		Entry("that is empty, after a mark", "\ufeff\r\n", ""),
 		Entry("with 1024 bytes", strings.Repeat("p", 1024)+"\r\n",
 			strings.Repeat("p", 1024)),
+		Entry("with 1024 bytes after two marks",
+			"\ufeff\ufeff"+strings.Repeat("p", 1024)+"\r\n", strings.Repeat("p", 1024)),
 	)
 
 	DescribeTable("Should refuse a password that is too long",
@@ -87,7 +94,38 @@ var _ = Describe("ReadPassword", func() {
 			))
 		},
 		Entry("by one byte", strings.Repeat("p", 1025)),
+		Entry("by one byte, after a mark", "\ufeff"+strings.Repeat("p", 1025)),
+		// A password must not lose its end to the limit.
+		Entry("with its marks", strings.Repeat("\ufeff", 4)+strings.Repeat("p", 1024)),
 		Entry("by far", strings.Repeat("p", 1<<20)),
+	)
+
+	DescribeTable(
+		"Should refuse a password that nobody can type in the Console",
+		func(input, text string) {
+			Expect(setup.ReadPassword(strings.NewReader(input))).Error().To(SatisfyAll(
+				matchInvalid(),
+				MatchError(ContainSubstring(text)),
+				MatchError(Not(ContainSubstring("abc"))),
+			))
+		},
+		Entry("UTF-16", "\xff\xfea\x00b\x00c\x00\r\x00\n\x00", "as UTF-8 text"),
+		Entry(
+			"UTF-16 with the big end first",
+			"\xfe\xff\x00a\x00b\x00c",
+			"as UTF-8 text",
+		),
+		Entry("UTF-16 with no mark", "a\x00b\x00c\x00\r\x00\n\x00", "as UTF-8 text"),
+		Entry("UTF-16 after a mark of UTF-8", "\ufeffa\x00b\x00c\x00", "as UTF-8 text"),
+		Entry("text of an old code page", "abc\xe4\r\n", "as UTF-8 text"),
+		Entry("a tab", "abc\tabc", "no tab or other control character"),
+		Entry("two lines", "abc\nabc\n", "a password of one line"),
+		Entry("two line breaks at the end", "abc\n\n", "a password of one line"),
+		Entry(
+			"a control character that is not ASCII",
+			"abc\u0085",
+			"control character",
+		),
 	)
 
 	It("Should return the error of the source", func() {
@@ -331,11 +369,99 @@ var _ = Describe("Finish", func() {
 		expectNone()
 	})
 
-	It("Should reach only this computer, whatever the host of the Core is", func(
-		ctx SpecContext,
-	) {
-		serve(httptest.NewServer(router), "core.invalid")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+	Describe("The address of the Core", func() {
+		// at starts a server of handler that listens only on lis.
+		at := func(lis net.Listener, handler http.Handler) *httptest.Server {
+			GinkgoHelper()
+			server := httptest.NewUnstartedServer(handler)
+			Expect(server.Listener.Close()).To(Succeed())
+			server.Listener = lis
+			server.Start()
+			return server
+		}
+		// listen starts the API of the Core at ip only, and a program that holds the
+		// same port on the loopback interface. It returns whether that program got a
+		// request.
+		listen := func(ip string) *atomic.Bool {
+			GinkgoHelper()
+			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+			if err != nil {
+				Skip("this computer has no address " + ip)
+			}
+			addr, ok := lis.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			serve(at(lis, router), ip)
+			var asked atomic.Bool
+			other := at(
+				MustSucceed(net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)),
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					asked.Store(true)
+				}),
+			)
+			DeferCleanup(other.Close)
+			return &asked
+		}
+		// network returns an address of this computer on a network.
+		network := func() string {
+			GinkgoHelper()
+			for _, a := range MustSucceed(net.InterfaceAddrs()) {
+				own, ok := a.(*net.IPNet)
+				if ok && own.IP.To4() != nil && own.IP.IsGlobalUnicast() {
+					return own.IP.String()
+				}
+			}
+			Skip("this computer has no network")
+			return ""
+		}
+
+		DescribeTable(
+			"Should set the password at the address of the Core, and send nothing to "+
+				"another program with its port",
+			func(ctx SpecContext, ip func() string) {
+				asked := listen(ip())
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(asked.Load()).To(BeFalse())
+			},
+			Entry("on a network", network),
+			Entry("on the IPv6 loopback interface", func() string { return "::1" }),
+		)
+
+		DescribeTable("Should set the password on the loopback interface",
+			func(ctx SpecContext, host string) {
+				serve(httptest.NewServer(router), host)
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+				Expect(logIn(ctx, "mine")).To(Succeed())
+			},
+			Entry("for the name localhost", "localhost"),
+			Entry("for its address", "127.0.0.1"),
+			Entry("for every IPv4 interface", "0.0.0.0"),
+			Entry("for every IPv6 interface", "::"),
+		)
+
+		DescribeTable("Should not ask for a password that would leave this computer",
+			func(ctx SpecContext, host, cause string) {
+				serve(httptest.NewServer(router), host)
+				Expect(setup.Finish(ctx, cfg, never)).To(MatchError(SatisfyAll(
+					HavePrefix(
+						"The address of the Core, %s, does not lead to this computer: ",
+						host,
+					),
+					ContainSubstring(cause),
+					ContainSubstring("the password in "+file),
+				)))
+				Expect(logIn(ctx, made)).To(Succeed())
+			},
+			// RFC 5737 and RFC 3849 keep these addresses for documents.
+			Entry("an IPv4 address of another computer",
+				"192.0.2.1", "no network interface has it"),
+			Entry("an IPv6 address of another computer",
+				"2001:db8::1", "no network interface has it"),
+			Entry("a name with no address", "core.invalid", "core.invalid"),
+		)
 	})
 
 	Describe("TLS", func() {
@@ -349,7 +475,7 @@ var _ = Describe("Finish", func() {
 					Bytes: server.Certificate().Raw,
 				}), nil
 			}
-			serve(server, "example.com")
+			serve(server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(Succeed())
 		})
@@ -359,7 +485,7 @@ var _ = Describe("Finish", func() {
 		) {
 			server.Config.ErrorLog = log.New(io.Discard, "", 0)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
-			serve(server, "example.com")
+			serve(server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).
 				To(MatchError(ContainSubstring("certificate")))
 			Expect(file).To(BeAnExistingFile())
@@ -408,6 +534,27 @@ var _ = Describe("Finish", func() {
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
 			Expect(logIn(ctx, "theirs")).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+		})
+
+		It("Should say so when someone else finishes after it logged in", func(
+			ctx SpecContext,
+		) {
+			var theirs atomic.Bool
+			serve(httptest.NewServer(http.HandlerFunc(func(
+				w http.ResponseWriter,
+				r *http.Request,
+			) {
+				defer GinkgoRecover()
+				if r.URL.Path == "/api/v1/auth/password/set" &&
+					theirs.CompareAndSwap(false, true) {
+					Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+				}
+				router.ServeHTTP(w, r)
+			})), "")
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
+			Expect(logIn(ctx, "theirs")).To(Succeed())
+			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(file).ToNot(BeAnExistingFile())
 		})
 
 		It("Should let one of two people win who do it at once", func(

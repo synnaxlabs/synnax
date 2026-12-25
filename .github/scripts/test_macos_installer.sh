@@ -320,6 +320,28 @@ uninstall() {
     [ "$(state core .setup)" = null ] || fail "a new install asks for a setup again"
 }
 
+# An uninstall that cannot move the tool leaves the window, the job that answers it, and
+# the command, so a person can try again with each.
+uninstall_again() {
+    local left
+    sudo chflags uchg "$TOOL"
+    if sudo "$CORE" service uninstall; then
+        sudo chflags nouchg "$TOOL"
+        fail "the uninstall kept the tool, but it reports no error"
+    fi
+    sudo chflags nouchg "$TOOL"
+    for left in "$TOOL" "$CORE" "$LINK" "$JOBS/com.synnaxlabs.core.plist" \
+        "$JOBS/com.synnaxlabs.core.control.plist"; do
+        [ -e "$left" ] || fail "$left is gone"
+    done
+    launchctl print system/com.synnaxlabs.core.control > /dev/null \
+        || fail "nothing answers the tool"
+    uninstall_core
+    [ ! -L "$LINK" ] || fail "$LINK is left"
+    install_core "$NEW"
+    wait_core "$NEW_VERSION"
+}
+
 # A person of the last stable release put the plain Core at $LINK and starts it by hand.
 by_hand() {
     local key pid
@@ -371,6 +393,7 @@ check "An install with a window opens the tool for the logged in user" opens_the
 check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary
 check "An uninstall keeps the settings and the data" uninstall
+check "An uninstall that failed finishes later" uninstall_again
 check "An install keeps the Core that a person starts by hand" by_hand
 check "The service opens the data of that Core" moves_data
 

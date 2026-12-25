@@ -13,8 +13,11 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -22,6 +25,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/release"
+	releasetest "github.com/synnaxlabs/synnax/pkg/release/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -191,6 +196,40 @@ func (h *host) file() updater.File {
 		Name:    h.next,
 		Content: MustOpen(os.Open(filepath.Clean(h.next))),
 	}
+}
+
+// publish makes the updater download from a server that has only the release of Core v
+// for this computer, with the signed binary next.
+func (h *host) publish(v string) {
+	GinkgoHelper()
+	platform := release.Platform(runtime.GOOS)
+	if runtime.GOOS == "darwin" {
+		platform = release.MacOS
+	}
+	name := release.File{Product: release.Core, Version: v, Platform: platform}.Name()
+	core := MustSucceed(os.ReadFile(filepath.Clean(h.next)))
+	signer, path := releasetest.NewSigner(), "/core/v"+v+"/"+name
+	files := map[string][]byte{
+		path:              core,
+		path + ".ed25519": signer.SignEd25519("1", name, v, core),
+		path + ".mldsa":   signer.SignMLDSA("1", name, v, core),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+		file, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file))
+	}))
+	DeferCleanup(server.Close)
+	h.cfg.Release = release.DefaultConfig
+	h.cfg.Release.URL = server.URL
+	h.cfg.Release.Ed25519Keys = map[string]string{"1": signer.Ed25519Key}
+	h.cfg.Release.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
 }
 
 // open gives f the backups of the data.

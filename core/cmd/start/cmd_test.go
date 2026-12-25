@@ -646,6 +646,16 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				))
 		})
 
+		It("Should read a license file with a byte order mark", func() {
+			file := filepath.Join(GinkgoT().TempDir(), "synnax.lic")
+			Expect(os.WriteFile(file, []byte("\ufeffa.b.c\r\n"), 0o600)).To(Succeed())
+			viper.Set(start.FlagLicenseFile, file)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("licenseKey:a.b.c "))
+		})
+
 		It("Should not read the license file when the key flag is set", func() {
 			viper.Set(start.FlagLicenseKey, "key")
 			viper.Set(start.FlagLicenseFile, missing)

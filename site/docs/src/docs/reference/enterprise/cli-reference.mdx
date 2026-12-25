@@ -752,7 +752,8 @@ has no `update` command.
   (Authenticode on Windows, Developer ID on macOS). Windows and macOS only.
 - `--when-idle` -> download and check the new Core now, and install it once no task and
   no client records for 30 seconds. The wait goes on after a restart. A new update
-  replaces the one that waits. For the Core service of Windows and macOS only.
+  replaces the one that waits once its Core is downloaded and checked. For the Core
+  service of Windows and macOS only.
 - `--timeout` -> on Linux, how long to wait for the new Core to commit the update.
   Default `10m`. On Windows and macOS, the command waits as long as the new Core shows
   progress.
@@ -993,8 +994,17 @@ synnax service setup
 ```
 
 The command asks for the password twice and does not show it. With no terminal, it reads
-the password from its standard input. When the password in the file no longer logs in,
-for example because someone changed it in the Console, the command changes nothing.
+the password from its standard input, as one line of UTF-8 text with no tab or other
+control character. When the password in the file no longer logs in, for example because
+someone changed it in the Console, the command changes nothing.
+
+Windows PowerShell changes each letter that is not ASCII to `?` before it sends the
+text, and the command cannot see that. Type such a password in the terminal, or set
+`$OutputEncoding = [Text.Encoding]::UTF8` first.
+
+The command sends the password only to this computer. When the host in `listen` leads to
+another computer, it stops and names the file with the password. Log in to the Console
+with that password, and change it there.
 
 ### service uninstall
 
@@ -1002,7 +1012,8 @@ Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
 macOS, it also removes the
 [Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
-data, the logs, and the config file stay.
+data, the logs, and the config file stay. When the command fails, fix the cause that it
+names, then use it again to finish the removal.
 
 ```bash
 synnax service uninstall

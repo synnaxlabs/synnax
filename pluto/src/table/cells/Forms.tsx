@@ -179,8 +179,6 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
 
 export const ValueForm = ({ tab, onTabChange }: FormProps) => {
   const theme = Theming.use();
-  const resolve = Color.useResolve();
-  const fill = Form.useFieldValue(path.fillColor, { optional: true });
   return (
     <Properties.Tabs
       tabs={["telemetry", "style", "redline"]}
@@ -213,10 +211,7 @@ export const ValueForm = ({ tab, onTabChange }: FormProps) => {
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm
-          path={path.redline}
-          background={resolve(fill ?? undefined)}
-        />
+        <Value.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

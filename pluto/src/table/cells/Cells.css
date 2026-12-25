@@ -35,3 +35,10 @@
         min-width: 0;
     }
 }
+
+/* The value cell sizes it, to match the fill that the canvas draws over it. */
+.pluto-table__redline {
+    position: absolute;
+    overflow: hidden;
+    background: var(--pluto-gray-l3);
+}

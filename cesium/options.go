@@ -96,8 +96,9 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
-// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB, and a
-// commit can take a segment past the cap.
+// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB. One of a
+// type with keyframes can reach twice the cap, and a commit can take a segment past
+// that.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
@@ -263,7 +264,8 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 }
 
 // WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
-// A commit seals each segment that reached the cap, and Open refuses a cap above 1 GiB.
+// A commit seals each segment that reached the cap. A segment of a type with keyframes
+// goes on up to the next keyframe, or to twice the cap. Open refuses a cap above 1 GiB.
 // Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }

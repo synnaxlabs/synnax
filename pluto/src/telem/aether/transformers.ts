@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, color, math, notation, type numeric } from "@synnaxlabs/x";
+import { bounds, math, notation, type numeric } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
@@ -16,7 +16,6 @@ import {
   type BooleanSinkSpec,
   type BooleanSource,
   type BooleanSourceSpec,
-  type ColorSourceSpec,
   MultiSourceTransformer,
   type NumberSourceSpec,
   type Result,
@@ -41,8 +40,6 @@ export class TransformerFactory implements Factory {
         return new StringifyNumber(spec.props);
       case RollingAverage.TYPE:
         return new RollingAverage(spec.props);
-      case BandColor.TYPE:
-        return new BandColor(spec.props);
     }
     return null;
   }
@@ -197,63 +194,4 @@ export const rollingAverage = (
   type: RollingAverage.TYPE,
   variant: "source",
   valueType: "number",
-});
-
-export const bandColorProps = color.scaleZ.extend({
-  background: color.colorZ.optional(),
-});
-
-export type BandColorProps = z.input<typeof bandColorProps>;
-
-/**
- * Maps a number onto the color of its threshold band. Reads the number from the
- * `source` input and, when a band flashes, a {@link clock} from the `phase` input. A
- * band owns values at or above its threshold and below the next higher threshold.
- * Values below every threshold take the background, or no color when it is absent.
- * While the owning band flashes, odd clock ticks paint the background instead.
- * Listeners hear only changes of color.
- */
-export class BandColor extends MultiSourceTransformer<
-  numeric.Value,
-  color.Color,
-  typeof bandColorProps
-> {
-  static readonly TYPE = "band-color";
-  static readonly propsZ = bandColorProps;
-  schema = BandColor.propsZ;
-  private sorted?: color.Band[];
-  private notified: color.Color | null = null;
-
-  private get bands(): color.Band[] {
-    this.sorted ??= color.sortBands(this.props.bands);
-    return this.sorted;
-  }
-
-  protected transform({
-    source,
-    phase = 0,
-  }: Record<string, numeric.Value>): color.Color {
-    const background = this.props.background ?? color.TRANSPARENT;
-    const match = color.matchScale(
-      { bands: this.bands, smooth: this.props.smooth },
-      Number(source),
-    );
-    if (match == null || (match.band.flashing && Number(phase) % 2 === 1))
-      return background;
-    return match.color;
-  }
-
-  protected override shouldNotify(): boolean {
-    const next = this.value().data;
-    if (this.notified != null && color.equals(this.notified, next)) return false;
-    this.notified = next;
-    return true;
-  }
-}
-
-export const bandColor = (props: BandColorProps): ColorSourceSpec => ({
-  props,
-  type: BandColor.TYPE,
-  variant: "source",
-  valueType: "color",
 });
