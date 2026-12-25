@@ -86,11 +86,17 @@ func (t Tool) Update(ctx context.Context) (err error) {
 	return t.replace(staged)
 }
 
+// hasArchive reports whether FS has a tool.
+func (t Tool) hasArchive() (bool, error) {
+	_, err := fs.Stat(t.FS, archivePath)
+	return err == nil, errors.Skip(err, fs.ErrNotExist)
+}
+
 // Installed reports whether the computer has the tool, or files that a Remove which
 // failed left. It is false when FS has no tool.
 func (t Tool) Installed() (bool, error) {
-	if _, err := fs.Stat(t.FS, archivePath); err != nil {
-		return false, errors.Skip(err, fs.ErrNotExist)
+	if ok, err := t.hasArchive(); !ok || err != nil {
+		return false, err
 	}
 	for _, path := range []string{
 		filepath.Join(t.Dir, filepath.FromSlash(programPath)),
@@ -108,10 +114,10 @@ func (t Tool) Installed() (bool, error) {
 // does nothing when FS has no tool. After a failure, another Remove finishes the work.
 // An open tool stays open until its files are gone, so a person can ask it for that.
 func (t Tool) Remove(ctx context.Context) error {
-	staged, err := t.stage()
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if ok, err := t.hasArchive(); !ok || err != nil {
+		return err
 	}
+	staged, err := t.stage()
 	if err != nil {
 		return err
 	}
@@ -180,9 +186,6 @@ func (t Tool) clean() error {
 
 // stage unpacks the archive to a new folder in Staging.
 func (t Tool) stage() (string, error) {
-	if _, err := fs.Stat(t.FS, archivePath); err != nil {
-		return "", err
-	}
 	if err := os.MkdirAll(t.Staging, 0o700); err != nil {
 		return "", err
 	}
