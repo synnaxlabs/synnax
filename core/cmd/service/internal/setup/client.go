@@ -21,7 +21,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"time"
 
@@ -31,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 const (
@@ -111,15 +111,12 @@ func findLocal(ctx context.Context, host string) (netip.Addr, error) {
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	own, err := net.InterfaceAddrs()
-	if err != nil {
-		return netip.Addr{}, err
-	}
 	for _, ip := range ips {
-		if ip.IsLoopback() || slices.ContainsFunc(own, func(a net.Addr) bool {
-			network, ok := a.(*net.IPNet)
-			return ok && network.IP.Equal(ip.AsSlice())
-		}) {
+		local, err := xnet.IsLocal(ip)
+		if err != nil {
+			return netip.Addr{}, err
+		}
+		if local {
 			return ip, nil
 		}
 	}
