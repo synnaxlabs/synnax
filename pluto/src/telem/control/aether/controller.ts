@@ -155,6 +155,8 @@ export class Controller
    * the wanted authorities and then waits on the Core.
    */
   private readonly requests = sync.createMutex({});
+  /** The commands not sent yet. A release waits for them, as it closes the writer. */
+  private readonly commands = new Set<Promise<void>>();
   /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
   private readonly holdsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
@@ -401,11 +403,22 @@ export class Controller
     }
   }
 
+  /** Writes values to a channel, and takes the channel back first if it is free. */
+  async command(key: channel.Key, values: number[]): Promise<void> {
+    const command = this.claim(key).then(async () => await this.set(key, values));
+    this.commands.add(command);
+    try {
+      await command;
+    } finally {
+      this.commands.delete(command);
+    }
+  }
+
   /**
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
    */
-  async claim(key: channel.Key): Promise<void> {
+  private async claim(key: channel.Key): Promise<void> {
     const { client } = this.internal;
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
@@ -519,6 +532,7 @@ export class Controller
   }
 
   private async doRelease(message?: string): Promise<void> {
+    await Promise.allSettled(this.commands);
     // A writer still opening would otherwise outlive the release.
     if (this.acquirePromise != null) await this.acquirePromise;
     await this.closeAndRelease(message);
@@ -673,8 +687,7 @@ export class SetChannelValue
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.props.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.claim(this.props.channel);
-      await this.controller.set(this.props.channel, values);
+      await this.controller.command(this.props.channel, values);
     }, "Failed to command channel");
   }
 }

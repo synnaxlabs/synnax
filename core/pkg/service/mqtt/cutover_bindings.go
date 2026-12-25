@@ -11,6 +11,9 @@ package mqtt
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -34,6 +37,8 @@ type bindings struct {
 	reads  []broker.Read
 	writes []broker.Write
 	edge   []broker.EdgeCommand
+	// messages holds the messages that the entries of the read tasks name, by topic.
+	messages map[string][]icd.ReadMessage
 }
 
 func retrieveAll[E gorp.Entry[uuid.UUID]](
@@ -46,8 +51,9 @@ func retrieveAll[E gorp.Entry[uuid.UUID]](
 }
 
 // taskBindings returns the bindings of the enabled entries, targets, and tags of the
-// MQTT tasks, by broker. It leaves out a binding to no channel and a read of a field
-// that its ICD lacks or that is not in a JSON payload.
+// MQTT tasks, and the messages of their plain read entries, by broker. It leaves out a
+// binding to no channel and a read of a field that its ICD lacks or that is not in a
+// JSON payload.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -55,7 +61,7 @@ func (s *Service) taskBindings(
 	out := make(map[broker.Key]*bindings)
 	of := func(k broker.Key) *bindings {
 		if out[k] == nil {
-			out[k] = &bindings{}
+			out[k] = &bindings{messages: make(map[string][]icd.ReadMessage)}
 		}
 		return out[k]
 	}
@@ -71,6 +77,11 @@ func (s *Service) taskBindings(
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
 			b.reads = append(b.reads, configReads(*cfg, pointers)...)
+			for _, e := range cfg.Entries {
+				if p, ok := e.Variant.(PlainReadEntry); ok {
+					b.messages[p.Topic] = append(b.messages[p.Topic], p.Messages...)
+				}
+			}
 		}
 	}
 	writes, err := retrieveAll[*WriteConfig](ctx, tx)
@@ -233,20 +244,86 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// bindingsOf returns the bindings of the tasks of the legacy device of m that the
-// broker can hold. It drops, with a warning, a binding of a missing channel, a read of
-// a channel that another read has, a repeat of another binding, and an invalid binding.
-func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error) {
-	b := m.bindings[key]
-	if b == nil {
-		return bindings{}, nil
+// legacyReads is a frozen copy of the read properties of a legacy MQTT device: the
+// channels that the Console made for each message, by pointer. The key of a message is
+// its topic and message key joined with "#". The v0.61 Console made no message key.
+type legacyReads struct {
+	Read map[string]struct {
+		Index    channel.Key            `json:"index"`
+		Channels map[string]channel.Key `json:"channels"`
+	} `json:"read"`
+}
+
+// storedReads returns the reads that the read properties of the legacy device of m
+// hold, in key order. The channel of a disabled field is only there. A topic with no
+// message key belongs to the one of messages that binds one of its channels, or else to
+// the first, unless that message has a key of its own. It leaves out a time channel and
+// a topic that messages lacks, such as a Sparkplug B tag, whose channel stays in its
+// task. It drops the properties, with a warning, when they do not decode.
+func (m *move) storedReads(messages map[string][]icd.ReadMessage) []broker.Read {
+	var p legacyReads
+	if err := m.d.Properties.Unmarshal(&p); err != nil {
+		m.ins.L.Warn(
+			"dropped the stored reads of an MQTT device that do not decode",
+			zap.String("key", m.d.Key),
+			zap.String("name", m.d.Name),
+			zap.Error(err),
+		)
+		return nil
 	}
-	found, err := m.existing(ctx, b)
+	var out []broker.Read
+	for _, k := range slices.Sorted(maps.Keys(p.Read)) {
+		src := p.Read[k]
+		topic, msg, _ := strings.CutLast(k, "#")
+		message, err := uuid.Parse(msg)
+		if err != nil {
+			named := messages[k]
+			if len(named) == 0 {
+				continue
+			}
+			held := append(slices.Collect(maps.Values(src.Channels)), src.Index)
+			owner := slices.IndexFunc(named, func(r icd.ReadMessage) bool {
+				return slices.ContainsFunc(r.Bindings, func(b icd.ReadBinding) bool {
+					return b.Channel != 0 && slices.Contains(held, b.Channel)
+				})
+			})
+			topic, message = k, named[max(owner, 0)].Message
+			if _, own := p.Read[k+"#"+message.String()]; own {
+				continue
+			}
+		}
+		for _, pointer := range slices.Sorted(maps.Keys(src.Channels)) {
+			if ch := src.Channels[pointer]; ch != src.Index {
+				out = append(out, broker.Read{Variant: broker.PlainRead{
+					Topic:   topic,
+					Message: message,
+					Pointer: pointer,
+					Channel: ch,
+				}})
+			}
+		}
+	}
+	return out
+}
+
+// bindingsOf returns the bindings of the tasks of the legacy device of m, then the
+// reads that its properties store, that the broker can hold. It drops, with a warning,
+// a binding of a missing channel, a read of a channel that another read has, a repeat
+// of another binding, and an invalid binding. The first three drop with no warning for
+// a stored read.
+func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error) {
+	var b bindings
+	if t := m.bindings[key]; t != nil {
+		b = *t
+	}
+	tasks := len(b.reads)
+	b.reads = slices.Concat(b.reads, m.storedReads(b.messages))
+	found, err := m.existing(ctx, &b)
 	if err != nil {
 		return bindings{}, err
 	}
 	return bindings{
-		reads:  m.keepReads(b.reads, found),
+		reads:  m.keepReads(b.reads, tasks, found),
 		writes: m.keepWrites(b.writes, found),
 		edge:   m.keepEdgeCommands(b.edge, found),
 	}, nil
@@ -327,8 +404,11 @@ func idOfRead(r broker.Read) readID {
 	}
 }
 
+// keepReads returns the reads of in that the broker can hold. tasks is the number of
+// reads at the start of in that come from tasks. The others are stored reads.
 func (m *move) keepReads(
 	in []broker.Read,
+	tasks int,
 	found set.Set[channel.Key],
 ) []broker.Read {
 	var (
@@ -336,8 +416,12 @@ func (m *move) keepReads(
 		seen  = make(set.Set[readID])
 		out   = make([]broker.Read, 0, len(in))
 	)
-	for _, r := range in {
+	for i, r := range in {
 		ch, id := readChannel(r), idOfRead(r)
+		if i >= tasks &&
+			(!found.Contains(ch) || bound.Contains(ch) || seen.Contains(id)) {
+			continue
+		}
 		check := func() error {
 			if bound.Contains(ch) {
 				return errors.New("another read has the channel")
