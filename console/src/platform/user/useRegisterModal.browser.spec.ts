@@ -61,7 +61,7 @@ describe("User.useRegisterModal", () => {
   });
 
   it("should mark only the name and the role as required", async () => {
-    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await openModal(User.useRegisterModal);
     await screen.findByText("Username");
     const marked = screen
       .getAllByText("*")
