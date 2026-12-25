@@ -110,7 +110,9 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
  * Sends the pointer over an element to the canvas's worker, for the component at the
  * Aether path target and its children. Listens on the element itself, so a leave fires
  * when the pointer moves onto a menu or a dialog over the element. The elements of two
- * targets must not nest: a move bubbles to both, and the outer target wins.
+ * targets must not nest: a move bubbles to both, and the outer target wins. A child that
+ * takes the pointer, such as a floating toolbar, covers the element: a move onto it is a
+ * leave.
  * @param enabled - Whether to send moves. When it turns false, the hook clears the
  * pointer it sent.
  * @returns a ref callback for the element.
@@ -136,20 +138,24 @@ export const usePointer = (
     // targets, so an element that a fast move crosses inside one frame gets no leave.
     let inside = false;
     let raw = false;
+    const track = (e: MouseEvent): void => {
+      if (e.target !== el) leave(target);
+      else if (enabledRef.current) move(target, xy.construct(e));
+    };
     const handleRawUpdate = (e: Event): void => {
       if (!inside) return;
       raw = true;
       // lib.dom types pointerrawupdate as an Event; every browser sends a MouseEvent.
-      if (enabledRef.current) move(target, xy.construct(e as MouseEvent));
+      track(e as MouseEvent);
     };
     const handleMove = (e: PointerEvent): void => {
       inside = true;
       if (raw) raw = false;
-      else if (enabledRef.current) move(target, xy.construct(e));
+      else track(e);
     };
     const handleDown = (e: PointerEvent): void => {
       inside = true;
-      if (enabledRef.current) move(target, xy.construct(e));
+      track(e);
       flush();
     };
     const handleLeave = (): void => {
