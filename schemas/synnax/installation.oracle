@@ -124,6 +124,29 @@ Address struct {
     @doc value "is one address that the Core serves."
 }
 
+GoBack struct {
+    version         string          {
+        @doc value "is the version of the Core before the last update."
+    }
+    created         telem.TimeStamp {
+        @doc value """
+            is when that update backed up the settings, users, and channels. The Core
+            loses what changed in them since then when it goes back.
+        """
+    }
+    loses_telemetry bool            {
+        @doc value "is whether the Core also loses the telemetry written since then."
+    }
+    removes_tool    bool            {
+        @doc value """
+            is whether the undo removes the management tool, because the older version
+            does not have it.
+        """
+    }
+
+    @doc value "is the undo of the last update of a Core."
+}
+
 State struct {
     version    string          {
         @doc value "is the version of the Core."
@@ -162,6 +185,9 @@ State struct {
             keeps it until it serves.
         """
     }
+    go_back    GoBack?         {
+        @doc value "is the undo of the last update, when this computer can do it."
+    }
 
     @doc value "is what an installed Core tells the users of its own computer."
 }
@@ -186,4 +212,68 @@ Hold struct {
     }
 
     @doc value "is a stop by an administrator that also blocks a start."
+}
+
+UpdatePhase enum {
+    waiting = "waiting"
+    running = "running"
+    done    = "done"
+    failed  = "failed"
+
+    @doc value "is where an update is between its request and its result."
+}
+
+UpdateStep enum {
+    download = "download"
+    stop     = "stop"
+    install  = "install"
+    start    = "start"
+    restore  = "restore"
+
+    @doc value """
+        is a step of an update, in the order that the updater takes them. It downloads
+        or reads the new Core and checks it, stops the old one, replaces it, and starts
+        the new one, which updates the data. It takes the last step only when the new
+        Core fails: it puts the old one back. An undo starts with the stop.
+    """
+}
+
+Update struct {
+    from      string          {
+        @doc value "is the version of the Core before the update."
+    }
+    to        string?         {
+        @doc value """
+            is the version that the update installs, once the updater knows it. It does
+            not know the version of a file before it has read and checked the file.
+        """
+    }
+    phase     UpdatePhase     {
+        @doc value "is where the update is between its request and its result."
+    }
+    step      UpdateStep      {
+        @doc value "is the last step that the updater reached."
+    }
+    when_idle bool            {
+        @doc value "is whether the update waits until nothing records."
+    }
+    undo      bool            {
+        @doc value "is whether the Core goes back to the version before an update."
+    }
+    process   uint32          {
+        @doc value "is the ID of the process of the updater."
+    }
+    started   telem.TimeStamp {
+        @doc value "is when that process started."
+    }
+    updated   telem.TimeStamp {
+        @doc value "is when the updater last wrote this update."
+    }
+    error     string?         {
+        @doc value "is why the update failed."
+    }
+
+    @doc value """
+        is the last update or undo of an installed Core, or the update that waits.
+    """
 }

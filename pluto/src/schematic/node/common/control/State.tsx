@@ -13,8 +13,9 @@ import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { Control } from "@/schematic/control";
 import { Grid } from "@/schematic/node/common/grid";
+import { Control as BaseControl } from "@/telem/control";
 
-export const { usePart } = Control;
+export const { usePart } = BaseControl.Parts;
 
 export const stateConfigZ = schematic.controlStateConfigZ;
 export type StateConfig = schematic.ControlStateConfig;

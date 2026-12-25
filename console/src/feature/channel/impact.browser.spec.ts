@@ -125,7 +125,7 @@ describe("impact dialog", () => {
         rows: [
           {
             key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: ch.key } }],
+            cells: [{ key: "a", config: { variant: "readout", channel: ch.key } }],
           },
         ],
       });
@@ -168,7 +168,7 @@ describe("impact dialog", () => {
           rows: [
             {
               key: "r",
-              cells: [{ key: "a", config: { variant: "value", channel: ch.key } }],
+              cells: [{ key: "a", config: { variant: "readout", channel: ch.key } }],
             },
           ],
         });

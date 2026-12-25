@@ -43,6 +43,7 @@ const STATES: Record<Core.Condition, Partial<installation.State>> = {
   running: {},
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
+  updating: { phase: "stopped", addresses: [], activities: [] },
   held: { phase: "stopped", addresses: [], activities: [] },
   stopped: { phase: "stopped", addresses: [], activities: [] },
   crashed: { activities: [], updated: ago(TimeSpan.minutes(18)) },
@@ -63,6 +64,30 @@ export interface PretendOptions {
   snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
 }
 
+/** @returns an update from 0.63.0 to 0.64.0, changed by overrides. */
+export const pretendUpdate = (
+  overrides: Partial<installation.Update> = {},
+): installation.Update => ({
+  from: "0.63.0",
+  to: "0.64.0",
+  phase: "running",
+  step: "install",
+  whenIdle: false,
+  undo: false,
+  process: 512,
+  started: ago(TimeSpan.seconds(40)),
+  updated: TimeStamp.now(),
+  ...overrides,
+});
+
+/** The undo of an update to the version of the pretend Core. */
+export const PRETEND_GO_BACK: installation.GoBack = {
+  version: "0.62.1",
+  created: ago(TimeSpan.hours(27)),
+  losesTelemetry: false,
+  removesTool: false,
+};
+
 /** @returns what the tool knows about a Core in the given condition. */
 export const pretendSnapshot = (
   condition: Core.Condition = "running",
@@ -76,6 +101,7 @@ export const pretendSnapshot = (
     condition === "held"
       ? { user: "ana", created: ago(TimeSpan.minutes(47)), startType: "automatic" }
       : undefined,
+  update: condition === "updating" ? pretendUpdate() : undefined,
   state: {
     version: "0.63.0",
     phase: "running",
@@ -105,6 +131,9 @@ export const pretend = (
   watchQuestion: () => () => {},
   change: () => {},
   check: () => {},
+  checkRelease: () => {},
+  chooseFile: () => {},
+  dismissUpdate: () => {},
   openConsole: () => {},
   openWindow: () => {},
   closeWindow: () => {},
@@ -150,6 +179,55 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         fileVault: true,
       },
     }),
+  update: () => pretendSnapshot("running", { snapshot: { latest: "0.64.0" } }),
+  update_idle: () =>
+    pretendSnapshot("running", {
+      state: { activities: [] },
+      snapshot: { latest: "0.64.0", file: "synnax-core-v0.64.0-macos" },
+    }),
+  update_downloading: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({ step: "download", whenIdle: true }),
+      },
+    }),
+  update_waiting: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({ phase: "waiting", step: "download", whenIdle: true }),
+      },
+    }),
+  update_restoring: () =>
+    pretendSnapshot("updating", {
+      snapshot: { update: pretendUpdate({ step: "restore" }) },
+    }),
+  update_failed: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          error:
+            "the new Core did not start: failed to open the engine: too many open files",
+        }),
+      },
+    }),
+  update_checked: () => pretendSnapshot("running", { snapshot: { check: "done" } }),
+  update_unknown: () => pretendSnapshot("running", { snapshot: { check: "failed" } }),
+  go_back: () => pretendSnapshot("running", { state: { goBack: PRETEND_GO_BACK } }),
+  go_back_costly: () =>
+    pretendSnapshot("running", {
+      state: {
+        goBack: { ...PRETEND_GO_BACK, losesTelemetry: true, removesTool: true },
+      },
+    }),
+  going_back: () =>
+    pretendSnapshot("updating", {
+      snapshot: { update: pretendUpdate({ to: "0.62.1", undo: true }) },
+    }),
 };
 
 /** @returns the snapshot with the paths and the names of programs that Windows has. */
@@ -165,13 +243,16 @@ const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
 
 /**
  * @returns the native side of a page in a browser, which has no Core. The address picks
- * what to show: `scene` or `condition`, `question`, and `platform`.
+ * what to show: `scene` or `condition`, `question`, `platform`, and `filevault`.
  */
 export const pretendPage = (params: URLSearchParams): Bridge => {
   const scene = SCENES[params.get("scene") ?? ""];
   const { data: condition } = Core.conditionZ.safeParse(params.get("condition"));
   const { data: question } = Core.questionZ.safeParse(params.get("question"));
-  const snapshot = scene?.() ?? pretendSnapshot(condition);
+  const snapshot = {
+    ...(scene?.() ?? pretendSnapshot(condition)),
+    ...(params.has("filevault") && { fileVault: true }),
+  };
   const windows = params.get("platform") === "windows";
   return pretend(windows ? toWindows(snapshot) : snapshot, {
     platform: windows ? "windows" : "macos",

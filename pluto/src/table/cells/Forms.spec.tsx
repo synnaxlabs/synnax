@@ -14,23 +14,26 @@ import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.valueCellConfigZ>;
+let methods: Form.ContextValue<typeof table.readoutCellConfigZ>;
 
 const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.valueCellConfigZ>({
-    values: table.valueCellConfigZ.parse({ variant: "value" }),
-    schema: table.valueCellConfigZ,
+  methods = Form.use<typeof table.readoutCellConfigZ>({
+    values: table.readoutCellConfigZ.parse({ variant: "readout" }),
+    schema: table.readoutCellConfigZ,
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof table.valueCellConfigZ> {...methods}>{children}</Form.Form>
+      <CreatePromptStub>
+        <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
+      </CreatePromptStub>
     </SynnaxWrapper>
   );
 };
@@ -38,7 +41,7 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
 const renderTab = (tab: string) => {
   const result = render(
     <FormWrapper>
-      <Cell.ValueForm />
+      <Cell.ReadoutForm />
     </FormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
@@ -47,11 +50,11 @@ const renderTab = (tab: string) => {
 
 const renderTelemetryTab = () => renderTab("Telemetry");
 
-describe("ValueForm", () => {
+describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");

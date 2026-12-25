@@ -39,6 +39,9 @@ $data = "$state\data"
 $password = "$data\root-password"
 $log = "$state\logs\synnax.log"
 $synnax = "$program\synnax-server.exe"
+# Copies of the Cores that the installers put at $synnax.
+$newCore = "$env:TEMP\synnax-new.exe"
+$stableCore = "$env:TEMP\synnax-stable.exe"
 $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 # The installer is a 32-bit program, so its entry in the list of programs is here.
 $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\" +
@@ -180,13 +183,52 @@ function Uninstall-Core([int]$seconds = 90) {
     }
 }
 
-# Starts the service, and returns the exit code and the output of the command.
-function Start-Core {
+# Runs a synnax command, and returns its exit code and its output.
+function Invoke-Core([string[]]$arguments) {
     # With Stop, Windows PowerShell throws at the first line of the error output.
     $ErrorActionPreference = "Continue"
-    $output = (& $synnax service start 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $output = (& $synnax $arguments 2>&1 | ForEach-Object { "$_" }) -join "`n"
     Write-Host $output
     return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+}
+
+function Start-Core { return Invoke-Core "service", "start" }
+
+# Checks what the management tool shows about the last update.
+function Assert-Update([string]$phase, [string]$from, [string]$to, [bool]$undo) {
+    $update = Get-Content "$state\state\update.json" -Raw | ConvertFrom-Json
+    $now = "$($update.phase) from $($update.from) to $($update.to), " +
+        "undo $($update.undo): $($update.error)"
+    Write-Host "The last update is $now"
+    Assert ($update.phase -eq $phase -and $update.from -eq $from -and
+        $update.to -eq $to -and $update.undo -eq $undo) "the last update is $now"
+}
+
+# Makes an update from Core $oldVersion to Core $newVersion wait, and leaves the Core
+# stopped. A Core that runs can already be idle for 30 s, and then installs the update
+# before a check can look at it. A start of the Core starts that time over.
+function Add-WaitingUpdate {
+    & $synnax service stop
+    Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
+    $update = Invoke-Core "update", "--file", $newCore, "--when-idle"
+    Assert ($update.Code -eq 0) "the update exited with $($update.Code)"
+    Assert ((Get-Core).State -eq "Stopped") "the update started the Core"
+    Assert-Update "waiting" $oldVersion $newVersion $false
+}
+
+# Waits until the Core installed the update that waits.
+function Wait-Update([int]$seconds = 180) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        # The updater replaces the file, so a read can fail.
+        $update = try {
+            Get-Content "$state\state\update.json" -Raw | ConvertFrom-Json
+        } catch { $null }
+        if ($update.phase -in "done", "failed") { return }
+        Assert ((Get-Date) -lt $deadline) `
+            "after $seconds seconds, the update is '$($update.phase)'"
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 # Runs a script as a local user who is not an administrator, and returns its output.
@@ -406,6 +448,9 @@ Test-Check "A hold keeps the Core stopped until an administrator starts it" {
     $code = Install-Core $New
     Assert ($code -ne 0) "an install during a hold exited with 0"
     Assert ((Get-Core).State -eq "Stopped") "the installer started the Core"
+    $undo = Invoke-Core "update", "undo", "--yes"
+    Assert ($undo.Code -ne 0) "an undo during a hold exited with 0"
+    Assert ((Get-Core).State -eq "Stopped") "the undo started the Core"
 
     Assert ((Start-Core).Code -eq 0) "the administrator could not start the Core"
     $null = Wait-Core $newVersion
@@ -413,12 +458,65 @@ Test-Check "A hold keeps the Core stopped until an administrator starts it" {
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
 }
 
+Test-Check "An undo puts the older Core back and starts it" {
+    Copy-Item $synnax $newCore
+    $undo = Invoke-Core "update", "undo", "--yes"
+    Assert ($undo.Code -eq 0) "the undo exited with $($undo.Code)"
+    $null = Wait-Core $oldVersion
+    Assert-Update "done" $newVersion $oldVersion $true
+    Wait-Tool $oldVersion
+}
+
+Test-Check "An administrator can cancel an update that waits" {
+    Add-WaitingUpdate
+    $status = Invoke-Core "service", "status"
+    Assert ($status.Output -match "Core $newVersion waits until nothing records") `
+        "the status does not name the update"
+    Assert ((Start-Core).Code -eq 0) "the Core did not start"
+    $process = (Get-Core).ProcessId
+    $cancel = Invoke-Core "update", "cancel"
+    Assert ($cancel.Code -eq 0) "the cancel exited with $($cancel.Code)"
+    Assert (-not (Test-Path "$synnax.waiting")) "the file of the update is left"
+    $cancel = Invoke-Core "update", "cancel"
+    Assert ($cancel.Code -ne 0) "a second cancel exited with 0"
+    # The Core looks for an update that waits after 30 s with no activity.
+    Start-Sleep -Seconds 45
+    $null = Wait-Core $oldVersion
+    Assert ((Get-Core).ProcessId -eq $process) "the Core installed the update"
+}
+
+Test-Check "The Core installs an update that waits once nothing records" {
+    Add-WaitingUpdate
+    Assert ((Start-Core).Code -eq 0) "the Core did not start"
+    Wait-Update
+    $null = Wait-Core $newVersion
+    Assert-Update "done" $oldVersion $newVersion $false
+    Assert (-not (Test-Path "$synnax.waiting")) "the file of the update is left"
+    Wait-Tool $newVersion
+}
+
+Test-Check "A signed update refuses a Core with no signature" {
+    $process = (Get-Core).ProcessId
+    $update = Invoke-Core "update", "--file", $newCore, "--signed"
+    Assert ($update.Code -ne 0) "the update exited with 0"
+    Assert ($update.Output -match "is not a signed Core") `
+        "the update did not name the signature"
+    $null = Wait-Core $newVersion
+    Assert ((Get-Core).ProcessId -eq $process) "the update restarted the service"
+    Assert (-not (Test-Path "$synnax.new")) "the file of the update is left"
+}
+
 Test-Check "The uninstaller removes the Core and keeps its data" {
     $cluster = (Wait-Core $newVersion).cluster_key
     $passwordHash = Get-Hash $password
+    $update = "$state\state\update.json"
+    Assert (Test-Path $update) "the updates before this check left no $update"
+    # Uninstall-Core also waits until this file is gone.
+    Set-Content "$synnax.waiting" "A Core that waits"
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
+    Assert (-not (Test-Path $update)) "the uninstaller left $update"
     Assert (Test-Path $config) "the uninstaller removed $config"
     Assert ((Test-Path $password) -and (Get-Hash $password) -eq $passwordHash) `
         "the uninstaller removed or changed the data in $data"
@@ -472,6 +570,7 @@ Test-Check "An update from the last stable release that fails puts that Core bac
     & $synnax service install --data $data --auto-start --insecure
     Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
     $cluster = (Wait-Core $stableVersion).cluster_key
+    Copy-Item $synnax $stableCore
 
     # The new Core reads this file after it starts the update of the data and before it
     # commits it. The lock ends when the update fails, so the old Core can read it.
@@ -494,6 +593,7 @@ Test-Check "An update from the last stable release that fails puts that Core bac
     Assert ((Wait-Core $stableVersion).cluster_key -eq $cluster) `
         "Core $stableVersion does not open its data again"
     Assert-NoTool
+    Assert (-not (Test-Path "$state\state")) "the update left the state of the Core"
 }
 
 Test-Check "An update from the last stable release adds the tool" {
@@ -508,16 +608,62 @@ Test-Check "An update from the last stable release adds the tool" {
     Wait-Tool $newVersion
 }
 
+Test-Check "A signed update accepts a Core that Synnax signed" {
+    # The check of the version comes after the one of the signature.
+    $update = Invoke-Core "update", "--file", $stableCore, "--signed"
+    Assert ($update.Code -ne 0) "an update to the older Core exited with 0"
+    Assert ($update.Output -match "is older than the installed Core") `
+        "the update did not get past the signature"
+    $null = Wait-Core $newVersion
+}
+
 Test-Check "An undo to the last stable release removes the tool" {
-    & $synnax service stop
-    $output = (& $synnax update undo --yes --data $data) -join "`n"
-    Write-Host $output
-    Assert ($LASTEXITCODE -eq 0) "the undo exited with $LASTEXITCODE"
-    Assert ($output -match "has no management tool") "the undo did not name the tool"
+    $undo = Invoke-Core "update", "undo", "--yes"
+    Assert ($undo.Code -eq 0) "the undo exited with $($undo.Code)"
+    Assert ($undo.Output -match "has no management tool") `
+        "the undo did not name the tool"
+    $null = Wait-Core $stableVersion
     Assert-NoTool
     Assert (-not (Test-Path "$state\state")) "the undo left the state of the Core"
+}
+
+Test-Check "An updated Core starts by itself once its port is free" {
+    # A service that the last stable release made has no restart after an error, so the
+    # service of the earlier checks goes.
+    Uninstall-Core
+    $null = Install-Core $Stable
+    & $synnax service install --data $data --auto-start --insecure
+    $field = "FailureActionsOnNonCrashFailures"
+    Assert ((Get-ItemProperty $registry).$field -ne 1) `
+        "Core $stableVersion made a service that restarts after an error"
     Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
-    $null = Wait-Core $stableVersion
+    $cluster = (Wait-Core $stableVersion).cluster_key
+
+    # Another program takes the port on 127.0.0.1, at the latest between the two Cores.
+    $taker = Start-Job -ArgumentList $port {
+        param($port)
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+        $listener.ExclusiveAddressUse = $true
+        while ($true) {
+            try { $listener.Start(); break } catch { Start-Sleep -Milliseconds 20 }
+        }
+        "taken"
+        while ($true) { Start-Sleep -Seconds 1 }
+    }
+    try {
+        $code = Install-Core $New
+        Assert ((Receive-Job $taker) -eq "taken") "the other program has no port"
+        Assert ($code -eq 2) "the installer exited with $code, not 2"
+        Assert (-not (Test-Path "$data\UPDATE_FAILED")) "the data went back"
+        Assert-Update "done" $stableVersion $newVersion $false
+        $now = (Get-ItemProperty $listed).DisplayVersion
+        Assert ($now -eq $newVersion) "Windows lists Core $now, not $newVersion"
+    } finally { $taker | Remove-Job -Force }
+
+    # No person starts the Core. Windows waits up to a minute between two starts.
+    Assert ((Wait-Core $newVersion 150).cluster_key -eq $cluster) `
+        "the cluster key changed, so the Core started with new data"
+    Wait-Tool $newVersion
 }
 
 if ($failed) {

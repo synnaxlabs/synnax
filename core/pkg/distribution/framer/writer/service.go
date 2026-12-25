@@ -486,9 +486,6 @@ func (s *Service) NewTimedStream(
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
 		return nil, nil, err
 	}
-	if err = checkStoredTypes(cfg, stored); err != nil {
-		return nil, nil, err
-	}
 	p := streamParts{cfg: cfg, virtual: virtual}
 	p.storedCfg, p.leased, p.freeKeys = cfg.split(virtualKeys)
 
@@ -689,25 +686,6 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	a.kept = *p.cfg.Aligned
 	group := p.cfg.ControlSubject.Group
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
-}
-
-// checkStoredTypes checks that storage can open each channel of stored with the type
-// that cfg.DataTypes names for it. Cesium has no segment format for video.
-func checkStoredTypes(cfg Config, stored []channel.Channel) error {
-	for _, ch := range stored {
-		dt, ok := cfg.DataTypes[ch.Key()]
-		if !ok {
-			continue
-		}
-		if dt != telem.VideoT {
-			continue
-		}
-		return validate.PathedError(channelInvalid(
-			ch.Key(),
-			"is not virtual, so the writer cannot write it as video",
-		), "data_types")
-	}
-	return nil
 }
 
 // withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes

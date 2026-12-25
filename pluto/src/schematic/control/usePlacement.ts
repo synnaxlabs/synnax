@@ -9,11 +9,12 @@
 
 import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
-import { useLayoutEffect } from "react";
+import { use, useLayoutEffect } from "react";
 
 import { type Drawn, type Part, place, scaleOf } from "@/schematic/control/placement";
-import { useStore } from "@/schematic/control/Provider";
+import { PlacementContext } from "@/schematic/control/placementStore";
 import { rect } from "@/schematic/rect";
+import { Control } from "@/telem/control";
 
 /** Body is what a node draws, with its boxes from the top left of the node. */
 export interface Body {
@@ -42,10 +43,11 @@ export interface UsePlacementProps {
  * of control.
  */
 export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
-  const store = useStore();
+  const store = Control.Parts.useStore();
+  const placement = use(PlacementContext);
   const { viewportStore } = useReactFlowStoreApi();
   useLayoutEffect(() => {
-    if (store == null) return;
+    if (store == null || placement == null) return;
     let placed = "";
     let scale = 0;
     const keysOf = (): string => store.getParts().join();
@@ -67,7 +69,7 @@ export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
         body.texts.forEach((t) => texts.push(at(t)));
         if (keys.has(key)) parts.push({ key, origin, body: shape, readout });
       }
-      store.setPlacement({ scale, spots: place(parts, { texts, shapes }, scale) });
+      placement.set({ scale, spots: place(parts, { texts, shapes }, scale) });
     };
     update();
     const unsubscribers = [
@@ -80,5 +82,5 @@ export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
       }),
     ];
     return () => unsubscribers.forEach((u) => u());
-  }, [store, viewportStore, read, subscribe]);
+  }, [store, placement, viewportStore, read, subscribe]);
 };

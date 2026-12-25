@@ -41,7 +41,11 @@ import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
-import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
+import {
+  createControlRegistry,
+  inPointer,
+  POINTER_REGISTRY,
+} from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -69,20 +73,9 @@ export const preloadTab = async (): Promise<void> => {
 
 const stubStateZ = z.looseObject({});
 
-// The real diagram worker needs a canvas, and the published ether entry does not export
-// the control workers.
+// The real diagram worker needs a canvas.
 class DiagramStub extends aether.Composite<typeof stubStateZ> {
   static readonly TYPE = "Diagram";
-  override schema = stubStateZ;
-}
-
-class ControllerStub extends aether.Composite<typeof stubStateZ> {
-  static readonly TYPE = "Controller";
-  override schema = stubStateZ;
-}
-
-class ControlStatesStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "ControlStates";
   override schema = stubStateZ;
 }
 
@@ -114,12 +107,11 @@ class GridStub extends aether.Leaf<typeof stubStateZ> {
 
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
- * and lines render with no GPU.
+ * and lines render with no GPU. The schematic sends commands to one channel.
  */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
-  [ControllerStub.TYPE]: ControllerStub,
-  [ControlStatesStub.TYPE]: ControlStatesStub,
+  ...createControlRegistry(1),
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,

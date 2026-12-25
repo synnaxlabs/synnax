@@ -68,10 +68,10 @@ know. The check sits beside that of the data type
 (`core/pkg/service/framer/writer/validator.go:139`), and its error names the channel. So
 each later reader trusts the header.
 
-A `video` channel is virtual only until Phase 12: the Core refuses a stored one, both on
-a create and on the type change that Phase 52 of RFC 0120 adds. So the channel dialogs
-of the Console offer `video` only for a virtual channel. By then Cesium writes video in
-its own segment version, finds a keyframe in it, and keeps one through a delete (§4.2).
+A `video` channel stores its samples or is virtual, as any other channel. The Core
+refuses a stored one until Phase 12, when Cesium writes video in its own segment
+version, finds a keyframe in it, and keeps one through a delete (§4.2). A camera needs a
+virtual channel until Phase 13, because its task writes no times to store.
 
 ### 3.1 Cameras
 
@@ -252,8 +252,8 @@ before the block. The cost is 64 KB per GB.
   start inside a GOP. A lookup stays in one segment. It finds no keyframe there, and the
   picture waits for the next one.
 - **Lookup**: A read goes to the block of the time, walks its samples, and takes
-  `last_key` of the block before it when it finds no keyframe. It is one general read
-  option, not a method for video (principle 4).
+  `last_key` of the block before it when it finds no keyframe. A delete uses it first.
+  Playback gets it as one general read option, not a method for video (principle 4).
 - **Delete**: A frame that stays must decode. So the end of a delete moves back to the
   last keyframe at or before it, for each key with keyframes alone. The clock keeps the
   stamps of the frames that stay.
@@ -325,7 +325,7 @@ broken frame.
 | 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
 | 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
 | 11    | Write video in segments that start at keyframes     | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
-| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `console/src/platform/channel`                                                                                                                                | 11         |
+| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `core/pkg/service/rtsp`, `console/src/platform/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `site/docs`                                       | 11         |
 | 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 12      |
 | 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 13         |
 

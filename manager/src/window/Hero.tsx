@@ -7,14 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Flex } from "@synnaxlabs/lyra/flex";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
 
-/** The top half of the window: a mark, words, and what to do. */
+/** The space between two parts of a {@link Hero}. */
+export const Space = (): ReactElement => <div className={CSS.BE("window", "space")} />;
+
+/**
+ * The top half of the window: a mark, words, and what to do, with a {@link Space}
+ * between them. The spaces get smaller when what stands below needs the room.
+ */
 export const Hero = ({ children }: PropsWithChildren): ReactElement => (
-  <Flex.Box y align="center" gap="huge" className={CSS.BE("window", "hero")}>
+  <div className={CSS.BE("window", "hero")}>
+    <Space />
     {children}
-  </Flex.Box>
+  </div>
 );

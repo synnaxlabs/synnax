@@ -34,6 +34,11 @@ describe("snapshot", () => {
       { type: "stop" },
       { type: "restart" },
       { type: "set_port", port: 9091 },
+      { type: "update", version: "0.64.0", whenIdle: true },
+      { type: "update_file", whenIdle: false },
+      { type: "resume_update" },
+      { type: "cancel_update" },
+      { type: "go_back" },
     ];
     for (const change of changes)
       expect(Core.needsAdministrator(change, pretendSnapshot())).toBe(true);

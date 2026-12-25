@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -79,6 +80,18 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		return s
+	}
+
+	// limitReports returns the description of each report of a changed limit.
+	limitReports := func(ctx SpecContext) []string {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			return s.Description, s.Message == "Changed limits in the update"
+		})
 	}
 
 	secured := func(s server.Server) server.SecuredChannel {
@@ -285,6 +298,35 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.SessionTimeout).To(Equal(30 * telem.Second))
 		Expect(s.Connection.ClientTimeout).
 			To(Equal(30*telem.Second - telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 60000 is now 29999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report the default client timeout that the session timeout cuts", func(
+		ctx SpecContext,
+	) {
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"session_timeout_ms": 2000,
+		})
+		Expect(s.Connection.ClientTimeout).To(Equal(1999 * telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 5000 is now 1999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report no limit of a device whose timeouts a server accepts", func(
+		ctx SpecContext,
+	) {
+		move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"client_timeout_ms":  5000,
+			"session_timeout_ms": 30000,
+		})
+		Expect(limitReports(ctx)).To(BeEmpty())
 	})
 
 	It("Should match the make without regard to case and skip other makes", func(
@@ -359,6 +401,42 @@ var _ = Describe("Cutover", func() {
 			HaveField("Message", "Private key file renamed"),
 		))
 	})
+
+	// The file of a client certificate names the rack, so it fails before the server.
+	It("Should drop a device with a client certificate and no rack", func(
+		ctx SpecContext,
+	) {
+		pem, _ := certtestutil.NewPair()
+		dev := e.create(ctx, opcMake, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"username":           "operator",
+			"password":           "hunter2",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": pem,
+			"client_certificate": "/pki/own/certs/client.der",
+			"client_private_key": "/pki/own/private/private.pem",
+		})
+		dev.Rack += 7
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		svc := open(ctx)
+		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.secrets.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Message", "Deleted device in the update"),
+			HaveField("Description", ContainSubstring("does not exist")),
+			HaveField("Description", Not(ContainSubstring("hunter2"))),
+		)))
+	})
+
 	Describe("Bindings", func() {
 		var index, temp, valve channel.Channel
 		BeforeEach(func(ctx SpecContext) {

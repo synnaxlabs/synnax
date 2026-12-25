@@ -159,6 +159,9 @@ a plot or a quick check.
 | Stride    | Every `factor`-th sample of each channel.    | `read`, iterators, and exports |
 | Limit     | About `point_limit` points for each channel. | `read` and iterators           |
 
+A stride above 1 fails on stored video, because a video frame needs each frame before
+it. A limit returns every frame.
+
 <Client.Tabs
   unavailable={{
     console: "The Console plots samples and does not give them to code.",

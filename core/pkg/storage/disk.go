@@ -48,7 +48,8 @@ func (DiskFullError) Unwrap() error { return ErrDiskFull }
 
 // DiskLowError reports that the disk fills soon. It wraps ErrDiskLow.
 type DiskLowError struct {
-	// Days is the number of whole days until the disk is full at the current rate.
+	// Days is the number of whole days until the disk is full at the current rate. It
+	// can be one day low, because a rise of one day keeps the last report.
 	Days int
 }
 
@@ -242,13 +243,13 @@ func (d *disk) updateRate(r diskReading) {
 	rate := float64(oldest.free-r.free) / r.at.Sub(oldest.at).Hours()
 	days := int(float64(r.free-d.reserve) / rate / 24)
 	switch {
-	case days < diskLowDays || (d.lowDays >= 0 && days == diskLowDays):
-		if days != d.lowDays {
-			d.lowDays = days
-			d.onError(DiskLowError{Days: days})
-		}
-	default:
+	case days > diskLowDays || (d.lowDays < 0 && days == diskLowDays):
 		d.clearLow()
+	// One day more is not news: an uneven rate moves the count back and forth.
+	case d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1):
+	default:
+		d.lowDays = days
+		d.onError(DiskLowError{Days: days})
 	}
 }
 

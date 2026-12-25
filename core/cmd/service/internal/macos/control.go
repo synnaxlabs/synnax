@@ -12,19 +12,21 @@
 package macos
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/unix"
 )
@@ -135,6 +137,10 @@ const (
 	verbStop      = "stop"
 	verbRestart   = "restart"
 	verbSet       = "set"
+	verbUpdate    = "update"
+	verbWhenIdle  = "update-when-idle"
+	// verbResume is the one verb that only the Core sends.
+	verbResume = "update-resume-when-idle"
 
 	maxRequest     = 64
 	requestTimeout = 5 * time.Second
@@ -154,40 +160,63 @@ type Actions struct {
 	Set func(setting, value string) error
 }
 
+// updates holds the arguments of `synnax update` for each verb of an update that has no
+// version.
+var updates = map[string][]string{
+	"update-file":           {"--file", "-"},
+	"update-file-when-idle": {"--file", "-", "--when-idle"},
+	"update-resume":         {"resume"},
+	"update-cancel":         {"cancel"},
+	"undo":                  {"undo", "--yes"},
+}
+
 var errUnknown = errors.New("the request is not known")
+
+// request is what a user of the computer asks for.
+type request struct {
+	do func() error
+	// administrator is whether an authorization must come after the line.
+	administrator bool
+	// handsOver is whether do gives the connection to another process, which answers.
+	handsOver bool
+}
 
 // Answer reads one request from conn, does it, and answers. It runs as root for any
 // user of the computer, so it does only what a request names from a fixed list, and
 // repeats nothing of the request.
 //
 // A request is one line. The line "start" starts the Core for any user, and fails under
-// a hold. Each other line needs an administrator: "start-held", "stop", "restart", and
-// "set" with a setting and a value. After such a line comes the external form of a
-// macOS authorization, which must give the right controlRight.
+// a hold. The line "update-resume-when-idle" works only for root, which is the Core.
+// Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
+// setting and a value, "update" or "update-when-idle" with a version, "update-file",
+// "update-file-when-idle", "update-resume", "update-cancel", and "undo". After such a
+// line comes the external form of a macOS authorization, which must give the right
+// controlRight. After that comes the content of the file, as answer.NewFile reads it.
+//
+// An update and an undo go on in another process, which reads the rest and answers.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
 	}
-	// The line can be shorter than what the user sent, which then fails as well.
-	request := bufio.NewReader(io.LimitReader(conn, maxRequest+authorizationSize))
-	line, err := request.ReadString('\n')
+	line, err := readLine(conn)
 	if err != nil {
 		return err
 	}
-	action, administrator := h.parse(conn, line, actions)
-	switch {
-	case action == nil:
+	req, known := h.parse(conn, line, actions)
+	if !known {
 		err = errUnknown
-	case administrator:
+	}
+	if req.administrator {
 		authorization := make([]byte, authorizationSize)
-		if _, err = io.ReadFull(request, authorization); err != nil {
+		if _, err = io.ReadFull(conn, authorization); err != nil {
 			return err
 		}
-		if err = h.authorize(authorization); err == nil {
-			err = action()
+		err = h.authorize(authorization)
+	}
+	if err == nil {
+		if err = req.do(); err == nil && req.handsOver {
+			return nil
 		}
-	default:
-		err = action()
 	}
 	return errors.Combine(
 		conn.SetDeadline(time.Now().Add(requestTimeout)),
@@ -195,49 +224,132 @@ func (h Host) Answer(conn net.Conn, actions Actions) error {
 	)
 }
 
-// parse returns what the line of a request asks for, or nil for an unknown line. It
-// also reports whether only an administrator may ask for it.
-func (h Host) parse(
-	conn net.Conn,
-	line string,
-	actions Actions,
-) (action func() error, administrator bool) {
-	words := strings.Split(strings.TrimSuffix(line, "\n"), " ")
-	if len(words) == 3 && words[0] == verbSet {
-		return func() error { return actions.Set(words[1], words[2]) }, true
+// readLine reads one line, and nothing after it, because the rest can be for another
+// process.
+func readLine(r io.Reader) (string, error) {
+	line := make([]byte, 0, maxRequest)
+	for b := make([]byte, 1); len(line) < maxRequest; line = append(line, b[0]) {
+		if _, err := io.ReadFull(r, b); err != nil {
+			return "", err
+		}
+		if b[0] == '\n' {
+			return string(line), nil
+		}
 	}
-	if len(words) != 1 {
-		return nil, false
+	return "", errors.New("the request is too long")
+}
+
+// parse returns what the line of a request asks for, or false for an unknown line.
+func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool) {
+	words := strings.Split(line, " ")
+	verb, args := words[0], words[1:]
+	if verb == verbSet && len(args) == 2 {
+		return request{
+			do:            func() error { return actions.Set(args[0], args[1]) },
+			administrator: true,
+		}, true
 	}
-	switch words[0] {
+	if (verb == verbUpdate || verb == verbWhenIdle) && len(args) == 1 &&
+		version.Valid(args[0]) {
+		if verb == verbWhenIdle {
+			args = append(args, "--when-idle")
+		}
+		return h.update(conn, args), true
+	}
+	if len(args) != 0 {
+		return request{}, false
+	}
+	if args, ok := updates[verb]; ok {
+		return h.update(conn, args), true
+	}
+	switch verb {
 	case verbStart:
-		return h.startForUser, false
+		return request{do: h.startForUser}, true
 	case verbStartHeld:
-		return actions.StartHeld, true
+		return request{do: actions.StartHeld, administrator: true}, true
 	case verbStop:
-		return func() error {
+		return request{do: func() error {
 			name, err := peerName(conn)
 			if err != nil {
 				return err
 			}
 			return actions.Stop(name)
-		}, true
+		}, administrator: true}, true
 	case verbRestart:
-		return actions.Restart, true
+		return request{do: actions.Restart, administrator: true}, true
+	case verbResume:
+		return request{do: func() error { return h.resume(conn) }}, true
 	default:
-		return nil, false
+		return request{}, false
 	}
+}
+
+// update returns the request that an administrator makes for `synnax update` with args.
+func (h Host) update(conn net.Conn, args []string) request {
+	return request{
+		do:            func() error { return h.startUpdate(conn, args...) },
+		administrator: true,
+		handsOver:     true,
+	}
+}
+
+// resume installs the update that waits, once the Core asks for it.
+func (h Host) resume(conn net.Conn) error {
+	id, err := peerID(conn)
+	if err != nil {
+		return err
+	}
+	if id != 0 {
+		return errors.New("only the Core can ask for this")
+	}
+	return h.startUpdate(nil, "resume", "--when-idle")
+}
+
+// startUpdate starts `synnax update` with args. The update stops the Core and replaces
+// this job, so it has a process of its own. When conn is not nil, that process reads
+// the rest of conn and answers.
+func (h Host) startUpdate(conn net.Conn, args ...string) (err error) {
+	cmd := exec.Command(h.Binary(), append([]string{"update"}, args...)...)
+	if conn != nil {
+		local, ok := conn.(*net.UnixConn)
+		if !ok {
+			return errors.Newf("a %T cannot go to another process", conn)
+		}
+		f, err := local.File()
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Combine(err, f.Close()) }()
+		cmd.Args = append(cmd.Args, "--answer", answer.StdinID)
+		cmd.Stdin = f
+	}
+	// launchd ends the process group of a job with the job.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return errors.Wrap(cmd.Start(), "failed to start the update")
 }
 
 // peerName returns the name of the user at the other end of conn.
 func peerName(conn net.Conn) (string, error) {
+	id, err := peerID(conn)
+	if err != nil {
+		return "", err
+	}
+	u, err := user.LookupId(strconv.FormatUint(uint64(id), 10))
+	if err != nil {
+		return "", err
+	}
+	return u.Username, nil
+}
+
+// peerID returns the ID of the user at the other end of conn.
+func peerID(conn net.Conn) (uint32, error) {
 	local, ok := conn.(*net.UnixConn)
 	if !ok {
-		return "", errors.Newf("a %T has no user", conn)
+		return 0, errors.Newf("a %T has no user", conn)
 	}
 	raw, err := local.SyscallConn()
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	var (
 		peer    *unix.Xucred
@@ -250,16 +362,12 @@ func peerName(conn net.Conn) (string, error) {
 			unix.LOCAL_PEERCRED,
 		)
 	}); err != nil {
-		return "", err
+		return 0, err
 	}
 	if peerErr != nil {
-		return "", errors.Wrap(peerErr, "failed to read the user of the request")
+		return 0, errors.Wrap(peerErr, "failed to read the user of the request")
 	}
-	u, err := user.LookupId(strconv.FormatUint(uint64(peer.Uid), 10))
-	if err != nil {
-		return "", err
-	}
-	return u.Username, nil
+	return peer.Uid, nil
 }
 
 func (h Host) startForUser() error {
@@ -270,7 +378,14 @@ func (h Host) startForUser() error {
 }
 
 // RequestStart asks the control job to start the Core, which any user may do.
-func (h Host) RequestStart() (err error) {
+func (h Host) RequestStart() error { return h.request(verbStart, "the Core") }
+
+// RequestResume asks the control job to install the update that waits, which only root
+// may do. It returns once the update starts, and the update then stops the Core.
+func (h Host) RequestResume() error { return h.request(verbResume, "the update") }
+
+// request asks the control job for verb, which starts what subject names.
+func (h Host) request(verb, subject string) (err error) {
 	if installed, err := h.Installed(); err != nil {
 		return err
 	} else if !installed {
@@ -278,13 +393,13 @@ func (h Host) RequestStart() (err error) {
 	}
 	conn, err := net.DialTimeout("unix", h.socket(), requestTimeout)
 	if err != nil {
-		return errors.Wrap(err, "failed to ask macOS to start the Core")
+		return errors.Wrapf(err, "failed to ask macOS to start %s", subject)
 	}
 	defer func() { err = errors.Combine(err, conn.Close()) }()
 	if err = conn.SetDeadline(time.Now().Add(answerTimeout)); err != nil {
 		return err
 	}
-	if _, err = io.WriteString(conn, verbStart+"\n"); err != nil {
+	if _, err = io.WriteString(conn, verb+"\n"); err != nil {
 		return err
 	}
 	return answer.Read(conn)

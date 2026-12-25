@@ -35,6 +35,7 @@ var _ = Describe("Service", func() {
 		Expect(missing.Start()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Stop()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Configure()).To(MatchError(scm.ErrNotInstalled))
+		Expect(missing.RestartAfterError()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Uninstall()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Status()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Binary()).Error().To(MatchError(scm.ErrNotInstalled))
@@ -139,12 +140,16 @@ var _ = Describe("Service", func() {
 			Expect(service.Binary()).To(BeEquivalentTo(exe))
 		})
 
-		It("Should turn the restart after an error on again", func() {
-			Expect(failureFlag()).To(BeTrue())
-			setFailureFlag(false)
-			Expect(service.Configure()).To(Succeed())
-			Expect(failureFlag()).To(BeTrue())
-		})
+		DescribeTable("Should turn the restart after an error on again",
+			func(turnOn func(scm.Service) error) {
+				Expect(failureFlag()).To(BeTrue())
+				setFailureFlag(false)
+				Expect(turnOn(service)).To(Succeed())
+				Expect(failureFlag()).To(BeTrue())
+			},
+			Entry("alone", scm.Service.RestartAfterError),
+			Entry("with the rights of users", scm.Service.Configure),
+		)
 
 		Describe("The rights of users", func() {
 			// usual is what Windows gives to users who are logged in, for a new
@@ -255,15 +260,12 @@ var _ = Describe("Service", func() {
 		}, SpecTimeout(startTimeout))
 
 		// An older version installed the service without the failure flag.
-		It("Should start again after an error once the Core served", func(
+		It("Should start again after an error before the Core ever served", func(
 			ctx SpecContext,
 		) {
 			setFailureFlag(false)
-			writeConfig(validConfig)
-			Expect(start(ctx)).To(Succeed())
-			Eventually(failureFlag).Should(BeTrue())
-			Expect(service.Stop()).To(Succeed())
 			expectRestart(ctx)
+			Expect(failureFlag()).To(BeTrue())
 		}, SpecTimeout(startTimeout))
 
 		It("Should not start again with a config that a person must fix", func(

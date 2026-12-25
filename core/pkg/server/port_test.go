@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,18 +60,21 @@ var _ = Describe("Listener", func() {
 	})
 
 	DescribeTable(
-		"Should refuse to bind every interface while a program holds the port",
-		func(ctx SpecContext, network, address string) {
+		"Should refuse a port that a program holds",
+		func(ctx SpecContext, loopback bool, network, address string) {
 			if network == "tcp6" {
 				skipWithoutIPv6()
 			}
 			held := DeferClose(MustSucceed(net.Listen(network, address)))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
-			listener := server.Listener{Address: xnet.Address{
-				Host: "localhost",
-				Port: new(uint16(addr.Port)),
-			}}
+			listener := server.Listener{
+				Address: xnet.Address{
+					Host: "localhost",
+					Port: new(uint16(addr.Port)),
+				},
+				Loopback: loopback,
+			}
 			inUse := MustBeOK(
 				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 			)
@@ -83,9 +87,38 @@ var _ = Describe("Listener", func() {
 				HavePrefix("port %d is in use by %s", inUse.Port, inUse.Program),
 			))
 		},
-		Entry("on the IPv4 loopback interface", "tcp4", "127.0.0.1:0"),
-		Entry("on the IPv6 loopback interface", "tcp6", "[::1]:0"),
-		Entry("on every IPv4 interface", "tcp4", "0.0.0.0:0"),
+		Entry("on the IPv4 loopback interface", false, "tcp4", "127.0.0.1:0"),
+		Entry("on the IPv6 loopback interface", false, "tcp6", "[::1]:0"),
+		Entry("on every IPv4 interface", false, "tcp4", "0.0.0.0:0"),
+		Entry(
+			"on the IPv6 loopback interface, for a listener with Loopback set",
+			true,
+			"tcp6",
+			"[::1]:0",
+		),
+	)
+
+	It(
+		"Should serve IPv4 on a fixed port of a computer with no IPv6",
+		func(ctx SpecContext) {
+			MustOpenContext(server.Open(ctx, server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{
+					Address:  xnet.Address{Host: "localhost", Port: new(uint16(9090))},
+					Loopback: true,
+				}},
+				Listen: func(
+					ctx context.Context,
+					network, address string,
+				) (net.Listener, error) {
+					if address == "[::1]:9090" {
+						return nil, syscall.EADDRNOTAVAIL
+					}
+					// Another program can hold port 9090.
+					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+				},
+			}))
+		},
 	)
 
 	It("Should serve at the name of this computer on a network while a program holds "+

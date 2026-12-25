@@ -56,6 +56,7 @@ var _ = Describe("Access to the folders of the service", func() {
 			Path:        config,
 			StateDir:    state,
 			StopTimeout: time.Minute,
+			Starting:    func() error { return nil },
 			Ready:       func(context.Context) error { return nil },
 		})).To(Succeed())
 	}

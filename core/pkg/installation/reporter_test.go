@@ -216,6 +216,49 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(Equal(1))
 	})
 
+	Describe("Idle", func() {
+		writer := []installation.Activity{{Variant: installation.WriterActivity{
+			BaseActivity: installation.BaseActivity{Name: "Notebook"},
+		}}}
+
+		It("Should count from the first report of no activity", func() {
+			r := open()
+			clock.Advance(time.Minute)
+			Expect(r.Idle()).To(BeZero())
+			r.Activities(nil)
+			clock.Advance(10 * time.Second)
+			r.Activities(nil)
+			clock.Advance(20 * time.Second)
+			Expect(r.Idle()).To(Equal(30 * time.Second))
+		})
+
+		It("Should start again after an activity", func() {
+			r := open()
+			r.Activities(nil)
+			clock.Advance(time.Minute)
+			r.Activities(writer)
+			clock.Advance(time.Minute)
+			Expect(r.Idle()).To(BeZero())
+			r.Activities(nil)
+			clock.Advance(time.Second)
+			Expect(r.Idle()).To(Equal(time.Second))
+		})
+	})
+
+	It("Should write how to undo the last update, also after the stop", func() {
+		r := open()
+		back := &installation.GoBack{
+			Version:        "0.62.1",
+			Created:        telem.NewTimeStamp(start),
+			LosesTelemetry: true,
+		}
+		r.GoBack(back)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("GoBack", back))
+		r.Close(nil)
+		Expect(read().GoBack).To(Equal(back))
+	})
+
 	Describe("Close", func() {
 		It("Should write the cause of a failure without the wait", func() {
 			r := open()
@@ -260,6 +303,8 @@ var _ = Describe("Reporter", func() {
 		r.Step(installation.StepData)
 		r.Running(nil)
 		r.Activities(nil)
+		Expect(r.Idle()).To(BeZero())
+		r.GoBack(nil)
 		r.Stopping()
 		r.Close(nil)
 		Expect(dir).ToNot(BeADirectory())

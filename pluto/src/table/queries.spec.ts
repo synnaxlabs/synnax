@@ -39,7 +39,7 @@ const mkText = (value?: string): table.CellConfig =>
   );
 const mkValue = (units?: string): table.CellConfig =>
   table.cellConfigZ.parse(
-    units == null ? { variant: "value" } : { variant: "value", units },
+    units == null ? { variant: "readout" } : { variant: "readout", units },
   );
 
 const textCell = (key: string, value: string): table.Cell => ({
@@ -235,7 +235,7 @@ describe("table queries", () => {
       expect(retrieved.rows).toHaveLength(1);
       expect(retrieved.columns).toHaveLength(1);
       expect(retrieved.rows[0].cells.map((c) => c.key)).toEqual(["x"]);
-      expect(retrieved.rows[0].cells[0].config.variant).toEqual("value");
+      expect(retrieved.rows[0].cells[0].config.variant).toEqual("readout");
     });
 
     it("should not commit the table when the server rejects the create", async () => {
@@ -432,7 +432,7 @@ describe("table queries", () => {
         });
       });
       await waitFor(() =>
-        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("value"),
+        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("readout"),
       );
       await act(async () => result.current.undo.undo());
       await waitFor(() => {
@@ -456,7 +456,7 @@ describe("table queries", () => {
         });
       });
       await waitFor(() =>
-        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("value"),
+        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("readout"),
       );
       await act(async () => result.current.undo.undo());
       await waitFor(() =>
@@ -465,7 +465,7 @@ describe("table queries", () => {
       await act(async () => result.current.redo.redo());
       await waitFor(() => {
         expect(configOf(result.current.retrieve, "a")).toMatchObject({
-          variant: "value",
+          variant: "readout",
           units: "psi",
         });
       });
@@ -676,7 +676,7 @@ describe("table queries", () => {
           actions: [table.setCell({ cell: { key: "a", config: mkValue("psi") } })],
         });
       });
-      await waitFor(() => expect(result.current.cell?.variant).toBe("value"));
+      await waitFor(() => expect(result.current.cell?.variant).toBe("readout"));
       expect(result.current.rows).toBe(initial);
     });
 
@@ -718,8 +718,8 @@ describe("table queries", () => {
       });
       await waitFor(() => {
         const next = result.current.cell;
-        expect(next?.variant).toEqual("value");
-        if (next?.variant === "value") expect(next.units).toEqual("psi");
+        expect(next?.variant).toEqual("readout");
+        if (next?.variant === "readout") expect(next.units).toEqual("psi");
       });
     });
 
@@ -800,7 +800,7 @@ describe("table queries", () => {
       });
       await waitFor(() => {
         expect(result.current.cells).not.toBe(initial);
-        expect(result.current.cells.get("a")?.variant).toEqual("value");
+        expect(result.current.cells.get("a")?.variant).toEqual("readout");
       });
     });
 

@@ -119,7 +119,7 @@ const createDeleted = async (
     rows: [
       {
         key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+        cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
       },
     ],
   });
@@ -133,7 +133,7 @@ const createDeleted = async (
 const shownBy = async (holder: table.Table): Promise<channel.Key | undefined> => {
   const { rows } = await createTestClient().tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const nameOf = async (g: group.Group, from = client): Promise<string> =>
