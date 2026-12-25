@@ -1249,6 +1249,32 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should parse and write the parent of a generic struct", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Base struct { name string }
+					Gen struct<T> extends Base { value T }
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(
+						`template <typename T>
+Gen<T> Gen<T>::parse(x::json::Parser parser) {
+    Gen<T> result;
+    static_cast<Base&>(result) = Base::parse(parser);
+    result.value = parser.field<T>("value");
+    return result;
+}`,
+						`template <typename T>
+x::json::json Gen<T>::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
+    j["value"] = x::json::to_json(this->value);
+    return j;
+}`,
+					)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"
