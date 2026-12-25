@@ -373,8 +373,8 @@ var _ = Describe("Change", func() {
 			))
 			node, _ := MustSucceed2(loader.LoadNodePair())
 			ca, _ := MustSucceed2(loader.LoadCAPair())
-			// It sends the whole file, so a Console that accepted the CA still
-			// connects.
+			// The file holds the CA too. Core 0.62 sends it only with the source file:
+			// its source auto sends no CA, and names only the host of the listener.
 			Expect(MustSucceed(loader.LoadNodeTLS()).Certificate).
 				To(Equal([][]byte{node.Raw, ca.Raw}))
 			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
