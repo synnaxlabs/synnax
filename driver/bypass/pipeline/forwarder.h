@@ -3850,7 +3850,7 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->opening = nullptr;
                 // Set here, since the claim below can outlast the drain deadline.
-                this->current = writer.get();
+                if (!open_err) this->current = writer.get();
             }
             if (open_err) {
                 {
