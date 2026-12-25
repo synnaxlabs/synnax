@@ -283,7 +283,7 @@ var _ = Describe("Writer", func() {
 			Source: arc.Source{Variant: arc.TextSource{}},
 		})}
 		err := svc.NewWriter(closed).CreateMany(ctx, &arcs)
-		Expect(err).To(HaveOccurred())
+		Expect(err).To(MatchError(ContainSubstring("the transaction has ended")))
 		Expect(err).ToNot(MatchError(validate.ErrValidation))
 		_, pathed := errors.AsType[validate.PathError](err)
 		Expect(pathed).To(BeFalse())
