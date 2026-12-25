@@ -281,7 +281,7 @@ var _ = Describe("Authority Analyzer", func() {
 				ctx := acontext.NewRoot(
 					specCtx,
 					MustSucceed(parser.Parse("authority ("+entry+" 100)\nvalve := 5")),
-					root,
+					NewRoot(nil, channels...),
 				)
 				analyzer.AnalyzeProgram(ctx)
 				return authority.Analyze(ctx), ctx.Diagnostics
