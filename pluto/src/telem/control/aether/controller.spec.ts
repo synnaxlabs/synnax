@@ -789,7 +789,12 @@ describe("control/aether/Controller", SUITE, () => {
         const state = states.find(({ subject }) => controller.holds(subject));
         return state?.authority ?? null;
       };
-      return { ...mounted, a, b, command, authorityOn };
+      /** The holder that a take finds: the controller's own client can lag the Core. */
+      const holderSeen = async ({ key }: channel.Channel): Promise<string | null> => {
+        const states = await controller.client?.control.retrieve([key]);
+        return states?.at(0)?.subject.name ?? null;
+      };
+      return { ...mounted, a, b, command, authorityOn, holderSeen };
     };
 
     const holdAt = async (key: channel.Key, authority: number): Promise<void> => {
@@ -840,8 +845,9 @@ describe("control/aether/Controller", SUITE, () => {
     });
 
     it("should take one step above the holder", async () => {
-      const { controller, a, authorityOn } = await setupPair();
+      const { controller, a, authorityOn, holderSeen } = await setupPair();
       await holdAt(a.key, 100);
+      await expect.poll(() => holderSeen(a), POLL).toEqual("Arc");
       controller.takeChannels({ channels: [a.key] });
       await expect.poll(() => authorityOn(a), POLL).toEqual(101);
     });
@@ -876,14 +882,12 @@ describe("control/aether/Controller", SUITE, () => {
     ])(
       "should refuse to take a channel from a holder with %s",
       async (_, authority, absolute, description) => {
-        const { controller, handle, a, authorityOn } = await setupPair();
+        const { controller, handle, a, authorityOn, holderSeen } = await setupPair();
         // The writer of the controller opens first, so the Core would give it a tie.
         controller.acquire();
-        // A first read can overtake the stream, whose older event then undoes it. Once
-        // this one is in, only the event of the other holder changes the state.
-        await expect.poll(() => authorityOn(a), POLL).toEqual(0);
+        await expect.poll(() => holderSeen(a), POLL).toEqual(CONTROLLER_NAME);
         await holdAt(a.key, authority);
-        await expect.poll(() => authorityOn(a), POLL).toBeNull();
+        await expect.poll(() => holderSeen(a), POLL).toEqual("Arc");
         controller.takeChannels({ channels: [a.key], absolute });
         await expect
           .poll(() => statusesOf(handle), POLL)
