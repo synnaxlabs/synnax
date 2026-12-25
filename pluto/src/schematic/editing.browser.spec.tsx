@@ -6875,6 +6875,48 @@ describe("Schematic editing", () => {
       expect(box.areaIsZero(box.intersection(shown, boxIn("a", FLOATING)))).toBe(true);
     });
 
+    it("should hold still when the hidden icon of another symbol shows", async () => {
+      const [a, b] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      // The hidden icon draws over the clear spot below a.
+      await renderSchematic(
+        [
+          pump("a", { x: 300, y: 200 }, a),
+          {
+            key: "b",
+            position: { x: 240, y: 297 },
+            config: {
+              variant: "setpoint",
+              commandChannel: b,
+              label: { hidden: true },
+              control: { hidden: true },
+              places: {
+                items: [{ item: "control", side: "top", nudge: xy.ZERO }],
+                sides: [],
+              },
+            },
+          },
+        ],
+        [],
+        [],
+        { control, editable: false },
+      );
+      await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const before = boxIn("a", FLOATING);
+      const input = query('.react-flow__node[data-id="b"] input');
+      await act(async () => {
+        fireEvent.change(input, { target: { value: "42" } });
+        fireEvent.blur(input);
+      });
+      await act(async () => void fireEvent.click(screen.getByText("Set")));
+      const shown = await waitFor(() => boxIn("b", ".pluto-control-icon"));
+      await settle();
+      expect(box.areaIsZero(box.intersection(shown, before))).toBe(false);
+      expect(boxIn("a", FLOATING)).toEqual(before);
+    });
+
     it("should keep clear of a symbol that comes to its spot", async () => {
       const command = await client.channels.create({
         name: `command_${uuid.create()}`,

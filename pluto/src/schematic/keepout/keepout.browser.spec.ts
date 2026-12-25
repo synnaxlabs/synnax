@@ -281,6 +281,14 @@ describe("Keepout.createStore", () => {
       expect(store.icons().get("a")).toEqual(ICON);
     });
 
+    it("should ignore a hidden icon that shows for a moment", () => {
+      const { store } = setup(
+        "pluto-control-icon pluto-symbol-control-icon--outside",
+        "",
+      );
+      expect(store.icons().has("a")).toBe(false);
+    });
+
     it("should ignore an icon that is on no side", () => {
       const { store, slot, icon, read, onItems } = setup("pluto-control-icon", "");
       slot.replaceWith(icon);

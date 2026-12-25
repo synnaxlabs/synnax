@@ -74,8 +74,13 @@ const PART = `.pluto-grid__item > .pluto-symbol__label, ${DRAWING}, .pluto-tank_
 
 const READOUT = ".pluto-symbol__readout";
 
-/** ICON selects a control icon on a side of its symbol, or the room that it leaves. */
-const ICON = ".pluto-grid__item > :is(.pluto-control-icon, .pluto-control-icon__room)";
+/**
+ * ICON selects a control icon on a side of its symbol, or the room that it leaves. A
+ * hidden icon that shows for a moment takes no room.
+ */
+const ICON =
+  ".pluto-grid__item > :is(.pluto-control-icon, .pluto-control-icon__room)" +
+  ":not(.pluto-symbol-control-icon--outside)";
 
 const nodeOf = (inner: RefObject<Element | null>): HTMLElement | null =>
   inner.current?.closest<HTMLElement>(".react-flow__node") ?? null;

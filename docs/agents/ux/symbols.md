@@ -256,7 +256,7 @@
   points at it. It never blinks without end.
 - Nobody in control draws no icon. The Controls lens shows an empty box there.
 - A symbol whose **Control icon** is off shows it in two cases only: in the Controls
-  lens, and for 3 s after a refused click.
+  lens, and for 3 s after a refused click. It then takes no room, so it moves nothing.
 - An icon that nobody placed goes to the first clear spot next to the readout or the
   body. It never moves another item or a line, and its spot is not stored. A drag places
   it like any other item.
