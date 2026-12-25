@@ -201,9 +201,9 @@ Section "MainSection" SEC01
 
             ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --encrypt'
             ${Else}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --encrypt'
             ${EndIf}
             Pop $0
             Pop $1

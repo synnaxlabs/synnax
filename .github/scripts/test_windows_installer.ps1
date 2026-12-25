@@ -283,6 +283,49 @@ Test-Check "A fresh silent install starts the service" {
         "the synnax command printed '$printed', not the version $oldVersion"
 }
 
+Test-Check "A new Core encrypts connections, and serves only this computer" {
+    $core = Get-Content "$state\state\core.json" -Raw | ConvertFrom-Json
+    $served = $core.addresses | ForEach-Object {
+        "$($_.secure) $($_.loopback) $($_.plain_loopback)"
+    }
+    Assert ("$served" -eq "True True True") "the Core serves '$served'"
+    $ca = "$env:TEMP\synnax-ca.crt"
+    [IO.File]::WriteAllText($ca, $core.ca.certificate)
+    # Wait-Core shows that a program on this computer needs no TLS. No server can say if
+    # a certificate of the CA is revoked.
+    curl.exe --silent --fail --max-time 5 --cacert $ca --ssl-no-revoke --request POST `
+        --header "Content-Type: application/json" --data "{}" `
+        "https://localhost:$port/api/v1/connectivity/check" | Out-Null
+    Assert ($LASTEXITCODE -eq 0) `
+        "the CA in the state does not prove the Core: curl exited with $LASTEXITCODE"
+    $address = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
+        Select-Object -First 1).IPv4Address.IPAddress
+    Assert ([bool]$address) "this computer has no network"
+    curl.exe --silent --insecure --max-time 5 "https://${address}:$port" | Out-Null
+    Assert ($LASTEXITCODE -ne 0) "the Core answers other computers at $address"
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the installer opened the firewall"
+    $status = Invoke-Core "service", "status"
+    Assert ($status.Output -match "Certificate code: ") "the status has no Certificate code"
+}
+
+Test-Check "A Core lets in other computers when an administrator says so" {
+    $kept = Get-Hash $config
+    $on = Invoke-Core "service", "set", "other-computers", "on"
+    Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
+    $null = Wait-Core $oldVersion
+    $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
+    Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
+    $off = Invoke-Core "service", "set", "other-computers", "off"
+    Assert ($off.Code -eq 0) "the setting exited with $($off.Code)"
+    $null = Wait-Core $oldVersion
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the firewall rules are left"
+    Assert ((Get-Hash $config) -eq $kept) "the two settings changed more of $config"
+}
+
 Test-Check "A silent install of a newer version updates the Core" {
     # An installer that makes the service again loses the description, and one that
     # writes the config file again loses the comment.

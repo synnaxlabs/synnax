@@ -183,6 +183,24 @@ fresh_install() {
     ! pgrep -x synnax-manager || fail "an install with no window opened the tool"
 }
 
+# A new Core uses TLS with a certificate of its own CA, and only programs on this Mac
+# reach it, with or without TLS.
+encrypted() {
+    local address
+    [ "$(state core '.addresses | map([.secure, .loopback, .plain_loopback]) | tojson')" \
+        = "[[true,true,true]]" ] || fail "the Core serves $(state core .addresses)"
+    state core .ca.certificate > "$WORK/ca.crt"
+    curl --silent --fail --max-time 5 --cacert "$WORK/ca.crt" --request POST \
+        --header "Content-Type: application/json" --data "{}" \
+        "https://localhost:$PORT/api/v1/connectivity/check" > /dev/null \
+        || fail "the CA in the state does not prove the Core"
+    answer > /dev/null || fail "a program on this Mac needs TLS"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    ! curl --silent --insecure --max-time 5 "https://$address:$PORT" > /dev/null \
+        || fail "the Core answers other computers at $address"
+    "$LINK" service status | grep -F "Certificate code: " || fail "the status has no Certificate code"
+}
+
 first_setup() {
     local code=0
     [ "$(state core .setup.username)" = synnax ] \
@@ -308,9 +326,13 @@ lost_binary() {
 }
 
 uninstall() {
-    local key
+    local key config
     key=$(cluster)
     uninstall_core
+    # The settings of an install from before Cores encrypted connections.
+    printf "# Ask Ana first.\nlisten:   localhost:%s\ninsecure: true\ndata: '%s'\n" \
+        "$PORT" "$DATA" | sudo tee "$CONFIG" > /dev/null
+    config=$(hash_of "$CONFIG")
     [ ! -L "$LINK" ] || fail "$LINK is left"
     sudo test -e "$CONFIG" || fail "the uninstall removed the settings"
     sudo test -d "$DATA" || fail "the uninstall removed the data"
@@ -318,6 +340,9 @@ uninstall() {
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "a new install does not open the kept data"
     [ "$(state core .setup)" = null ] || fail "a new install asks for a setup again"
+    [ "$(hash_of "$CONFIG")" = "$config" ] || fail "the install changed $CONFIG"
+    [ "$(state core '.addresses[0].secure')" = false ] \
+        || fail "the install encrypted a Core that a person set up without it"
 }
 
 # A person of the last stable release put the plain Core at $LINK and starts it by hand.
@@ -363,6 +388,7 @@ if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
 fi
 
 check "A fresh install starts the service" fresh_install
+check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version
