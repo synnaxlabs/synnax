@@ -36,7 +36,7 @@ TEST(TimeSpanTests, testUnits) {
     static_assert(DAY.nanoseconds() == 86'400'000'000'000);
 }
 
-/// @brief it should add two timespans together.
+/// @brief it should add two time spans together.
 TEST(TimeSpanTests, testAddition) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -44,7 +44,7 @@ TEST(TimeSpanTests, testAddition) {
     ASSERT_EQ(ts3.nanoseconds(), 10);
 }
 
-/// @brief it should subtract two timespans.
+/// @brief it should subtract two time spans.
 TEST(TimeSpanTests, testSubtraction) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -52,7 +52,7 @@ TEST(TimeSpanTests, testSubtraction) {
     ASSERT_EQ(ts3.nanoseconds(), 0);
 }
 
-/// @brief it should multiply two timespans.
+/// @brief it should multiply two time spans.
 TEST(TimeSpanTests, testMultiplication) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -76,7 +76,7 @@ TEST(TimeSpanTests, testMultiplication) {
     ASSERT_EQ(ts11.nanoseconds(), 25);
 }
 
-/// @brief it should divide two timespans.
+/// @brief it should divide two time spans.
 TEST(TimeSpanTests, testDivision) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -92,49 +92,49 @@ TEST(TimeSpanTests, testDivision) {
     ASSERT_EQ(ts7.nanoseconds(), 1);
 }
 
-/// @brief it should compare two timespans for equality.
+/// @brief it should compare two time spans for equality.
 TEST(TimeSpanTests, testEquality) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts == ts2);
 }
 
-/// @brief it should compare two timespans for inequality.
+/// @brief it should compare two time spans for inequality.
 TEST(TimeSpanTests, testInequality) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(6);
     ASSERT_TRUE(ts != ts2);
 }
 
-/// @brief it should compare two timespans with less than.
+/// @brief it should compare two time spans with less than.
 TEST(TimeSpanTests, testLessThan) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(6);
     ASSERT_TRUE(ts < ts2);
 }
 
-/// @brief it should compare two timespans with less than or equal.
+/// @brief it should compare two time spans with less than or equal.
 TEST(TimeSpanTests, testLessThanEqual) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts <= ts2);
 }
 
-/// @brief it should compare two timespans with greater than.
+/// @brief it should compare two time spans with greater than.
 TEST(TimeSpanTests, testGreaterThan) {
     const auto ts = TimeSpan(6);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts > ts2);
 }
 
-/// @brief it should compare two timespans with greater than or equal.
+/// @brief it should compare two time spans with greater than or equal.
 TEST(TimeSpanTests, testGreaterThanEqual) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts >= ts2);
 }
 
-/// @brief it should calculate modulo of two timespans.
+/// @brief it should calculate modulo of two time spans.
 TEST(TimeSpanTests, testModulo) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(2);
@@ -165,7 +165,7 @@ TEST(TimeSpanTests, testTruncateZeroTarget) {
     ASSERT_EQ(ts3, ts);
 }
 
-/// @brief it should calculate the delta between two timespans.
+/// @brief it should calculate the delta between two time spans.
 TEST(TimeSpanTests, testDelta) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(2);
@@ -365,7 +365,7 @@ TEST(TimeSpanTests, testParseInvalid) {
           "45",
           "-5s",
           "2h and 5m",
-          "5 minutesx",
+          "5 minutely",
           "1.h",
           "99999999999999999999s",
           "300y"}) {

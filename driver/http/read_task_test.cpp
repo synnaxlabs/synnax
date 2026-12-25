@@ -1354,7 +1354,7 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
 }
 
 /// @brief it should POST to an HTTPS endpoint and read the response.
-TEST(HTTPReadTask, HTTPSPOSTWithBody) {
+TEST(HTTPReadTask, HTTPSPostWithBody) {
     testutil::Server server(secure({{
         .method = Method::POST,
         .path = "/api/query",
