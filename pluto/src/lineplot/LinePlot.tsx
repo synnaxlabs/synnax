@@ -22,8 +22,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import {
   box,
   color,
+  deep,
   type location,
   resolveWindow,
+  type sticky,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -31,6 +33,7 @@ import {
 } from "@synnaxlabs/x";
 import {
   createContext,
+  type CSSProperties,
   type ReactElement,
   type RefObject,
   use,
@@ -448,6 +451,15 @@ interface LegendProps extends Pick<
   onLineVisibleChange?: BaseLegendProps["onLineVisibleChange"];
 }
 
+const DEFAULT_LEGEND_POSITION = lineplot.legendZ.parse({}).position;
+
+// A legend that no one moved starts inside the plot area, so it stays clear of the axes
+// as they change size.
+const LEGEND_START: sticky.XY = { ...DEFAULT_LEGEND_POSITION, x: 12 };
+const PLOT_AREA_STYLE: CSSProperties = {
+  gridArea: "plot-start / plot-start / plot-end / plot-end",
+};
+
 const Legend = ({
   pKey: key,
   editable,
@@ -474,12 +486,14 @@ const Legend = ({
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   if (legend.hidden) return null;
+  const moved = !deep.equal(legend.position, DEFAULT_LEGEND_POSITION);
   return (
     <BaseLegend
       onLineColorChange={handleLineColorChange}
       onLineLabelChange={handleLineLabelChange}
       onLineVisibleChange={onLineVisibleChange}
-      position={legend.position}
+      position={moved ? legend.position : LEGEND_START}
+      style={moved ? undefined : PLOT_AREA_STYLE}
       onPositionChange={handlePositionChange}
       ranges={ranges}
       {...rest}

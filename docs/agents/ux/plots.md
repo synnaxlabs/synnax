@@ -136,6 +136,9 @@
 
 ## Plot legend
 
+- A legend that no one moved starts inside the plot area, 12 px right of the left axis.
+  It follows the edge of the plot when an axis is added or grows, so it covers no axis
+  label. After a drag it keeps its place in the frame.
 - A padded Lyra `Divider` separates the axis groups: the shared border, with 0.5rem
   above and below. A 1 px line with no space was too heavy.
 - In relative time, each range name sits above its channels. The range name is weight
