@@ -231,6 +231,56 @@ var _ = Describe("Task commands", func() {
 			msgpack.EncodedJSON{"interface": "eth0"}),
 	)
 
+	DescribeTable("Commands that need update access on the task",
+		func(
+			ctx SpecContext,
+			taskType, cmdType string,
+			target resource.Type,
+			other string,
+		) {
+			t := createTask(ctx, taskType)
+			cmd := command(t, cmdType, nil)
+			By("Refusing a subject that may only retrieve records")
+			reader := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, reader, cmd)).To(MatchError(access.ErrDenied))
+			By("Refusing a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, cmd)).To(MatchError(access.ErrDenied))
+			By("Allowing a subject that may update the task")
+			editor := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, editor, cmd)).To(Succeed())
+			By("Allowing another command of the task from a reader")
+			Expect(send(ctx, reader, command(t, other, nil))).To(Succeed())
+		},
+		Entry("EtherCAT set_standalone", "ethercat_scan", "set_standalone",
+			resource.TypeEtherCATMaster, "scan"),
+		Entry("EtherCAT disable_dewesoft_filter", "ethercat_scan",
+			"disable_dewesoft_filter", resource.TypeEtherCATMaster, "scan"),
+		Entry("OPC UA regenerate_certificate", "opc_scan", "regenerate_certificate",
+			resource.TypeOPCUAServer, "get_certificate"),
+		Entry("File browser list", "file_browser", "list",
+			resource.TypeCertificate, "start"),
+	)
+
+	It("Should allow a command of another task type with the same name", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "mqtt_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, command(t, "list", nil))).To(Succeed())
+	})
+
+	It("Should refuse a list command for a task that does not exist", func(
+		ctx SpecContext,
+	) {
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, task.Command{
+			Task: uuid.New(),
+			Type: "list",
+			Key:  "cmd",
+		})).To(MatchError(access.ErrDenied))
+	})
+
 	DescribeTable("Samples that only read a stored record",
 		func(ctx SpecContext, taskType string) {
 			t := createTask(ctx, taskType)

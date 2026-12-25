@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -56,6 +58,21 @@ var probes = map[string]probe{
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
 
+// updateOnly maps each task type to its commands that need update access on the task.
+// They change a device or the computer of the Driver, or read the files of that
+// computer, so create access on a target does not cover them.
+var updateOnly = map[string]set.Set[string]{
+	ethercat.ScanTaskType: set.New("set_standalone", "disable_dewesoft_filter"),
+	file.BrowserTaskType:  set.New("list"),
+	opcua.ScanTaskType:    set.New("regenerate_certificate"),
+}
+
+// NeedsTaskUpdate returns whether only a subject with update access on a task of the
+// given type may run cmd on it.
+func NeedsTaskUpdate(taskType string, cmd task.Command) bool {
+	return updateOnly[taskType].Contains(cmd.Type)
+}
+
 func isType(t string) func(task.Command) bool {
 	return func(cmd task.Command) bool { return cmd.Type == t }
 }
@@ -75,8 +92,13 @@ func httpFromArgs(cmd task.Command) bool {
 	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
 }
 
-// anyFromArgs returns whether fromArgs of any probe holds for cmd.
-func anyFromArgs(cmd task.Command) bool {
+// mayNeedAccess returns whether cmd needs an access check on a task of some type.
+func mayNeedAccess(cmd task.Command) bool {
+	for taskType := range updateOnly {
+		if NeedsTaskUpdate(taskType, cmd) {
+			return true
+		}
+	}
 	for _, p := range probes {
 		if p.fromArgs(cmd) {
 			return true
@@ -103,16 +125,17 @@ func opcuaFromArgs(cmd task.Command) bool {
 }
 
 // checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
-// connects to a target or sends a request that its arguments give, and the subject may
-// neither update the task nor create records of the target type. Such a command whose
-// task does not exist needs update access on the task. A sample on the command channel
-// that is not a command is a validation error.
+// the subject may not send. A command that NeedsTaskUpdate names needs update access on
+// the task. A command that connects to a target or sends a request that its arguments
+// give needs update access on the task or create access on the target type. Either
+// command needs update access on the task when the task does not exist. A sample on the
+// command channel that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
 	subject resource.ID,
 	fr Frame,
 ) error {
-	cmds, err := s.argsCommands(fr)
+	cmds, err := s.checkedCommands(fr)
 	if err != nil || len(cmds) == 0 {
 		return err
 	}
@@ -129,7 +152,9 @@ func (s *Service) checkCommands(
 			}
 			found := err == nil
 			p, ok := probes[t.Type]
-			if found && (!ok || !p.fromArgs(cmd)) {
+			probing := ok && p.fromArgs(cmd)
+			strict := !found || NeedsTaskUpdate(t.Type, cmd)
+			if !strict && !probing {
 				continue
 			}
 			if allowed == nil {
@@ -139,7 +164,7 @@ func (s *Service) checkCommands(
 			}
 			id := task.ResourceID(cmd.Task)
 			if allowed[access.ActionUpdate](id) ||
-				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
+				(!strict && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
 				continue
 			}
 			return access.Denied(subject, access.ActionUpdate, id)
@@ -148,10 +173,9 @@ func (s *Service) checkCommands(
 	})
 }
 
-// argsCommands returns the commands in fr that may connect to a target or send a
-// request that their arguments give. A sample on the command channel that is not a
-// command is a validation error.
-func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
+// checkedCommands returns the commands in fr that may need an access check. A sample on
+// the command channel that is not a command is a validation error.
+func (s *Service) checkedCommands(fr Frame) ([]task.Command, error) {
 	var cmds []task.Command
 	for key, sr := range fr.Entries() {
 		if key != s.commandChannel {
@@ -166,7 +190,7 @@ func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 					err,
 				)
 			}
-			if anyFromArgs(cmd) {
+			if mayNeedAccess(cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
