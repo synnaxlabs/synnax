@@ -22,12 +22,9 @@ import (
 	"github.com/synnaxlabs/x/service"
 )
 
-// ServiceConfig is the configuration for opening a Service.
-type ServiceConfig = hardware.Config
-
 // Service stores Modbus servers.
 type Service struct {
-	cfg     ServiceConfig
+	cfg     hardware.Config
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, *Server]
 	indexes indexes
@@ -35,8 +32,8 @@ type Service struct {
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err error) {
+	cfg, err := config.New(hardware.Config{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
