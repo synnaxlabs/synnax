@@ -257,13 +257,14 @@ describe("Sift stream form", () => {
     expect(deployed.config.labels).toEqual([hotfire.key]);
   });
 
-  it("should not list calculated channels, which the Core does not store", async () => {
+  it("should not list calculated channels or video, which Sift cannot store", async () => {
     const prefix = uniqueName("sift_stored");
-    const [data] = await client.channels.create([
+    const [data, video] = await client.channels.create([
       {
         name: `${prefix}_data`,
         dataType: DataType.FLOAT64,
       },
+      { name: `${prefix}_video`, dataType: DataType.VIDEO },
     ]);
     await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
@@ -273,6 +274,7 @@ describe("Sift stream form", () => {
     });
     expect(await screen.findByText(data.name)).toBeTruthy();
     expect(screen.queryByText(`${prefix}_calc`)).toBeNull();
+    expect(screen.queryByText(video.name)).toBeNull();
   });
 
   it("should show the progress of the stream once the Core writes it", async () => {

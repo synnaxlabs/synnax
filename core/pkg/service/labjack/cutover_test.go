@@ -21,11 +21,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
@@ -75,18 +73,10 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = channeltestutil.OpenGroups(ctx, node.DB)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, node.DB, node.Identity.HostKey)
+		groups = env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
@@ -722,9 +712,23 @@ var _ = Describe("Cutover", func() {
 			Expect(ok).To(BeTrue())
 			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
 			Expect(ok).To(BeTrue())
-			// The 0.62.1 Core took these keys from its key counter, so creating enough
-			// channels here gives each of them a channel.
-			other := createChannels(ctx, 16)[0]
+			inTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+				for _, key := range []channel.Key{
+					in.Channel, out.CmdChannel, out.StateChannel,
+				} {
+					if err := w.Set(ctx, &channel.Channel{
+						RawKey:   key,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
+						Virtual:  true,
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			other := createChannels(ctx, 1)[0]
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
 				Count(ctx, node.DB)).To(Equal(3))
@@ -879,13 +883,10 @@ var _ = Describe("Cutover", func() {
 			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
 		})
 		Expect(pre.Close()).To(Succeed())
-		keys := createChannels(ctx, 1)
 		createLegacy(ctx, legacy.Device{
-			Key:   "440010001",
-			Model: "LJM_dtT4",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-			},
+			Key:        "440010001",
+			Model:      "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{"identifier": []any{1}},
 		})
 		svc := openLabJack(ctx)
 		Expect(svc.Devices.NewRetrieve().
@@ -975,20 +976,47 @@ var _ = Describe("Cutover", func() {
 		}),
 	)
 
-	It("Should drop a device with a port its model does not have", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key:   "440010001",
-			Model: "LJM_dtT4",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-			},
-		})
-		svc := openLabJack(ctx)
-		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
-	})
+	// The 0.62.1 Console stored the port of a task before the Driver checked it.
+	DescribeTable("Should leave out and report a port that the model does not have",
+		func(ctx SpecContext, model, kind, port string) {
+			keys := createChannels(ctx, 2)
+			ports := map[string]map[string]any{"AI": {}, "DI": {}, "DO": {}}
+			ports["AI"]["AIN0"] = keys[0]
+			ports[kind][port] = keys[1]
+			if kind == "DO" {
+				ports[kind][port] = map[string]any{"command": keys[1]}
+			}
+			d := legacy.Device{
+				Key:        "440010001",
+				Name:       uuid.New().String(),
+				Model:      model,
+				Properties: msgpack.EncodedJSON{},
+			}
+			for k, v := range ports {
+				d.Properties[k] = map[string]any{"channels": v}
+			}
+			createLegacy(ctx, d)
+			var moved []device.Device
+			Expect(openLabJack(ctx).Devices.NewRetrieve().
+				Entries(&moved).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(moved).To(HaveLen(1))
+			Expect(device.PortChannels(moved[0].Ports.Variant)).
+				To(HaveExactElements(HaveField("Port", "AIN0")))
+			var all []status.Status[any]
+			Expect(
+				stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB),
+			).To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", d.Name),
+				HaveField("Message", "Removed ports in the update"),
+				HaveField("Description", ContainSubstring("`"+port+"`")),
+			)))
+		},
+		Entry("DIO0 on a T4", "LJM_dtT4", "DI", "DIO0"),
+		Entry("AIN20 on a T4", "LJM_dtT4", "AI", "AIN20"),
+		Entry("DIO21 on a T8", "LJM_dtT8", "DO", "DIO21"),
+	)
 
 	DescribeTable("Should refuse to delete a moved device that a task config uses",
 		func(ctx SpecContext, store func(*labjack.Service) config.Store) {

@@ -12,6 +12,7 @@ package state
 import (
 	"iter"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -99,6 +100,18 @@ func (l Pointers) Next(from telem.TimeStamp) (Pointer, bool) {
 		}
 	}
 	return next, found
+}
+
+// Joined returns p, a pointer of l, after the pointers of l that lead to it in time
+// with no sample gone between two of them.
+func (l Pointers) Joined(p Pointer) []Pointer {
+	joined := []Pointer{p}
+	i := sort.Search(l.Len(), func(i int) bool { return l.At(i).Offset >= p.Offset })
+	for i--; i >= 0 && joined[len(joined)-1].joins(l.At(i)); i-- {
+		joined = append(joined, l.At(i))
+	}
+	slices.Reverse(joined)
+	return joined
 }
 
 func (l Pointers) equal(other Pointers) bool {

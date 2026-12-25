@@ -303,7 +303,7 @@ func (e *Encoder) Close() error {
 	}
 	e.buf = append(e.buf, e.fences...)
 	end := encodedSize(e.first.raw, e.entries) - footerSize
-	e.buf = append(e.buf, zeroBlock[:end-e.w.Len()-int64(len(e.buf))]...)
+	e.buf = append(e.buf, zeroBlock[:end-e.w.at.length-int64(len(e.buf))]...)
 	e.buf = binary.LittleEndian.AppendUint64(e.buf, uint64(e.last))
 	e.buf = binary.LittleEndian.AppendUint32(e.buf, e.entries)
 	e.buf = binary.LittleEndian.AppendUint32(e.buf, e.samples)

@@ -11,9 +11,8 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
-import "schemas/x/color"
+import "schemas/synnax/vis"
 import "schemas/x/filter"
-import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -74,63 +73,41 @@ CellConfig union on variant {
 
         @doc value "is the configuration for static text cells."
     }
-    value {
-        channel           channel.Key = 0 {
-            @doc value     "is the channel whose value the cell displays."
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
+    readout extends vis.ReadoutConfig {
+        level           text.Level = text.LevelH5 {
+            @doc value "is the typography level of the displayed content."
         }
-        rolling_average   uint16 = 1 {
-            @doc value """
-                is the number of samples in the rolling average. 1 shows each sample as
-                it arrives.
-            """
-        }
-        precision         uint8?            {
-            @doc value """
-                is the number of decimal places shown, from 0 to 17. Absent shows 2.
-            """
-        }
-        notation          notation.Notation = notation.NotationStandard {
-            @doc value "is the numeric notation used to format the value."
-        }
-        redline           color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
-        }
-        fill_color        color.Ref?        {
-            @doc value """
-                is the fill behind the value where no redline band paints, a named color
-                or a fixed color. When absent the cell paints no fill.
-            """
-        }
-        level             text.Level = text.LevelH5 {
-            @doc value "is the typography level of the displayed value."
-        }
-        text_color        color.Ref?        {
-            @doc value """
-                is the color of the displayed text, a named color or a fixed color. When
-                absent the value renders with a theme-derived legible color.
-            """
-        }
-        units             string = "" {
-            @doc value "is the unit suffix displayed after the value."
-        }
-        staleness_timeout telem.TimeSpan = 5s {
-            @doc value "is the span after which the value is considered stale."
-            @ts type   telem.NumericTimeSpan
-        }
-        staleness_color   color.Ref?        {
+        staleness_color color.Ref? {
             @doc value """
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
             """
         }
-        sparkline         Sparkline = {} {
+        sparkline       Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
 
-        @doc value "is the configuration for live telemetry value cells."
+        @doc value "is the configuration for a cell that shows the value of a channel."
+    }
+    button extends vis.ButtonConfig {
+        label string = "" {
+            @doc value "is the text on the button."
+        }
+
+        @doc value "is the configuration for a cell that sends a command on a press."
+    }
+    switch extends vis.SettableConfig {
+        @doc value "is the configuration for a cell that turns a device on and off."
+    }
+    setpoint extends vis.SetpointConfig {
+        level text.Level = text.LevelH5 {
+            @doc value "is the typography level of the value."
+        }
+
+        @doc value "is the configuration for a cell that sends a number."
+    }
+    select extends vis.SelectConfig {
+        @doc value "is the configuration for a cell that sends one of several states."
     }
 
     @doc value  """
@@ -463,6 +440,6 @@ Sparkline struct {
         @ref on_delete weak
     }
 
-    @doc value  "is a small plot of recent samples, which a value cell draws."
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
     @go marshal
 }

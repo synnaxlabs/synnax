@@ -15,11 +15,11 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
@@ -99,6 +99,15 @@ export const createPreloadedState = (
     },
   },
 });
+
+const stubStateZ = z.looseObject({});
+
+class TableStub extends aether.Composite<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+/** Stands in for the worker side of a table, which draws nothing in a spec. */
+export const STUB_REGISTRY: aether.ComponentRegistry = { Table: TableStub };
 
 export interface RenderTableOptions {
   table?: Partial<table.New>;
