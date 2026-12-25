@@ -216,7 +216,7 @@ class TestTrustReasons:
             "The pull request comes from a fork."
         ]
 
-    @pytest.mark.parametrize("name", ["gh.py", "gh_api.sh"])
+    @pytest.mark.parametrize("name", ["fetch_history.sh", "gh.py", "gh_api.sh"])
     def test_should_not_trust_a_change_to_a_helper(self, name: str) -> None:
         assert trust_reasons(pull(), files=[file(f".github/scripts/{name}")])
 
