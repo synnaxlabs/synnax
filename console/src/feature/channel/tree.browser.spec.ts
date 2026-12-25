@@ -86,16 +86,14 @@ const createChannel = async (
     ...overrides,
   });
 
-/** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
-const createLabJack = async (ch: channelClient.Channel) => {
+/** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
+const createCamera = async (ch: channelClient.Channel) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.labjack.devices.create({
+  return await client.rtsp.cameras.create({
     rack: rack.key,
-    name: uniqueName("t7"),
-    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-    connection: "LJM_ctUSB",
-    model: "t7",
-    ports: { model: "t7", analogInput: { AIN0: ch.key } },
+    name: uniqueName("camera"),
+    address: { host: "10.0.0.5", port: 554 },
+    reads: [{ path: "/main", channel: ch.key }],
   });
 };
 
@@ -568,10 +566,10 @@ describe("channel/tree", () => {
 
     it("offers no choice for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
-      const device = await createLabJack(index);
+      const camera = await createCamera(index);
       await openDelete(client, [index]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(device.name);
+      await within(blocks).findByText(camera.name);
       expect(within(blocks).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
@@ -581,7 +579,7 @@ describe("channel/tree", () => {
 
     it("says what to do when only some blockers offer a choice", async () => {
       const ch = await createChannel();
-      await createLabJack(ch);
+      await createCamera(ch);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await findChoiceOf(task.name);
