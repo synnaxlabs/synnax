@@ -35,7 +35,8 @@ func Description(res Result) string {
 		lines = append(lines, stopText(group))
 	}
 	if len(res.Stops) > 0 && res.Program.Graph != nil {
-		lines = append(lines, "You can also write the Arc again as text.")
+		lines = append(lines, "The Console can no longer edit a graph, so make this "+
+			"change in a new Arc that you write as text.")
 	}
 	for _, l := range res.Limits {
 		was := ""
@@ -63,10 +64,16 @@ func Description(res Result) string {
 		if ch.Extra != "" {
 			path = fmt.Sprintf("`%s`, the new name of `%s`", ch.Extra, ch.Path)
 		}
+		// The upgrade can write a graph as text after this, which has other places.
+		subject := "It"
+		if res.Program.Graph == nil {
+			subject = "On " + places(group) + ", it"
+		}
 		lines = append(lines, fmt.Sprintf(
-			"On %s, it reads %s. That channel no longer gets the times of %s, only "+
-				"those that a task or an Arc writes to it.",
-			places(group), path,
+			"%s reads %s. That channel no longer gets the times of %s, only those that "+
+				"a task or an Arc writes to it.",
+			subject,
+			path,
 			join(lo.Map(ch.Users, func(u User, _ int) string {
 				return "`" + u.Path + "`"
 			})),
@@ -85,21 +92,22 @@ func readLines(reads []Read) []string {
 	var lines []string
 	read := make(set.Set[channel.Key])
 	for _, r := range reads {
-		if !read.Contains(r.Channel.Key) {
-			read.Add(r.Channel.Key)
+		if read.Contains(r.Channel.Key) {
+			continue
+		}
+		read.Add(r.Channel.Key)
+		lines = append(lines, fmt.Sprintf(
+			"It reads the time of `%s` in place of `%s`, which is gone.",
+			r.Source.Path, r.Channel.Path,
+		))
+		if other, ok := r.other(); ok {
 			lines = append(lines, fmt.Sprintf(
-				"It reads the time of `%s` in place of `%s`, which is gone.",
-				r.Source.Path, r.Channel.Path,
+				"`%s` also had the times of other channels, such as `%s`. A time at "+
+					"which `%s` has no sample no longer counts.",
+				r.Channel.Path,
+				other.Path,
+				r.Source.Path,
 			))
-			if other, ok := r.other(); ok {
-				lines = append(lines, fmt.Sprintf(
-					"`%s` also had the times of other channels, such as `%s`. A time at "+
-						"which `%s` has no sample no longer counts.",
-					r.Channel.Path,
-					other.Path,
-					r.Source.Path,
-				))
-			}
 		}
 	}
 	return lines
@@ -111,7 +119,7 @@ func byChannel(stops []Stop) [][]Stop {
 		channel                  channel.Key
 		writes, authority, input bool
 	}
-	groups := lo.PartitionBy(stops, func(s Stop) kind {
+	return lo.PartitionBy(stops, func(s Stop) kind {
 		return kind{
 			channel:   s.Channel.Key,
 			writes:    len(s.Writes) > 0,
@@ -119,7 +127,6 @@ func byChannel(stops []Stop) [][]Stop {
 			input:     s.Input,
 		}
 	})
-	return groups
 }
 
 // stopText returns the text for stops, the uses of one channel that need one change.

@@ -56,6 +56,8 @@ func (l levels) constant() bool { return l.lo == l.hi }
 
 // entry is the entry of a channel in an authority block.
 type entry struct {
+	// owner is the text that holds the entry.
+	owner *source
 	site  site
 	level int
 	// start and end are the runes of the number.
@@ -66,9 +68,8 @@ type entry struct {
 type call struct {
 	// key is the channel whose level the call sets, or 0 for every channel.
 	key channel.Key
-	// value is the text of the level, and level what it can be.
+	// value is the text of the level.
 	value string
-	level levels
 	// triggers tell what makes the call. Two calls with one trigger act together. A
 	// call at the start of a stage has one for each way to start the stage.
 	triggers []string
@@ -531,7 +532,6 @@ func newAuthority(texts []*source, nodes []nodeUse) authority {
 			a.calls = append(a.calls, call{
 				key:      n.key,
 				value:    n.value,
-				level:    levelOf(n.value),
 				triggers: []string{n.trigger},
 				source:   -1,
 				node:     n.node,
@@ -543,7 +543,7 @@ func newAuthority(texts []*source, nodes []nodeUse) authority {
 
 // entry returns the entry of an authority block that st names.
 func (st site) entry(s *source) entry {
-	e := entry{site: st, end: st.end, start: st.end}
+	e := entry{owner: s, site: st, end: st.end, start: st.end}
 	for e.start > st.ref.End && s.runes[e.start-1] >= '0' && s.runes[e.start-1] <= '9' {
 		e.start--
 	}
@@ -661,12 +661,11 @@ func (s *source) reads(start, end int) (key channel.Key) {
 
 // arguments returns the call of set_authority that fn is, with its channel and level.
 func (s *source) arguments(fn parser.IFunctionContext) call {
-	c := call{source: s.index, level: levels{hi: absolute}, triggers: []string{""}}
+	c := call{source: s.index, triggers: []string{""}}
 	give := func(name string, e parser.IExpressionContext) {
 		start, end := e.GetStart().GetStart(), e.GetStop().GetStop()+1
 		if name == "value" {
 			c.value = string(s.runes[start:end])
-			c.level = levelOf(c.value)
 			c.valueStart, c.valueEnd = start, end
 			return
 		}
@@ -913,7 +912,7 @@ func (c *conversion) warnImports() {
 				e = c.levels.entries[key]
 			}
 			c.res.Limits = append(c.res.Limits, Limit{
-				Site: c.at(e.site), User: b.user, Level: c.levels.base(key),
+				Site: e.owner.at(e.site), User: b.user, Level: c.levels.base(key),
 				Imported: true,
 			})
 		}

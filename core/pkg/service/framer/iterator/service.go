@@ -66,6 +66,7 @@ type Config struct {
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
 	// whose alignment is a multiple of its factor. Of a calculation on a clock of its
 	// own, it keeps the first sample of the read and each factor-th one after it. A
+	// stride above 1 fails at stored video, whose frames need the ones before them. A
 	// limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one clock keeps the same alignments. Under a limit, Next and
 	// Prev with AutoSpan read every remaining sample in their direction when the read

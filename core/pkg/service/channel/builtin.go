@@ -191,7 +191,7 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 			h.Name,
 		)
 	}
-	name, err := w.freeName(ctx, h.Name, h.Group, nil)
+	name, err := w.svc.freeName(ctx, w.tx, h.Name, h.Group, nil)
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func (w Writer) rehomeFolder(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	next, err := w.freeName(ctx, name, nil, nil)
+	next, err := w.svc.freeName(ctx, w.tx, name, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -258,8 +258,9 @@ func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) 
 
 // freeName returns name with the first suffix (_2, _3) that promised does not hold, nor
 // a channel, folder, or tombstone in the folder g.
-func (w Writer) freeName(
+func (s *Service) freeName(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	name string,
 	g *group.Key,
 	promised set.Set[string],
@@ -269,26 +270,27 @@ func (w Writer) freeName(
 		if promised.Contains(candidate) {
 			continue
 		}
-		if taken, err := w.nameHeld(ctx, candidate, g); err != nil || !taken {
+		if taken, err := s.nameHeld(ctx, snap, candidate, g); err != nil || !taken {
 			return candidate, err
 		}
 	}
 }
 
 // nameHeld reports whether a channel, folder, or tombstone holds name in the folder g.
-func (w Writer) nameHeld(
+func (s *Service) nameHeld(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	name string,
 	g *group.Key,
 ) (bool, error) {
 	place := siblingOf(g, name)
-	held, err := w.svc.NewRetrieve().Where(MatchSiblings(place)).Exists(ctx, w.tx)
+	held, err := s.NewRetrieve().Where(MatchSiblings(place)).Exists(ctx, snap)
 	if err != nil || held {
 		return held, err
 	}
-	_, held, err = w.svc.indexes.sibling.Holder(ctx, w.tx, place)
+	_, held, err = s.indexes.sibling.Holder(ctx, snap, place)
 	if err != nil || held {
 		return held, err
 	}
-	return w.hasTombstone(ctx, name, g)
+	return s.hasTombstone(ctx, snap, name, g)
 }

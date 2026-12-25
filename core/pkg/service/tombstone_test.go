@@ -386,7 +386,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					{
 						Key: "cell",
 						Config: defaults.Fill(
-							table.CellConfig{Variant: table.ValueCellConfig{
+							table.CellConfig{Variant: table.ReadoutCellConfig{
 								Sparkline: table.Sparkline{
 									Channels: []channel.Key{dead.Key(), kept.Key()},
 								},
@@ -407,7 +407,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Where(table.MatchKeys(t.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			cell, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+			cell, ok := res.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(
 				cell.Sparkline.Channels,

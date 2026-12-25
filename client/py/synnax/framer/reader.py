@@ -110,11 +110,11 @@ class Reader:
 
         The Core writes the CSV. The header names a ``time`` column, then each channel.
         Each row holds one timestamp, and a cell is empty where its channel has no
-        sample at that timestamp. The read fails when the caller may not read the time
-        of a channel. A channel name or a string, JSON, or bytes cell that a
-        spreadsheet would run as a formula, such as ``=x`` or ``-flow``, has a ``'`` in
-        front of it that the caller must remove. A cell that starts with ``'`` gets one
-        more ``'`` when formula text follows its ``'`` characters.
+        sample at that timestamp. The read fails when the caller may not read a channel,
+        or an input of a calculated channel. A channel name or a string, JSON, or bytes
+        cell that a spreadsheet would run as a formula, such as ``=x`` or ``-flow``, has
+        a ``'`` in front of it that the caller must remove. A cell that starts with
+        ``'`` gets one more ``'`` when formula text follows its ``'`` characters.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.
@@ -138,7 +138,8 @@ class Reader:
         The Core writes the file. The ``time`` group holds a ``time`` channel with one
         timestamp per row, then the float channels, which hold NaN where they have no
         sample. Every other channel gets a group of its own with its timestamps. The
-        read fails when the caller may not read the time of a channel.
+        read fails when the caller may not read a channel, or an input of a calculated
+        channel.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The file holds the samples of every range in time order.

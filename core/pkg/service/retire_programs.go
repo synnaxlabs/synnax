@@ -42,7 +42,7 @@ type storedProgram struct {
 	held []channel.Key
 	// ambient holds the symbols that its text reads with no import.
 	ambient []*symbol.Symbol
-	// store stores the converted program.
+	// store stores the converted program. It is nil for a program of an import.
 	store func(context.Context, retired.Result) error
 }
 
@@ -75,32 +75,14 @@ func (p *retirePass) programs(
 		found []storedProgram
 		named = make(set.Set[channel.Key])
 		names = resolver.New(p.channels, p.tx)
-		// Arc compares names in NFC.
-		inNFC = lo.Map(indexes, func(c channel.Channel, _ int) string {
-			return norm.NFC.String(c.Name)
+		inNFC = lo.SliceToMap(indexes, func(c channel.Channel) (channel.Key, string) {
+			return c.Key(), norm.NFC.String(c.Name)
 		})
 	)
 	for _, prog := range all {
-		leveled, err := retired.Held(
-			ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
-		)
+		used, err := prog.uses(ctx, inNFC, timing, names)
 		if err != nil {
 			return nil, nil, err
-		}
-		used := make(set.Set[channel.Key])
-		for key := range leveled {
-			used.Add(timing[key]...)
-		}
-		texts := lo.Map(prog.Sources, func(src channelv1.Source, _ int) string {
-			return norm.NFC.String(src.Text)
-		})
-		for i, index := range indexes {
-			if slices.Contains(prog.held, index.Key()) || lo.SomeBy(
-				texts,
-				func(text string) bool { return canName(text, inNFC[i]) },
-			) {
-				used.Add(index.Key())
-			}
 		}
 		if len(used) > 0 {
 			found = append(found, prog)
@@ -110,6 +92,45 @@ func (p *retirePass) programs(
 	return found, named, nil
 }
 
+// uses returns the keys of indexes that prog can use: it holds or can name one, or it
+// sets a level and holds a data channel of one. indexes holds the name of each index in
+// NFC, and timing the indexes of each data channel.
+func (prog storedProgram) uses(
+	ctx context.Context,
+	indexes map[channel.Key]string,
+	timing map[channel.Key]channel.Keys,
+	names symbol.Resolver,
+) (set.Set[channel.Key], error) {
+	leveled, err := retired.Held(
+		ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
+	)
+	if err != nil {
+		return nil, err
+	}
+	used := make(set.Set[channel.Key])
+	for key := range leveled {
+		used.Add(timing[key]...)
+	}
+	canName := prog.namer()
+	for key, name := range indexes {
+		if slices.Contains(prog.held, key) || canName(name) {
+			used.Add(key)
+		}
+	}
+	return used, nil
+}
+
+// namer returns a function that reports whether a text of prog can hold a path whose
+// last segment is name, which is in NFC, as Arc compares names.
+func (prog storedProgram) namer() func(name string) bool {
+	texts := lo.Map(prog.Sources, func(src channelv1.Source, _ int) string {
+		return norm.NFC.String(src.Text)
+	})
+	return func(name string) bool {
+		return lo.SomeBy(texts, func(text string) bool { return canName(text, name) })
+	}
+}
+
 // storedPrograms returns each Arc and calculation of the Core.
 func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error) {
 	arcs, err := storedArcs(ctx, p.tx)
@@ -117,7 +138,11 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 		return nil, err
 	}
 	programs := lo.Map(arcs, func(a arc.Arc, _ int) storedProgram {
-		return p.arcProgram(a)
+		prog := arcProgram(p.arcs, a)
+		prog.store = func(ctx context.Context, res retired.Result) error {
+			return p.storeArc(ctx, a, res)
+		}
+		return prog
 	})
 	var calcs []calculation.Calculation
 	if err = p.calculations.NewRetrieve().
@@ -146,21 +171,18 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 	return programs, nil
 }
 
-// arcProgram returns the program of a.
-func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
+// arcProgram returns the program of a, with no store.
+func arcProgram(arcs *arc.Service, a arc.Arc) storedProgram {
 	b := a.Base()
 	prog := storedProgram{
 		Sources: arc.Texts(a.Type(), b.Source),
 		name:    b.Name,
 		held:    slices.Concat(b.Reads, b.Writes),
 		ambient: storedArcSymbols(),
-		store: func(ctx context.Context, res retired.Result) error {
-			return p.storeArc(ctx, a, res)
-		},
 	}
 	if src, ok := b.Source.Variant.(arc.GraphSource); ok {
 		prog.Graph = &src.Graph
-		for _, in := range p.arcs.NodeInputs(b.Source) {
+		for _, in := range arcs.NodeInputs(b.Source) {
 			prog.held = append(prog.held, in.Channel)
 		}
 	}
@@ -325,7 +347,11 @@ func (p *retirePass) storeProgram(
 			}
 		}
 	}
-	return p.reportProgram(ctx, prog.name, res)
+	st, ok := programStatus(prog.name, res)
+	if !ok {
+		return nil
+	}
+	return p.statuses.NewWriter(p.tx).Set(ctx, &st)
 }
 
 // retiredChannel returns what the conversion of a text needs to know about the index
@@ -366,17 +392,23 @@ func (p *retirePass) storeArc(
 	a arc.Arc,
 	res retired.Result,
 ) error {
+	a = withProgram(a, res.Program)
+	return gorp.WrapWriter[arc.Key, *arc.Arc](p.tx).Set(ctx, &a)
+}
+
+// withProgram returns a with the texts and the graph of prog.
+func withProgram(a arc.Arc, prog retired.Program) arc.Arc {
 	b := a.Base()
 	switch v := b.Source.Variant.(type) {
 	case arc.TextSource:
-		v.Text = text.Text{Doc: text.Create(res.Program.Sources[0].Text)}
+		v.Text = text.Text{Doc: text.Create(prog.Sources[0].Text)}
 		b.Source.Variant = v
 	case arc.GraphSource:
-		v.Graph = *res.Program.Graph
+		v.Graph = *prog.Graph
 		b.Source.Variant = v
 	}
 	a.SetBase(b)
-	return gorp.WrapWriter[arc.Key, *arc.Arc](p.tx).Set(ctx, &a)
+	return a
 }
 
 // storeCalculation stores c with the expression of res, and with the data channels that
@@ -396,15 +428,12 @@ func (p *retirePass) storeCalculation(
 	return gorp.WrapWriter[calculation.Key, *calculation.Calculation](p.tx).Set(ctx, &c)
 }
 
-// reportProgram writes a status for res, the conversion of the program with name.
-func (p *retirePass) reportProgram(
-	ctx context.Context,
-	name string,
-	res retired.Result,
-) error {
+// programStatus returns the status for res, the conversion of the program with name,
+// and false when there is nothing to tell.
+func programStatus(name string, res retired.Result) (status.Status[any], bool) {
 	description := retired.Description(res)
 	if description == "" {
-		return nil
+		return status.Status[any]{}, false
 	}
 	variant, message := status.VariantInfo, "Moved to the time of a data channel"
 	switch {
@@ -420,11 +449,11 @@ func (p *retirePass) reportProgram(
 	case len(res.Stays) > 0 || lo.SomeBy(res.Reads, retired.Read.Apart):
 		variant, message = status.VariantWarning, "Check a time channel"
 	}
-	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
+	return status.Status[any]{
 		Name:        name,
 		Variant:     variant,
 		Message:     message,
 		Description: description,
 		Time:        telem.Now(),
-	})
+	}, true
 }

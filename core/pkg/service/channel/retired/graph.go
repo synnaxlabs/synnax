@@ -67,11 +67,11 @@ func (c converter) nodes(g *graph.Graph) []nodeUse {
 	for _, n := range g.Nodes {
 		inputs := g.Inputs[n.Key]
 		function, _ := inputs[typeKey].(string)
+		sets := function == setAuthority || function == controlSetAuthority
 		for _, p := range params[function] {
 			if p.Type.Kind != types.KindChan {
 				continue
 			}
-			sets := function == setAuthority || function == controlSetAuthority
 			key, ok := graph.ChannelKey(inputs[p.Name])
 			if (!ok || key == 0) && !sets {
 				continue
@@ -109,9 +109,8 @@ func convertGraph(
 	g.Functions = slices.Clone(g.Functions)
 	g.Inputs = maps.Clone(g.Inputs)
 	for _, u := range uses {
-		p, ok := plans[u.key]
+		site := Site{Source: -1, Node: u.node}
 		if u.role == roleCommand {
-			site := Site{Source: -1, Node: u.node}
 			if levels.report(res, plans, u.key, site, false) {
 				continue
 			}
@@ -121,10 +120,10 @@ func convertGraph(
 			}
 			continue
 		}
+		p, ok := plans[u.key]
 		if !ok {
 			continue
 		}
-		site := Site{Source: -1, Node: u.node}
 		switch {
 		case p.stays(u.role != roleWrite):
 			if u.role != roleWrite {

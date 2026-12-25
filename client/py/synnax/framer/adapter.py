@@ -108,24 +108,20 @@ class ReadFrameAdapter:
     def apply(self, channels: ReadChannels) -> None:
         """Replaces the channels of the adapter without blocking."""
         lookups, found, fetched = channels.lookups, channels.found, channels.fetched
-        new_keys = [ch.key for ch in fetched]
+        self.keys = [ch.key for ch in fetched]
         # The Core counts every update that carries keys, and both sides must agree on
         # the sequence number of each codec state.
-        if len(new_keys) > 0:
+        if len(self.keys) > 0:
             self.codec.update(
-                keys=new_keys, data_types=[ch.data_type for ch in fetched]
+                keys=self.keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
-        self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
-            self._rank.setdefault(self._column(key), i)
-
-    def _column(self, key: channel.Key) -> channel.Key | str:
-        return self._columns[key]
+            self._rank.setdefault(self._columns[key], i)
 
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels, and
@@ -141,7 +137,7 @@ class ReadFrameAdapter:
         )
         times = [s for k, s in fr.items() if s.clock != 0 and s.clock == k]
         fr.channels = [
-            self._column(k) if self._by_name and isinstance(k, channel.Key) else k
+            self._columns[k] if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
         ]
         fr.series = [s for _, s in items]
@@ -244,6 +240,22 @@ def _is_frame(data: object) -> bool:
     return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
 
 
+def _joined(data: MultiSeries, data_type: DataType) -> Series:
+    """Returns the samples of data in one series. A read gives several series for a
+    channel with gaps, and none for one with no samples.
+
+    :param data_type: The data type of the result when data holds no series.
+    :raises ValidationError: If the series of data differ in their data types.
+    """
+    data_types = list(dict.fromkeys(s.data_type for s in data.series)) or [data_type]
+    if len(data_types) > 1:
+        raise ValidationError(
+            "one channel of a write cannot hold series of several data types: "
+            + ", ".join(map(str, data_types))
+        )
+    return Series(b"".join(s.data for s in data.series), data_type=data_types[0])
+
+
 class WriteFrameAdapter:
     _adapter: dict[str, channel.Key]
     # _extra holds the frame columns that name no channel of the writer, until the next
@@ -339,10 +351,7 @@ class WriteFrameAdapter:
     def adapt_dict_keys(
         self, data: dict[channel.Payload | channel.Key | str, Any]
     ) -> dict[channel.Key, Any]:
-        out = {}
-        for k in data:
-            out[self.adapt_to_key(self._record_label(k))] = data[k]
-        return out
+        return {self.adapt_to_key(self._record_label(k)): v for k, v in data.items()}
 
     @property
     def keys(self) -> list[channel.Key]:
@@ -430,8 +439,7 @@ class WriteFrameAdapter:
         lookup = channel.record_lookup(label)
         if isinstance(lookup, str):
             return lookup
-        named = self._adapter.get(label)
-        if named is None:
+        if label not in self._adapter:
             return lookup
         self._check_label(label)
         return label
@@ -499,8 +507,7 @@ class WriteFrameAdapter:
         if TIME in frame.channels:
             frame = self._expand_time(frame)
         elif (
-            self.time_of is None
-            and not self.arrival_timed
+            not self.arrival_timed
             and (stamps := datetime_index_of(channels_or_data)) is not None
             and len(self._open_clocks(frame.channels)) > 0
         ):
@@ -648,10 +655,10 @@ class WriteFrameAdapter:
                 )
             channels: list[channel.Key | str] = []
             o_series: list[Series] = []
-            for i, ch in enumerate(channels_or_data):
+            for ch, s in zip(channels_or_data, series_list, strict=True):
                 key = self._column(ch)
                 channels.append(key)
-                o_series.append(self._series(key, series_list[i]))
+                o_series.append(self._series(key, s))
 
             return Frame(channels, o_series)
 
@@ -708,6 +715,8 @@ class WriteFrameAdapter:
 
     def _series(self, key: channel.Key | str, data: CrudeSeries) -> Series:
         data_type = self._data_type(key)
+        if isinstance(data, MultiSeries) and len(data.series) != 1:
+            return _joined(data, data_type or DataType.TIMESTAMP)
         # One bytes value is one sample of these types. Elsewhere it is a buffer.
         if isinstance(data, bytes) and data_type in (DataType.BYTES, DataType.VIDEO):
             data = [data]

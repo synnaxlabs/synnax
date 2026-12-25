@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -26,7 +27,8 @@ import (
 // repairRequest drops the headers and query parameters with no name, which the Driver
 // skipped. It moves a query written into path into params, decoded, so the Driver
 // sends the same query in its own order and encoding. A query that repeats a name, has
-// a name with no '=', or does not decode stays in path, because params cannot hold it.
+// a name with no '=', or does not decode to UTF-8 stays in path, because params cannot
+// hold it.
 func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryParam) {
 	*headers = slices.DeleteFunc(
 		*headers,
@@ -52,7 +54,8 @@ func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryPar
 			moved,
 			func(q http.QueryParam) bool { return q.Parameter == name },
 		)
-		if !assigned || nameErr != nil || valueErr != nil || name == "" || taken {
+		if !assigned || nameErr != nil || valueErr != nil || name == "" || taken ||
+			!utf8.ValidString(name) || !utf8.ValidString(value) {
 			return
 		}
 		moved = append(moved, http.QueryParam{Parameter: name, Value: value})

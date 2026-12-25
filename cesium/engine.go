@@ -37,8 +37,6 @@ import (
 )
 
 const (
-	// segmentVersion is the format version of new segments.
-	segmentVersion = 1
 	// handleLimit is the most segment files that the database holds open.
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
@@ -84,6 +82,9 @@ type engine struct {
 	compact *compactor
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
+	// lateBounds are the bounds at which an open segment of a type with keyframes seals
+	// when no keyframe came since bounds.
+	lateBounds state.Bounds
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
@@ -201,6 +202,11 @@ func openEngine(
 		}
 	}
 	e.bounds = e.state.Bounds()
+	e.lateBounds = state.Bounds{
+		Length:   2 * e.bounds.Length,
+		Pointers: 2 * e.bounds.Pointers,
+		Span:     2 * e.bounds.Span,
+	}
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
@@ -277,8 +283,10 @@ func (e *engine) openState(
 // its owner.
 func stateConfig(o *options) state.Config {
 	return state.Config{
-		Versions:   set.New[uint16](0, segmentVersion, segment.ProgressionVersion),
-		Version:    segmentVersion,
+		Versions: set.New[uint16](
+			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+		),
+		Version:    segment.VersionOf,
 		Threshold:  o.gcCfg.Threshold,
 		Block:      segment.BlockSize,
 		EntryLimit: log.EntryLimitAt(o.logDeleteReserve),
@@ -396,7 +404,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
-			records = e.repairTails(e.state.Replayed(), &checks)
+			records = e.repairTails(e.state.ReplaySnapshot(), &checks)
 		}
 		records = append(records, &log.Restart{})
 	}

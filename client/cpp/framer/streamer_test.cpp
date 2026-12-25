@@ -192,11 +192,14 @@ TEST(StreamerTests, GivesEachSampleItsTimeWhenATimeComesTwice) {
         }
         return given;
     });
-    ASSERT_NIL(first.write(x::telem::Frame(ahead.key, x::telem::Series(values))));
-    for (const auto value: values)
-        ASSERT_NIL(second.write(
-            x::telem::Frame(behind.key, x::telem::Series(std::vector<float>{value}))
-        ));
+    x::telem::Frame all(ahead.key, x::telem::Series(values));
+    all.emplace_time(0, x::telem::Series(stamps));
+    ASSERT_NIL(first.write(all));
+    for (size_t i = 0; i < values.size(); i++) {
+        x::telem::Frame one(behind.key, x::telem::Series(values[i]));
+        one.emplace_time(0, x::telem::Series(stamps[i]));
+        ASSERT_NIL(second.write(one));
+    }
     if (got.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
         streamer.close_send();
     const auto given = got.get();
@@ -433,7 +436,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"grouped_writer", "gw-1", 42},
+            .subject = x::control::WriterSubject{"grouped_writer", 42},
         }
     ));
 
@@ -448,7 +451,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now + 10 * x::telem::SECOND,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"other_writer", "ow-1", 99},
+            .subject = x::control::WriterSubject{"other_writer", 99},
         }
     ));
 

@@ -88,8 +88,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			Channels: slices.Concat([]cesium.ChannelKey{clock}, keys),
 		})
 	}
-	// commit commits a sample of each of keys at each of stamps under the clock of w,
-	// or under no clock when w has TimeOf. Each value is its second.
+	// commit commits a sample of each of keys at each of stamps under clock, a clock of
+	// w. Each value is its second.
 	commit := func(
 		ctx context.Context,
 		w *cesium.Writer,
@@ -103,10 +103,8 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			values[i] = int64(at)
 		}
 		series := slices.Repeat([]telem.Series{telem.NewSeries(values)}, len(keys))
-		if clock != 0 {
-			keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
-			series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
-		}
+		keys = slices.Concat([]cesium.ChannelKey{clock}, keys)
+		series = slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...))
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
 		mustCommit(ctx, w)
 	}
@@ -158,10 +156,10 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 					return source.SyncClock(ctx, index)
 				},
 			})
-			commit(ctx, w, 0, at(30, 31), data)
+			commit(ctx, w, w.Clocks()[0], at(30, 31), data)
 			return iter, index, func() {
 				commit(ctx, source, index, at(32, 33), beside)
-				commit(ctx, w, 0, at(32, 33), data)
+				commit(ctx, w, w.Clocks()[0], at(32, 33), data)
 			}
 		}),
 		Entry("when a writer on another picked clock takes it over", func(

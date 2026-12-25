@@ -1792,14 +1792,14 @@ var _ = Describe("Engine", func() {
 					}))
 				})
 
-			It("Should send a live value that streamed without its clock once, before "+
-				"a later value and across a restart", func(ctx SpecContext) {
+			It("Should send each live value at a time of another channel once, also "+
+				"across a restart", func(ctx SpecContext) {
 				ch, source := free(ctx), free(ctx)
 				probe, waitLive := openProbe(ctx)
 				clock := openGroups(ctx, 1, channel.Keys{source.Key()})
 				DeferCleanup(func() { Expect(clock.Close()).To(Succeed()) })
-				put(clock, []int{1}, map[channel.Key]telem.Series{
-					source.Key(): telem.NewSeriesV(1.0),
+				put(clock, []int{1, 2}, map[channel.Key]telem.Series{
+					source.Key(): telem.NewSeriesV(1.0, 2.0),
 				})
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Keys:             channel.Keys{ch.Key()},
@@ -1810,12 +1810,11 @@ var _ = Describe("Engine", func() {
 					Sync:             new(true),
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				value := func(v float64) {
+				value := func(second int) {
 					GinkgoHelper()
-					Expect(MustSucceed(w.Write(frame.NewUnary(
-						ch.Key(),
-						telem.NewSeriesV(v),
-					)))).To(BeTrue())
+					put(w, []int{second}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(float64(second)),
+					})
 				}
 				cfg, sent := liveConfig()
 				keys := channel.Keys{ch.Key(), probe.Key()}
@@ -1824,14 +1823,11 @@ var _ = Describe("Engine", func() {
 					probe.Key(): at(0),
 				})
 				waitLive(sent)
-				// The clock has no stamp for the first value until the source writes.
 				value(2)
-				put(clock, []int{2, 3, 4}, map[channel.Key]telem.Series{
-					source.Key(): telem.NewSeriesV(2.0, 3.0, 4.0),
+				put(clock, []int{3, 4}, map[channel.Key]telem.Series{
+					source.Key(): telem.NewSeriesV(3.0, 4.0),
 				})
 				value(3)
-				// Storage holds the first two values by now, whether or not it held
-				// them when the engine got the second one.
 				value(4)
 				Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
 					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4)}))

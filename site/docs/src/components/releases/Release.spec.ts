@@ -21,12 +21,14 @@ const RELEASES: Release[] = [
     prerelease: false,
     draft: false,
     published_at: "2026-11-12T05:57:37Z",
+    assets: [],
   },
   {
     tag_name: "core/v0.62.0-rc.1",
     prerelease: true,
     draft: false,
     published_at: "2026-11-20T05:57:37Z",
+    assets: [],
   },
 ];
 

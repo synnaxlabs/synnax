@@ -195,16 +195,14 @@ func (s *streamer) retainOwed() *keySets {
 // that s keeps. It runs on the delta's goroutine, before s accepts a response.
 func (s *streamer) takeOwed(replaced []*streamer) {
 	ks := s.retainOwed()
+	var ahead []past
 	for _, old := range replaced {
 		old.retainOwed()
 		for _, c := range old.owed.clocks {
-			s.owed.owe(
-				[]past{{key: c.by, clock: c.clock, end: c.end}},
-				ks.keys,
-				ks.untimed,
-			)
+			ahead = append(ahead, past{key: c.by, clock: c.clock, end: c.end})
 		}
 	}
+	s.owed.owe(ahead, ks.keys, ks.untimed)
 }
 
 func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {

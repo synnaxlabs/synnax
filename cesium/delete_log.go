@@ -619,11 +619,7 @@ func (db *DB) deleteTimeRangeLog(
 	if len(ended) > 0 {
 		db.endClocks(ended)
 	}
-	changes := make([]HistoryChange, len(deleted))
-	for i, key := range deleted {
-		changes[i] = HistoryChange{Key: key, TimeRange: tr}
-	}
-	return changes, nil
+	return deleted, nil
 }
 
 // clocksLog returns the clocks of Clocks on the pointer log layout. It takes a
@@ -850,17 +846,18 @@ func (db *DB) readRangeDelete(
 	return keys, hidden, drops, nil
 }
 
-// clocksLast returns keys, which holds no key twice, with each key before the clocks of
-// its samples in tr. The state refuses the Tombstones of a clock ahead of those of a
-// key that it times. A key can be the clock of its old samples and have another clock
-// for its new ones, so the clocks come from every record in tr. No order serves two
-// keys that time each other in tr, and the state then refuses the delete. It returns
-// the error of a part that it cannot read. The caller holds a registered count and a
-// claim of tr in keys, since a cut or a commit in tr can change the order.
+// clocksLast returns the keys of the Ends of d, a delete from start on, with each key
+// before the clocks of its samples in its range. The state refuses the Tombstones of a
+// clock ahead of those of a key that it times. A key can be the clock of its old
+// samples and have another clock for its new ones, so the clocks come from every record
+// in the range. No order serves two keys that time each other there, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
 func (e *engine) clocksLast(
-	keys []ChannelKey,
-	tr telem.TimeRange,
+	d *state.Delete,
+	start telem.TimeStamp,
 ) ([]ChannelKey, error) {
+	keys := lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key })
 	if len(keys) < 2 {
 		return keys, nil
 	}
@@ -871,6 +868,7 @@ func (e *engine) clocksLast(
 		if ch == nil {
 			continue
 		}
+		tr := start.Range(d.EndOf(key))
 		clocks[key] = memoryClocks(ch, tr)
 		if ch.Oldest == 0 {
 			continue
@@ -939,8 +937,9 @@ func (db *DB) endClocks(clocks []ChannelKey) {
 }
 
 // deleteRange logs a durable Tombstone of tr for each of keys with data in tr, in one
-// entry in the order of clocksLast, and returns those keys. After them, the entry holds
-// the Tombstones of the parts of tr in the stamps of each of clocks that no key outside
+// entry in the order of clocksLast, and returns the change of each of those keys. The
+// range of a key can end early, as beginDelete says. After them, the entry holds the
+// Tombstones of the parts of tr in the stamps of each of clocks that no key outside
 // keys uses, as many as fit in the entry. Further entries take the free parts that do
 // not fit, and a failure of one goes to the error handler. It ends a clock that no key
 // uses after an entry with a delete intent in place of its Tombstones, and returns it
@@ -953,7 +952,7 @@ func (e *engine) deleteRange(
 	clocks []ChannelKey,
 	drops uint64,
 	tr telem.TimeRange,
-) (deleted, ended []ChannelKey, _ error) {
+) (deleted []HistoryChange, ended []ChannelKey, _ error) {
 	if !e.appends.enter() {
 		return nil, nil, ErrDBClosed
 	}
@@ -963,37 +962,35 @@ func (e *engine) deleteRange(
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End, clocks...)
-	if err != nil {
-		return nil, nil, err
-	}
-	// A channel Delete of a key that d claims waits for d to end.
+	// A channel Delete of a key that the delete claims waits for it to end.
 	defer e.askDelete()
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
+	d, err := e.beginDelete(rd, keys, clocks, drops, tr)
+	if err != nil {
+		return nil, nil, err
+	}
 	byKey := lo.KeyBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
 	// The begin can wait for a cut that gives a key samples in tr, so the order comes
 	// from the records that the claim holds in place.
-	order, err := e.clocksLast(
-		lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key }),
-		tr,
-	)
+	order, err := e.clocksLast(d, tr.Start)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
-	deleted = make([]ChannelKey, 0, len(d.Ends))
+	deleted = make([]HistoryChange, 0, len(d.Ends))
 	for _, key := range order {
-		ends := byKey[key]
-		if buf == nil && variableEnds(ends) {
+		if buf == nil && variableEnds(byKey[key]) {
 			buf = make([]byte, segment.BlockSize)
 		}
-		t, err := e.tombstone(rd, buf, key, ends, tr)
+		change := HistoryChange{Key: key, TimeRange: tr}
+		change.TimeRange.End = d.EndOf(key)
+		t, err := e.tombstone(rd, buf, key, byKey[key], change.TimeRange)
 		if err != nil {
 			return nil, nil, errors.Join(err, d.Release())
 		}
 		if t != nil {
-			ts, deleted = append(ts, t), append(deleted, key)
+			ts, deleted = append(ts, t), append(deleted, change)
 		}
 	}
 	ts, rest, err := e.addFree(rd, d, ts, len(clocks))

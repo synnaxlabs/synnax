@@ -11,7 +11,6 @@ package can
 
 import (
 	"context"
-	"encoding/json/v2"
 	"strings"
 	"uuid"
 
@@ -102,18 +101,13 @@ func moveDevice(
 ) error {
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
-		device.Drop(ins, d, errors.Wrap(err, "the device key is not a UUID").Error())
-		return nil
+		return device.Drop(
+			ctx, tx, ins, cfg.Status, d, "the device key is not a UUID",
+		)
 	}
 	p := newLegacyProperties()
-	b, err := json.Marshal(d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
-	if err != nil {
-		reason := errors.Wrap(err, "properties do not decode").Error()
-		device.Drop(ins, d, reason)
-		return nil
+	if err = device.Decode(d, &p); err != nil {
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
 	}
 	next := newBus(key, d, p)
 	dropped, err := buses.DropDangling(ctx, tx, &next)
@@ -131,8 +125,7 @@ func moveDevice(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		device.Drop(ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, tx, ins, cfg.Status, d, err.Error())
 	}
 	if d.Group != nil {
 		ins.L.Warn(

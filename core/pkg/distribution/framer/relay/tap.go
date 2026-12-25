@@ -199,7 +199,7 @@ func (f *writeTap) filter(req Response, keys *set.Set[channel.Key]) Response {
 	}
 	f.kept = f.owed.settle(req.Frame, f.kept[:0])
 	req.Frame = req.Frame.KeepTimed(*keys, nil, f.kept)
-	req.ahead, f.ends = findPast(req.Frame, nil, f.ends)
+	req.ahead, f.ends = findPast(req.Frame, f.ends)
 	f.owed.owe(req.ahead, *keys, nil)
 	return req
 }
