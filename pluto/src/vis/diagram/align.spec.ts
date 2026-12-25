@@ -1057,7 +1057,7 @@ describe("straightenLines", () => {
     expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
   });
 
-  it("should never move a fixed end", () => {
+  it("should move the other end of a line with a fixed end", () => {
     const moves = Diagram.straightenLines({
       lines: [
         {
@@ -1067,6 +1067,33 @@ describe("straightenLines", () => {
       ],
       selected: new Set(["a"]),
       fixed: new Set(["a"]),
+      degree: new Map(),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
+  });
+
+  it("should move nothing between two fixed ends", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(["a", "b"]),
+      fixed: new Set(["a", "b"]),
+      degree: new Map(),
+    });
+    expect(moves.size).toBe(0);
+  });
+
+  it("should skip a line whose offset is wider than the smaller symbol", () => {
+    const tall = createEnd("tall", { x: 200, y: 300 }, "left");
+    tall.box = box.construct({ x: 200, y: 0 }, { width: 20, height: 310 });
+    const moves = Diagram.straightenLines({
+      lines: [{ source: createEnd("a", { x: 10, y: 10 }, "right"), target: tall }],
+      selected: new Set(),
+      fixed: new Set(),
       degree: new Map(),
     });
     expect(moves.size).toBe(0);
@@ -1117,6 +1144,109 @@ describe("straightenLines", () => {
       c: { x: 0, y: -3 },
       d: { x: 0, y: -6 },
     });
+  });
+
+  it("should move movers that a straight line joins as one", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      others: [
+        {
+          source: createEnd("z", { x: -40, y: 10 }, "right"),
+          target: createEnd("a", { x: -10, y: 10 }, "left"),
+        },
+        {
+          source: createEnd("b", { x: 70, y: 13 }, "right"),
+          target: createEnd("c", { x: 110, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("c", { x: 130, y: 13 }, "right"),
+          target: createEnd("d", { x: 170, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map(),
+    });
+    expect(Object.fromEntries(moves)).toEqual({
+      a: { x: 0, y: 3 },
+      z: { x: 0, y: 3 },
+    });
+  });
+
+  it("should not carry movers outside the selection over a wide offset", () => {
+    const wide = (mover: string, position: xy.XY, side: Diagram.LineEnd["side"]) => {
+      const end = createEnd(mover, position, side);
+      return { ...end, box: box.construct(position, { width: 40, height: 40 }) };
+    };
+    const lines = [
+      {
+        source: wide("a", { x: 0, y: 0 }, "right"),
+        target: wide("b", { x: 100, y: 30 }, "left"),
+      },
+    ];
+    const others = [
+      {
+        source: wide("b", { x: 140, y: 30 }, "right"),
+        target: wide("c", { x: 200, y: 30 }, "left"),
+      },
+      {
+        source: wide("z", { x: -100, y: 0 }, "right"),
+        target: wide("a", { x: -40, y: 0 }, "left"),
+      },
+    ];
+    const params = { lines, others, fixed: new Set<string>(), degree: new Map() };
+    expect(Diagram.straightenLines({ ...params, selected: new Set() }).size).toBe(0);
+    expect(
+      Object.fromEntries(
+        Diagram.straightenLines({ ...params, selected: new Set(["b", "c"]) }),
+      ),
+    ).toEqual({ b: { x: 0, y: -30 }, c: { x: 0, y: -30 } });
+  });
+
+  it("should move a selected group far only toward a mover outside the selection", () => {
+    const wide = (mover: string, y: number, side: Diagram.LineEnd["side"]) => ({
+      mover,
+      position: { x: side === "right" ? 0 : 100, y },
+      side,
+      box: box.construct({ x: 0, y }, { width: 40, height: 40 }),
+      grouped: true,
+    });
+    const move = (selected: string[]) =>
+      Object.fromEntries(
+        Diagram.straightenLines({
+          lines: [{ source: wide("a", 0, "right"), target: wide("b", 30, "left") }],
+          selected: new Set(selected),
+          fixed: new Set(),
+          degree: new Map(),
+        }),
+      );
+    expect(move(["b"])).toEqual({ b: { x: 0, y: -30 } });
+    expect(move(["a", "b"])).toEqual({});
+    expect(move([])).toEqual({});
+  });
+
+  it("should straighten the lines of one mover in both directions", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("b", { x: 60, y: 23 }, "bottom"),
+          target: createEnd("c", { x: 64, y: 80 }, "top"),
+        },
+      ],
+      selected: new Set(["b"]),
+      fixed: new Set(["a", "c"]),
+      degree: new Map(),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 4, y: -3 } });
   });
 
   it("should never bend a line it already straightened", () => {

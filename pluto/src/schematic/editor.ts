@@ -12,6 +12,7 @@ import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
 import { placement as place } from "@/schematic/assembly/actions";
+import { Edge } from "@/schematic/edge";
 import { renameElement } from "@/schematic/element";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
@@ -19,6 +20,7 @@ import { Order } from "@/schematic/order";
 import { Placement } from "@/schematic/placement";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
+import { Straighten } from "@/schematic/straighten";
 import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
@@ -189,5 +191,38 @@ export const useFlip = (): ((
       drawnOf: (k) => drawnOf(nodeLookup.get(k)),
     });
     if (actions.length > 0) dispatch(actions);
+  };
+};
+
+/**
+ * useStraighten returns a callback that straightens the lines in the given selection
+ * and the lines that leave it, dispatched as one undoable step. It returns whether a
+ * line changed. Render it inside the schematic, where it reads the lines and the ports
+ * as they draw.
+ */
+export const useStraighten = (): ((keys: readonly string[]) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  const { nodesStore } = useReactFlowStoreApi();
+  const lines = Edge.Lines.useStore("Schematic.useStraighten");
+  return (keys) => {
+    const s = client?.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const { nodeLookup } = nodesStore.getState();
+    const actions = Straighten.actions({
+      doc: s,
+      keys,
+      portsOf: (k) => {
+        const node = nodeLookup.get(k);
+        return node == null ? [] : Diagram.portsOf(node.internals);
+      },
+      boxOf: (k) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null),
+      lines: lines.get(),
+      bodies: lines.bodies(),
+    });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
   };
 };

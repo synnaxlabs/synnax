@@ -243,8 +243,8 @@ export const withLines = (
 
 /**
  * straightenableOf returns the lines that straightening a selection acts on: the
- * selected lines, and the lines with one end in the selection. Keys that a lock holds
- * in place count as outside the selection.
+ * selected lines, and the lines with an end in the selection, except those inside one
+ * selected group. Keys that a lock holds in place count as outside the selection.
  */
 export const straightenableOf = <L extends Line>(
   keys: readonly string[],
@@ -254,12 +254,12 @@ export const straightenableOf = <L extends Line>(
 ): L[] => {
   const free = keys.filter((k) => !pinned.has(k));
   const roots = new Set(free.map((k) => rootOf(parentOf, k)));
-  return lines.filter(
-    (l) =>
-      free.includes(l.key) ||
-      roots.has(rootOf(parentOf, l.source.node)) !==
-        roots.has(rootOf(parentOf, l.target.node)),
-  );
+  return lines.filter((l) => {
+    if (free.includes(l.key)) return true;
+    const source = rootOf(parentOf, l.source.node);
+    const target = rootOf(parentOf, l.target.node);
+    return source !== target && (roots.has(source) || roots.has(target));
+  });
 };
 
 /**

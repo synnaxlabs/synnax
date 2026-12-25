@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { direction } from "@synnaxlabs/x";
 
@@ -27,16 +28,18 @@ export type Command =
   | "rotateEachRight"
   | "rotateEachLeft"
   | "rotateTogetherRight"
-  | "rotateTogetherLeft"
-  | "straighten";
+  | "rotateTogetherLeft";
 
 /** A command that moves a selection up or down in the order things draw in. */
 type OrderCommand = "bringToFront" | "bringForward" | "sendBackward" | "sendToBack";
 
 type FlipCommand = "flipHorizontal" | "flipVertical";
 
-/** A command that the canvas runs: an arrange command, an order change, or a flip. */
-export type CanvasCommand = Command | OrderCommand | FlipCommand;
+/**
+ * A command that the canvas runs: an arrange command, an order change, a flip, or
+ * Straighten lines.
+ */
+export type CanvasCommand = Command | OrderCommand | FlipCommand | "straighten";
 
 const COMMANDS: Record<Command, (op: Operations) => void> = {
   alignLeft: (op) => op.alignTo("left"),
@@ -53,7 +56,6 @@ const COMMANDS: Record<Command, (op: Operations) => void> = {
   rotateEachLeft: (op) => op.rotateEach("counterclockwise"),
   rotateTogetherRight: (op) => op.rotateTogether("clockwise"),
   rotateTogetherLeft: (op) => op.rotateTogether("counterclockwise"),
-  straighten: (op) => op.straighten(),
 };
 
 /**
@@ -84,6 +86,13 @@ const FLIP_DIRECTIONS: Record<FlipCommand, direction.Direction> = {
   flipVertical: "y",
 };
 
+const NOTHING_TO_STRAIGHTEN = {
+  variant: "info",
+  message: "No lines to straighten",
+  description:
+    "Each line is straight already, or its step goes around something or ends at a locked symbol.",
+} as const;
+
 const isOrder = (command: CanvasCommand): command is OrderCommand =>
   command in ORDER_STEPS;
 
@@ -92,8 +101,9 @@ const isFlip = (command: CanvasCommand): command is FlipCommand =>
 
 /**
  * @returns a function that runs a canvas command on the given keys of the schematic in
- * scope. Render inside the schematic, since an order change and a flip read where the
- * symbols draw. The pointed node stays still when it is in the selection.
+ * scope. Render inside the schematic, since an order change, a flip, and Straighten
+ * lines read where things draw. The pointed node stays still when it is in the
+ * selection.
  */
 export const useCanvasArrange = (): ((
   command: CanvasCommand,
@@ -103,9 +113,12 @@ export const useCanvasArrange = (): ((
   const arrange = useArrange();
   const order = Schematic.useOrder();
   const flip = Schematic.useFlip();
+  const straighten = Schematic.useStraighten();
+  const addStatus = Status.useAdder();
   return (command, keys, pointed) => {
     if (isOrder(command)) order(keys, ORDER_STEPS[command]);
     else if (isFlip(command)) flip(keys, FLIP_DIRECTIONS[command]);
-    else arrange(command, keys, pointed);
+    else if (command !== "straighten") arrange(command, keys, pointed);
+    else if (!straighten(keys)) addStatus(NOTHING_TO_STRAIGHTEN);
   };
 };

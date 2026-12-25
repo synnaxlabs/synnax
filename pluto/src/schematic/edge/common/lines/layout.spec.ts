@@ -261,6 +261,19 @@ describe("Lines.layout", () => {
       ]);
     });
 
+    it("should draw a leg straight out of its handle past a symbol close beside it", () => {
+      const beside = body("c", { x: 110, y: 60 }, "around", { width: 40, height: 40 });
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const line = layout([body("a", { x: 80, y: 200 }), B, beside], [up]).get("ab")!;
+      expect(line.points).toEqual([
+        { x: 100, y: 202 },
+        { x: 100, y: 20 },
+        { x: 402, y: 20 },
+      ]);
+    });
+
     it("should slide the first corner onto a handle that moved across it", () => {
       const drawn = {
         ...A_TO_LOW,

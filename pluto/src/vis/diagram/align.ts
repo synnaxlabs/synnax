@@ -299,10 +299,15 @@ export const spreadGaps = (
   return gaps.map((g) => base + change + (g - base) * left);
 };
 
+/** EPS is the offset under which two handles count as aligned. */
+const EPS = 0.01;
+
 /** One end of a line, for {@link straightenLines}. */
 export interface LineEnd {
   /** The node that moves to move the end: its symbol, or the symbol's outer group. */
   mover: string;
+  /** Whether the mover is a group, so that more than the symbol moves. */
+  grouped?: boolean;
   /** The box of the symbol that the end connects to. */
   box: box.Box;
   /** The position of the handle that the end connects to. */
@@ -311,8 +316,17 @@ export interface LineEnd {
   side: location.Outer;
 }
 
+/** A line between two ends, for {@link straightenLines}. */
+export interface EndedLine {
+  source: LineEnd;
+  target: LineEnd;
+}
+
 export interface StraightenLinesParams {
-  lines: Array<{ source: LineEnd; target: LineEnd }>;
+  /** The lines to straighten. */
+  lines: EndedLine[];
+  /** The other lines of the diagram. One that runs straight stays straight. */
+  others?: EndedLine[];
   /** The movers in the selection. */
   selected: ReadonlySet<string>;
   /** The movers that must not move, such as locked symbols. */
@@ -321,62 +335,102 @@ export interface StraightenLinesParams {
   degree: ReadonlyMap<string, number>;
 }
 
-const overlapsAcross = (a: box.Box, b: box.Box, dir: direction.Direction): boolean => {
-  const lo = location.construct(dir);
-  const hi = location.swap(lo);
-  return box.loc(a, lo) < box.loc(b, hi) && box.loc(b, lo) < box.loc(a, hi);
-};
+/** MIN_REACH is the offset that always counts as a mistake: two grid steps. */
+const MIN_REACH = 2 * snap.GRID;
+
+interface Facing extends EndedLine {
+  offset: number;
+  // The widest offset that reads as a mistake: the size of the smaller symbol. A tall
+  // symbol would otherwise reach across the canvas.
+  reach: number;
+}
+
+// facingOf returns the lines whose ends face each other and that a move along across
+// can straighten.
+const facingOf = (lines: EndedLine[], across: direction.Direction): Facing[] =>
+  lines.flatMap(({ source, target }) => {
+    const axis = location.direction(source.side);
+    if (axis === across || source.mover === target.mover) return [];
+    if (target.side !== location.swap(source.side)) return [];
+    const forward = source.side === "right" || source.side === "bottom" ? 1 : -1;
+    if ((target.position[axis] - source.position[axis]) * forward <= 0) return [];
+    return {
+      source,
+      target,
+      offset: target.position[across] - source.position[across],
+      reach: Math.max(
+        MIN_REACH,
+        Math.min(box.dim(source.box, across), box.dim(target.box, across)),
+      ),
+    };
+  });
 
 /**
  * @returns how far each mover moves so that lines whose end handles face each other run
- * straight. A line counts only while its two symbols overlap across it, so a wider step
- * stays a bend. A selected mover moves to a partner outside the selection. Otherwise,
- * the mover with fewer lines moves. A fixed mover never moves. Each line sees the moves
- * before it, and an end of a line already straightened never moves.
+ * straight. A line counts only while its offset is under the size of the smaller of its
+ * two symbols, so a wider step stays a bend. Movers that straight lines join move as
+ * one, so no straight line bends. Of the two sides of a line, the one that moves fewer
+ * movers outside the selection moves, then the smaller one, then the one with fewer
+ * lines. Over more than two grid steps, only two kinds of side move: a symbol that no
+ * straight line joins to another, and a side in the selection toward one outside it. A
+ * fixed mover never moves.
  */
 export const straightenLines = ({
   lines,
+  others = [],
   selected,
   fixed,
   degree,
 }: StraightenLinesParams): Map<string, xy.XY> => {
   const moves = new Map<string, xy.XY>();
-  const held = new Set<string>();
-  const moved = (end: LineEnd): LineEnd => {
-    const shift = moves.get(end.mover);
-    if (shift == null) return end;
-    return {
-      ...end,
-      box: box.translate(end.box, shift),
-      position: xy.translate(end.position, shift),
+  for (const across of ["x", "y"] as const) {
+    const joined = new Map<string, Set<string>>();
+    const sideOf = (mover: string): Set<string> => {
+      const side = joined.get(mover) ?? new Set([mover]);
+      joined.set(mover, side);
+      return side;
     };
-  };
-  for (const line of lines) {
-    const source = moved(line.source);
-    const target = moved(line.target);
-    if (source.mover === target.mover || target.side !== location.swap(source.side))
-      continue;
-    const axis = location.direction(source.side);
-    const across = direction.swap(axis);
-    const forward = source.side === "right" || source.side === "bottom" ? 1 : -1;
-    if ((target.position[axis] - source.position[axis]) * forward <= 0) continue;
-    const offset = target.position[across] - source.position[across];
-    if (Math.abs(offset) < 0.5 || !overlapsAcross(source.box, target.box, across))
-      continue;
-    const sourceSelected = selected.has(source.mover);
-    let order: LineEnd[];
-    if (sourceSelected !== selected.has(target.mover))
-      order = sourceSelected ? [source] : [target];
-    else
-      order =
-        (degree.get(source.mover) ?? 0) < (degree.get(target.mover) ?? 0)
-          ? [source, target]
-          : [target, source];
-    const end = order.find((e) => !fixed.has(e.mover) && !held.has(e.mover));
-    if (end == null) continue;
-    const shift = end === source ? offset : -offset;
-    moves.set(end.mover, xy.translate(moves.get(end.mover) ?? xy.ZERO, across, shift));
-    held.add(source.mover).add(target.mover);
+    const join = (a: Set<string>, b: Set<string>): void =>
+      b.forEach((mover) => joined.set(mover, a.add(mover)));
+    const shiftOf = ({ mover }: LineEnd): number => moves.get(mover)?.[across] ?? 0;
+
+    const wanted = facingOf(lines, across);
+    for (const { source, target, offset } of [...wanted, ...facingOf(others, across)])
+      if (Math.abs(offset) < EPS) join(sideOf(source.mover), sideOf(target.mover));
+    wanted.sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset));
+
+    for (const { source, target, reach, ...line } of wanted) {
+      const offset = line.offset + shiftOf(target) - shiftOf(source);
+      if (sideOf(source.mover) === sideOf(target.mover)) continue;
+      if (Math.abs(offset) >= reach) continue;
+      const [best] = [
+        { end: target, other: source, by: -offset },
+        { end: source, other: target, by: offset },
+      ]
+        .map(({ end, other, by }) => {
+          const side = [...sideOf(end.mover)];
+          const outside = side.filter((m) => !selected.has(m)).length;
+          const isAlone = side.length === 1 && !end.grouped;
+          const mayMoveFar = selected.has(other.mover)
+            ? isAlone && outside === 0
+            : isAlone || outside === 0;
+          return { by, side, outside, mayMoveFar, lines: degree.get(end.mover) ?? 0 };
+        })
+        .filter(
+          ({ side, mayMoveFar }) =>
+            !side.some((m) => fixed.has(m)) &&
+            (Math.abs(offset) <= MIN_REACH || mayMoveFar),
+        )
+        .sort(
+          (a, b) =>
+            a.outside - b.outside || a.side.length - b.side.length || a.lines - b.lines,
+        );
+      if (best == null) continue;
+      if (Math.abs(offset) >= EPS)
+        for (const mover of best.side)
+          moves.set(mover, xy.translate(moves.get(mover) ?? xy.ZERO, across, best.by));
+      join(sideOf(source.mover), sideOf(target.mover));
+    }
   }
   return moves;
 };
