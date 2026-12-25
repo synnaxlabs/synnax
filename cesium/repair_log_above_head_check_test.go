@@ -93,18 +93,11 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 		commit := func(sec int) {
 			GinkgoHelper()
 			at := telem.TimeStamp(sec) * telem.SecondTS
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    at,
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			fr := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesV(at),
 				telem.NewSeriesV(int64(sec)),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			})
+			Expect(commitOn(ctx, db, idx, at, types, fr)).To(Succeed())
 		}
 		commit(10)
 		// The switch moves the log to generation 2, and its head waits at the gate.

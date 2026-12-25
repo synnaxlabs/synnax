@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -227,18 +226,6 @@ func MatchNames(vals ...string) Filter {
 	}
 }
 
-// MatchLeaseholders returns a filter for
-// channels whose Leaseholder matches any of the
-// provided values.
-func MatchLeaseholders(vals ...node.Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, *Channel] {
-		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-			return want.Contains(e.Leaseholder), nil
-		})
-	}
-}
-
 // MatchDataTypes returns a filter for
 // channels whose DataType matches any of the
 // provided values.
@@ -247,16 +234,6 @@ func MatchDataTypes(vals ...telem.DataType) Filter {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
 			return want.Contains(e.DataType), nil
-		})
-	}
-}
-
-// MatchIsIndex returns a filter for channels by their
-// IsIndex field.
-func MatchIsIndex(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, *Channel] {
-		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-			return e.IsIndex == v, nil
 		})
 	}
 }

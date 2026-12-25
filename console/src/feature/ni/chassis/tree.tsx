@@ -7,14 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, status } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { ni } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Access } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/chassis/queries";
 import { ContextMenu } from "@/platform/context-menu";
@@ -65,29 +61,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
-  const { data: chassis } = useRetrieve({ key: resource.id.key });
-  const highlight = Tree.useHighlight();
-  return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.NI />
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(chassis?.status?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-      </Flex.Box>
-      <Status.Indicator status={chassis?.status} />
-    </PTree.Item>
-  );
-};
+const Content = Tree.createStatusContent(useRetrieve);
 
 const TreeItem = Tree.createItem({
   useRename: useRenameChassis,

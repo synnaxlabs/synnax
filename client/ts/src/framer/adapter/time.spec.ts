@@ -8,7 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
-import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeSeries,
+  DataType,
+  MultiSeries,
+  Series,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -21,13 +27,7 @@ import {
   scopeAlignments,
   WriteAdapter,
 } from "@/framer/adapter";
-import {
-  AccessDeniedError,
-  Frame,
-  NotFoundError,
-  Unreachable,
-  ValidationError,
-} from "@/index";
+import { Frame, NotFoundError, ValidationError } from "@/index";
 
 import vectors from "../../../../../core/testdata/frametimes/vectors.json";
 
@@ -73,96 +73,10 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
 const read = async (keys: channel.Key[] | string[], frame: Frame) =>
   (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
-describe("A time that the read did not bring", () => {
-  type ClockReader = (clock: channel.Key) => Promise<void>;
-  const untimed = (): Frame => new Frame([3], [values([1, 2], 0n, 1)]);
-  const DENIED =
-    "No access to the time of d. Its times are on channel 1. Ask an administrator for " +
-    "access to that channel. You can still read the values of d";
-
-  // open returns an adapter over keys and the clocks that it asked the Core about.
-  const open = async (keys: channel.Key[] | string[], answer: ClockReader) => {
-    const asked: channel.Key[] = [];
-    const adapter = await ReadAdapter.open(retrieveChannels, keys, async (clock) => {
-      asked.push(clock);
-      await answer(clock);
-    });
-    return { adapter, asked };
-  };
-  const refuse: ClockReader = async () => {
-    throw new AccessDeniedError("no access");
-  };
-
-  it.each([[[3]], [["d"]]])(
-    "should name the channel and its clock when the Core refuses the clock of %s",
-    async (keys) => {
-      const { adapter, asked } = await open(keys, refuse);
-      const fr = await adapter.adaptStored(untimed());
-      const copy = new Frame();
-      copy.push(fr);
-      for (const f of [fr, new Frame(fr), copy]) {
-        const col = keys[0];
-        expect(() => f.time(col as channel.Key)).toThrow(AccessDeniedError);
-        expect(() => f.time(col as channel.Key)).toThrow(DENIED);
-        expect(() => f.time(f.series[0])).toThrow(DENIED);
-        expect(Array.from(f.get(col as channel.Key))).toEqual([1, 2]);
-      }
-      expect(asked).toEqual([1]);
-    },
-  );
-
-  it("should not wait for the Core in a live frame", async () => {
-    const answer = Promise.withResolvers<void>();
-    const { adapter, asked } = await open([3], async () => await answer.promise);
-    const fr = adapter.adapt(untimed(), true);
-    expect(asked).toEqual([]);
-    expect(() => fr.time(3)).toThrow(NotFoundError);
-    answer.reject(new AccessDeniedError("no access"));
-    await vi.waitFor(() => expect(() => fr.time(3)).toThrow(DENIED));
-    expect(asked).toEqual([1]);
-  });
-
-  it.each([
-    ["allows the clock", async () => {}],
-    [
-      "has no such clock",
-      async () => {
-        throw new NotFoundError("gone");
-      },
-    ],
-    [
-      "is away",
-      async () => {
-        throw new Unreachable();
-      },
-    ],
-  ])("should not blame access when the Core %s", async (_, answer) => {
-    const { adapter, asked } = await open([3], answer);
-    const fr = await adapter.adaptStored(untimed());
-    expect(() => fr.time(3)).toThrow(NotFoundError);
-    expect(asked).toEqual([1]);
-  });
-
-  it.each([
-    [
-      "the frame holds",
-      [3],
-      [
-        [3, 1],
-        [values([1], 0n, 1), stamps([5n], 0n, 1)],
-      ],
-    ],
-    ["the read asks for as a channel", [3, 1], [[3], [values([1], 0n, 1)]]],
-    ["no sample needs", [3], [[3], [values([], 0n, 1)]]],
-    ["the channel does not have", [4], [[4], [values([1], 0n, 0)]]],
-  ] as Array<[string, channel.Key[], [channel.Key[], Series[]]]>)(
-    "should not ask about a time that %s",
-    async (_, keys, [cols, series]) => {
-      const { adapter, asked } = await open(keys, refuse);
-      await adapter.adaptStored(new Frame(cols, series));
-      expect(asked).toEqual([]);
-    },
-  );
+it("should throw NotFoundError for a time that the read did not bring", async () => {
+  const fr = await read([3], new Frame([3], [values([1, 2], 0n, 1)]));
+  expect(() => fr.time(3)).toThrow(NotFoundError);
+  expect(Array.from(fr.get(3))).toEqual([1, 2]);
 });
 
 describe("Frame.time across copies", () => {
@@ -194,35 +108,12 @@ describe("Frame.time across copies", () => {
   });
 });
 
-describe("A streamed frame of a calculation", () => {
-  const frame = (): Frame =>
-    new Frame([4, 1], [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1)]);
-
-  it("should time the calculation and hold no column of the clock", async () => {
-    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
-    const fr = adapter.adapt(frame(), true);
-    expect(fr.columns).toEqual([4]);
-    expect(Array.from(fr.time(4))).toEqual([5n, 6n]);
-  });
-
-  it("should keep the column of a requested clock in a frame of stored channels", async () => {
-    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
-    const stored = new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]);
-    expect(adapter.adapt(stored, true).columns).toEqual([3, 1]);
-  });
-
-  it("should keep the column of a requested clock beside a stored channel", async () => {
-    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
-    const both = new Frame(
-      [3, 4, 1],
-      [values([3], 0n, 1), values([1], 0n, 1), stamps([5n], 0n, 1)],
-    );
-    expect(adapter.adapt(both, true).columns).toEqual([3, 4, 1]);
-  });
-
-  it("should keep the column of a requested clock in a read", async () => {
-    expect((await read([1, 4], frame())).columns).toEqual([4, 1]);
-  });
+it("should keep the column of a requested clock beside a calculation", async () => {
+  const frame = new Frame([4, 1], [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1)]);
+  const fr = await read([1, 4], frame);
+  expect(fr.columns).toEqual([4, 1]);
+  expect(Array.from(fr.get(1))).toEqual([5n, 6n]);
+  expect(Array.from(fr.time(4))).toEqual([5n, 6n]);
 });
 
 describe("Frame.time", () => {
@@ -250,6 +141,38 @@ describe("Frame.time", () => {
     const pushed = new Frame();
     pushed.push(ahead);
     pushed.push(owed);
+    expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
+  });
+
+  it.each<[string, Frame[]]>([
+    [
+      "twice in one frame",
+      [
+        new Frame(
+          [3, 1, 1],
+          [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1), stamps([5n, 6n], 0n, 1)],
+        ),
+      ],
+    ],
+    [
+      "twice in two frames",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1, 1], [stamps([5n], 0n, 1), stamps([6n], 1n, 1)]),
+      ],
+    ],
+    [
+      "with an older one last",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1], [stamps([6n], 1n, 1)]),
+        new Frame([1], [stamps([5n], 0n, 1)]),
+      ],
+    ],
+  ])("should time each sample once with stamps %s", async (_, frames) => {
+    const pushed = new Frame();
+    for (const frame of frames) pushed.push(await read([3], frame));
+    expect(Array.from(pushed.get(3))).toEqual([1, 2]);
     expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
   });
 
@@ -510,8 +433,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
@@ -520,8 +442,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
@@ -669,6 +590,24 @@ describe("the time of a write", () => {
     expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
   });
 
+  it("should send each nanosecond of a time that a read gives in two parts", async () => {
+    // A double holds none of these times.
+    const [a, b, c] = [
+      1767225600000000001n,
+      1767225600000000003n,
+      1767225700000000007n,
+    ];
+    const time = new MultiSeries([stamps([a, b], 0n, 77), stamps([c], 9n, 77)]);
+    const adapter = await openWrite(["d"], [stored], [1]);
+    for (const fr of [
+      await adapter.adapt({ time, d: [1, 2, 3] }),
+      await adapter.adapt(["time", "d"], [time, [1, 2, 3]]),
+    ]) {
+      expect(fr.get(1).series).toHaveLength(1);
+      expect(Array.from(fr.get(1).as("bigint"))).toEqual([a, b, c]);
+    }
+  });
+
   it("should drop the clock that a time from a read names", async () => {
     const adapter = await openWrite([3], [stored], [1]);
     const fr = await adapter.adapt({ time: stamps([5n], 0n, 77), 3: [1] });
@@ -747,6 +686,24 @@ describe("the time of a write", () => {
     const adapter = await openWrite(["d"], [stored], [1]);
     const fr = new Frame(["time", "x"], [stamps([5n], 0n, 0), values([1], 0n, 0)]);
     await expect(adapter.adapt(fr)).rejects.toThrow(/Channel x was not provided/);
+  });
+
+  it.each<[string, () => framer.CrudeFrame]>([
+    [
+      "a frame of keys",
+      () => new Frame([3, 1], [new Series([1]), stamps([5n], 0n, 1)]),
+    ],
+    [
+      "a map of keys",
+      () =>
+        new Map([
+          [3, new Series([1])],
+          [1, stamps([5n], 0n, 1)],
+        ]),
+    ],
+  ])("should refuse the key of a clock in %s", async (_, create) => {
+    const adapter = await openWrite(["d"], [stored], [1]);
+    await expect(adapter.adapt(create())).rejects.toThrow(/Channel 1 was not provided/);
   });
 
   // createClient returns a client whose Core replies to an open with clocks, and the

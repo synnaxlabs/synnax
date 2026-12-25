@@ -24,7 +24,12 @@ Channel struct extends v1.Channel {
     -operations
     -expression
     description string = "" {
-        @doc value "is free text that says what the channel holds."
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
+    data_type   telem.DataType {
+        @doc value         "is the data type of samples stored in this channel."
+        @validate required
     }
     name        string {
         @doc value         """
@@ -129,4 +134,40 @@ PendingDrop struct {
     @go entry
     @go marshal
     @go migrate
+}
+
+RetiredClock struct {
+    key    Key    {
+        @doc value "is the key of the index channel, which still names its samples."
+        @key
+    }
+    path   string {
+        @doc value "is the path that the index channel had."
+    }
+    extra  Key?   {
+        @doc value """
+            is the channel for the stamps of the clock that time no channel. The upgrade
+            or an import made it. Absent when neither did.
+        """
+    }
+    copied bool = false {
+        @doc value "is true when no copy of stamps to extra is left to do."
+    }
+    users  Key[]  {
+        @doc value """
+            are the data channels that the index timed by its v0.62 records, in rising
+            order of key. A channel that is deleted later stays in it.
+        """
+    }
+
+    @doc value  """
+        is an index channel of v0.62 that no longer times its channels. The upgrade
+        removed its record, unless something else still needs the channel. Its samples
+        stay as the clock of the channels that it timed. An import of a v0.62 file finds
+        the channel that its path or key named here. A start deletes the entry once
+        storage holds no sample of the key, no copy to extra is left to do, and no
+        channel of users has a record.
+    """
+    @go entry   "retired_clock"
+    @go marshal
 }

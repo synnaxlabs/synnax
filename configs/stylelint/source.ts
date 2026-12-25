@@ -15,6 +15,7 @@ export const PACKAGES = [
   "lyra",
   "pluto",
   "console",
+  "manager",
   "site/docs",
   "site/www",
   "site/portal",
@@ -26,7 +27,7 @@ export const PACKAGES = [
 export type Package = (typeof PACKAGES)[number];
 
 /** Matches a class that a package's `CSS` helpers build. */
-export const BEM_CLASS = /^(?:lyra|pluto|console)(?:-|--|__)/;
+export const BEM_CLASS = /^(?:lyra|pluto|console|manager)(?:-|--|__)/;
 
 // Custom properties keep the prefix of the theme tokens in every package.
 const PROPERTY_PREFIX = "pluto";
@@ -63,7 +64,7 @@ const HELPER = /(?<![\w.])(?:CSS\.)?(BEM|BE|BM|B|E|M|variable)\(/g;
 const QUALIFIED_HELPER = /\bCSS\.(BEM|BE|BM|B|E|M|variable)\(/g;
 // A name after a dot is a selector that reads the class, not one that sets it.
 const CLASS_LITERAL =
-  /(?<![\w.-])((?:lyra|pluto|console)(?:-|--|__)[a-z0-9][\w-]*)(\$\{)?/g;
+  /(?<![\w.-])((?:lyra|pluto|console|manager)(?:-|--|__)[a-z0-9][\w-]*)(\$\{)?/g;
 // A property that code sets: a setProperty call, a style key, or an inline declaration.
 // A read such as getPropertyValue("--x") defines nothing.
 const PROPERTY_LITERAL =
@@ -218,7 +219,8 @@ const helperName = (
 /** @returns the prefix of the `CSS` helpers that a file of the package calls. */
 const helperPrefix = (pkg: Package, text: string): string | undefined => {
   if (pkg === "console" && text.includes('from "@/platform/css"')) return "console";
-  if (pkg === "pluto" && text.includes('from "@/css"')) return "pluto";
+  if ((pkg === "pluto" || pkg === "manager") && text.includes('from "@/css"'))
+    return pkg;
   if (/\bCSS\b/.test(text)) return "lyra";
   return undefined;
 };

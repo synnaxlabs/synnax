@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -118,6 +117,58 @@ var _ = Describe("References", Ordered, func() {
 				}),
 			)
 		})
+
+		// Only the config of a task keeps its channel, as a device lets go of a deleted
+		// one.
+		DescribeTable("Should refuse deleting a channel that no device binds and a "+
+			"task config names",
+			func(ctx SpecContext, typ, field string, entry map[string]any) {
+				named := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &named)
+				})).To(Succeed())
+				entry["key"], entry[field] = "ch", named.Key()
+				holder := createTask(ctx, typ, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, named.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", named.Key()),
+					Holder:    gorp.NewTarget(typ+"_config", holder.Key),
+					Reference: "channels." + field,
+				}))
+			},
+			Entry("a Modbus write", "modbus_write", "channel",
+				map[string]any{"type": "coil"}),
+			Entry("an OPC UA read", "opc_read", "channel", map[string]any{}),
+			Entry("an OPC UA write", "opc_write", "cmd_channel", map[string]any{}),
+			Entry("a LabJack read", "labjack_read", "channel",
+				map[string]any{"type": "analog"}),
+			Entry("a LabJack command", "labjack_write", "cmd_channel",
+				map[string]any{"type": "digital"}),
+			Entry("a LabJack state", "labjack_write", "state_channel",
+				map[string]any{"type": "digital"}),
+			Entry("an NI analog read", "ni_analog_read", "channel",
+				map[string]any{"type": "ai_voltage"}),
+			Entry("an NI counter read", "ni_counter_read", "channel",
+				map[string]any{"type": "ci_edge_count"}),
+			Entry("an NI digital read", "ni_digital_read", "channel", map[string]any{}),
+			Entry("an NI analog command", "ni_analog_write", "cmd_channel",
+				map[string]any{"type": "ao_voltage"}),
+			Entry("an NI digital state", "ni_digital_write", "state_channel",
+				map[string]any{}),
+			Entry("an EtherCAT read", "ethercat_read", "channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT command", "ethercat_write", "cmd_channel",
+				map[string]any{"type": "entry"}),
+			Entry("an EtherCAT state", "ethercat_write", "state_channel",
+				map[string]any{"type": "entry"}),
+		)
 
 		It("Should keep and log a channel with no data type that a task config names",
 			func(ctx SpecContext) {
@@ -248,7 +299,7 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates an index, a channel that it indexes, and a
+		// createBindingChannels creates a timestamp channel, a data channel, and a
 		// virtual command channel.
 		createBindingChannels := func(
 			ctx SpecContext,
@@ -257,15 +308,13 @@ var _ = Describe("References", Ordered, func() {
 			idx = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
 			state = channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			cmd = channel.Channel{
 				Name:     UniqueChannelName(),
@@ -325,8 +374,9 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		It("Should refuse deleting a channel that an OPC UA server read binds and "+
-			"keep it", func(ctx SpecContext) {
+		It("Should drop the OPC UA server read of a deleted channel", func(
+			ctx SpecContext,
+		) {
 			_, state, _ := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
@@ -346,14 +396,13 @@ var _ = Describe("References", Ordered, func() {
 			})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-			})).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", state.Key()),
-				Holder:    gorp.NewTarget("opcua_server", s.Key),
-				Reference: "reads.channel",
-			}))
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(state.Key())).
-				Exists(ctx, db)).To(BeTrue())
+			})).To(Succeed())
+			var got server.Server
+			Expect(layer.OPCUA.Servers.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(BeEmpty())
 		})
 
 		// bindings is the index, read, and command channel of a record.
@@ -380,10 +429,7 @@ var _ = Describe("References", Ordered, func() {
 					)
 				}
 				keys := []channel.Key{b.idx, b.state}
-				idxUses := []any{channel.Use{
-					Holder:    gorp.NewTarget("channel", b.state),
-					Direction: channel.DirectionRead,
-				}}
+				var idxUses []any
 				if holdsIndex {
 					idxUses = append(idxUses, use(channel.DirectionWrite))
 				}
@@ -599,8 +645,7 @@ var _ = Describe("References", Ordered, func() {
 			}, false, true),
 		)
 
-		DescribeTable("Should refuse deleting the channel of a record's read, and its "+
-			"index by the channel's own index link",
+		DescribeTable("Should refuse deleting the channel of a record's read",
 			func(
 				ctx SpecContext,
 				create func(
@@ -609,73 +654,20 @@ var _ = Describe("References", Ordered, func() {
 					state channel.Key,
 				) (gorp.Target, error),
 			) {
-				idx, state, _ := createBindingChannels(ctx)
+				_, state, _ := createBindingChannels(ctx)
 				var holder gorp.Target
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					holder, err = create(ctx, tx, state.Key())
 					return err
 				})).To(Succeed())
-				deleteChannel := func(k channel.Key) error {
-					return db.WithTx(ctx, func(tx gorp.Tx) error {
-						return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
-					})
-				}
-				Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", idx.Key()),
-					Holder:    gorp.NewTarget("channel", state.Key()),
-					Reference: "index",
-				}))
-				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", state.Key()),
 					Holder:    holder,
 					Reference: "reads.channel",
 				}))
 			},
-			Entry("Kafka cluster", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				state channel.Key,
-			) (gorp.Target, error) {
-				c := cluster.Cluster{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Plant Cluster",
-					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-					Brokers:   []net.Address{{Host: "kafka.example.com"}},
-					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-					Reads: []cluster.Read{{
-						Topic:   "plant/temp",
-						Message: uuid.New(),
-						Channel: state,
-					}},
-				}
-				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.NewTarget("kafka_cluster", c.Key), err
-			}),
-			Entry("MQTT broker", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				state channel.Key,
-			) (gorp.Target, error) {
-				var br broker.Broker
-				br.SetDefaults()
-				br.Key = uuid.New()
-				br.Rack = layer.Rack.EmbeddedKey
-				br.Name = "Plant Broker"
-				br.Address.Host = "mqtt.example.com"
-				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
-					Group:    "Plant",
-					EdgeNode: "Line1",
-					Tag:      "Pressure",
-					Channel:  state,
-				}}}
-				err := gorp.NewCreate[broker.Key, *broker.Broker]().
-					Entry(&br).
-					Exec(ctx, tx)
-				return gorp.NewTarget("mqtt_broker", br.Key), err
-			}),
 			Entry("RTSP camera", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -694,6 +686,43 @@ var _ = Describe("References", Ordered, func() {
 				return gorp.NewTarget("rtsp_camera", c.Key), err
 			}),
 		)
+
+		It("Should drop the read of a deleted channel from a Kafka cluster", func(
+			ctx SpecContext,
+		) {
+			_, state, cmd := createBindingChannels(ctx)
+			read := func(key channel.Key) cluster.Read {
+				return cluster.Read{
+					Topic:   "plant/temp",
+					Message: uuid.New(),
+					Channel: key,
+				}
+			}
+			kept := read(cmd.Key())
+			c := cluster.Cluster{
+				Key:       uuid.New(),
+				Rack:      layer.Rack.EmbeddedKey,
+				Name:      "Plant Cluster",
+				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+				Brokers:   []net.Address{{Host: "kafka.example.com"}},
+				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+				Reads:     []cluster.Read{read(state.Key()), kept},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+					Entry(&c).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(Succeed())
+			var got *cluster.Cluster
+			Expect(gorp.NewRetrieve[cluster.Key, *cluster.Cluster]().
+				Where(gorp.MatchKeys[cluster.Key, *cluster.Cluster](c.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(Equal([]cluster.Read{kept}))
+		})
 	})
 
 	Describe("Schematic and table channels", func() {
@@ -752,7 +781,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should refuse a schematic that names a channel key never issued", func(
 			ctx SpecContext,
 		) {
-			key := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+			key := ch.Key() + 1000
 			s := valueSchematic(key)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
@@ -767,7 +796,7 @@ var _ = Describe("References", Ordered, func() {
 			dead := valueSchematic(ch.Key())
 			deleteChannel(ctx)
 			never := valueSchematic(
-				distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000),
+				ch.Key() + 1000,
 			)
 			dead.Nodes = append(dead.Nodes, never.Nodes[0])
 			dead.Nodes[1].Key = "never"
@@ -805,7 +834,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should keep a table cell and its key when its channel is deleted", func(
 			ctx SpecContext,
 		) {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
 			cell.Sparkline.Channels = []channel.Key{ch.Key()}
@@ -831,7 +860,7 @@ var _ = Describe("References", Ordered, func() {
 				Where(table.MatchKeys(t.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(stored.Channel).To(Equal(ch.Key()))
 			Expect(stored.Sparkline.Channels).To(Equal([]channel.Key{ch.Key()}))

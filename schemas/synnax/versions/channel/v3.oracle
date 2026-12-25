@@ -1,0 +1,117 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/node/v0"
+import "schemas/x/versions/filter/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = v0.Key
+
+LocalKey = v0.LocalKey
+
+CommandStatePair = v1.CommandStatePair
+
+Tombstone = v2.Tombstone
+
+PendingDrop = v2.PendingDrop
+
+RetiredClock = v2.RetiredClock
+
+Channel struct {
+    key         Key            {
+        @doc value "is the key of the channel."
+        @go name   "RawKey"
+        @key
+    }
+    name        string         {
+        @doc value         """
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character. A name is unique in its group.
+        """
+        @validate required
+    }
+    data_type   telem.DataType {
+        @doc value         "is the data type of samples stored in this channel."
+        @validate required
+    }
+    virtual     bool           {
+        @doc value """
+            is true if this channel does not persist data and is used only for
+            streaming.
+        """
+    }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
+    group       group.Key?     {
+        @doc value "is the group the channel sits in, if any."
+    }
+
+    @doc value     """
+        is a channel as the Core stores it. This type is used internally by the server;
+        clients should use APIChannel instead.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "channel"
+}
+
+Where filter Channel {
+    key
+    name
+    leaseholder filter.Set<node.Key> {
+        @doc value """
+            matches the channels that any of the given nodes holds the lease of.
+        """
+    }
+    data_type
+    builtin     filter.Bool          {
+        @doc value "matches the built-in channels, or every other channel when false."
+    }
+    virtual     bool                 {
+        @doc value "matches virtual channels, or every other channel when false."
+    }
+    path        filter.Set<string>   {
+        @doc value """
+            matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
+        """
+    }
+    groups      group.Key[]          {
+        @doc value "matches the channels in any of the given groups."
+    }
+    within      group.Key[]          {
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+    }
+    grouped     bool                 {
+        @doc value "matches the channels in a group, or in no group when false."
+    }
+    calculated  bool                 {
+        @doc value """
+            matches the channels that calculations write, or every other channel when
+            false. It counts every calculation, also one that the subject cannot
+            retrieve.
+        """
+    }
+    used        filter.Bool          {
+        @doc value """
+            matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
+        """
+    }
+
+    @doc value  "is a filter that selects channels."
+    @go marshal
+}

@@ -103,18 +103,19 @@ describe("line motion", () => {
 });
 
 describe("line tint", () => {
-  it("should tint a resting liquid at 10% and a moving liquid at 40%", () => {
-    expect(Flow.lineTint(2, false)).toBe(Flow.TINT.rest);
-    expect(Flow.lineTint(2, true)).toBe(Flow.TINT.moving);
+  it.each([1, 2, 3])("should tint contents %d at 10%% at rest", (contents) => {
+    expect(Flow.lineTint(contents, false)).toBe(Flow.TINT.rest);
   });
 
-  it("should tint gas and two phase at their share of a liquid", () => {
-    expect(Flow.lineTint(1, false)).toBeCloseTo(0.035);
+  it("should tint moving gas and two phase at their share of a liquid", () => {
+    expect(Flow.lineTint(1, true)).toBeCloseTo(0.14);
+    expect(Flow.lineTint(2, true)).toBe(Flow.TINT.moving);
     expect(Flow.lineTint(3, true)).toBeCloseTo(0.26);
   });
 
   it("should give an empty line no tint and an unknown contents value none", () => {
     expect(Flow.lineTint(0, true)).toBe(0);
+    expect(Flow.lineTint(0, false)).toBe(0);
     expect(Flow.lineTint(7, false)).toBeUndefined();
   });
 });

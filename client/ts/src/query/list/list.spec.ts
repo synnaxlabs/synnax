@@ -640,7 +640,7 @@ describe("Lists", () => {
       return page;
     });
     const retrieving = list.retrieve();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await expect.poll(() => fetch).toHaveBeenCalled();
     // The echo of the edit lands before the page, so the edit is no longer pending.
     bases.delete("1");
     table.renotify("1");

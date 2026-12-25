@@ -120,7 +120,7 @@ func (w *searchWalker) walkBelow(
 		kind:     stepField,
 		field:    goField,
 		name:     f.Name,
-		optional: f.Optional && !isSlice,
+		optional: isPointer(f, w.table),
 	})
 	if isSlice {
 		next = append(next, refStep{kind: stepArray})

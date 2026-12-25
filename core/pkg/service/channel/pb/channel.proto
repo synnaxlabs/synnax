@@ -13,41 +13,27 @@ syntax = "proto3";
 
 package service.channel.pb;
 
-import "x/go/control/pb/control.proto";
 import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 message Channel {
+  // key is the key of the channel.
+  uint32 key = 1;
   // name is the human-readable channel name. It can hold any visible text, but no '.'
   // and no invisible character. A name is unique in its group.
-  string name = 1;
-  // leaseholder is the node that holds the lease for this channel and is authorized to
-  // accept writes.
-  uint32 leaseholder = 2;
+  string name = 2;
   // data_type is the data type of samples stored in this channel.
   string data_type = 3;
-  // is_index is true if this channel is an index channel. Index channels must have
-  // int64 values (TIMESTAMP data type) written in ascending order, and are most
-  // commonly Unix nanosecond timestamps.
-  bool is_index = 4;
-  // local_key is the locally-unique portion of this channel's key.
-  uint32 local_key = 5;
-  // local_index is the locally-unique portion of the index channel's key.
-  uint32 local_index = 6;
   // virtual is true if this channel does not persist data and is used only for
   // streaming.
-  bool virtual = 7;
-  // concurrency sets the policy for concurrent writes to the channel's data. Only
-  // virtual channels can have a policy of shared concurrency.
-  .x.control.pb.Concurrency concurrency = 8;
-  // group is the group the channel sits in, if any.
-  optional string group = 9;
+  bool virtual = 4;
   // description is free text that says what the channel holds.
-  string description = 10;
+  string description = 5;
+  // group is the group the channel sits in, if any.
+  optional string group = 6;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -124,29 +110,27 @@ message Where {
   optional KeySet key = 4;
   // name selects by name.
   optional .x.filter.pb.String name = 5;
-  // leaseholder selects by leaseholder.
+  // leaseholder matches the channels that any of the given nodes holds the lease of.
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
   optional TelemDataTypeSet data_type = 7;
-  // is_index matches the index channels, or every other channel when false.
-  optional .x.filter.pb.Bool is_index = 8;
   // builtin matches the built-in channels, or every other channel when false.
-  optional .x.filter.pb.Bool builtin = 9;
+  optional .x.filter.pb.Bool builtin = 8;
   // virtual matches virtual channels, or every other channel when false.
-  optional bool virtual = 10;
+  optional bool virtual = 9;
   // path matches the channels at full paths: the names of the folders from the top,
   // then the channel's name, joined by '.'.
-  optional StringSet path = 11;
+  optional StringSet path = 10;
   // groups matches the channels in any of the given groups.
-  GroupKeyList groups = 12;
+  GroupKeyList groups = 11;
   // within matches the channels in any of the given groups or in any group under them.
-  GroupKeyList within = 13;
+  GroupKeyList within = 12;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 14;
+  optional bool grouped = 13;
   // calculated matches the channels that calculations write, or every other channel
   // when false. It counts every calculation, also one that the subject cannot retrieve.
-  optional bool calculated = 15;
+  optional bool calculated = 14;
   // used matches channels that a record reads or writes through a stored link, or
   // channels with no such link when false. Records the caller cannot retrieve count.
-  optional .x.filter.pb.Bool used = 16;
+  optional .x.filter.pb.Bool used = 15;
 }

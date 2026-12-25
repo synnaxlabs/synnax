@@ -153,7 +153,7 @@ func (r Resolver) Hash(
 	}
 	for _, rd := range reads {
 		if rd.Framed {
-			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
 				return err
 			}
 		}
@@ -209,7 +209,7 @@ func (r Resolver) Check(
 	}
 	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return err
 		}
 		if _, held := c.icds[rd.ICD]; rd.Framed && held {
