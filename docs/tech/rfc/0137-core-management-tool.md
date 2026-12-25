@@ -259,7 +259,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 540 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 640 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
@@ -421,7 +421,9 @@ list. Two parts change:
 
 - `serveSecure` (`core/pkg/server/server.go`) splits plain HTTP/1 from TLS today, only
   to redirect it. It must serve it to a loopback client, and also match plain HTTP/2, or
-  the Python and C++ clients on that computer fail.
+  the Driver and the C++ clients on that computer fail. The Core judges the address of
+  the peer of the connection, never a header or a name that the client sends. A reverse
+  proxy on the computer is therefore a loopback client too, and the docs say so.
 - The `auto` source signs only for the host of the listener, which is `localhost`. It
   must also cover the name and the addresses of the computer. The network can give an
   address after the start, so the source reads them again when a client reaches an
@@ -432,6 +434,20 @@ list. Two parts change:
 An existing install stays plain until an administrator turns on "Encrypt connections" in
 the tool, which says that scripts and Consoles on other computers must then use TLS, and
 restarts the Core.
+
+- **Lifetimes**: A CA that the Core makes is valid for 20 years, because each new CA
+  makes every person compare a code again. The certificate that it signs is valid for
+  one year, and the Core renews it with no restart. A CA that exists keeps its date. The
+  tool and `synnax service status` warn 60 days before it ends, and say what to do.
+- **The port on loopback**: macOS and Windows let a second program bind a port on
+  127.0.0.1 while the Core holds it on every interface. That program then gets the
+  connections of this computer, without TLS. So on both, the Core also binds 127.0.0.1
+  and ::1 itself, before it binds every interface, and does not start when another
+  program holds one of them. Linux refuses such a second bind by itself.
+- **The first setup** (§5.3) sends two passwords. On a Core with TLS, the command
+  accepts only the CA of that Core, which it reads from the certificate folder, before
+  it sends anything. A person who installs the service with `--insecure` gives that
+  proof up: the command then trusts what answers on the port.
 
 ### 7.1 Other computers
 
@@ -450,16 +466,23 @@ restarts the Core.
 - **Trust in the Console**: The desktop Console cannot connect to a Core with its own
   certificate until a person installs `ca.crt` in the operating system. Instead, the
   Console shows a short code of that CA and asks the person to compare it with the code
-  in the tool. When they accept, the Console keeps the CA for that Core only, and checks
-  every later connection against it, but not the host name, which can change: that CA
-  signs for nothing else. A changed CA fails with a clear message, and never asks again
-  in passing. SSH works this way.
+  in the tool. The code has 80 bits of the SHA-256 of the CA certificate, in 16
+  characters. When they accept, the Console keeps the whole SHA-256 for that Core only.
+  The Core sends its CA with each handshake: the Console takes the certificate with that
+  hash as the only root, and still checks the signature, the dates, and the host name.
+  The host name is safe to check, because the Core signs for each name and address of
+  its computer. A changed CA fails with a clear message, and never asks again in
+  passing. SSH works this way. A Core that does not send its CA, such as version 0.62,
+  has no code, and needs `ca.crt` as today.
 - **What that needs**: The Core sends its certificate without the CA today
-  (`core/pkg/security/cert/factory.go`), so it must send both. The TLS proxy of the
-  Console (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with
-  one CA file for all Cores. It must also carry the Cores that a person accepted, each
-  with its own CA and the default algorithms.
+  (`core/pkg/security/cert/factory.go`), so it must send both. A new `node.crt` holds
+  the CA after the certificate, so version 0.62 also sends it after an undo. The TLS
+  proxy of the Console (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0
+  connections, with one CA file for all Cores. It must also carry the Cores that a
+  person accepted, each with its own CA and the default algorithms.
 - **Clients and browsers**: They keep today's step, `ca.crt`. The tool saves a copy.
+- **Browser Console**: A web page cannot read the certificate of a Core, so only the
+  desktop Console compares a code.
 
 ## 8 Implementation phases
 

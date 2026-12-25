@@ -234,8 +234,31 @@ The Console cannot reach the Core. Hover over the status to see the reason, such
 <Problem.Fix>
 
 Check that the Core runs, the host and port are correct, and a firewall allows the port.
-For a Core with TLS, set **Security** to **TLS**, and
-[install its certificate](/reference/enterprise/certificates) if it is self-signed.
+For a Core with TLS, set **Security** to **TLS**. A new Core from the Windows or macOS
+installer does not answer other computers until you
+[let them connect](/reference/enterprise/service#let-other-computers-connect).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The Core shows as Not trusted
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console does not trust the certificate of the Core. Hover over the status to
+see the reason. **The certificate of the Core changed** means that the Core did not send
+the CA certificate that you accepted: someone gave the Core a new one, or another
+computer answers at its address.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Find out why the certificate changed. Then edit the Core, click **Forget** beside the
+code, and
+[compare the new code](/reference/enterprise/console#compare-the-certificate-code). A
+Core that does not send its CA certificate has no code:
+[install `ca.crt`](/reference/enterprise/certificates) on the computer of the Console.
 
 </Problem.Fix>
 </Problem.Body>
