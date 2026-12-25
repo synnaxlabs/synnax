@@ -22,8 +22,8 @@ import (
 )
 
 // checkReferences returns a validation error when the camera of c binds its path to a
-// channel that does not hold video. A path that the camera does not bind passes,
-// because a client binds it at the first deploy.
+// channel that checkVideo refuses. A path that the camera does not bind passes, because
+// a client binds it at the first deploy.
 func (s *Service) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,

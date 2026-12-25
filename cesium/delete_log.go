@@ -846,17 +846,18 @@ func (db *DB) readRangeDelete(
 	return keys, hidden, drops, nil
 }
 
-// clocksLast returns keys, which holds no key twice, with each key before the clocks of
-// its samples in tr. The state refuses the Tombstones of a clock ahead of those of a
-// key that it times. A key can be the clock of its old samples and have another clock
-// for its new ones, so the clocks come from every record in tr. No order serves two
-// keys that time each other in tr, and the state then refuses the delete. It returns
-// the error of a part that it cannot read. The caller holds a registered count and a
-// claim of tr in keys, since a cut or a commit in tr can change the order.
+// clocksLast returns the keys of the Ends of d, a delete from start on, with each key
+// before the clocks of its samples in its range. The state refuses the Tombstones of a
+// clock ahead of those of a key that it times. A key can be the clock of its old
+// samples and have another clock for its new ones, so the clocks come from every record
+// in the range. No order serves two keys that time each other there, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
 func (e *engine) clocksLast(
-	keys []ChannelKey,
-	tr telem.TimeRange,
+	d *state.Delete,
+	start telem.TimeStamp,
 ) ([]ChannelKey, error) {
+	keys := lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key })
 	if len(keys) < 2 {
 		return keys, nil
 	}
@@ -867,6 +868,7 @@ func (e *engine) clocksLast(
 		if ch == nil {
 			continue
 		}
+		tr := start.Range(d.EndOf(key))
 		clocks[key] = memoryClocks(ch, tr)
 		if ch.Oldest == 0 {
 			continue
@@ -971,10 +973,7 @@ func (e *engine) deleteRange(
 	byKey := lo.KeyBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
 	// The begin can wait for a cut that gives a key samples in tr, so the order comes
 	// from the records that the claim holds in place.
-	order, err := e.clocksLast(
-		lo.Map(d.Ends, func(ends state.Ends, _ int) ChannelKey { return ends.Key }),
-		tr,
-	)
+	order, err := e.clocksLast(d, tr.Start)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}

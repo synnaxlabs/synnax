@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"maps"
-	"slices"
 	"sort"
 
 	"github.com/samber/lo"
@@ -50,12 +49,9 @@ func (e *engine) beginDelete(
 			return nil, err
 		}
 		maps.Copy(ends, earlier)
-		keys = lo.Filter(keys, func(key ChannelKey, _ int) bool {
+		keys = lo.Reject(keys, func(key ChannelKey, _ int) bool {
 			end, ok := ends[key]
-			return !ok || end > tr.Start
-		})
-		maps.DeleteFunc(ends, func(key ChannelKey, _ telem.TimeStamp) bool {
-			return !slices.Contains(keys, key)
+			return ok && end <= tr.Start
 		})
 	}
 }
@@ -72,11 +68,7 @@ func (e *engine) keepKeyframes(
 		buf     []byte
 	)
 	for _, ends := range d.Ends {
-		next := ends.Next
-		if ends.Right != nil {
-			next = &ends.Right.Ref
-		}
-		if next == nil || next.Segment.Version != segment.KeyframeVersion {
+		if ends.Next == nil || ends.Next.Segment.Version != segment.KeyframeVersion {
 			continue
 		}
 		if buf == nil {
@@ -90,7 +82,7 @@ func (e *engine) keepKeyframes(
 			continue
 		}
 		earlier[ends.Key] = end
-		clock := next.Segment.Clock
+		clock := ends.Next.Segment.Clock
 		if was, ok := earlier[clock]; end < d.EndOf(clock) && (!ok || end < was) {
 			earlier[clock] = end
 		}
@@ -109,11 +101,10 @@ func (e *engine) keyframeEnd(
 	ends state.Ends,
 	end telem.TimeStamp,
 ) (_ telem.TimeStamp, ok bool, err error) {
-	// The delete takes no sample of ends.Next, so k is its first one.
+	// With no Right, the first sample after the delete starts Next.
 	next, k := ends.Next, 0
 	var stamps *stampReader
 	if ends.Right != nil {
-		next = &ends.Right.Ref
 		stamps = e.openStamps(rd, next.Segment.Clock, ends.Right)
 		defer func() { err = errors.Join(err, stamps.close()) }()
 		if k, _, err = stamps.search(end, false); err != nil {

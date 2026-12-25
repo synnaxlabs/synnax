@@ -943,8 +943,7 @@ var _ = Describe("Video files", func() {
 
 		It("Should keep them over new segments of the clock", func(ctx SpecContext) {
 			// A segment holds seven days. The clock starts a new one inside a group,
-			// and
-			// the video waits for the next keyframe.
+			// and the video waits for the next keyframe.
 			step = telem.DayTS
 			frames := recording(0, 40, 15)
 			for end := 6; end < 40; end++ {
@@ -958,6 +957,18 @@ var _ = Describe("Video files", func() {
 					To(Equal(without(frames, 5, end/15*15)), "end %d", end)
 				closeDB()
 			}
+		})
+
+		It("Should end with its range when no keyframe leads to the next frame", func(
+			ctx SpecContext,
+		) {
+			db := mustOpenDBOnFS(ctx, fs)
+			// The backfill starts inside a group, in a file of its own.
+			late, early := recording(20, 10, 10), recording(3, 7, 10)
+			record(ctx, db, size, 10, late)
+			record(ctx, db, size, 10, early)
+			Expect(remove(ctx, db, 3, 6, video)).To(Succeed())
+			Expect(stored(ctx, db, video)).To(Equal(slices.Concat(early[3:], late)))
 		})
 
 		It("Should leave each frame with its keyframe over random deletes", func(
@@ -1138,19 +1149,16 @@ var _ = Describe("Video files", func() {
 				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
 			})
 
-			It(
-				"Should delete from no channel when a writer holds the time of one",
-				func(
-					ctx SpecContext,
-				) {
-					w := openWriter(ctx, db, 60, idx, video)
-					Expect(remove(ctx, db, 3, 90, sensor, video)).
-						To(MatchError(claim.ErrHeld))
-					Expect(values(ctx, sensor)).To(Equal(numbers(0, 0)))
-					Expect(stored(ctx, db, video)).To(Equal(frames))
-					Expect(w.Close(ctx)).To(Succeed())
-				},
-			)
+			It("Should delete nothing when a writer holds the time of one", func(
+				ctx SpecContext,
+			) {
+				w := openWriter(ctx, db, 60, idx, video)
+				Expect(remove(ctx, db, 3, 90, sensor, video)).
+					To(MatchError(claim.ErrHeld))
+				Expect(values(ctx, sensor)).To(Equal(numbers(0, 0)))
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
 		})
 	})
 })

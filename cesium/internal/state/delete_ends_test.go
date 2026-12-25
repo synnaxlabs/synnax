@@ -90,8 +90,13 @@ var _ = Describe("A delete with an end for each key", func() {
 			SatisfyAll(
 				HaveField("Key", uint32(6)),
 				HaveField("Right.Ref.Pointer", pointer(1, 0, 10, 30, 0, 12, 3)),
+				HaveField("Next.Pointer", pointer(1, 0, 10, 30, 0, 12, 3)),
 			),
-			SatisfyAll(HaveField("Key", uint32(5)), HaveField("Right", BeNil())),
+			SatisfyAll(
+				HaveField("Key", uint32(5)),
+				HaveField("Right", BeNil()),
+				HaveField("Next", BeNil()),
+			),
 		))
 		Expect(d.Release()).To(Succeed())
 	})
@@ -127,8 +132,7 @@ var _ = Describe("A delete with an end for each key", func() {
 
 	Describe("The pointer after the range", func() {
 		// next returns the pointer that the delete of key 6 from 0 to 20 finds after
-		// it,
-		// when key 6 holds a pointer from 10 to 12 and then after.
+		// it, when key 6 holds a pointer from 10 to 12 and then after.
 		next := func(after ...state.Pointer) *state.Ref {
 			GinkgoHelper()
 			ptrs := append([]state.Pointer{pointer(1, 0, 10, 12, 0, 12, 3)}, after...)
@@ -136,15 +140,7 @@ var _ = Describe("A delete with an end for each key", func() {
 				d.five = []state.Segment{{
 					ID: 2, Clock: 5, Version: 1, DataType: 7, Length: 80, TailCRC: 1,
 					Pointers: state.NewPointers(
-						pointer(
-							1,
-							0,
-							10,
-							50,
-							0,
-							40,
-							5,
-						),
+						pointer(1, 0, 10, 50, 0, 40, 5),
 						pointer(2, 0, 60, 70, 40, 40, 5),
 					),
 				}}

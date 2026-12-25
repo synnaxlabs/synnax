@@ -40,15 +40,16 @@ func (s *Committed) LastKeyframe(
 			s.Version,
 		)
 	}
-	x, err := s.startBefore(r, buf, from, at)
+	x, _, err := s.skipTo(r, buf, from, at)
 	if err != nil {
 		return 0, false, err
 	}
+	x = max(x, from)
 	key, ok, err := s.walkKeyframes(rd, r, buf, x, at)
 	if err != nil || ok || x == from {
 		return key, ok, err
 	}
-	// x is the first start of its block.
+	// Any x but from is the first start of its block.
 	b := x/BlockSize - 1
 	if _, _, err = s.trailerAt(r, buf, b); err != nil {
 		return 0, false, err
@@ -62,35 +63,6 @@ func (s *Committed) LastKeyframe(
 			"has its last keyframe at %d, after the block", b, last)
 	}
 	return int64(last), true, nil
-}
-
-// startBefore returns from, or the stream offset of the first sample of a block after
-// that of from, at or before at: that of the block of at, or of the last full block
-// when
-// at lies past it, unless a sample before at spans that start.
-func (s *Committed) startBefore(
-	r io.ReaderAt,
-	buf []byte,
-	from, at int64,
-) (int64, error) {
-	full := s.Length / BlockSize
-	b := min(at/BlockSize, full-1)
-	if b <= from/BlockSize {
-		return from, nil
-	}
-	pos, off, err := s.trailerAt(r, buf, b)
-	if err != nil {
-		return 0, err
-	}
-	if x := b*BlockSize + int64(off); off != noStart && x <= at {
-		return x, nil
-	}
-	if pos == 0 {
-		return 0, errors.Wrapf(place.ErrCorrupt, "segment block %d starts no sample "+
-			"at or before %d, and counts none before it", b, at)
-	}
-	x, _, err := s.seekBlock(r, buf, pos-1, full)
-	return max(x, from), err
 }
 
 // walkKeyframes walks the samples from the one that starts at stream offset x to the

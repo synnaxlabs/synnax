@@ -600,8 +600,9 @@ type Ends struct {
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
 	Left, Right *Edge
-	// Next is the durable pointer after the range that continues the last one in it, or
-	// nil when Right is not nil or no pointer does.
+	// Next is the durable pointer that holds the first sample after the range: that of
+	// Right, or the one that starts there with no sample gone before it. It is nil when
+	// no pointer does.
 	Next *Ref
 }
 
@@ -613,6 +614,9 @@ func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
 	for seg, ptrs := range c.stored(pre) {
 		found = e.add(seg, ptrs, start, end) || found
 	}
+	if e.Right != nil {
+		e.Next = &e.Right.Ref
+	}
 	return e, found
 }
 
@@ -623,7 +627,7 @@ func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool 
 	found := false
 	var last Pointer
 	for _, p := range ptrs.All() {
-		if p.First >= end && found && e.Right == nil && p.Continues(last) {
+		if p.First >= end && found && p.joins(last) {
 			e.Next = &Ref{Segment: seg, Pointer: p}
 		}
 		if p.First >= end || p.Last < start {
@@ -1122,8 +1126,8 @@ func (s *State) BeginDelete(
 }
 
 // BeginDeleteTo is BeginDelete with an end of its own, after start and before end, for
-// the range of each key of ends, which keys holds. The claim and the Tombstone of such
-// a key end there, and the stamps of its samples from there on are not free.
+// the range of each of keys that ends holds. The claim and the Tombstone of such a key
+// end there, and the stamps of its samples from there on are not free.
 func (s *State) BeginDeleteTo(
 	keys []uint32,
 	ends map[uint32]telem.TimeStamp,
@@ -1404,7 +1408,7 @@ func (d *Delete) claimAll(ch *keyEntry) {
 	})
 }
 
-// EndOf returns the end of the range of key, one of the keys of d.
+// EndOf returns the end of the range of d for key, which need not be one of its keys.
 func (d *Delete) EndOf(key uint32) telem.TimeStamp {
 	if end, ok := d.ends[key]; ok {
 		return end
