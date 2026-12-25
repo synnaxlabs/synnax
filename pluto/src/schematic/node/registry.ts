@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record, unique } from "@synnaxlabs/x";
+import { deep, type location, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
+  BUILTINS,
   dropUnusedDimensions,
   fixedEnds,
   type Inside,
@@ -19,12 +20,21 @@ import {
   NAMES,
   PARTS,
 } from "@/schematic/node/builtins";
-import { withCommand } from "@/schematic/node/command";
+import { Control } from "@/schematic/node/common/control";
+import { Handle } from "@/schematic/node/common/handle";
+import { Label } from "@/schematic/node/common/label";
+import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
+import {
+  readoutShown,
+  readoutState,
+  showReadout,
+} from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Command } from "@/vis/command";
 
 export const REGISTRY = {
   ...General.REGISTRY,
@@ -61,17 +71,14 @@ export const isConfig = (config: schematic.ElementConfig): config is Config =>
 
 /**
  * Builds a fresh config from the schema input. Every unset value comes from the
- * schema, except the label, which names the symbol unless the input sets it, and the
- * value field, which takes the spec's value unless the input sets it.
+ * schema, except the value field, which takes the spec's value unless the input sets
+ * it.
  * @param input - The variant plus any fields to set on top of the schema defaults.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
 export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> => {
   const config = configZ.parse(input) as ConfigOf<V>;
   const spec = resolveSpec(input.variant);
-  const labeled = input as { label?: { label?: string } };
-  if ("label" in config && labeled.label?.label == null)
-    config.label.label = spec.label ?? spec.name;
   if ("value" in config && spec.value != null && !("value" in input))
     config.value = spec.value;
   return config;
@@ -100,7 +107,8 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-const commandChannelsOf = (config: Config): channel.Key[] => {
+/** @returns the channels that the symbol the config draws writes commands to. */
+export const commandChannelsOf = (config: Config): channel.Key[] => {
   if (config.variant !== SYMBOL_VARIANT)
     return "commandChannel" in config ? [config.commandChannel] : [];
   return [
@@ -112,8 +120,31 @@ const commandChannelsOf = (config: Config): channel.Key[] => {
 };
 
 /**
- * @returns the label that a node of the built-in symbol takes on creation, or undefined
- * if no built-in has the name.
+ * @returns the name that a new node with the config takes, or undefined for a custom
+ * symbol whose name is not given.
+ * @param customName - The name of the custom symbol that the config draws.
+ */
+export const defaultName = (
+  config: Config,
+  customName?: string,
+): string | undefined => {
+  if (config.variant !== SYMBOL_VARIANT) {
+    const spec = resolveSpec(config.variant);
+    return spec.defaultName ?? spec.name;
+  }
+  return config.spec.type === "builtin" ? builtinLabel(config.spec.name) : customName;
+};
+
+/**
+ * @returns the name of a node once it draws another symbol. A name that is still the
+ * default of the old symbol becomes the default of the new one.
+ */
+export const followName = (name: string, from?: string, to?: string): string =>
+  name === from && to != null ? to : name;
+
+/**
+ * @returns the name that a new node of the built-in symbol takes, or undefined if no
+ * built-in has the name.
  */
 export const builtinLabel = (name: string): string | undefined =>
   NAMES.get(name)?.label;
@@ -216,13 +247,14 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
   if (command == null) return next as C;
-  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+  return Command.withChannel(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**
  * Changes the config to the variant the input names. Each field the new variant
  * accepts keeps its value, except the symbol that the config draws. Each channel in a
  * slot of the config moves to the same slot of the new config when that slot is empty.
+ * Each item around the symbol keeps its side of the screen.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
  * @param spec - The symbol of a new symbol node. The node drops the bindings that it
@@ -240,6 +272,13 @@ export const changeConfig = <V extends Variant>(
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
   if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
+  // Items keep their side of the screen when only one of the two bodies turns.
+  if ("places" in config && "places" in fields)
+    fields.places = Places.reframe(
+      config.places,
+      Places.frameOf(config),
+      Places.frameOf(fields),
+    );
   const next =
     fields.variant === SYMBOL_VARIANT && spec != null
       ? schematic.dropOrphans(fields, spec.states, spec.commands)
@@ -271,6 +310,37 @@ export const insideOf = (config: Config): Inside => {
   }
   const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return { starts: inside, holds: inside };
+};
+
+const labelStart = (config: Config): location.Location =>
+  insideOf(config).starts ? "center" : "top";
+
+/** A config of a node that has a label. */
+export type LabeledNodeConfig = Extract<Config, schematic.LabeledConfig>;
+
+/** @returns whether the node that the config draws has a label. */
+export const isLabeled = (config: Config): config is LabeledNodeConfig =>
+  "label" in config && "places" in config;
+
+/** @returns the side of the screen that the label of the node sits on. */
+export const labelSide = (config: LabeledNodeConfig): location.Location =>
+  Places.sideOf(config, "label", labelStart(config), insideOf(config).holds);
+
+/** @returns the places of the node with its label on a side of the screen. */
+export const moveLabel = (
+  config: LabeledNodeConfig,
+  side: location.Location,
+): schematic.Places =>
+  Places.move(config.places, Places.frameOf(config), "label", side, labelStart(config));
+
+/**
+ * @returns the side of the screen that a person placed the control icon of the node on,
+ * or undefined while the icon floats.
+ */
+export const iconSideOf = (config: Config): location.Outer | undefined => {
+  if (!("places" in config)) return undefined;
+  const side = Places.sideOf(config, "control", "center");
+  return side === "center" ? undefined : side;
 };
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
@@ -306,6 +376,118 @@ export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&
     !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
+
+/** Reads the spec of a custom symbol. Returns undefined when it is not known. */
+export type SpecOf = (
+  key: schematic.symbol.Key,
+) => Pick<schematic.symbol.Spec, "states"> | undefined;
+
+const readoutStateOf = (
+  { spec, states }: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+): schematic.symbol.State | undefined => {
+  switch (spec.type) {
+    case "builtin":
+      return readoutState(BUILTINS.get(spec.name), true, states);
+    case "custom":
+      return readoutState(specOf(spec.key), false, states);
+    case "missing":
+      return undefined;
+  }
+};
+
+/**
+ * @returns whether the symbol that the config draws can show a readout. A custom symbol
+ * cannot while its spec is not known.
+ */
+export const takesReadout = (
+  config: Config,
+  specOf: SpecOf,
+): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT && readoutStateOf(config, specOf) != null;
+
+/**
+ * @returns whether the readout of the config shows: as the config stores, else by the
+ * default of its symbol. False for a config that takes no readout.
+ */
+export const showsReadout = (
+  config: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+): boolean => {
+  const state = readoutStateOf(config, specOf);
+  return state != null && readoutShown(state, config.readout);
+};
+
+const bindsReadout = (config: schematic.SymbolNodeConfig, specOf: SpecOf): boolean => {
+  const key = readoutStateOf(config, specOf)?.key;
+  const source = config.states.find((b) => b.key === key)?.source;
+  return source?.type === "channel" && source.key != null;
+};
+
+// These draw their text as their face, so no label sits around them.
+const FACES: ReadonlySet<Variant> = new Set([
+  "button",
+  "off_page_reference",
+  "text_box",
+]);
+
+// These draw their control state before their label. Stored places rely on the order.
+const CONTROL_FIRST: ReadonlySet<Variant> = new Set(["input", "select", "setpoint"]);
+
+/** What the items of a node depend on besides its config. */
+export interface ItemsContext {
+  specOf: SpecOf;
+  /** name is the name of the node. */
+  name: string;
+  /** deleted holds the keys of the channels that the Core deleted. */
+  deleted: ReadonlySet<channel.Key>;
+}
+
+/**
+ * @returns the items that the node draws around its symbol, in their start order. An
+ * item that hides, or that has nothing to show, is left out.
+ */
+export const itemsOf = (
+  config: LabeledNodeConfig,
+  { specOf, name, deleted }: ItemsContext,
+): Places.Placeable[] => {
+  const items: Places.Placeable[] = [];
+  if (!FACES.has(config.variant) && Label.drawnText(config.label, name) !== "")
+    items.push({ itemKey: "label", location: labelStart(config) });
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, specOf) &&
+    bindsReadout(config, specOf)
+  )
+    items.push({
+      itemKey: "readout",
+      location: Handle.smart("bottom", config.orientation),
+    });
+  const commands = commandChannelsOf(config);
+  const disabled = "disabled" in config && config.disabled;
+  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
+  const hidden = "control" in config && config.control?.hidden === true;
+  if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
+    const control = { itemKey: "control", location: "bottom", floating: true } as const;
+    if (CONTROL_FIRST.has(config.variant)) items.unshift(control);
+    else items.push(control);
+  }
+  return items;
+};
+
+/**
+ * @returns the config with its readout shown or hidden. A choice that is the default of
+ * the symbol stores none. A config that takes no readout returns unchanged.
+ */
+export const withReadoutShown = (
+  config: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+  shown: boolean,
+): schematic.SymbolNodeConfig => {
+  const state = readoutStateOf(config, specOf);
+  if (state == null) return config;
+  return { ...config, readout: showReadout(state, config.readout, shown) };
+};
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */

@@ -7,14 +7,36 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, table } from "@synnaxlabs/client";
+import { type channel, NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { deep } from "@synnaxlabs/x";
+import type { Theming } from "@synnaxlabs/lyra/theming";
+import { type color, deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
-import { type CellProps, Text, Value } from "@/table/cells/Cells";
-import { type FormProps, TextForm, ValueForm } from "@/table/cells/Forms";
+import { type CellProps, Text } from "@/table/cells/Cells";
+import {
+  ButtonForm,
+  SelectForm,
+  SetpointForm,
+  SwitchForm,
+} from "@/table/cells/ControlForms";
+import {
+  Button,
+  CONTROL_NAMES,
+  MIN_WIDTHS,
+  Select,
+  Setpoint,
+  Switch,
+} from "@/table/cells/Controls";
+import {
+  colorFallbacks,
+  controlColorFallback,
+  type FormProps,
+  ReadoutForm,
+  TextForm,
+} from "@/table/cells/Forms";
+import { Readout } from "@/table/cells/Readout";
 
 export const variantZ = table.cellConfigTypeZ;
 export type Variant = table.CellConfigType;
@@ -29,16 +51,18 @@ export interface Spec<V extends Variant = Variant> {
   Icon: Icon.FC;
   Form: FC<FormProps>;
   Cell: FC<CellProps<ConfigOf<V>>>;
+  /** The least width in px of a column that shows every part of the cell. */
+  minWidth?: number;
   schema: z.ZodType<ConfigOf<V>>;
 }
 
-const value: Spec<"value"> = {
-  key: "value",
-  name: "Value",
+const readout: Spec<"readout"> = {
+  key: "readout",
+  name: "Readout",
   Icon: Icon.Channel,
-  Form: ValueForm,
-  Cell: Value,
-  schema: table.CELL_CONFIG_SCHEMAS.value,
+  Form: ReadoutForm,
+  Cell: Readout,
+  schema: table.CELL_CONFIG_SCHEMAS.readout,
 };
 
 const text: Spec<"text"> = {
@@ -50,7 +74,54 @@ const text: Spec<"text"> = {
   schema: table.CELL_CONFIG_SCHEMAS.text,
 };
 
-export const REGISTRY = { text, value } as const satisfies {
+const button: Spec<"button"> = {
+  key: "button",
+  name: CONTROL_NAMES.button,
+  Icon: Icon.Click,
+  Form: ButtonForm,
+  minWidth: MIN_WIDTHS.button,
+  Cell: Button,
+  schema: table.CELL_CONFIG_SCHEMAS.button,
+};
+
+const switch_: Spec<"switch"> = {
+  key: "switch",
+  name: CONTROL_NAMES.switch,
+  Icon: Icon.Boolean,
+  Form: SwitchForm,
+  minWidth: MIN_WIDTHS.switch,
+  Cell: Switch,
+  schema: table.CELL_CONFIG_SCHEMAS.switch,
+};
+
+const setpoint: Spec<"setpoint"> = {
+  key: "setpoint",
+  name: CONTROL_NAMES.setpoint,
+  Icon: Icon.Sliders,
+  Form: SetpointForm,
+  minWidth: MIN_WIDTHS.setpoint,
+  Cell: Setpoint,
+  schema: table.CELL_CONFIG_SCHEMAS.setpoint,
+};
+
+const select: Spec<"select"> = {
+  key: "select",
+  name: CONTROL_NAMES.select,
+  Icon: Icon.Enumeration,
+  Form: SelectForm,
+  minWidth: MIN_WIDTHS.select,
+  Cell: Select,
+  schema: table.CELL_CONFIG_SCHEMAS.select,
+};
+
+export const REGISTRY = {
+  text,
+  readout,
+  button,
+  switch: switch_,
+  setpoint,
+  select,
+} as const satisfies {
   [V in Variant]: Spec<V>;
 };
 
@@ -70,16 +141,46 @@ export const resolveSpec = (variant: string): Spec => {
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
 
+const isControl = (variant: Variant): boolean => variant in CONTROL_NAMES;
+
+/** @returns the fill a cell paints while its fill color is absent. */
+export const fillFallback = ({ variant }: Config, theme: Theming.Theme): color.Color =>
+  isControl(variant) ? controlColorFallback(theme) : colorFallbacks.fillColor();
+
 /**
- * changeVariant returns the config of a cell changed to the given variant. The new
- * variant's defaults write over the fields of the old config that its schema accepts.
+ * @returns the config of a cell after a change to another variant. A field that both
+ * variants have keeps its value. The channel that a readout shows and the channel that
+ * reports the state of a control carry over to each other. No channel that a cell only
+ * reads becomes one that it sends commands to.
  */
-export const changeVariant = <V extends Variant>(
+export const changeConfig = <V extends Variant>(
   config: Config,
   variant: V,
-): ConfigOf<V> =>
-  deep.overrideValidItems(
-    config,
+): ConfigOf<V> => {
+  const from: record.Unknown = { ...config };
+  if ("channel" in config) from.stateChannel = config.channel;
+  if ("stateChannel" in config) from.channel = config.stateChannel;
+  // The fill of a control is its own color, and any other fill is behind the content.
+  if (isControl(config.variant) !== isControl(variant)) delete from.fillColor;
+  return deep.overrideValidItems(
     defaultConfig(variant),
-    REGISTRY[variant].schema as z.ZodType<Config>,
-  ) as ConfigOf<V>;
+    from,
+    REGISTRY[variant].schema as z.ZodType<ConfigOf<V>>,
+  );
+};
+
+/** @returns whether a cell of the variant can take a dropped channel. */
+export const isDroppable = (variant: Variant): boolean => variant !== "button";
+
+/**
+ * @returns the config of a cell after a channel drops on it, or null when the cell
+ * cannot take one. The channel becomes the one that a readout shows, or the one that
+ * reports the state of a control, and a text cell becomes a readout. It never becomes
+ * one that the cell sends commands to.
+ */
+export const dropChannel = (config: Config, key: channel.Key): Config | null => {
+  if (!isDroppable(config.variant)) return null;
+  if ("stateChannel" in config) return { ...config, stateChannel: key };
+  if (config.variant === "readout") return { ...config, channel: key };
+  return { ...changeConfig(config, "readout"), channel: key };
+};

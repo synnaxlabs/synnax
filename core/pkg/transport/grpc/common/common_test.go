@@ -29,7 +29,7 @@ var _ = Describe("Common", func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring("config.port")))
 			Expect(err).To(MatchError(ContainSubstring("bad input")))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"config", "port"}))
 		})
 	})
@@ -56,8 +56,37 @@ var _ = Describe("Common", func() {
 			})
 			Expect(actions).To(BeNil())
 			Expect(err).To(MatchError(validate.ErrValidation))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"actions", "1"}))
+		})
+	})
+
+	Describe("EncodeActions", func() {
+		It("Should encode each action as JSON", func() {
+			raw := MustSucceed(common.EncodeActions([]action{
+				{Name: "start"},
+				{Name: "stop"},
+			}))
+			Expect(raw).To(HaveLen(2))
+			Expect(raw[0]).To(MatchJSON(`{"name":"start"}`))
+			Expect(raw[1]).To(MatchJSON(`{"name":"stop"}`))
+		})
+
+		It("Should return an empty slice for no actions", func() {
+			raw := MustSucceed(common.EncodeActions[action](nil))
+			Expect(raw).ToNot(BeNil())
+			Expect(raw).To(BeEmpty())
+		})
+
+		It("Should encode actions that DecodeActions decodes", func() {
+			in := []action{{Name: "start"}, {Name: "stop"}}
+			raw := MustSucceed(common.EncodeActions(in))
+			Expect(MustSucceed(common.DecodeActions[action](raw))).To(Equal(in))
+		})
+
+		It("Should return an error when an action fails to encode", func() {
+			Expect(common.EncodeActions([]any{action{Name: "start"}, make(chan int)})).
+				Error().To(MatchError(ContainSubstring("failed to encode")))
 		})
 	})
 })

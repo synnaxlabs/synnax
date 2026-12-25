@@ -719,6 +719,50 @@ func AuthoritiesListFromPB(pbs []*Authorities) ([]ir.Authorities, error) {
 	return result, nil
 }
 
+// TimeGroupToPB converts TimeGroup to TimeGroup.
+func TimeGroupToPB(r ir.TimeGroup) (*TimeGroup, error) {
+	pb := &TimeGroup{
+		Channels: r.Channels,
+	}
+	return pb, nil
+}
+
+// TimeGroupFromPB converts TimeGroup to TimeGroup.
+func TimeGroupFromPB(pb *TimeGroup) (ir.TimeGroup, error) {
+	var r ir.TimeGroup
+	if pb == nil {
+		return r, nil
+	}
+	r.Channels = pb.Channels
+	return r, nil
+}
+
+// TimeGroupsToPB converts a slice of TimeGroup to TimeGroup.
+func TimeGroupsToPB(rs []ir.TimeGroup) ([]*TimeGroup, error) {
+	result := make([]*TimeGroup, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TimeGroupToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TimeGroupsFromPB converts a slice of TimeGroup to TimeGroup.
+func TimeGroupsFromPB(pbs []*TimeGroup) ([]ir.TimeGroup, error) {
+	result := make([]ir.TimeGroup, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TimeGroupFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // IRToPB converts IR to IR.
 func IRToPB(r ir.IR) (*IR, error) {
 	functionsVal, err := FunctionsToPB(r.Functions)
@@ -747,6 +791,13 @@ func IRToPB(r ir.IR) (*IR, error) {
 		Edges:       edgesVal,
 		Authorities: authoritiesVal,
 		Root:        rootVal,
+	}
+	if r.TimeGroups != nil {
+		vals, err := TimeGroupsToPB(r.TimeGroups)
+		if err != nil {
+			return nil, err
+		}
+		pb.TimeGroups = &TimeGroupList{Values: vals}
 	}
 	return pb, nil
 }
@@ -777,6 +828,13 @@ func IRFromPB(pb *IR) (ir.IR, error) {
 	r.Root, err = ScopeFromPB(pb.Root)
 	if err != nil {
 		return ir.IR{}, err
+	}
+	if pb.TimeGroups != nil {
+		vals, err := TimeGroupsFromPB(pb.TimeGroups.Values)
+		if err != nil {
+			return ir.IR{}, err
+		}
+		r.TimeGroups = xpb.ListValues(vals)
 	}
 	return r, nil
 }

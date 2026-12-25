@@ -36,8 +36,27 @@ var ReadMigration = migrate.NewEntry(
 	MigrateReadConfig,
 )
 
+// MigrateEdgeTag lifts a v2 edge tag to v3, which holds its command channel in one
+// union. A command channel key wins over a name, as the Core read it. A name with no
+// key is a command channel the Console creates at configure.
+func MigrateEdgeTag(ctx context.Context, old v2.EdgeTag) (EdgeTag, error) {
+	tag, err := autoMigrateEdgeTag(ctx, old)
+	if err != nil {
+		return EdgeTag{}, err
+	}
+	switch {
+	case old.CommandChannel != 0:
+		tag.Command.Variant = ChannelEdgeCommand{Channel: old.CommandChannel}
+	case old.CommandChannelName != nil && *old.CommandChannelName != "":
+		tag.Command.Variant = CreateEdgeCommand{Name: *old.CommandChannelName}
+	default:
+		tag.Command.Variant = NoneEdgeCommand{}
+	}
+	return tag, nil
+}
+
 // MigrateEdgeConfig lifts a v2 edge config to v3, which names the broker that the
-// device move gives its device.
+// device move gives its device and holds the command channel of each tag in one union.
 func MigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
 	return autoMigrateEdgeConfig(ctx, old)
 }

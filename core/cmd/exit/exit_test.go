@@ -14,6 +14,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/pkg/driver"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -48,5 +51,79 @@ var _ = Describe("Code", func() {
 			exit.Config,
 		),
 		Entry("any other error", errors.New("disk full"), exit.Failure),
+	)
+})
+
+var _ = Describe("Cause", func() {
+	It("Should return nil when there is no error", func() {
+		Expect(exit.Cause(nil)).To(BeNil())
+	})
+
+	base := func(message string) installation.BaseCause {
+		return installation.BaseCause{Message: message}
+	}
+	DescribeTable("Should sort an error",
+		func(err error, want installation.CauseVariant) {
+			Expect(
+				exit.Cause(err),
+			).To(HaveValue(Equal(installation.Cause{Variant: want})))
+		},
+		Entry(
+			"a port that a named program holds",
+			errors.Wrap(&server.PortInUseError{Port: 9090, Program: "nginx"}, "serve"),
+			installation.PortInUseCause{
+				BaseCause: base("serve: port 9090 is in use by nginx"),
+				Port:      9090,
+				Program:   new("nginx"),
+			},
+		),
+		Entry(
+			"a port that an unknown program holds",
+			&server.PortInUseError{Port: 80},
+			installation.PortInUseCause{
+				BaseCause: base("port 80 is in use by another program"),
+				Port:      80,
+			},
+		),
+		Entry(
+			"a full disk that also refuses the data",
+			errors.Mark(diskFull, storage.ErrRefused),
+			installation.DiskFullCause{BaseCause: base(diskFull.Error())},
+		),
+		Entry(
+			"refused data",
+			errors.Mark(errors.New("newer data"), storage.ErrRefused),
+			installation.DataRefusedCause{BaseCause: base("newer data")},
+		),
+		Entry(
+			"a Driver that cannot load",
+			errors.Mark(errors.New("GLIBC_2.39 not found"), driver.ErrNotLoaded),
+			installation.DriverUnavailableCause{
+				BaseCause: base("GLIBC_2.39 not found"),
+			},
+		),
+		Entry(
+			"locked data",
+			errors.Mark(errors.New("lock held"), storage.ErrLocked),
+			installation.DataLockedCause{BaseCause: base("lock held")},
+		),
+		Entry(
+			"a bad certificate that is also a bad config",
+			errors.Mark(
+				errors.Mark(errors.New("expired"), cert.ErrInvalid),
+				validate.ErrValidation,
+			),
+			installation.CertificateInvalidCause{BaseCause: base("expired")},
+		),
+		Entry(
+			"invalid config",
+			errors.Mark(errors.New("unknown flag: --bogus"), validate.ErrValidation),
+			installation.ConfigInvalidCause{BaseCause: base("unknown flag: --bogus")},
+		),
+		Entry(
+			"any other error",
+			errors.New("the network is down"),
+			installation.OtherCause{BaseCause: base("the network is down")},
+		),
 	)
 })

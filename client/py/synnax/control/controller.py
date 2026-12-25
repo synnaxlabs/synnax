@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from asyncio import Future
 from collections.abc import Callable
 from threading import Event, RLock
@@ -18,7 +19,7 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan
 from synnax.timing import sleep
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
@@ -137,12 +138,16 @@ class Controller:
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
-            write_keys = [ch.index for ch in write_channels if ch.index != 0]
-            write_keys.extend([ch.key for ch in write_channels])
+            distinct = list({ch.key: ch for ch in write_channels}.values())
+            groups = [[ch.key] for ch in distinct if not ch.virtual]
+            # The Core refuses a kind of time on a writer with no stored data channel.
+            stored = len(groups) > 0
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_keys,
+                channels=[ch.key for ch in distinct],
                 authorities=write_authorities,
+                time_groups=groups if stored else None,
+                arrival_timed=stored,
             )
         if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
@@ -222,23 +227,10 @@ class Controller:
         ... })
         """
         if isinstance(channel, dict):
-            values = list(channel.values())
-            channels = [self._resolve(ch) for ch in channel]
-            now = Timestamp.now()
-            updated = {channels[i].key: values[i] for i in range(len(channels))}
-            updated_idx = {
-                channels[i].index: now
-                for i in range(len(channels))
-                if not channels[i].virtual
-            }
-            self._writer.write({**updated, **updated_idx})
+            self._writer.write({self._resolve(k).key: v for k, v in channel.items()})
             return
-        ch = self._resolve(channel)
         assert value is not None
-        to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
-        if not ch.virtual:
-            to_write[ch.index] = Timestamp.now()
-        self._writer.write(to_write)
+        self._writer.write({self._resolve(channel).key: value})
 
     @overload
     def set_authority(
@@ -289,13 +281,10 @@ class Controller:
         if isinstance(value, dict):
             resolved: dict[channel_.Key | str | channel_.Payload, CrudeAuthority] = {}
             for k, a in value.items():
-                ch = self._resolve(k)
-                resolved[ch.key] = a
-                resolved[ch.index] = a
+                resolved[self._resolve(k).key] = a
             self._writer.set_authority(resolved)
         elif authority is not None:
-            ch = self._resolve(value)
-            self._writer.set_authority({ch.key: authority, ch.index: authority})
+            self._writer.set_authority({self._resolve(value).key: authority})
         elif isinstance(value, str):
             raise TypeError("authority must be provided when setting by channel name")
         else:
@@ -445,10 +434,15 @@ class Controller:
         processor = _RemainsTrueFor(cond, percentage)
         self._receiver.add_processor(processor)
         try:
-            timeout_seconds = TimeSpan.from_seconds(duration).seconds
+            deadline = time.perf_counter() + TimeSpan.from_seconds(duration).seconds
             # The event sets when the target percentage is at least 1 and the callback
-            # returned False.
-            ok = not processor.event.wait(timeout=timeout_seconds)
+            # returned False. Event.wait can return early on the coarse Windows clock,
+            # so wait again until the deadline passes.
+            ok = True
+            while (remaining := deadline - time.perf_counter()) > 0:
+                if processor.event.wait(timeout=remaining):
+                    ok = False
+                    break
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()
@@ -603,7 +597,7 @@ class _Receiver(AsyncThread):
     def _apply(self, frame: framer.Frame) -> None:
         with self.lock:
             for i, key in enumerate(frame.channels):
-                if isinstance(key, int):
+                if isinstance(key, int) and len(frame.series[i]) > 0:
                     v = frame.series[i][-1]
                     if isinstance(v, (np.number, int, float)):
                         self.state[key] = v

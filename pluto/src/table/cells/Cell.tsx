@@ -7,47 +7,65 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ReactElement } from "react";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { box } from "@synnaxlabs/x";
+import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { transform, useShift } from "@/table/shift";
 
-export interface CellProps extends React.ComponentPropsWithRef<"td"> {
-  selected?: boolean;
-  // height is the row's stored size in px, applied to the <td> with
-  // box-sizing: border-box so the bottom border is absorbed rather than
-  // added. Otherwise rows render 1px taller than rowYCursor advances and the
-  // canvas value drifts upward down the table.
-  height: number;
-  /** Whether the table can take the current drag. */
+export interface CellProps extends PropsWithChildren {
+  cellKey: string;
+  /** The stored size of the cell, and its place in the table. */
+  box: box.Box;
+  selected: boolean;
+  /** Whether the cell can take the current drag. */
   droppable?: boolean;
-  /** Whether a drag that the table can drop is over the cell. */
+  /** Whether a drag that the cell can take is over it. */
   dragOver?: boolean;
+  onSelect: (key: string, ev: React.MouseEvent) => void;
+  style?: CSSProperties;
+  className?: string;
 }
 
-// Cell is the primitive <td> wrapper that gives cell variants consistent
-// styling and selection visuals.
+/** Cell is the <td> of every cell variant. A click or a context menu selects it. */
 export const Cell = ({
-  ref,
-  children,
-  className,
-  selected = false,
-  height,
+  cellKey,
+  box: b,
+  selected,
   droppable = false,
   dragOver = false,
+  onSelect,
   style,
-  ...rest
+  className,
+  children,
 }: CellProps): ReactElement => {
   const shift = useShift();
-  const mergedStyle = { ...style, height, transform: transform(shift) };
+  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
+  // The canvas draws into the box, so the <td> takes the stored size, not the size of
+  // its content: with hidden indicators, the first data row sets the width of each
+  // column. The <td> is a border box, so its border adds no height.
+  const cellStyle = {
+    ...style,
+    width: box.width(b),
+    height: box.height(b),
+    transform: transform(shift),
+  };
   return (
     <td
-      ref={ref}
-      {...rest}
+      id={cellKey}
       data-droppable={droppable || undefined}
       data-drag-over={dragOver || undefined}
-      style={mergedStyle}
-      className={CSS.cls(CSS.BE("table", "cell"), CSS.selected(selected), className)}
+      onClick={handleSelect}
+      onContextMenu={handleSelect}
+      style={cellStyle}
+      className={CSS.cls(
+        CSS.BE("table", "cell"),
+        CSS.selected(selected),
+        Menu.CONTEXT_TARGET,
+        selected && Menu.CONTEXT_SELECTED,
+        className,
+      )}
     >
       <div className={CSS.BEM("table", "cell", "content")}>{children}</div>
     </td>

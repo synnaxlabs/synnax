@@ -259,7 +259,7 @@ Scale union on type {
 			To(Equal(validation.Number{Int: 1, IsInt: true}))
 		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
-		payload := MustBeOk(scale.Variants[0].Type.Resolve(table))
+		payload := MustBeOK(scale.Variants[0].Type.Resolve(table))
 		Expect(*validation.Parse(field(payload, "slope").Domains["validate"]).Min).
 			To(Equal(validation.Number{Int: 1, IsInt: true}))
 	})
@@ -287,7 +287,7 @@ Scale union on type extends v1.Scale {
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
-		payload := MustBeOk(scale.Variants[0].Type.Resolve(table))
+		payload := MustBeOK(scale.Variants[0].Type.Resolve(table))
 		Expect(*validation.Parse(field(payload, "slope").Domains["validate"]).Min).
 			To(Equal(validation.Number{Int: 1, IsInt: true}))
 	})

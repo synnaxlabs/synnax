@@ -10,9 +10,10 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import { expectHandlesInBox, lookOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
@@ -132,20 +133,12 @@ const DISPLAYS = [
   "gas_detector",
 ];
 
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
-    expect([...Sensors.GROUP.symbols].sort()).toEqual(
-      SENSORS.map(([name]) => name).sort(),
-    );
-    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual(
-      [...Sensors.GROUP.symbols].sort(),
-    );
+    const names = SENSORS.map(([name]) => name);
+    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual([...names].sort());
+    const grouped = Node.GROUPS.find((g) => g.key === "sensors")?.symbols ?? [];
+    expect(names.filter((name) => !grouped.includes(name))).toEqual([]);
   });
 
   describe.each(SENSORS)("%s", (name, sides) => {
@@ -274,13 +267,18 @@ describe("Sensors", () => {
   });
 
   describe("position_switch", () => {
-    it("should light its light in the color of its state while made", () => {
-      expect(lookOf(specOf("position_switch"), "light")).toEqual({
-        key: "light",
-        part: "light",
-        when: { type: "equals", state: "active", values: [1] },
-        fill: { type: "entry", state: "active" },
-      });
+    it("should outline its light in the color of its state, and fill it while made", () => {
+      const entry = { type: "entry", state: "active" };
+      const { looks } = specOf("position_switch");
+      expect(looks.filter((l) => l.part === "light")).toEqual([
+        { key: "light-edge", part: "light", stroke: entry },
+        {
+          key: "light",
+          part: "light",
+          when: { type: "equals", state: "active", values: [1] },
+          fill: entry,
+        },
+      ]);
     });
   });
 
@@ -370,10 +368,15 @@ describe("Sensors", () => {
           "image/svg+xml",
         );
         const wall = svg.querySelector(".pluto-sensor__tube")!;
-        const bore = wall.nextElementSibling!.nextElementSibling!;
+        // The ground, then the medium, in the one pipe's bore and in both tubes.
+        const [bore, medium] = [...svg.querySelectorAll("path")].filter(
+          (el) => el !== wall && el.getAttribute("d") === wall.getAttribute("d"),
+        );
         const width = Math.min(7 * scale, Tube.SMALL);
         expect(Number(wall.getAttribute("stroke-width"))).toBeCloseTo(width);
         expect(Number(bore.getAttribute("stroke-width"))).toBeCloseTo(width / 2);
+        expect(Number(medium.getAttribute("stroke-width"))).toBeCloseTo(width / 2);
+        expect(medium.getAttribute("stroke-opacity")).toBe(`${Flow.TINT.rest}`);
       },
     );
 
@@ -453,7 +456,7 @@ describe("Sensors", () => {
   });
 
   it("should stroke no whole drawing, so its steel keeps its grays", () => {
-    for (const name of Sensors.GROUP.symbols)
+    for (const name of Object.keys(Sensors.BUILTINS))
       expect({
         name,
         whole: specOf(name).looks.filter((l) => l.part == null),

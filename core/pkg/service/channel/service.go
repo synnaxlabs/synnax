@@ -16,7 +16,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -47,7 +46,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel allocator, which assigns local keys.
+	// Channel is the distribution-layer channel allocator, which assigns keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -64,7 +63,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// HostKey is the key of the host node, the default leaseholder of new channels.
+	// HostKey is the key of the host node, the leaseholder of each channel that is not
+	// free.
 	//
 	// [REQUIRED]
 	HostKey node.Key
@@ -82,18 +82,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// ValidateNames sets whether to validate channel names during creation and
-	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
-	// UTF-8.
-	//
-	// [OPTIONAL] - Defaults to true.
-	ValidateNames *bool
-	// AnnounceLinked announces through w, in tx, the fields of each stored channel
-	// among keys that a create links to a new index and that its create action does not
-	// hold.
-	//
-	// [OPTIONAL] - Defaults to announcing nothing.
-	AnnounceLinked func(ctx context.Context, tx gorp.Tx, w Writer, keys ...Key) error
 	// Computes reports whether the holder of a use computes the channel, as a
 	// calculation computes the channel it writes. Declare never adopts a computed
 	// channel as a built-in.
@@ -105,9 +93,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
-	// DataTypeChanged runs in tx after ChangeDataType sets the data type of the channel
-	// with the given key to dt, so the records that depend on the data type change
-	// with it.
+	// DataTypeChanged runs in tx after Apply or ChangeDataType sets the data type of
+	// the channel with the given key to dt, so the records that depend on the data type
+	// change with it.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
@@ -132,7 +120,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
 	v.NotNil("group", c.Group)
-	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
 
@@ -147,8 +134,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Group = override.Nil(c.Group, other.Group)
-	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
-	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
@@ -170,9 +155,10 @@ type Service struct {
 	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
-	indexes      indexes
-	index        *gorp.KeyReference[Key, *Channel, Key]
-	state        *actions.State[Key, Action]
+	// retiredClocks holds the index channels of v0.62 that no longer time a channel.
+	retiredClocks *gorp.Table[Key, *RetiredClock]
+	indexes       indexes
+	state         *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
@@ -186,7 +172,9 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
-	mu        struct {
+	// recordedMu orders the calls of syncRecordedClocks.
+	recordedMu sync.Mutex
+	mu         struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -194,6 +182,8 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
+		owedTimes map[Key]owedCopy
 	}
 }
 
@@ -202,8 +192,7 @@ type Service struct {
 // free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
-		ValidateNames: new(true),
-		Limit:         func(types.Uint20) error { return nil },
+		Limit: func(types.Uint20) error { return nil },
 	}, cfgs...)
 	if err != nil {
 		return nil, err
@@ -212,7 +201,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
-		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	s.builtins.Store(&builtinSet{})
@@ -231,6 +219,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 		},
 	); !ok(err, s.pendingDrops) {
+		return nil, err
+	}
+	if s.retiredClocks, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[Key, *RetiredClock]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.retiredClocks) {
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel, and checkStorage raises the
@@ -252,6 +249,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
+		return nil, err
+	}
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
@@ -265,6 +267,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
+	cfg.Framer.SetClocks(clocks{db: s.db})
 	return s, nil
 }
 
@@ -274,18 +277,27 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			versions.NewMigrations(
-				s.cfg.HostKey,
-				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
-			),
+			versions.NewMigrations(s.cfg.HostKey),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), s.index),
+		References:      s.indexes.references(),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a
+// free channel, and the host for every other one.
+func (s *Service) Leaseholder(key Key) node.Key {
+	if key.Free() {
+		return node.KeyFree
+	}
+	return s.HostKey()
+}
+
+// HostKey returns the key of the host, which leases every channel that is not free.
+func (s *Service) HostKey() node.Key { return s.cfg.HostKey }
 
 // Idempotency returns the idempotency index of channels.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
@@ -299,6 +311,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		host:    s.cfg.HostKey,
 	}
 }
 
@@ -354,6 +367,7 @@ func (r distributionResolver) Resolve(
 	var channels []Channel
 	if err := r.svc.NewRetrieve().
 		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&channels).
 		Exec(ctx, r.svc.db); err != nil {
 		return nil, err
@@ -363,6 +377,17 @@ func (r distributionResolver) Resolve(
 		records[ch.Key()] = ch.Distribution()
 	}
 	return records, nil
+}
+
+// clocks tells the distribution layer which clocks a delete of samples can cut.
+type clocks struct{ db *gorp.DB }
+
+// Unheld implements deleter.Clocks.
+func (c clocks) Unheld(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return unheld(ctx, c.db, keys)
 }
 
 // NewWriter returns a Writer scoped to tx.
@@ -376,6 +401,3 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
-
-// ShouldValidateNames reports whether channel-name validation is enabled.
-func (s *Service) ShouldValidateNames() bool { return *s.cfg.ValidateNames }

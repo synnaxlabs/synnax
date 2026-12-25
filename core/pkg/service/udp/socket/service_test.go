@@ -17,17 +17,17 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,7 +44,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
 		rackKey = env.Rack.EmbeddedKey
-		svc = MustOpen(socket.OpenService(ctx, socket.ServiceConfig{
+		svc = MustOpen(socket.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -282,6 +282,89 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *socket.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key socket.Key, a socket.Action) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the socket table", func() {
+			Expect(socket.HashedTables()).To(ConsistOf("udp_socket"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection",
+			func(ctx SpecContext, a socket.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("local port", set([]string{"local", "port"}, 5021)),
+			Entry(
+				"remote endpoint",
+				set(
+					[]string{"remote"},
+					map[string]any{"host": "10.0.0.6", "port": 5021},
+				),
+			),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that leaves the connection",
+			func(ctx SpecContext, a socket.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry(
+				"the channels of reads",
+				set(
+					[]string{"reads"},
+					map[string]socket.ReadChannels{"entry#message": {}},
+				),
+			),
+			Entry(
+				"the channels of writes",
+				set(
+					[]string{"writes"},
+					map[string]socket.WriteChannel{"target#cmd": {}},
+				),
+			),
+		)
+
+		It("Should not change when the socket moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, set([]string{"group"}, g.Key))
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no socket and a missing socket alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the socket and its status", func(ctx SpecContext) {
 			s := create(ctx)
@@ -364,20 +447,14 @@ var _ = Describe("Channels", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat := env.Status
+		rackSvc := env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(socket.OpenService(
 			ctx,
-			socket.ServiceConfig{DB: db, Status: stat},
+			hardware.Config{DB: db, Status: stat},
 		))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
@@ -400,7 +477,6 @@ var _ = Describe("Channels", func() {
 			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 			Reads: map[string]socket.ReadChannels{
 				"entry#message": {
-					Index:    ch[0],
 					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
 				},
 			},
@@ -460,14 +536,6 @@ var _ = Describe("Channels", func() {
 			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
 	})
 
-	It("Should clear a deleted index channel", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		deleteChannel(ctx, ch[0])
-		read := retrieve(ctx, s.Key).Reads["entry#message"]
-		Expect(read.Index).To(BeZero())
-		Expect(read.Channels).To(HaveLen(2))
-	})
-
 	It("Should clear a deleted command channel", func(ctx SpecContext) {
 		s := createWithChannels(ctx)
 		deleteChannel(ctx, ch[3])
@@ -478,7 +546,6 @@ var _ = Describe("Channels", func() {
 		s := createWithChannels(ctx)
 		reads := map[string]socket.ReadChannels{
 			"entry#other": {
-				Index:    ch[0],
 				Channels: map[string]channel.Key{"/alt": ch[2]},
 			},
 		}

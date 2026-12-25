@@ -919,26 +919,13 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
     slaveRack = await client.racks.create({ name: uniqueName("ecat_rack") });
   });
 
-  interface CreatedChannels {
-    index: channel.Channel;
-    channels: channel.Channel[];
-  }
-
-  const createChannels = async (count: number): Promise<CreatedChannels> => {
-    const index = await client.channels.create({
-      name: uniqueName("ecat_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const channels = await client.channels.create(
+  const createChannels = async (count: number): Promise<channel.Channel[]> =>
+    await client.channels.create(
       Array.from({ length: count }, () => ({
         name: uniqueName("ecat_channel"),
         dataType: "uint16",
-        index: index.key,
       })),
     );
-    return { index, channels };
-  };
 
   const createSlave = async (): Promise<string> =>
     (await createBusSlave(client, await createMaster(client, slaveRack.key))).key;
@@ -1005,37 +992,33 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
       );
     });
 
-  it("deletes the channels of the task and their index when the box is on", async () => {
-    const { index, channels } = await createChannels(2);
+  it("deletes the channels of the task when the box is on", async () => {
+    const channels = await createChannels(2);
     const t = await createReadTask(channels);
     await renderToolbar();
     await openDelete(t);
-    deleteWithChannels("Also delete the 3 channels it created");
-    await waitFor(async () =>
-      expect(await retrieveKeys([index, ...channels])).toEqual([]),
-    );
+    deleteWithChannels("Also delete the 2 channels it created");
+    await waitFor(async () => expect(await retrieveKeys(channels)).toEqual([]));
     await expectDeleted(t);
   });
 
   it("deletes only the task when the box is off", async () => {
-    const { index, channels } = await createChannels(1);
+    const channels = await createChannels(1);
     const t = await createReadTask(channels);
     await renderToolbar();
     await openDelete(t);
     const box = screen.getByRole("checkbox", {
-      name: "Also delete the 2 channels it created",
+      name: "Also delete the 1 channel it created",
     });
     expect(box).toHaveProperty("checked", false);
     fireEvent.click(findButton("Delete"));
     await expectDeleted(t);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await retrieveKeys([index, ...channels])).toEqual(
-      keysOf(index, ...channels),
-    );
+    expect(await retrieveKeys(channels)).toEqual(keysOf(...channels));
   });
 
   it("shows no box for a task that owns no channels", async () => {
-    const { channels } = await createChannels(1);
+    const channels = await createChannels(1);
     const dev = await createNIDevice(client);
     const t = await createTask({
       config: {
@@ -1056,41 +1039,33 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   });
 
   it("deletes the command and state channels of a write task", async () => {
-    const {
-      index,
-      channels: [cmd, state],
-    } = await createChannels(2);
+    const [cmd, state] = await createChannels(2);
     const t = await createWriteTask(cmd, state);
     await renderToolbar();
     await openDelete(t);
-    deleteWithChannels("Also delete the 3 channels it created");
-    await waitFor(async () =>
-      expect(await retrieveKeys([index, cmd, state])).toEqual([]),
-    );
+    deleteWithChannels("Also delete the 2 channels it created");
+    await waitFor(async () => expect(await retrieveKeys([cmd, state])).toEqual([]));
   });
 
   it("keeps a channel that another task uses and reports why", async () => {
-    const {
-      index,
-      channels: [own, shared],
-    } = await createChannels(2);
+    const [own, shared] = await createChannels(2);
     const t = await createReadTask([own, shared]);
     const other = await createReadTask([shared]);
     let statuses: Status.NotificationSpec[] = [];
     await renderToolbar({ onStatuses: (s) => (statuses = s) });
     await openDelete(t);
-    deleteWithChannels("Also delete the 3 channels it created");
+    deleteWithChannels("Also delete the 2 channels it created");
     await waitFor(() => {
-      const kept = statuses.find(({ message }) => message === "Kept 2 channels");
+      const kept = statuses.find(({ message }) => message === "Kept 1 channel");
       assertDefined(kept, "no status names the kept channels");
       expect(kept.description).toContain(`because task ${other.name} uses it`);
     });
-    expect(await retrieveKeys([own, shared, index])).toEqual(keysOf(shared, index));
+    expect(await retrieveKeys([own, shared])).toEqual(keysOf(shared));
   });
 
   it("offers no channel that a task of another type names", async () => {
     const ethercat = await createChannels(1);
-    const t = await createReadTask(ethercat.channels);
+    const t = await createReadTask(ethercat);
     const unowned = await createChannels(1);
     const dev = await createNIDevice(client);
     const o = await createTask({
@@ -1101,7 +1076,7 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
             ...NI.Task.createAIChannel("ai_voltage"),
             key: id.create(),
             device: dev.key,
-            channel: unowned.channels[0].key,
+            channel: unowned[0].key,
           },
         ],
       },
@@ -1111,30 +1086,24 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
     await openContextMenuUntil(o.name, "Delete");
     fireEvent.click(screen.getByText("Delete"));
     await screen.findByText("Are you sure you want to delete 2 tasks?");
-    deleteWithChannels("Also delete the 2 channels they created");
-    await waitFor(async () =>
-      expect(await retrieveKeys([ethercat.index, ...ethercat.channels])).toEqual([]),
-    );
-    expect(await retrieveKeys([unowned.index, ...unowned.channels])).toEqual(
-      keysOf(unowned.index, ...unowned.channels),
-    );
+    deleteWithChannels("Also delete the 1 channel they created");
+    await waitFor(async () => expect(await retrieveKeys(ethercat)).toEqual([]));
+    expect(await retrieveKeys(unowned)).toEqual(keysOf(...unowned));
   });
 
   it("offers no box to a user who cannot delete channels", async () => {
-    const { index, channels } = await createChannels(1);
+    const channels = await createChannels(1);
     const t = await createReadTask(channels);
     await renderToolbar({ as: await createTaskDeleter() });
     await openDelete(t);
     expect(within(screen.getByRole("dialog")).queryByRole("checkbox")).toBeNull();
     fireEvent.click(findButton("Delete"));
     await expectDeleted(t);
-    expect(await retrieveKeys([index, ...channels])).toEqual(
-      keysOf(index, ...channels),
-    );
+    expect(await retrieveKeys(channels)).toEqual(keysOf(...channels));
   });
 
   it("keeps the task and its channels when the user cancels", async () => {
-    const { index, channels } = await createChannels(1);
+    const channels = await createChannels(1);
     const t = await createReadTask(channels);
     await renderToolbar();
     await openDelete(t);
@@ -1142,8 +1111,6 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
     fireEvent.click(findButton("Cancel"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await client.tasks.retrieve(t.key)).key).toBe(t.key);
-    expect(await retrieveKeys([index, ...channels])).toEqual(
-      keysOf(index, ...channels),
-    );
+    expect(await retrieveKeys(channels)).toEqual(keysOf(...channels));
   });
 });

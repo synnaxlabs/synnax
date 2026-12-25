@@ -55,7 +55,6 @@ type cachingResolver struct {
 type Analyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *cachingResolver
-	cfg      parser.Config
 	// snap reads the folders of the analyzed outputs that are not stored yet, and the
 	// channels that each analysis keeps.
 	snap gorp.Snapshot
@@ -78,7 +77,6 @@ type Analyzer struct {
 func NewAnalyzer(
 	symbols arc.SymbolResolver,
 	snap gorp.Snapshot,
-	cfgs ...parser.Config,
 ) *Analyzer {
 	r := &cachingResolver{}
 	r.temp.stored = make(map[channel.Key]types.Type)
@@ -86,7 +84,6 @@ func NewAnalyzer(
 	return &Analyzer{
 		symbols:  symbols,
 		resolver: r,
-		cfg:      parser.ConfigOf(cfgs...),
 		snap:     snap,
 	}
 }
@@ -166,33 +163,35 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 	return symbol.NewRoot(
 		a.resolver,
 		a.stl,
-		symbol.WithParserConfig(a.cfg),
 		symbol.WithChannelNamesHidden(a.allowed == nil),
 	)
 }
 
 // newRoot returns the root that the expression of a calculation resolves in: the
-// channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none, and extra. cfg is how the expression is
-// lexed. Its diagnostics name no channel that the expression does not, since no reader
-// filters symbols.
+// channels that symbols gives, the symbols of calculationSymbols, and extra. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
-	cfg parser.Config,
 	extra ...*symbol.Symbol,
 ) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
 		append(calculationSymbols(), extra...),
-		symbol.WithParserConfig(cfg),
 		symbol.WithChannelNamesHidden(true),
 	)
 }
 
+// calculationSymbols returns the symbols that a calculation can use beside channels:
+// the standard library with no module that a program can import, since a calculation
+// imports none, and the time module of timeModule.
 func calculationSymbols() []*symbol.Symbol {
-	return lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
-		return s.Kind == symbol.KindModule && !s.Internal
-	})
+	return append(
+		lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
+			return s.Kind == symbol.KindModule && !s.Internal
+		}),
+		timeModule(),
+	)
 }
 
 // AnalysisResult holds the output of a calculation analysis. When the expression fails
@@ -213,6 +212,9 @@ type AnalysisResult struct {
 	Reads map[uint32]string
 	// Unresolved lists symbol names that could not be resolved during analysis.
 	Unresolved []string
+	// Stateful is true when the expression declares a variable that keeps its value
+	// from one output to the next.
+	Stateful bool
 	// root is the scope of the analysis, positioned in the wrapped block. It is nil
 	// when the expression does not parse or a channel read fails.
 	root *symbol.Symbol
@@ -238,8 +240,8 @@ func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. Later calls resolve the output with its analyzed
-// type. kept holds the channels that the stored calculation reads: an expression that
-// reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
+// type. kept holds the channels that the stored calculation reads: an expression whose
+// bare name reads another channel in place of one of kept fails, as resolver.BareGuard
 // describes. Analyzing with kept needs WithChannels. An expression that fails analysis
 // returns *diagnostics.Diagnostics, with positions in the expression. A channel read
 // that fails returns its error.
@@ -255,13 +257,13 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{}, err
 	}
 	a.resolver.reset(guard)
-	t, parseErr := parser.ParseBody(expression, a.cfg)
+	t, parseErr := parser.ParseBody(expression)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
 	root := a.analysisRoot()
 	guard.Bind(root)
-	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
+	aCtx := acontext.NewRoot(ctx, t, root)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
@@ -288,7 +290,7 @@ func (a *Analyzer) AnalyzeExpression(
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
-	if output.LocalKey != 0 {
+	if output.Key().Assigned() {
 		a.resolver.temp.stored[output.Key()] = chanType
 	} else if placeErr := a.placeUnstored(ctx, output, chanType); placeErr != nil {
 		return AnalysisResult{}, placeErr
@@ -303,8 +305,15 @@ func (a *Analyzer) AnalyzeExpression(
 		TextOrder:            a.resolver.textOrder(readNames),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
+		Stateful:             declaresState(root),
 		root:                 root,
 	}, nil
+}
+
+// declaresState returns true when scope or a scope in it declares a stateful variable.
+func declaresState(scope *symbol.Symbol) bool {
+	return scope.Kind == symbol.KindStatefulVariable ||
+		slices.ContainsFunc(scope.Children(), declaresState)
 }
 
 // guard returns the channel resolver of an analysis that keeps the channels with keys
@@ -328,7 +337,6 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
-		nil,
 		kept,
 		a.allowed,
 	)

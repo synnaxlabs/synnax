@@ -110,7 +110,6 @@ func createCalculatedChannels(
 		Calculation: layer.Calculation,
 	}
 	calcs := xtestutil.MustSucceed(creator.CreateMany(ctx, calculations))
-	calcs = append(calcs, xtestutil.MustSucceed(creator.Indexes(ctx, calcs))...)
 	return channel.KeysFromChannels(slices.Concat(bases, calcs))
 }
 
@@ -166,6 +165,7 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 		Password:    layer.Password,
 		Rack:        layer.Rack,
 		Task:        layer.Task,
+		Activity:    layer.Activity,
 	}))
 	cases := []struct {
 		name            string
@@ -244,6 +244,7 @@ func BenchmarkCalculationChange(b *testing.B) {
 		Password:    layer.Password,
 		Rack:        layer.Rack,
 		Task:        layer.Task,
+		Activity:    layer.Activity,
 		Records:     layer.Signals.Records(),
 	}))
 	for _, name := range []string{"sy_calculation_set", "sy_calculation_action_set"} {

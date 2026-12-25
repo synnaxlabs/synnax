@@ -12,6 +12,7 @@ package authority_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -49,7 +51,7 @@ var _ = Describe("Authority Analyzer", func() {
 			prog := MustSucceed(parser.Parse(`authority 200`))
 			ctx := acontext.NewRoot(specCtx, prog, root)
 			config := authority.Analyze(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(config.Default).ToNot(BeNil())
 			Expect(*config.Default).To(Equal(uint8(200)))
 		})
@@ -58,7 +60,7 @@ var _ = Describe("Authority Analyzer", func() {
 			prog := MustSucceed(parser.Parse(`authority 0`))
 			ctx := acontext.NewRoot(specCtx, prog, root)
 			config := authority.Analyze(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(config.Default).ToNot(BeNil())
 			Expect(*config.Default).To(Equal(uint8(0)))
 		})
@@ -67,7 +69,7 @@ var _ = Describe("Authority Analyzer", func() {
 			prog := MustSucceed(parser.Parse(`authority 255`))
 			ctx := acontext.NewRoot(specCtx, prog, root)
 			config := authority.Analyze(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(config.Default).ToNot(BeNil())
 			Expect(*config.Default).To(Equal(uint8(255)))
 		})
@@ -88,7 +90,7 @@ var _ = Describe("Authority Analyzer", func() {
 				prog := MustSucceed(parser.Parse(`authority (200)`))
 				ctx := acontext.NewRoot(specCtx, prog, root)
 				config := authority.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(config.Default).ToNot(BeNil())
 				Expect(*config.Default).To(Equal(uint8(200)))
 			},
@@ -100,7 +102,7 @@ var _ = Describe("Authority Analyzer", func() {
 				prog := MustSucceed(parser.Parse(`authority (200 valve 100 vent 150)`))
 				ctx := acontext.NewRoot(specCtx, prog, root)
 				config := authority.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(config.Default).ToNot(BeNil())
 				Expect(*config.Default).To(Equal(uint8(200)))
 				Expect(config.Channels).To(HaveLen(2))
@@ -115,7 +117,7 @@ var _ = Describe("Authority Analyzer", func() {
 				prog := MustSucceed(parser.Parse(`authority (valve 100)`))
 				ctx := acontext.NewRoot(specCtx, prog, root)
 				config := authority.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(config.Default).To(BeNil())
 				Expect(config.Channels).To(HaveLen(1))
 				Expect(config.Channels[100]).To(Equal(uint8(100)))
@@ -126,7 +128,7 @@ var _ = Describe("Authority Analyzer", func() {
 			prog := MustSucceed(parser.Parse(`authority ()`))
 			ctx := acontext.NewRoot(specCtx, prog, root)
 			config := authority.Analyze(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(config.Default).To(BeNil())
 			Expect(config.Channels).To(BeNil())
 		})
@@ -191,6 +193,26 @@ var _ = Describe("Authority Analyzer", func() {
 					ContainSubstring("duplicate authority: 'stand.pt_01'"),
 				)
 				Expect(config.Channels).To(Equal(map[uint32]uint8{300: 200}))
+			},
+		)
+
+		It(
+			"Should reject a channel and its alias as duplicates",
+			func(specCtx SpecContext) {
+				prog := MustSucceed(parser.Parse(`
+				authority (cmd 150 valve 100)
+				cmd := valve
+			`))
+				ctx := acontext.NewRoot(specCtx, prog, root)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+				config := authority.Analyze(ctx)
+				Expect(ctx.Diagnostics.String()).To(
+					ContainSubstring(
+						"duplicate authority: 'valve' is the same channel as 'cmd'",
+					),
+				)
+				Expect(config.Channels).To(Equal(map[uint32]uint8{100: 150}))
 			},
 		)
 
@@ -318,7 +340,7 @@ var _ = Describe("Authority Analyzer", func() {
 				prog := MustSucceed(parser.Parse(`func test() {}`))
 				ctx := acontext.NewRoot(specCtx, prog, root)
 				config := authority.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(config.Default).To(BeNil())
 				Expect(config.Channels).To(BeNil())
 			},

@@ -24,21 +24,18 @@ describe("LinePlot.addChannelsToActivePlot", () => {
   const name = (prefix: string): string => `${prefix}_${id.create().replace(/-/g, "")}`;
 
   beforeAll(async () => {
-    const idx = await client.channels.create({
-      name: name("idx"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    ch1 = await client.channels.create({
-      name: name("ch1"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
-    ch2 = await client.channels.create({
-      name: name("ch2"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
+    [ch1] = await client.channels.create([
+      {
+        name: name("ch1"),
+        dataType: DataType.FLOAT32,
+      },
+    ]);
+    [ch2] = await client.channels.create([
+      {
+        name: name("ch2"),
+        dataType: DataType.FLOAT32,
+      },
+    ]);
   });
 
   const createPlot = async (): Promise<lineplot.Key> => {

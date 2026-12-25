@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, status } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import {
   bounds,
   box,
@@ -16,7 +16,6 @@ import {
   type CrudeTimeRange,
   DataType,
   dynamicWindow,
-  id,
   math,
   MultiSeries,
   scale,
@@ -790,7 +789,7 @@ describe("line", () => {
           expect(m.bridges()).toEqual([1]);
         });
 
-        it("should leave a gap at a y sample past the hold limit of x", () => {
+        it("should draw y across a pause of x", () => {
           expect(
             drawn(
               [1, 2, 3, 80, 90],
@@ -798,10 +797,7 @@ describe("line", () => {
               [0, 0, 0, 0, 0],
               [3, 5, 6.5, 8, 9],
             ),
-          ).toEqual([
-            [0, 2],
-            [3, 2],
-          ]);
+          ).toEqual([[0, 5]]);
         });
 
         it("should draw nothing while the time of x is unknown", () => {
@@ -887,27 +883,15 @@ describe("line", () => {
             expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
           });
 
-          it("should keep x's bounds when the look-back is past its hold limit", () => {
-            const m = mountBack([0, 0.1, 0.2]);
-            lineTest.frame(m.line, PROPS);
-            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
-          });
-
           it("should narrow x's bounds when a new look-back holds no y sample", () => {
             const m = mountBack([0, 0.5, 1]);
             lineTest.frame(m.line, PROPS);
             expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
             m.xSource.lookBack = {
               ...m.xSource.lookBack!,
-              time: stamps([0, 0.1, 0.2], 1),
+              end: TimeStamp.seconds(1.1),
             };
             expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
-          });
-
-          it("should leave a gap where x's look-back is past its hold limit", () => {
-            const m = mountBack([0, 0.1, 0.2]);
-            lineTest.frame(m.line, PROPS);
-            expect(rendered(m)).toEqual([[2, 2]]);
           });
 
           it("should ask x for its look-back only while it holds x", () => {
@@ -936,16 +920,21 @@ describe("line", () => {
               return m;
             };
 
-            // x stops for 14 s after 6 s, so the y sample at 10 s is past the hold
-            // limit of 3 s and holds NaN. x resumes before its last stamp, so the NaN
-            // sits inside one op.
+            // The look-back ends at 7 s and x starts at 20 s, as after a pan, so the y
+            // sample at 10 s holds NaN. The NaN sits inside one op.
             const mountGap = () => {
               const m = mount(
-                [onClock([10, 20, 30, 40, 50, 60, 70, 80], 1)],
+                [onClock([70, 10], 1)],
                 [onClock([1, 2, 3, 4, 5, 6, 100, 8], 2)],
               );
-              m.xSource.time = stamps([1, 2, 3, 4, 5, 6, 20, 21], 1);
+              m.xSource.time = stamps([20, 21], 1);
               m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 10, 20.5], 2);
+              m.xSource.lookBack = {
+                data: new MultiSeries([onClock([10, 20, 30, 40, 50, 60], 1)]),
+                time: stamps([1, 2, 3, 4, 5, 6], 1),
+                end: TimeStamp.seconds(7),
+              };
+              lineTest.frame(m.line, PROPS);
               return m;
             };
 
@@ -954,18 +943,18 @@ describe("line", () => {
               expect(m.line.findByXValue(PROPS, 10).value).toEqual({ x: 10, y: 3 });
             });
 
-            it("should find the first point of x after a gap past its limit", () => {
+            it("should find the first point of x after a gap", () => {
               const m = mountGap();
               expect(m.line.findByXValue(PROPS, 65).value).toEqual({ x: 70, y: 8 });
             });
 
             it("should take the last point of x for a target past every sample", () => {
-              // The y sample at 30 s is past the hold limit of x's last sample.
+              // The y sample at 30 s holds x's last sample, which is NaN.
               const m = mount(
-                [onClock([10, 20, 30, 40], 1)],
+                [onClock([10, 20, 30, 40, NaN], 1)],
                 [onClock([1, 2, 3, 4, 5], 2)],
               );
-              m.xSource.time = stamps([1, 2, 3, 4], 1);
+              m.xSource.time = stamps([1, 2, 3, 4, 20], 1);
               m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 30], 2);
               expect(m.line.findByXValue(PROPS, 40.01).value).toEqual({ x: 40, y: 4 });
             });
@@ -1050,7 +1039,7 @@ describe("line", () => {
             expect(m.runs()).toEqual([[0, 10]]);
           });
 
-          it("should draw y across a pause of x past its hold limit", () => {
+          it("should draw y across a pause of x", () => {
             const m = mountTime([1, 2, 3, 8, 9, 10]);
             lineTest.frame(m.line, showing(0, 11));
             expect(m.runs()).toEqual([[0, 10]]);
@@ -1680,8 +1669,8 @@ describe("line", () => {
 
     // Renders a line of y against x in the window, and scales x from bounds to 0-1.
     const renderXY = (
-      xKeys: { data: channel.Key },
-      yKeys: { data: channel.Key },
+      xKey: channel.Key,
+      yKey: channel.Key,
       window: telem.ChannelDataProps["window"],
       [lower, upper]: [number, number],
     ) => {
@@ -1705,13 +1694,13 @@ describe("line", () => {
             type: line.Line.TYPE,
             state: {
               x: telem.channelData({
-                channel: xKeys.data,
-                xChannel: xKeys.data,
+                channel: xKey,
+                xChannel: xKey,
                 window,
               }),
               y: telem.channelData({
-                channel: yKeys.data,
-                xChannel: xKeys.data,
+                channel: yKey,
+                xChannel: xKey,
                 window,
               }),
               color: color.construct("#ff0000"),
@@ -1728,10 +1717,10 @@ describe("line", () => {
     // Writes COUNT samples one millisecond apart. Data sample i holds sin(i / 100), or
     // SPIKE at spikeAt.
     const writeChannels = async (spikeAt?: number) => {
-      const { time, data } = await createChannels();
+      const data = await createChannel();
       const start = TimeStamp.seconds(1_000_000);
       await synnax.write(start, {
-        [time]: Array.from({ length: COUNT }, (_, i) =>
+        time: Array.from({ length: COUNT }, (_, i) =>
           start.add(TimeSpan.milliseconds(i)),
         ),
         [data]: Array.from({ length: COUNT }, (_, i) =>
@@ -1796,58 +1785,47 @@ describe("line", () => {
 
     // Writes count samples spaced by step from start in one writer session.
     const writeRun = async (
-      keys: { time: channel.Key; data: channel.Key },
+      key: channel.Key,
       start: TimeStamp,
       count: number,
       step: TimeSpan,
     ): Promise<void> => {
       const writer = await synnax.openWriter({
         start,
-        channels: [keys.time, keys.data],
+        channels: key,
       });
       const BATCH = 100;
       for (let i = 0; i < count; i += BATCH) {
         const n = Math.min(BATCH, count - i);
         await writer.write({
-          [keys.time]: Array.from({ length: n }, (_, k) => start.add(step.mult(i + k))),
-          [keys.data]: new Float32Array(n).fill(i),
+          time: Array.from({ length: n }, (_, k) => start.add(step.mult(i + k))),
+          [key]: new Float32Array(n).fill(i),
         });
       }
       await writer.close();
     };
 
-    const createChannels = async () => {
-      const time = await synnax.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await synnax.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: time.key,
-      });
-      return { time: time.key, data: data.key };
-    };
+    const createChannel = async (): Promise<channel.Key> =>
+      (await newStoredChannel(synnax, DataType.FLOAT32)).key;
 
     it("should draw one point per y sample of an XY line on two clocks", async () => {
-      const xKeys = await createChannels();
-      const yKeys = await createChannels();
+      const xKey = await createChannel();
+      const yKey = await createChannel();
       const start = TimeStamp.seconds(2_000_000);
       const at = (n: number, step: TimeSpan) =>
         Array.from({ length: n }, (_, i) => start.add(step.mult(i)));
       await synnax.write(start, {
-        [xKeys.time]: at(10, TimeSpan.seconds(1)),
-        [xKeys.data]: Array.from({ length: 10 }, (_, i) => i),
+        time: at(10, TimeSpan.seconds(1)),
+        [xKey]: Array.from({ length: 10 }, (_, i) => i),
       });
       await synnax.write(start, {
-        [yKeys.time]: at(20, TimeSpan.milliseconds(500)),
-        [yKeys.data]: Array.from({ length: 20 }, (_, i) => i),
+        time: at(20, TimeSpan.milliseconds(500)),
+        [yKey]: Array.from({ length: 20 }, (_, i) => i),
       });
       const window = staticWindow(
         new TimeRange(start, start.add(TimeSpan.seconds(10))),
       );
-      const { plotted, props, calls } = renderXY(xKeys, yKeys, window, [0, 10]);
+      const { plotted, props, calls } = renderXY(xKey, yKey, window, [0, 10]);
       // The y samples up to x's last stamp draw in runs, and a bridge joins the last.
       await vi.waitFor(
         () => {
@@ -1865,29 +1843,27 @@ describe("line", () => {
     });
 
     it("should hold x's sample from before the window at the left edge", async () => {
-      const xKeys = await createChannels();
-      const yKeys = await createChannels();
+      const xKey = await createChannel();
+      const yKey = await createChannel();
       const start = TimeStamp.seconds(3_000_000);
       // x holds i at 1 Hz from 20 s before start, so its sample at start holds 20.
       const xStart = start.sub(TimeSpan.seconds(20));
       await synnax.write(xStart, {
-        [xKeys.time]: Array.from({ length: 30 }, (_, i) =>
-          xStart.add(TimeSpan.seconds(i)),
-        ),
-        [xKeys.data]: Array.from({ length: 30 }, (_, i) => i),
+        time: Array.from({ length: 30 }, (_, i) => xStart.add(TimeSpan.seconds(i))),
+        [xKey]: Array.from({ length: 30 }, (_, i) => i),
       });
       // y holds j every 100 ms from half a second after start.
       const yStart = start.add(TimeSpan.milliseconds(500));
       await synnax.write(yStart, {
-        [yKeys.time]: Array.from({ length: 95 }, (_, j) =>
+        time: Array.from({ length: 95 }, (_, j) =>
           yStart.add(TimeSpan.milliseconds(100 * j)),
         ),
-        [yKeys.data]: Array.from({ length: 95 }, (_, j) => j),
+        [yKey]: Array.from({ length: 95 }, (_, j) => j),
       });
       const window = staticWindow(
         new TimeRange(yStart, start.add(TimeSpan.seconds(10))),
       );
-      const { plotted, props } = renderXY(xKeys, yKeys, window, [20, 30]);
+      const { plotted, props } = renderXY(xKey, yKey, window, [20, 30]);
       // The five y samples before x's first sample in the window hold x's sample at
       // start.
       await vi.waitFor(
@@ -1968,22 +1944,22 @@ describe("line", () => {
     });
 
     it("should break a line where a writer restarted, live and read back", async () => {
-      const keys = await createChannels();
+      const key = await createChannel();
       const count = 200;
       // Samples sparser than the read back's detail, so no tile of it reduces them.
       const step = TimeSpan.milliseconds(4);
       const start = TimeStamp.now().sub(TimeSpan.seconds(10));
-      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(60)));
+      const live = createWindowed(key, dynamicWindow(TimeSpan.seconds(60)));
       await settle(live.x, live.y);
-      await writeRun(keys, start, count, step);
-      await writeRun(keys, start.add(TimeSpan.seconds(1)), count, step);
+      await writeRun(key, start, count, step);
+      await writeRun(key, start.add(TimeSpan.seconds(1)), count, step);
       await until([live.y], () => live.y.value().data[1].length === 2 * count);
       expect(linesOf(live.x, live.y)).toBe(2);
       live.x.cleanup();
       live.y.cleanup();
       const end = start.add(TimeSpan.seconds(2));
       const reloaded = synnax.openFeed();
-      const read = createPair(keys.data, new TimeRange(start, end), {
+      const read = createPair(key, new TimeRange(start, end), {
         ...client,
         feed: reloaded,
       });
@@ -1996,32 +1972,36 @@ describe("line", () => {
     });
 
     it("should draw one line where a writer pauses across a raw block", async () => {
-      const keys = await createChannels();
+      const key = await createChannel();
       const count = 100;
       const step = TimeSpan.milliseconds(10);
       const start = TimeStamp.now();
       // The pause is longer than a raw block, so the samples after it start another.
       const resumed = start.add(TimeSpan.seconds(70));
-      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
+      const live = createWindowed(key, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
       const writer = await synnax.openWriter({
         start,
-        channels: [keys.time, keys.data],
+        channels: key,
       });
       for (const from of [start, resumed])
         await writer.write({
-          [keys.time]: Array.from({ length: count }, (_, k) => from.add(step.mult(k))),
-          [keys.data]: new Float32Array(count).fill(1),
+          time: Array.from({ length: count }, (_, k) => from.add(step.mult(k))),
+          [key]: new Float32Array(count).fill(1),
         });
       await writer.close();
-      await until([live.y], () => live.y.value().data[1].length === 2 * count);
-      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      // The stream can send both writes as one series, which the join holds whole
+      // until its catch-up read lands. Then each raw block holds its own series.
+      await until([live.y], () => {
+        const ys = live.y.value().data[1];
+        return ys.length === 2 * count && ys.series.length > 1;
+      });
       expect(linesOf(live.x, live.y)).toBe(1);
       live.x.cleanup();
       live.y.cleanup();
       const reloaded = synnax.openFeed();
       const read = createPair(
-        keys.data,
+        key,
         new TimeRange(start, resumed.add(TimeSpan.seconds(1))),
         { ...client, feed: reloaded },
       );
@@ -2034,13 +2014,16 @@ describe("line", () => {
     });
 
     it("should draw one line while a writer's samples cross raw blocks", async () => {
-      const keys = await createChannels();
+      const key = await createChannel();
       const count = 7_000;
-      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
+      const live = createWindowed(key, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
-      await writeRun(keys, TimeStamp.now(), count, TimeSpan.milliseconds(10));
-      await until([live.y], () => live.y.value().data[1].length === count);
-      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      await writeRun(key, TimeStamp.now(), count, TimeSpan.milliseconds(10));
+      // A held series stays whole until its catch-up read lands.
+      await until([live.y], () => {
+        const ys = live.y.value().data[1];
+        return ys.length === count && ys.series.length > 1;
+      });
       expect(linesOf(live.x, live.y)).toBe(1);
       live.x.cleanup();
       live.y.cleanup();

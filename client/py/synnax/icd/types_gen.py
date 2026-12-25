@@ -18,8 +18,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, enumeration as enumeration_, resource
 from synnax.resource import ID
-from x import filter, json, payload as payload_, telem, validate
+from x import filter, http as http_, json, payload as payload_, telem, validate
 from x.codec import Bytes
+
+HTTP_PARAMETER_LOCATION_HEADER: Literal["header"] = "header"
+
+HTTP_PARAMETER_LOCATION_QUERY: Literal["query"] = "query"
+
+HTTP_PARAMETER_LOCATION_PATH: Literal["path"] = "path"
+
+
+HTTPParameterLocation = Literal["header", "query", "path"]
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
 
@@ -281,6 +290,36 @@ RawValue = Annotated[
 ]
 
 
+class FrameTransport(BaseModel):
+    """Sends the message in one CAN frame."""
+
+    type: Literal["frame"] = "frame"
+
+
+class J1939Transport(BaseModel):
+    """Sends the message as a J1939 parameter group: in one CAN frame, or, when it is
+    longer than 8 bytes, in several that the J1939-21 transport protocol joins. The
+    message takes the identifier of the group, not of the frames that carry its parts.
+    """
+
+    type: Literal["j1939"] = "j1939"
+
+
+class FastPacketTransport(BaseModel):
+    """Sends the message as an NMEA 2000 fast packet, which splits up to 223 bytes over
+    several CAN frames.
+    """
+
+    type: Literal["fast_packet"] = "fast_packet"
+
+
+# Is how a message crosses a CAN bus.
+Transport = Annotated[
+    FrameTransport | J1939Transport | FastPacketTransport,
+    Field(discriminator="type"),
+]
+
+
 class Where(BaseModel):
     """Is a filter that selects ICDs.
 
@@ -347,6 +386,27 @@ class BaseField(BaseModel):
     units: str = ""
     min: float | None = Field(default=None, allow_inf_nan=False)
     max: float | None = Field(default=None, allow_inf_nan=False)
+
+
+class HTTPParameter(BaseModel):
+    """Is a header, query, or path parameter of an HTTP request.
+
+    Attributes:
+        key: Is the unique identifier for the parameter within its message. It is unique
+            among the keys of the fields of the message too, so a write binding can fill
+            it.
+        name: Is the header name, the query parameter name, or the name between braces
+            in the path.
+        location: Is the part of the request that carries the parameter.
+        default: Is the value that the request sends when the task gives none. When
+            absent, a path parameter needs a value from the task, and a header or a
+            query parameter with no value from the task is not sent.
+    """
+
+    key: FieldKey = Field(default_factory=uuid4)
+    name: str
+    location: HTTPParameterLocation = "header"
+    default: str | None = None
 
 
 class ReadBinding(BaseModel):
@@ -517,6 +577,7 @@ class CANIdentifier(BaseModel):
     fd: bool = False
     bitrate_switched: bool = False
     mask: int | None = Field(default=None, ge=0, le=4294967295)
+    transport: Transport = Field(default_factory=lambda: FrameTransport(type="frame"))
 
 
 class FieldIdentifier(BaseModel):
@@ -602,18 +663,39 @@ class BinaryBaseField(BaseField):
     )
 
 
+class HTTPRequest(BaseModel):
+    """Is the HTTP request whose body is a message.
+
+    Attributes:
+        method: Is the HTTP method of the request.
+        path: Is the URL path after the base path of the server. A name between braces
+            takes the value of the path parameter with that name.
+        parameters: Are the headers, query parameters, and path parameters of the
+            request.
+        idempotent: Is true when the server takes a request sent twice as one, so a task
+            may send it again after the server may have acted on it. A GET, HEAD, PUT,
+            or DELETE request is idempotent whatever this value is.
+    """
+
+    method: http_.Method = "GET"
+    path: str = ""
+    parameters: list[HTTPParameter] = Field(default_factory=list)
+    idempotent: bool = False
+
+
 class ReadMessage(BaseModel):
     """Reads one message of an ICD.
 
     Attributes:
         message: Is the key of the ICD message to read.
-        index: Is the key of the field whose channel indexes the others. Absent when the
-            task stamps samples on arrival, or with the timestamp of the Kafka record.
+        time: Is the key of the field that gives the time of the message. Absent when
+            the task stamps samples on arrival, or with the timestamp of the Kafka
+            record.
         bindings: Are the fields the task reads. A field with no binding is not read.
     """
 
     message: MessageKey
-    index: FieldKey | None = None
+    time: FieldKey | None = None
     bindings: list[ReadBinding] = Field(default_factory=list)
 
 
@@ -837,6 +919,12 @@ class Message(BaseModel):
         payload: Is the layout of the message's payload.
         cycle_time: Is the send cycle that the protocol states for the message. When
             absent the protocol states none.
+        replies: Are the keys of the messages of the ICD that answer the message when a
+            task sends it as a request. Empty when no message answers it.
+        reply_time: Is the longest time that the device takes to answer the message.
+            When absent a task waits 100 ms.
+        http: Is the HTTP request that sends the message as its body. Set when an HTTP
+            task sends the message.
     """
 
     key: MessageKey = Field(default_factory=uuid4)
@@ -845,6 +933,11 @@ class Message(BaseModel):
     cycle_time: telem.TimeSpan | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
+    replies: list[MessageKey] = Field(default_factory=list)
+    reply_time: telem.TimeSpan | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
+    http: HTTPRequest | None = None
 
 
 class ICD(BaseModel):

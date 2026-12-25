@@ -19,9 +19,9 @@ import { Scope } from "@/table/scope";
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
-const valueCell = (ch: channel.Key): table.Cell => ({
+const readoutCell = (ch: channel.Key): table.Cell => ({
   key: id.create(),
-  config: { ...Cell.defaultConfig("value"), channel: ch },
+  config: { ...Cell.defaultConfig("readout"), channel: ch },
 });
 
 const textCell = (): table.Cell => ({
@@ -29,17 +29,20 @@ const textCell = (): table.Cell => ({
   config: Cell.defaultConfig("text"),
 });
 
-// valueColumn returns the column of the last row's first value cell, or the first
+// readoutColumn returns the column of the last row's first readout, or the first
 // column.
-const valueColumn = (t: table.Table): number =>
-  Math.max(0, t.rows.at(-1)?.cells.findIndex((c) => c.config.variant === "value") ?? 0);
+const readoutColumn = (t: table.Table): number =>
+  Math.max(
+    0,
+    t.rows.at(-1)?.cells.findIndex((c) => c.config.variant === "readout") ?? 0,
+  );
 
-// newRow returns a row whose value cell, bound to the channel, sits in the column.
+// newRow returns a row whose readout, bound to the channel, sits in the column.
 const newRow = (t: table.Table, ch: channel.Key, at: number): table.Row => {
   const last = t.rows.at(-1);
   const count = Math.max(1, t.columns.length);
   const cells = Array.from({ length: count }, (_, x) =>
-    x === at ? valueCell(ch) : textCell(),
+    x === at ? readoutCell(ch) : textCell(),
   );
   return { key: id.create(), size: last?.size ?? BASE_ROW_SIZE, cells };
 };
@@ -50,8 +53,8 @@ interface Drop {
   bound: string[];
 }
 
-// addColumn adds a column at the end whose cells, from the top row down, are value
-// cells bound to the channels. Rows are added at the end when there are more channels
+// addColumn adds a column at the end whose cells, from the top row down, are readouts
+// bound to the channels. Rows are added at the end when there are more channels
 // than rows.
 const addColumn = (t: table.Table, keys: channel.Key[]): Drop => {
   const actions: table.Action[] = [];
@@ -65,7 +68,7 @@ const addColumn = (t: table.Table, keys: channel.Key[]): Drop => {
       }),
     );
   const cells = Array.from({ length: Math.max(t.rows.length, keys.length) }, (_, y) =>
-    y < keys.length ? valueCell(keys[y]) : textCell(),
+    y < keys.length ? readoutCell(keys[y]) : textCell(),
   );
   actions.push(
     table.addCol({
@@ -84,11 +87,12 @@ export type DropArea = "rows" | "column";
 export type DropTarget = { cell: string } | DropArea;
 
 /**
- * Drops channels on the table. On a cell, the first channel binds it, and a text cell
- * becomes a value cell. Each other channel adds a row at the end with a value cell
- * bound to it, in the column of the bound cell or else of the last row's first value
- * cell. On the column area, the channels fill a new column at the end from the top
- * row down. The drop is one undo step, and it selects the cells it binds.
+ * Drops channels on the table. On a cell, {@link Cell.dropChannel} binds the first
+ * channel, and a cell that cannot take one ignores the drop. Each other channel adds a
+ * row at the end with a readout bound to it, in the column of the bound cell or else of
+ * the last row's first readout. On the column area, the channels fill a new column at
+ * the end from the top row down. The drop is one undo step, and it selects the cells it
+ * binds.
  */
 export type DropChannels = (keys: channel.Key[], target: DropTarget) => void;
 
@@ -122,15 +126,13 @@ export const useDropChannels = ({
       const base = row?.cells.find((c) => c.key === cell)?.config;
       const actions: table.Action[] = [];
       const selected: string[] = [];
-      let column = valueColumn(t);
+      let column = readoutColumn(t);
       if (row != null && cell != null && base != null) {
-        if (base.variant === "value") {
-          const next = { ...base, channel: keys[0] };
+        const next = Cell.dropChannel(base, keys[0]);
+        if (next == null) return;
+        if (next.variant === base.variant)
           actions.push(...table.setChanged({ row: row.key, key: cell, base, next }));
-        } else {
-          const config = { ...Cell.changeVariant(base, "value"), channel: keys[0] };
-          actions.push(table.setCell({ cell: { key: cell, config } }));
-        }
+        else actions.push(table.setCell({ cell: { key: cell, config: next } }));
         selected.push(cell);
         column = row.cells.findIndex((c) => c.key === cell);
       }
@@ -140,7 +142,7 @@ export const useDropChannels = ({
           table.addRow({ index: math.MAX_UINT32, key: rowKey, size, cells }),
         );
         selected.push(
-          ...cells.filter((c) => c.config.variant === "value").map((c) => c.key),
+          ...cells.filter((c) => c.config.variant === "readout").map((c) => c.key),
         );
       }
       dispatch({ key, actions });

@@ -48,15 +48,39 @@ type CellConfigType = versions.CellConfigType
 const (
 	// TextCellConfigType is the configuration for static text cells.
 	TextCellConfigType CellConfigType = versions.TextCellConfigType
-	// ValueCellConfigType is the configuration for live telemetry value cells.
-	ValueCellConfigType CellConfigType = versions.ValueCellConfigType
+	// ReadoutCellConfigType is the configuration for a cell that shows the value of a
+	// channel.
+	ReadoutCellConfigType CellConfigType = versions.ReadoutCellConfigType
+	// ButtonCellConfigType is the configuration for a cell that sends a command on a
+	// press.
+	ButtonCellConfigType CellConfigType = versions.ButtonCellConfigType
+	// SwitchCellConfigType is the configuration for a cell that turns a device on and
+	// off.
+	SwitchCellConfigType CellConfigType = versions.SwitchCellConfigType
+	// SetpointCellConfigType is the configuration for a cell that sends a number.
+	SetpointCellConfigType CellConfigType = versions.SetpointCellConfigType
+	// SelectCellConfigType is the configuration for a cell that sends one of several
+	// states.
+	SelectCellConfigType CellConfigType = versions.SelectCellConfigType
 )
 
 // TextCellConfig is the configuration for static text cells.
 type TextCellConfig = versions.TextCellConfig
 
-// ValueCellConfig is the configuration for live telemetry value cells.
-type ValueCellConfig = versions.ValueCellConfig
+// ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
+type ReadoutCellConfig = versions.ReadoutCellConfig
+
+// ButtonCellConfig is the configuration for a cell that sends a command on a press.
+type ButtonCellConfig = versions.ButtonCellConfig
+
+// SwitchCellConfig is the configuration for a cell that turns a device on and off.
+type SwitchCellConfig = versions.SwitchCellConfig
+
+// SetpointCellConfig is the configuration for a cell that sends a number.
+type SetpointCellConfig = versions.SetpointCellConfig
+
+// SelectCellConfig is the configuration for a cell that sends one of several states.
+type SelectCellConfig = versions.SelectCellConfig
 
 // Cell is one cell of a row, with its key and config.
 type Cell = versions.Cell
@@ -71,6 +95,19 @@ type Column = versions.Column
 // Tables support multiple columns, channel data sources, and customizable formatting
 // options.
 type Table = versions.Table
+
+// SparklineStyle is how a sparkline draws its samples.
+type SparklineStyle = versions.SparklineStyle
+
+const (
+	// SparklineStyleLine draws a line.
+	SparklineStyleLine SparklineStyle = versions.SparklineStyleLine
+	// SparklineStyleArea draws a line and fills the space under it.
+	SparklineStyleArea SparklineStyle = versions.SparklineStyleArea
+)
+
+// Sparkline is a small plot of recent samples, which a readout cell draws.
+type Sparkline = versions.Sparkline
 
 // Where is a filter that selects tables.
 type Where struct {

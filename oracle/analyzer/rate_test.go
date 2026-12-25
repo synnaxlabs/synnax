@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("Rate literals", func() {
@@ -34,7 +35,7 @@ var _ = Describe("Rate literals", func() {
 					rate telem.Rate = `+lit+`
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form := resolution.MustForm[resolution.StructForm](
 				table.MustGet("test.Cfg"),
 			)
@@ -55,7 +56,7 @@ var _ = Describe("Rate literals", func() {
 				rate telem.Rate = 0.2Hz
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		form := resolution.MustForm[resolution.StructForm](table.MustGet("test.Cfg"))
 		Expect(form.Fields[0].Default.Kind).To(Equal(resolution.ValueKindFloat))
 		Expect(form.Fields[0].Default.FloatValue).To(Equal(0.2))
@@ -68,7 +69,7 @@ var _ = Describe("Rate literals", func() {
 				rate telem.Rate { @validate max 50kHz }
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		form := resolution.MustForm[resolution.StructForm](table.MustGet("test.Cfg"))
 		bound := form.Fields[0].Domains["validate"].Expressions[0].Values[0]
 		Expect(bound.IntValue).To(Equal(int64(50_000)))
@@ -83,7 +84,7 @@ var _ = Describe("Rate literals", func() {
 				rate SampleRate = 10Hz
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	DescribeTable("Should reject a unit on the wrong type",

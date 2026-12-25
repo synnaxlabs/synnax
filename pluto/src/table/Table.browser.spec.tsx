@@ -22,7 +22,10 @@ import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -52,7 +55,7 @@ const UndoButton = (): ReactElement => {
   return <button onClick={() => undo()}>{UNDO}</button>;
 };
 
-const VALUE = table.valueCellConfigZ.parse({ variant: "value" });
+const READOUT = table.readoutCellConfigZ.parse({ variant: "readout" });
 const TEXT = table.textCellConfigZ.parse({ variant: "text", value: "label" });
 
 describe("Table", () => {
@@ -60,7 +63,13 @@ describe("Table", () => {
   beforeEach(async () => {
     const Synnax = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+      additionalRegistry: {
+        ...aetherTable.REGISTRY,
+        ...value.REGISTRY,
+        ...setpoint.REGISTRY,
+        ...button.REGISTRY,
+        ...stateIndicator.REGISTRY,
+      },
       renderContext: canvasTest.record(),
       telemFactories: [new telemTest.TestFactory()],
     });
@@ -78,7 +87,7 @@ describe("Table", () => {
         size: 40,
         cells: [
           { key: "label", config: TEXT },
-          { key: "value", config: VALUE },
+          { key: "readout", config: READOUT },
         ],
       },
     ];
@@ -168,7 +177,7 @@ describe("Table", () => {
     it("should lightly highlight the cells and the placeholders during a channel drag", async () => {
       const { surface, cell, container } = await renderTable();
       await waitFor(() => expect(dropHighlight(cell("label"))).toBe("light"));
-      expect(dropHighlight(cell("value"))).toBe("light");
+      expect(dropHighlight(cell("readout"))).toBe("light");
       const { row, col } = placeholders(container);
       expect(dropHighlight(row)).toBe("light");
       expect(dropHighlight(col)).toBe("light");
@@ -194,11 +203,11 @@ describe("Table", () => {
       const { surface, cell, container } = await renderTable();
       fireEvent.dragEnter(cell("label"), DRAG);
       await waitFor(() => expect(dropHighlight(cell("label"))).toBe("strong"));
-      expect(dropHighlight(cell("value"))).toBe("light");
+      expect(dropHighlight(cell("readout"))).toBe("light");
       expect(dropHighlight(placeholders(container).row)).toBe("light");
       expect(dropHighlight(surface)).toBe("none");
-      fireEvent.dragEnter(cell("value"), DRAG);
-      await waitFor(() => expect(dropHighlight(cell("value"))).toBe("strong"));
+      fireEvent.dragEnter(cell("readout"), DRAG);
+      await waitFor(() => expect(dropHighlight(cell("readout"))).toBe("strong"));
       expect(dropHighlight(cell("label"))).toBe("light");
     });
 
@@ -251,7 +260,7 @@ describe("Table", () => {
       fireEvent.drop(surface, at(container, 60, -10));
       await waitFor(async () =>
         expect(await configs()).toEqual([
-          [TEXT, VALUE, { ...VALUE, channel: channels[0] }],
+          [TEXT, READOUT, { ...READOUT, channel: channels[0] }],
         ]),
       );
       const t = await client.tables.retrieve(key);
@@ -265,9 +274,9 @@ describe("Table", () => {
       fireEvent.drop(surface, at(container, 60, -10));
       await waitFor(async () =>
         expect(await configs()).toEqual([
-          [TEXT, VALUE, { ...VALUE, channel: channels[0] }],
-          [BLANK, BLANK, { ...VALUE, channel: channels[1] }],
-          [BLANK, BLANK, { ...VALUE, channel: channels[2] }],
+          [TEXT, READOUT, { ...READOUT, channel: channels[0] }],
+          [BLANK, BLANK, { ...READOUT, channel: channels[1] }],
+          [BLANK, BLANK, { ...READOUT, channel: channels[2] }],
         ]),
       );
       expect((await client.tables.retrieve(key)).rows.map((r) => r.size)).toEqual([
@@ -283,7 +292,7 @@ describe("Table", () => {
       fireEvent.drop(surface, at(container, 60, -10));
       await waitFor(async () =>
         expect(await configs()).toEqual([
-          [BLANK, BLANK, { ...VALUE, channel: channels[0] }],
+          [BLANK, BLANK, { ...READOUT, channel: channels[0] }],
         ]),
       );
     });
@@ -295,23 +304,23 @@ describe("Table", () => {
       });
       fireEvent.drop(surface, at(container, 60, -10));
       await waitFor(async () =>
-        expect(await configs()).toEqual([[{ ...VALUE, channel: channels[0] }]]),
+        expect(await configs()).toEqual([[{ ...READOUT, channel: channels[0] }]]),
       );
     });
 
     it("should not highlight a table that is not editable", async () => {
       const { surface, cell, container } = await renderTable({ editable: false });
-      fireEvent.dragEnter(cell("value"), DRAG);
-      await expectAlways(() => expect(dropHighlight(cell("value"))).toBe("none"));
+      fireEvent.dragEnter(cell("readout"), DRAG);
+      await expectAlways(() => expect(dropHighlight(cell("readout"))).toBe("none"));
       expect(dropHighlight(surface)).toBe("none");
       expect(container.querySelector(".pluto-table-frame__drop-row")).toBeNull();
     });
 
-    it("should bind a value cell to a channel dropped on it", async () => {
+    it("should bind a readout to a channel dropped on it", async () => {
       const { channels, cell, configs } = await renderTable();
-      fireEvent.drop(cell("value"), DRAG);
+      fireEvent.drop(cell("readout"), DRAG);
       await waitFor(async () =>
-        expect(await configs()).toEqual([[TEXT, { ...VALUE, channel: channels[0] }]]),
+        expect(await configs()).toEqual([[TEXT, { ...READOUT, channel: channels[0] }]]),
       );
     });
 
@@ -320,38 +329,38 @@ describe("Table", () => {
       fireEvent.drop(surface, DRAG);
       await waitFor(async () =>
         expect(await configs()).toEqual([
-          [TEXT, VALUE],
-          [BLANK, { ...VALUE, channel: channels[0] }],
+          [TEXT, READOUT],
+          [BLANK, { ...READOUT, channel: channels[0] }],
         ]),
       );
       expect((await client.tables.retrieve(key)).rows[1].size).toBe(40);
     });
 
-    it("should turn a text cell into a value cell bound to a channel dropped on it", async () => {
+    it("should turn a text cell into a readout bound to a channel dropped on it", async () => {
       const { key, channels, cell, configs } = await renderTable();
       fireEvent.drop(cell("label"), DRAG);
       await waitFor(async () =>
         expect((await configs())[0][0]).toMatchObject({
-          ...VALUE,
+          ...READOUT,
           channel: channels[0],
         }),
       );
       const t = await client.tables.retrieve(key);
       expect(t.rows).toHaveLength(1);
       expect(t.rows[0].size).toBe(40);
-      expect(t.rows[0].cells.map((c) => c.key)).toEqual(["label", "value"]);
+      expect(t.rows[0].cells.map((c) => c.key)).toEqual(["label", "readout"]);
       expect(t.columns.map((c) => c.size)).toEqual([100, 100]);
-      expect(t.rows[0].cells[1].config).toEqual(VALUE);
+      expect(t.rows[0].cells[1].config).toEqual(READOUT);
     });
 
     it("should bind the first of several channels and add a row for each other", async () => {
       const { channels, cell, configs } = await renderTable({ channelCount: 3 });
-      fireEvent.drop(cell("value"), DRAG);
+      fireEvent.drop(cell("readout"), DRAG);
       await waitFor(async () =>
         expect(await configs()).toEqual([
-          [TEXT, { ...VALUE, channel: channels[0] }],
-          [BLANK, { ...VALUE, channel: channels[1] }],
-          [BLANK, { ...VALUE, channel: channels[2] }],
+          [TEXT, { ...READOUT, channel: channels[0] }],
+          [BLANK, { ...READOUT, channel: channels[1] }],
+          [BLANK, { ...READOUT, channel: channels[2] }],
         ]),
       );
     });
@@ -362,8 +371,8 @@ describe("Table", () => {
       await waitFor(async () => {
         const got = await configs();
         expect(got).toHaveLength(2);
-        expect(got[0][0]).toMatchObject({ ...VALUE, channel: channels[0] });
-        expect(got[1]).toEqual([{ ...VALUE, channel: channels[1] }, BLANK]);
+        expect(got[0][0]).toMatchObject({ ...READOUT, channel: channels[0] });
+        expect(got[1]).toEqual([{ ...READOUT, channel: channels[1] }, BLANK]);
       });
     });
 
@@ -385,15 +394,15 @@ describe("Table", () => {
       await waitFor(async () => {
         const got = await configs();
         expect(got).toHaveLength(3);
-        expect(got[0][1]).toMatchObject({ ...VALUE, channel: channels[0] });
+        expect(got[0][1]).toMatchObject({ ...READOUT, channel: channels[0] });
         expect(got.slice(1)).toEqual([
-          [BLANK, { ...VALUE, channel: channels[1] }],
-          [BLANK, { ...VALUE, channel: channels[2] }],
+          [BLANK, { ...READOUT, channel: channels[1] }],
+          [BLANK, { ...READOUT, channel: channels[2] }],
         ]);
       });
     });
 
-    it("should put the value cell in the first column when the last row has none", async () => {
+    it("should put the readout in the first column when the last row has none", async () => {
       const { channels, surface, configs } = await renderTable({
         rows: [
           {
@@ -410,7 +419,7 @@ describe("Table", () => {
       await waitFor(async () =>
         expect(await configs()).toEqual([
           [TEXT, TEXT],
-          [{ ...VALUE, channel: channels[0] }, BLANK],
+          [{ ...READOUT, channel: channels[0] }, BLANK],
         ]),
       );
     });
@@ -422,32 +431,81 @@ describe("Table", () => {
       });
       fireEvent.drop(surface, DRAG);
       await waitFor(async () =>
-        expect(await configs()).toEqual([[{ ...VALUE, channel: channels[0] }]]),
+        expect(await configs()).toEqual([[{ ...READOUT, channel: channels[0] }]]),
       );
+    });
+
+    const rowOf = (config: table.CellConfig): table.Row[] => [
+      { key: "r0", size: 40, cells: [{ key: "control", config }] },
+    ];
+
+    it.each(["switch", "setpoint", "select"] as const)(
+      "should set the state channel and not the command channel of a %s",
+      async (variant) => {
+        const config = table.cellConfigZ.parse({ variant });
+        const { channels, cell, configs } = await renderTable({
+          rows: rowOf(config),
+          columns: 1,
+          channelCount: 2,
+        });
+        await waitFor(() => expect(dropHighlight(cell("control"))).toBe("light"));
+        fireEvent.dragEnter(cell("control"), DRAG);
+        await waitFor(() => expect(dropHighlight(cell("control"))).toBe("strong"));
+        fireEvent.drop(cell("control"), DRAG);
+        await waitFor(async () =>
+          expect(await configs()).toEqual([
+            [{ ...config, stateChannel: channels[0] }],
+            [{ ...READOUT, channel: channels[1] }],
+          ]),
+        );
+      },
+    );
+
+    it("should not highlight or change a button", async () => {
+      const config = table.cellConfigZ.parse({ variant: "button" });
+      const { surface, cell, configs, container, onSelectionChange } =
+        await renderTable({ rows: rowOf(config), columns: 1, channelCount: 2 });
+      await waitFor(() =>
+        expect(dropHighlight(placeholders(container).row)).toBe("light"),
+      );
+      fireEvent.dragEnter(surface, DRAG);
+      await waitFor(() =>
+        expect(dropHighlight(placeholders(container).row)).toBe("strong"),
+      );
+      fireEvent.dragEnter(cell("control"), DRAG);
+      await waitFor(() =>
+        expect(dropHighlight(placeholders(container).row)).toBe("light"),
+      );
+      expect(dropHighlight(cell("control"))).toBe("none");
+      fireEvent.drop(cell("control"), DRAG);
+      await expectAlways(async () => expect(await configs()).toEqual([[config]]));
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
 
     it("should select and focus the cells that a drop binds", async () => {
       const { cell, onSelectionChange } = await renderTable({ channelCount: 2 });
-      fireEvent.drop(cell("value"), DRAG);
+      fireEvent.drop(cell("readout"), DRAG);
       await waitFor(() => expect(onSelectionChange).toHaveBeenCalledTimes(1));
       const [selected] = onSelectionChange.mock.calls[0] as [string[]];
       expect(selected).toHaveLength(2);
-      expect(selected[0]).toBe("value");
-      expect(document.activeElement).toBe(cell("value").closest("table"));
+      expect(selected[0]).toBe("readout");
+      expect(document.activeElement).toBe(cell("readout").closest("table"));
     });
 
     it("should undo a drop of several channels in one step", async () => {
       const { cell, configs } = await renderTable({ channelCount: 2 });
-      fireEvent.drop(cell("value"), DRAG);
+      fireEvent.drop(cell("readout"), DRAG);
       await waitFor(async () => expect(await configs()).toHaveLength(2));
       fireEvent.click(screen.getByText(UNDO));
-      await waitFor(async () => expect(await configs()).toEqual([[TEXT, VALUE]]));
+      await waitFor(async () => expect(await configs()).toEqual([[TEXT, READOUT]]));
     });
 
     it("should not change a table that is not editable", async () => {
       const { cell, configs } = await renderTable({ editable: false });
-      fireEvent.drop(cell("value"), DRAG);
-      await expectAlways(async () => expect(await configs()).toEqual([[TEXT, VALUE]]));
+      fireEvent.drop(cell("readout"), DRAG);
+      await expectAlways(async () =>
+        expect(await configs()).toEqual([[TEXT, READOUT]]),
+      );
     });
   });
 });

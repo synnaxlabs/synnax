@@ -141,7 +141,6 @@ jobs:
       client_ts: ${{ steps.filter.outputs.client_ts }}
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
-      console_deps: ${{ steps.filter.outputs.console_deps }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -168,9 +167,14 @@ jobs:
       green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
-      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
+      lint_inputs_moved_cpp: ${{ steps.lint.outputs.cpp }}
+      lint_inputs_moved_go: ${{ steps.lint.outputs.go }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
+      macos_installer: ${{ steps.filter.outputs.macos_installer }}
+      manager: ${{ steps.filter.outputs.manager }}
+      manager_shell: ${{ steps.filter.outputs.manager_shell }}
+      openssl_fips: ${{ steps.filter.outputs.openssl_fips }}
       oracle: ${{ steps.filter.outputs.oracle }}
       oracle_check: ${{ steps.filter.outputs.oracle_check }}
       oracle_language: ${{ steps.filter.outputs.oracle_language }}
@@ -182,6 +186,7 @@ jobs:
       scripts: ${{ steps.filter.outputs.scripts }}
       spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
+      tauri_deps: ${{ steps.filter.outputs.tauri_deps }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
       site_common: ${{ steps.filter.outputs.site_common }}
@@ -191,6 +196,7 @@ jobs:
       stylelint: ${{ steps.filter.outputs.stylelint }}
       stylelint_config: ${{ steps.filter.outputs.stylelint_config }}
       vite_plugin: ${{ steps.filter.outputs.vite_plugin }}
+      windows_installer: ${{ steps.filter.outputs.windows_installer }}
       www: ${{ steps.filter.outputs.www }}
       x_cpp: ${{ steps.filter.outputs.x_cpp }}
       x_go: ${{ steps.filter.outputs.x_go }}
@@ -203,14 +209,42 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # Every job of a pull request but Dependency review waits for this job, so it
       # holds a branch of Agent - Issue before any of its code runs. A later push to the
       # branch can change its scripts, so the hold runs the default branch's.
       - name: Checkout the default branch scripts
+        id: scripts-checkout
         if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # Knip takes a checkout with a path and no repository as the root of the steps
         # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.repository.default_branch }}
@@ -306,7 +340,7 @@ jobs:
           moved=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
           echo "$moved"
-          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+          echo "$moved" >> "$GITHUB_OUTPUT"
 
   actionlint:
     name: GitHub Actions
@@ -329,7 +363,8 @@ jobs:
     with:
       coverage_flag: alamos-go
       directory: alamos/go
-      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
+      lint_inputs_moved:
+        &go_lint ${{ needs.changes.outputs.lint_inputs_moved_go == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
@@ -347,6 +382,7 @@ jobs:
       coverage_module: alamos
       directory: alamos/py
       free_threaded: *full
+      free_threaded_latest: *full
       macos: *full
       ubuntu_arm: *full
       windows: *full
@@ -390,21 +426,28 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  # The C++ jobs run when core-cross is skipped or fails, as only the Windows row of a
+  # full run needs it. That row then skips the tests that need a Core.
   arc-cpp:
     name: Arc (C++)
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
-      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.arc_cpp == 'true' || ((github.event_name != 'pull_request'
+      || github.base_ref != 'main') && needs.changes.outputs.core == 'true') ||
+      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')) }}
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved:
+        &cpp_lint ${{ needs.changes.outputs.lint_inputs_moved_cpp == 'true' }}
       macos: *full
+      native_artifact:
+        &cpp_native ${{ inputs.full && needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
       targets: //arc/cpp/... //vendor/wasmtime:version_test
       test_flags: --spawn_strategy=local --jobs=1
       windows:
@@ -428,7 +471,7 @@ jobs:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -474,8 +517,10 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
+      # The root suite runs in parts by test file over the shards.
+      shards: 5
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -497,19 +542,21 @@ jobs:
 
   client-cpp:
     name: C++ client
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
-      != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')) }}
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
+      native_artifact: *cpp_native
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
       windows:
@@ -621,6 +668,7 @@ jobs:
 
   copyright:
     name: Copyright
+    needs: changes
     uses: ./.github/workflows/test.copyright.yaml
 
   core:
@@ -637,10 +685,11 @@ jobs:
       coverage_flag: core
       directory: core
       full_sweep: *full
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
+      root_suites: ./cmd/purge ./cmd/service ./cmd/update
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
-      shards: 4
+      shards: 6
       warmed: true
       windows: *full
     secrets:
@@ -685,9 +734,10 @@ jobs:
         ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest'
         }}
 
-  # Pull requests only: a merge group's change already passed it, and a full run has no
-  # base to compare against. The bench/accepted label turns a regression into a warning.
-  # It runs without a Core when the PR builds no Core image.
+  # Pull requests only: a merge group's change already ran it, and a full run has no
+  # base to compare against. OK does not wait for it, so a regression shows red and
+  # blocks no merge. The bench/accepted label turns a regression into a warning. It runs
+  # without a Core when the PR builds no Core image.
   cpp-bench:
     name: C++ benchmarks
     needs: [changes, core-image]
@@ -707,8 +757,8 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
-  # regression into a warning.
+  # Pull requests only, and OK does not wait for it, as for the C++ benchmarks. The
+  # bench/accepted label turns a regression into a warning.
   go-bench:
     name: Go benchmarks
     needs: changes
@@ -723,8 +773,7 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
 
-  # Fails on a Go function that no main package or test of any module reaches, unless
-  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  # Fails on a Go function that no main package or test of any module reaches.
   dead-code-go:
     name: Dead code (Go)
     needs: changes
@@ -855,7 +904,7 @@ jobs:
           runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
           github.ref == 'refs/heads/main'
         run: |
-          sudo apt-get autoclean -y
+          .github/scripts/apt_lock_retry.sh sudo apt-get autoclean -y
           rm -rf ~/.cache/apt-archives
           mkdir -p ~/.cache/apt-archives
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
@@ -871,7 +920,7 @@ jobs:
           key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
 
       - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-desktop-test
@@ -880,7 +929,7 @@ jobs:
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -919,21 +968,27 @@ jobs:
     name: Desktop shell audit
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.console_deps == 'true' ||
+      inputs.full || needs.changes.outputs.tauri_deps == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell-audit')
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [console, manager]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
-          tool: cargo-audit@0.22.2
+          tool: cargo-audit@0.23.0
 
       - name: Audit
-        working-directory: console/src-tauri
+        working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
 
   docs:
@@ -988,19 +1043,21 @@ jobs:
 
   driver:
     name: Driver
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
-      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
-      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.driver == 'true' || ((github.event_name != 'pull_request' ||
+      github.base_ref != 'main') && needs.changes.outputs.core == 'true') ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver')) }}
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
+      native_artifact: *cpp_native
       targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
@@ -1012,10 +1069,10 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus runs on its own thread, a streamer can set its channels while it
-  # reads, and the Arc loop wakes from another thread, so their suites also run under
-  # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
-  # randomization, so the tests run with it off.
+  # The EtherCAT bus and the CAN session run on their own threads, a streamer can set its
+  # channels while it reads, and the Arc loop wakes from another thread, so their suites
+  # also run under TSan. The GCC TSan runtime on the build bots aborts on the kernel's
+  # address randomization, so the tests run with it off.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1025,11 +1082,12 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
-        //driver/ethercat/...
+        //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
+        //driver/can:tasks_test //driver/ethercat/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -1052,10 +1110,11 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Fails on the exported identifiers no other package uses that the change adds, and
-  # on every one of a module and usage that .github/exports-go.json gates, for Linux and
-  # Windows. It checks each changed module and each module that depends on one. It counts
-  # the module of each entry in .github/exports-go/ as changed, so the change that adds
-  # its caller fails on the entry. Check - Go exports reports every finding each night.
+  # on every one of a module and usage that .github/exports-go.json gates, for macOS,
+  # Linux, and Windows. It checks each changed module and each module that depends on
+  # one. It counts the module of each entry in .github/exports-go/ as changed, so the
+  # change that adds its caller fails on the entry. Check - Go exports reports every
+  # finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -1132,7 +1191,7 @@ jobs:
         run: |
           set +e
           # shellcheck disable=SC2086
-          "$RUNNER_TEMP/exports" -goos linux,windows -base "$RUNNER_TEMP/base" \
+          "$RUNNER_TEMP/exports" -base "$RUNNER_TEMP/base" \
             -gates .github/exports-go.json -pending .github/exports-go \
             -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
@@ -1216,6 +1275,7 @@ jobs:
 
   format:
     name: Format
+    needs: changes
     uses: ./.github/workflows/test.format.yaml
 
   foundation:
@@ -1261,7 +1321,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1282,7 +1342,7 @@ jobs:
     with:
       coverage_flag: freighter-go
       directory: freighter/go
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1315,7 +1375,7 @@ jobs:
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1336,6 +1396,7 @@ jobs:
       coverage_module: freighter
       directory: freighter/py
       free_threaded: true
+      free_threaded_latest: *full
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
       native_artifact: *native
@@ -1396,7 +1457,7 @@ jobs:
     with:
       coverage_flag: gorp
       directory: gorp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1502,6 +1563,98 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  manager:
+    name: Core management tool
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager')
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      coverage_flag: manager
+      directory: manager
+      macos: *full
+      package: manager
+      webkit: true
+      windows: *full
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Most of this code is for one system, so each change compiles on both.
+  manager-shell:
+    name: Core management tool shell (${{ matrix.os }})
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.manager_shell == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'manager-shell')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache-workspaces: manager/src-tauri -> target
+          cache-shared-key: ${{ runner.os }}-manager-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          components: llvm-tools-preview
+          rust-src-dir: manager/src-tauri
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-llvm-cov@0.9.2
+
+      - name: Create an empty frontend
+        # The Tauri context embeds the frontend directory, so it must exist.
+        shell: bash
+        run: mkdir -p manager/dist && touch manager/dist/index.html
+
+      - name: Check formatting
+        if: runner.os == 'macOS'
+        working-directory: manager/src-tauri
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: manager/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        working-directory: manager/src-tauri
+        run: cargo llvm-cov --lcov --output-path lcov.info
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          disable_search: true
+          fail_ci_if_error: true
+          files: manager/src-tauri/lcov.info
+          flags: manager-shell
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  openssl-fips:
+    name: OpenSSL FIPS module
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.openssl_fips == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'openssl-fips')
+    uses: ./.github/workflows/build.openssl-fips.yaml
+
   oracle:
     name: Oracle
     needs: changes
@@ -1516,8 +1669,9 @@ jobs:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
+      install_buf: true
       install_pnpm: true
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1700,7 +1854,7 @@ jobs:
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1746,7 +1900,8 @@ jobs:
         # lint of another whose own job does not run.
         run: >-
           pnpm --filter "./lyra" --filter "./pluto" --filter "./console" --filter
-          "./site/*" exec stylelint "src/**/*.{css,astro}" --allow-empty-input
+          "./manager" --filter "./site/*" exec stylelint "src/**/*.{css,astro}"
+          --allow-empty-input
 
   stylelint-config:
     name: Stylelint config
@@ -1796,6 +1951,22 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  macos-installer:
+    name: macOS installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.macos_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
+    uses: ./.github/workflows/test.macos-installer.yaml
+
+  windows-installer:
+    name: Windows installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.windows_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'windows-installer')
+    uses: ./.github/workflows/test.windows-installer.yaml
+
   www:
     name: Website
     needs: changes
@@ -1839,7 +2010,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1860,7 +2031,7 @@ jobs:
     with:
       coverage_flag: x-go
       directory: x/go
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       shards: 2
       windows: *full
@@ -2024,7 +2195,6 @@ jobs:
       - core
       - core-cross
       - core-image
-      - cpp-bench
       - dead-code-go
       - dead-code-py
       - dependency-review
@@ -2048,12 +2218,15 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
-      - go-bench
       - gorp
       - integration
       - knip
       - lint-integration
       - lyra
+      - macos-installer
+      - manager
+      - manager-shell
+      - openssl-fips
       - oracle
       - oracle-check
       - oracle-language
@@ -2074,6 +2247,7 @@ jobs:
       - suppressions-py
       - tls
       - vite-plugin
+      - windows-installer
       - www
       - www-site
       - x-cpp
@@ -2112,6 +2286,60 @@ jobs:
           path: ${{ runner.temp }}/green
           retention-days: 30
 
+  # codecov.yaml holds the Codecov statuses until this job, so they count every upload.
+  # OK ends after every job that uploads. A cancelled run sends none, because its next
+  # run will. The send needs a token, so a fork gets no Codecov status. A failed send,
+  # or a run with no upload, leaves a warning and does not fail the run.
+  coverage:
+    name: Coverage
+    needs: ok
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    steps:
+      - name: Checkout the curl settings
+        id: sparse-checkout
+        if: env.CODECOV_TOKEN != ''
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Checkout the curl settings (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Checkout the curl settings (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Send the Codecov statuses
+        if: env.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: false
+          run_command: send-notifications
+
   # GitHub sends no event to the default branch for a failed run of a pull request.
   # A held head waits for a person, so it is no work for the shepherd.
   shepherd:
@@ -2130,6 +2358,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -2169,6 +2421,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}

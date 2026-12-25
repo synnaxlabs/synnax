@@ -15,13 +15,15 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, type dimensions, unique, xy } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, color, type dimensions, unique, xy } from "@synnaxlabs/x";
 import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -32,6 +34,7 @@ import { CSS } from "@/css";
 import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
+import { Control } from "@/schematic/control";
 import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
@@ -39,6 +42,8 @@ import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
+import { Lens } from "@/schematic/lens";
+import { LineHover } from "@/schematic/LineHover";
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
@@ -65,7 +70,7 @@ import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
 import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
-import { Staleness } from "@/vis/staleness";
+import { fade } from "@/vis/fade/aether";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -97,6 +102,11 @@ export interface SchematicProps extends Omit<
   emptyContent?: ReactElement;
   /** Hides the tooltip that shows a symbol's configuration on hover. */
   tooltipsDisabled?: boolean;
+  /**
+   * What stays bright while the schematic is not edited: everything, what is active, or
+   * what a person controls. Defaults to everything.
+   */
+  lens?: Lens.Key;
 }
 
 /** Dragged is what a drag stop tells of each node that it moved. */
@@ -169,9 +179,12 @@ const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
   return null;
 };
 
+const LENS_FILTER = CSS.variable("lens-filter");
+const LENS_INVERT = CSS.variable("lens-invert");
+const LENS_SATURATION = CSS.variable("lens-saturation");
+const LENS_STRENGTH = CSS.variable("lens-strength");
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
-const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
-const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
+const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
 const NODE_SELECTOR = ".react-flow__node";
 const EDGE_SELECTOR = ".react-flow__edge";
 const PANE_SELECTOR = ".react-flow__pane";
@@ -187,10 +200,15 @@ export const Schematic = ({
   editable,
   emptyContent,
   tooltipsDisabled = false,
+  lens = "all",
   children,
   ...props
 }: SchematicProps): ReactElement => {
   const key = useKey();
+  const ground = Theming.use().colors.gray.l0;
+  // WebKit keeps the last drawing of a symbol when only the content of its filter
+  // changes, so each ground gets its own id.
+  const lensFilterID = `${useId()}${color.hex(ground).slice(1)}`;
   const nodes = useAllNodes();
   const nodesRef = useSyncedRef(nodes);
   const edges = useAllEdges();
@@ -311,7 +329,7 @@ export const Schematic = ({
   };
 
   // In view mode, a drop could rebind the channel of a symbol that runs hardware.
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "Schematic",
     key,
     canDrop: (props) =>
@@ -474,18 +492,14 @@ export const Schematic = ({
   };
 
   const [hovered, setHovered] = useState<Hovered | null>(null);
-  // The control chip is inside the node, so moves over it close the tooltip instead.
-  // The stale badge beside the chip keeps the tooltip, which tells its sample age.
+  // The control icon is inside the node, so moves over it close the tooltip instead.
   const handleNodeMouseMove: NonNullable<
     BaseDiagram.DiagramProps["onNodeMouseMove"]
   > = (e, node) => {
     const { target, currentTarget: anchor } = e;
     // Moves over a dialog of the node reach it, though the dialog portals out of it.
     const inside = target instanceof Element && anchor.contains(target);
-    const overControl =
-      inside &&
-      target.closest(CONTROL_STATE_SELECTOR) != null &&
-      target.closest(STALE_BADGE_SELECTOR) == null;
+    const overControl = inside && target.closest(CONTROL_ICON_SELECTOR) != null;
     setHovered((prev) => {
       if (!inside || overControl || !(anchor instanceof HTMLElement)) return null;
       if (prev?.nodeKey === node.id) return prev;
@@ -715,90 +729,101 @@ export const Schematic = ({
     <Tooltip.HideProvider value={hideTooltip}>
       <FocusContext value={focused}>
         <SnapContext value={props.snap}>
-          <Diagram
-            ref={ref}
-            className={CSS.cls(
-              CSS.B("schematic"),
-              multi && CSS.BM("schematic", "multi"),
-              className,
-            )}
-            dragHandleSelector={DRAG_HANDLE_SELECTOR}
-            onNodesChange={handleNodesChange}
-            onEdgesChange={handleEdgesChange}
-            viewport={viewport}
-            onSelectionChange={handleSelectionChange}
-            edgesReconnectable={false}
-            elevateNodesOnSelect={false}
-            isValidConnection={isValidConnection}
-            onDelete={handleDelete}
-            editable={editable}
-            onDoubleClick={onDoubleClick}
-            onNodeDoubleClick={handleNodeDoubleClick}
-            onNodeMouseMove={handleNodeMouseMove}
-            onNodeMouseLeave={clearHovered}
-            onNodeDragStart={handleNodeDragStart}
-            onNodeDragStop={handleNodeDragStop}
-            onSelectionDragStart={handleSelectionDragStart}
-            onSelectionDragStop={handleSelectionDragStop}
-            onContextMenu={handleContextMenu}
-            pointedNode={pointedAt}
-            isJunction={isJunction}
-            onCopy={onCopy}
-            onCut={onCut}
-            onPaste={onPaste}
-            nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
-            edges={editable === true ? Group.pinLines(edges, pinned) : edges}
-            selected={selected}
-            {...dropProps}
-            {...props}
-          >
-            <Placement.Placer ref={placerRef} onLand={handlePlace} />
-            <Measures ref={measuredRef} />
-            <Commands
-              onSelectAll={handleSelectAll}
-              onDuplicate={duplicating.duplicate}
-              onSelectKind={handleSelectKind}
-              onClearSelection={hasSelection ? handleClearSelection : undefined}
-              onUndo={undo}
-              onRedo={redo}
-              onGroup={handleGroup}
-              onUngroup={handleUngroup}
-              onToggleLock={handleToggleLock}
-              editable={editable}
-              menuKeys={editable ? (selected ?? []) : []}
-              onOpenMenu={menu == null ? undefined : handleOpenMenu}
-            />
-            {editable && selected != null && <DimensionGrips selected={selected} />}
-            <SelectionClicks
-              selected={selected}
-              ref={hitsRef}
-              editable={editable === true}
-              onClick={handleSelectionClick}
-            />
-            <SelectContext value={handleSelect}>
-              <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
-            </SelectContext>
-            {editable && <Convert />}
-            {!editable &&
-              !tooltipsDisabled &&
-              hiders === 0 &&
-              hovered != null &&
-              !contextMenu.visible &&
-              hoveredConfig != null &&
-              Node.isConfig(hoveredConfig) && (
-                <Tooltip.Panel
-                  key={hovered.nodeKey}
-                  anchor={hovered.anchor}
-                  config={hoveredConfig}
-                />
+          <Lens.Provider lens={editable === true ? "all" : lens}>
+            <Control.Focus />
+            <Diagram
+              ref={ref}
+              className={CSS.cls(
+                CSS.B("schematic"),
+                multi && CSS.BM("schematic", "multi"),
+                className,
               )}
-            {nodes.length === 0 && emptyContent != null && (
-              <Flex.Box center className={CSS.BE("schematic", "empty")}>
-                {emptyContent}
-              </Flex.Box>
-            )}
-            <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-          </Diagram>
+              style={{
+                [LENS_FILTER]: `url(#${lensFilterID})`,
+                [LENS_INVERT]: color.isLight(ground) ? 1 : 0,
+                [LENS_SATURATION]: fade.SATURATION,
+                [LENS_STRENGTH]: fade.STRENGTH,
+              }}
+              dragHandleSelector={DRAG_HANDLE_SELECTOR}
+              onNodesChange={handleNodesChange}
+              onEdgesChange={handleEdgesChange}
+              viewport={viewport}
+              onSelectionChange={handleSelectionChange}
+              edgesReconnectable={false}
+              elevateNodesOnSelect={false}
+              isValidConnection={isValidConnection}
+              onDelete={handleDelete}
+              editable={editable}
+              onDoubleClick={onDoubleClick}
+              onNodeDoubleClick={handleNodeDoubleClick}
+              onNodeMouseMove={handleNodeMouseMove}
+              onNodeMouseLeave={clearHovered}
+              onNodeDragStart={handleNodeDragStart}
+              onNodeDragStop={handleNodeDragStop}
+              onSelectionDragStart={handleSelectionDragStart}
+              onSelectionDragStop={handleSelectionDragStop}
+              onContextMenu={handleContextMenu}
+              pointedNode={pointedAt}
+              isJunction={isJunction}
+              onCopy={onCopy}
+              onCut={onCut}
+              onPaste={onPaste}
+              nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
+              edges={editable === true ? Group.pinLines(edges, pinned) : edges}
+              selected={selected}
+              {...dropProps}
+              {...props}
+            >
+              <Placement.Placer ref={placerRef} onLand={handlePlace} />
+              <Measures ref={measuredRef} />
+              <Commands
+                onSelectAll={handleSelectAll}
+                onDuplicate={duplicating.duplicate}
+                onSelectKind={handleSelectKind}
+                onClearSelection={hasSelection ? handleClearSelection : undefined}
+                onUndo={undo}
+                onRedo={redo}
+                onGroup={handleGroup}
+                onUngroup={handleUngroup}
+                onToggleLock={handleToggleLock}
+                editable={editable}
+                menuKeys={editable ? (selected ?? []) : []}
+                onOpenMenu={menu == null ? undefined : handleOpenMenu}
+              />
+              {editable && selected != null && <DimensionGrips selected={selected} />}
+              <SelectionClicks
+                selected={selected}
+                ref={hitsRef}
+                editable={editable === true}
+                onClick={handleSelectionClick}
+              />
+              <SelectContext value={handleSelect}>
+                <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
+              </SelectContext>
+              {editable && <Convert />}
+              <Lens.Filter id={lensFilterID} ground={ground} />
+              {!editable && lens !== "all" && <LineHover />}
+              {!editable &&
+                !tooltipsDisabled &&
+                hiders === 0 &&
+                hovered != null &&
+                !contextMenu.visible &&
+                hoveredConfig != null &&
+                Node.isConfig(hoveredConfig) && (
+                  <Tooltip.Panel
+                    key={hovered.nodeKey}
+                    anchor={hovered.anchor}
+                    config={hoveredConfig}
+                  />
+                )}
+              {nodes.length === 0 && emptyContent != null && (
+                <Flex.Box center className={CSS.BE("schematic", "empty")}>
+                  {emptyContent}
+                </Flex.Box>
+              )}
+              <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+            </Diagram>
+          </Lens.Provider>
         </SnapContext>
       </FocusContext>
     </Tooltip.HideProvider>
