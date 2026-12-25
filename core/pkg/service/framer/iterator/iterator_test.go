@@ -44,6 +44,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openServices opens the iterator service and the services it depends on over node.
@@ -153,22 +154,24 @@ func writeSamples(
 	return writeWith(ctx, node, framer.WriterConfig{Keys: keys}, stamps, samples...)
 }
 
-// writeTimedBy writes samples to key at the stored stamps of source from start on.
+// writeTimedBy writes samples to key at stamps, the times of samples of source.
 func writeTimedBy(
 	ctx context.Context,
 	node testutil.Node,
 	source, key channel.Key,
-	start telem.TimeStamp,
-	samples telem.Series,
+	stamps, samples telem.Series,
 ) {
 	GinkgoHelper()
 	w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-		Start:          start,
+		Start:          stamps.ValueAt[telem.TimeStamp](0),
 		Keys:           channel.Keys{key},
 		TimeOf:         source,
 		ControlSubject: testSubject,
 	}))
-	Expect(w.Write(frame.NewUnary(key, samples))).To(BeTrue())
+	Expect(w.Write(frame.NewMulti(
+		channel.Keys{w.Clocks[key], key},
+		[]telem.Series{stamps, samples},
+	))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }
 
@@ -1739,7 +1742,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						node,
 						c.a.Key(),
 						c.b.Key(),
-						telem.SecondTS*2,
+						telem.NewSeriesSecondsTSV(2),
 						telem.NewSeriesV[float32](2),
 					)
 					out := read(ctx, iterator.AutoSpan, c.sum.Key())
@@ -1896,7 +1899,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					var frames []framer.Frame
 					for iter.Next(iterator.AutoSpan) {
-						frames = append(frames, iter.Value().ShallowCopy())
+						fr := iter.Value()
+						frames = append(frames, frame.Alloc(fr.Count()).Extend(fr))
 					}
 					Expect(iter.Close()).To(Succeed())
 					return frame.Merge(frames)
@@ -2222,6 +2226,46 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		DescribeTable("Should fail at stored video",
+			func(ctx SpecContext, name string, declared telem.DataType) {
+				ch := &channel.Channel{Name: name, DataType: declared}
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+				keys := []channel.Key{ch.Key()}
+				video := telem.Series{
+					DataType: telem.VideoT,
+					Data: telem.NewSeriesV(
+						telem.EncodeVideoSample(telem.VideoSample{
+							Codec:    telem.VideoCodecH264,
+							Keyframe: true,
+							Data:     []byte{1},
+						}),
+						telem.EncodeVideoSample(telem.VideoSample{
+							Codec: telem.VideoCodecH264, Data: []byte{2},
+						}),
+					).Data,
+				}
+				writeWith(ctx, node, framer.WriterConfig{
+					Keys:      keys,
+					DataTypes: map[channel.Key]telem.DataType{ch.Key(): telem.VideoT},
+				}, telem.NewSeriesSecondsTSV(1, 2), video)
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{
+						Variant: telem.StrideReduction{Factor: 2},
+					},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+				Expect(iter.Close()).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("a stride cannot read video samples")),
+				))
+			},
+			Entry("in a video channel", "stride_video", telem.VideoT),
+			Entry("in a channel of another type", "stride_retyped", telem.Float32T),
+		)
+
 		It("Should downsample a calculation after it runs", func(ctx SpecContext) {
 			dataCh := &channel.Channel{
 				Name:     "downsample_stateful_sensor",
@@ -2327,7 +2371,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					node,
 					full.Key(),
 					dataCh.Key(),
-					4*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(4, 5, 6, 7, 8),
 					telem.NewSeriesV[float32](4, 5, 6, 7, 8),
 				)
 				keys := []channel.Key{full.Key(), dataCh.Key()}
@@ -2843,7 +2887,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			channeltestutil.Create(ctx, node.DB, channelSvc, full)
 			write := func(start int, s telem.Series) {
 				GinkgoHelper()
-				writeTimedBy(ctx, node, full.Key(), cut.Key(), stamps[start], s)
+				writeTimedBy(
+					ctx,
+					node,
+					full.Key(),
+					cut.Key(),
+					telem.NewSeries(stamps[start:start+int(s.Len())]),
+					s,
+				)
 			}
 			writeSamples(
 				ctx,

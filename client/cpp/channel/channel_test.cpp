@@ -99,11 +99,7 @@ TEST(TestChannel, testCreateMany) {
 /// @brief it should retrieve a channel by key.
 TEST(TestChannel, testRetrieve) {
     auto client = new_test_client();
-    auto channel = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("retrieve"),
-        x::telem::FLOAT64_T,
-        true
-    ));
+    auto channel = create_virtual_channel(client, x::telem::FLOAT64_T, "retrieve");
     auto retrieved = ASSERT_NIL_P(client.channels.retrieve(channel.key));
     ASSERT_EQ(channel.name, retrieved.name);
     ASSERT_EQ(channel.key, retrieved.key);

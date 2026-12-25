@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { bounds, color, type destructor, MultiSeries, observe } from "@synnaxlabs/x";
+import { bounds, type destructor, MultiSeries, observe } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
@@ -16,8 +16,6 @@ import {
   type BooleanSink,
   type BooleanSinkSpec,
   type BooleanSource,
-  type ColorSource,
-  type ColorSourceSpec,
   type NumberSink,
   type NumberSinkSpec,
   type NumberSource,
@@ -142,21 +140,6 @@ export const noopStatusSourceSpec: StatusSourceSpec = {
   valueType: "status",
 };
 
-class NoopColorSource extends Noop implements ColorSource {
-  static readonly TYPE = "noop-color-source";
-
-  value(): Result<color.Color> {
-    return success(color.TRANSPARENT);
-  }
-}
-
-export const noopColorSourceSpec: ColorSourceSpec = {
-  type: NoopColorSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "color",
-};
-
 class NoopSeries extends Noop implements SeriesSource {
   static readonly TYPE = "noop-series";
 
@@ -172,7 +155,6 @@ const REGISTRY: Record<string, new () => Telem> = {
   [NoopBooleanSource.TYPE]: NoopBooleanSource,
   [NumericSource.TYPE]: NumericSource,
   [StatusSource.TYPE]: StatusSource,
-  [NoopColorSource.TYPE]: NoopColorSource,
   [StringSource.TYPE]: StringSource,
   [NoopSeries.TYPE]: NoopSeries,
 };

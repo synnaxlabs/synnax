@@ -530,25 +530,24 @@ names no clock key.
   series, such as Python `client.read(tr, "temperature")`, marks its key untimed.
 - **Sources**: A writer's relay frame holds the time series of each present group under
   the group's clock, and a copy under each clock that a pause move put channels on,
-  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the stored
-  stamps that the writer waits for (RFC 0121 §5.8). The storage iterator adds, per chunk
-  and clock, the stamps of the alignment ranges of its data series, within the chunk
-  size. A reduced read reduces them as it does the data. The sources and the filters use
-  one test: a time series is in a frame only beside a data series of the same frame that
-  names its clock, or while the reader is owed the clock. An earlier frame owes a reader
-  a clock when a data series that the reader keeps goes past the stamps of the clock in
-  that frame: a writer on stored stamps streams its samples ahead of the stamps that are
-  visible to it, and the writer of the clock streams the rest later in a frame of its
-  own. The write tap and each streamer keep the time series of an owed clock until they
+  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the times of
+  its samples, which are stored stamps of the source, under the clock that holds each of
+  them (§4.8). The storage iterator adds, per chunk and clock, the stamps of the
+  alignment ranges of its data series, within the chunk size. A reduced read reduces
+  them as it does the data. The sources and the filters use one test: a time series is
+  in a frame only beside a data series of the same frame that names its clock, or while
+  the reader is owed the clock. An earlier frame owes a reader a clock when a data
+  series that the reader keeps goes past the stamps of the clock in that frame. Only a
+  writer that sets the clock and alignment of its own series, as a calculation session
+  does, can send such a frame: a `time_of` writer sends each value in one frame with its
+  time. The write tap and each streamer keep the time series of an owed clock until they
   reach the end of that data series. A reader stops being owed the clock at that end,
   when the time series of the clock start a later domain, or when the channel of that
-  data series leaves the keys of the reader or becomes untimed. A writer on stored
-  stamps also streams the stamps of its samples that went ahead, at its first later
-  write that finds them stored, so a reader gets each stamp at least once. A streamer
-  keeps such a repeat beside the samples that need it, also when it got the stamps
-  before, because another writer on the clock can be behind. A client pairs a stamp with
-  a sample by alignment, so a stamp that comes twice changes nothing. The encoder keeps
-  each time series that reaches it.
+  data series leaves the keys of the reader or becomes untimed. The writer of a source
+  streams the stamps that a `time_of` writer sends too. A streamer drops the copy that
+  the `time_of` writer sends, unless it keeps a data series that names the clock. A
+  client pairs a stamp with a sample by alignment, so a stamp that comes twice changes
+  nothing. The encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
@@ -826,18 +825,23 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   (until Phase 50, an open that declares no groups keeps today's rule for the channels
   that have an index channel; see "Index channels"). **`arrival_timed`**: the framer
   stamps each present group on arrival, and a write that holds `"time"` fails.
-  **`time_of`**: the channels take the stored stamps of another channel, the source,
-  from `start`, in one group, and the writer waits for those stamps (RFC 0121 §5.8). The
-  writer follows its source key: each commit takes the stamps, clock, and alignment of
-  the source pointer that holds its first sample, as data follows its clock (RFC 0121
-  §5.7), and a commit that crosses a move of the source splits there. So a handoff or a
-  pause move of the source starts a new segment of the written channels on the new
-  clock. The wait ends with the open's error only when no open session of the source can
-  still write that stamp. A write that holds `"time"` fails, and so does an open whose
-  `start` is not a sample of the source, or whose source times itself (hard rule 4).
-  Until Phase 50, an open that mixes channels with and without an index channel fails
-  too: storage names each group of a writer by its clock, and both groups would take the
-  source's clock.
+  **`time_of`**: the channels go on the stored samples of another channel, the source,
+  from `start`, in one group. Each write brings the time of its samples under `"time"`,
+  as the script read it from the source, and Cesium puts each value on the source sample
+  with exactly that time. One time with no stored sample of the source refuses the whole
+  write, before anything is stored or streamed. The times rise from one write to the
+  next. A script can leave source samples out. Nothing waits: a value for a sample that
+  the source has not committed is refused. A match by count, with no time in the write,
+  stored values at wrong times with no error when the script and the Core did not see
+  the same samples, so the time comes with the value. The writer follows its source key:
+  the samples take the clock and alignment of the source pointer that holds their
+  stamps, as data follows its clock (RFC 0121 §5.7), and a write that crosses a move of
+  the source splits there. So a handoff or a pause move of the source starts a new
+  segment of the written channels on the new clock. A write with no `"time"` fails, and
+  so does an open whose `start` is not a stored sample of the source, or whose source
+  times itself (hard rule 4). Until Phase 50, an open that mixes channels with and
+  without an index channel fails too: storage names each group of a writer by its clock,
+  and both groups would take the source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -891,13 +895,12 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   (`core/pkg/service/arc/runtime/dependencies.go:59-70`). Phase 41 holds the runtime
   parts, before Phase 44 makes a channel with no index. The writer of a program still
   names the index of each output until Phase 50, so its authority stays as on `main`.
-- **Late stamps in Arc**: A stamp can reach a program after its sample, as from a
-  `time_of` writer ahead of its source. The sample waits for its stamp, in both
-  runtimes, and a program that clears its state keeps the last time of each clock. At
-  most 1,024 series of a channel and 16 MiB of a program wait. Past that, or when the
-  clock passes the sample with no stamp for it, the program skips the sample, and a
-  warning names the channel. The stored data stays complete. A calculation follows the
-  same rule.
+- **Late stamps in Arc**: A stamp can reach a program after its sample, as from an
+  aligned writer ahead of its times. The sample waits for its stamp, in both runtimes,
+  and a program that clears its state keeps the last time of each clock. At most 1,024
+  series of a channel and 16 MiB of a program wait. Past that, or when the clock passes
+  the sample with no stamp for it, the program skips the sample, and a warning names the
+  channel. The stored data stays complete. A calculation follows the same rule.
 - **Types**: A writer may name the type of each key at open, in a map from key to type
   (`data_types`); a key with no entry takes the declared type, and an index key takes
   only its own. The validator checks each series against the session's type, so a Driver
@@ -964,7 +967,8 @@ with client.open_writer(start, ["temperature"]) as w:
     w.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 t = client.read(tr, ["temperature"]).time("temperature")
 client.open_writer(start, ["temperature"], arrival_timed=True)
-client.open_writer(t0, ["derived"], time_of="temperature")
+with client.open_writer(t0, ["derived"], time_of="temperature") as w:
+    w.write({"time": t, "derived": derive(temperature)})
 with client.open_writer(start, ["a1", "b1"], time_groups=[["a1"], ["b1"]]) as w:
     w.write({"time": msg.time, msg.channel: msg.value})
 ```
@@ -1050,12 +1054,14 @@ false by default (§4.5).
 | Case                                   | Error                                                                                                                                                                           |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A partial declared group               | The write holds temperature but not pressure. A write holds all or none of the channels of a time group                                                                         |
-| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed or time_of                                                                             |
+| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed                                                                                        |
+| No time in a `time_of` writer          | derived has no time in the write. Add the "time" of each sample, as you read it from the time_of channel                                                                        |
+| A `time_of` time with no sample        | temperature has no stored sample at that time                                                                                                                                   |
 | Lengths differ                         | pressure has 2 samples, and its time has 3                                                                                                                                      |
 | Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups                                                                             |
 | Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present                                                                                    |
 | Time in a writer that takes none       | The writer takes its time on arrival, so a write cannot hold "time"                                                                                                             |
-| A `time_of` start that is not a sample | temperature has no sample at the start. A writer with time_of starts at a sample of that channel                                                                                |
+| A `time_of` start that is not a sample | temperature has no stored sample at the start. A writer with time_of starts at a stored sample of that channel                                                                  |
 | `"time"` in an open or read list       | "time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel's time                                                                          |
 | `frame.time` with no time              | The frame holds no time for temperature. The read marked it untimed, or its stamps are in another frame of the read. To get them in this frame, leave its index out of the read |
 | A new channel named `time`             | time is a reserved name                                                                                                                                                         |
@@ -1154,10 +1160,11 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: Each channel field keeps the link rule that `main` gives it, and this RFC
-changes none. Most typed devices declare `@ref kind use` with `@ref on_delete restrict`,
-map values included (`schemas/synnax/ni_device.oracle:187-207`). The read channels of
-the serial port, the TCP and WebSocket servers, the UDP socket, and the CAN bus detach
+**Port maps**: The phases below keep the link rule that `main` gives each channel field.
+Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
+(`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
+TCP and WebSocket servers, the UDP socket, and the CAN bus detach
 (`tcp_server.oracle:28-41`). The MQTT broker's bindings are `restrict` too
 (`mqtt_broker.oracle:100-113`, `:137-143`). A channel appears once across the port maps
 of a device, which the save checks. For a channel on two ports, the migration keeps the
@@ -1223,6 +1230,37 @@ field of its typed device in a new schema version:
    that matches a channel path and a device path of two channels fails an exact lookup
    and names both, so a new device named like a channel folder can break a lookup that
    worked.
+5. **Devices with no typed home** (RFC 0081 decision 9): The upgrade moves each device
+   that the Console or a public Python class of 0.62.1 could store, unless its address
+   is not valid, even when a typed table has no field for a part of it. A missing NI
+   resource name becomes the device key. A port or a PDO entry that the device cannot
+   have, or a Kafka broker that is not valid, is left out alone, and the device moves.
+   An EtherCAT slave with no usable network goes under a master named `No network`, on
+   the interface `none`, which no scan finds. An MQTT broker moves without a client
+   certificate that the Core cannot read, and keeps its server trust. One parameter in
+   the query of an HTTP host becomes the API key of a server with no auth. Any other
+   query moves to each request of its tasks and to its health check, and a request keeps
+   its own value of a parameter. The login of an HTTP host becomes basic auth. It is
+   left out beside an API key, or when each request and the health check set their own
+   `Authorization` header. A login that basic auth does not take, such as one with no
+   user name, becomes an API key in that header. A parameter that is not UTF-8 is left
+   out, as no record can hold it. An IPv4 address loses its leading zeros, and a device
+   is dropped when they can mean two addresses, as another address can be other
+   hardware. A limit out of its range takes the nearest value. Every other device is
+   dropped, as decision 9 says, and there is still no quarantine. A value of a device
+   never stops the upgrade. Each of these changes but the NI name, the zeros, and the
+   certificates that a Kafka CA text leaves out, and each drop, also raises a warning
+   status with no owner, so the log is not the only record. No status of the upgrade
+   holds a property that can be a password. Rejected: a copy of each dropped record in
+   the store, which no code reads and which can hold a password.
+6. **Channel bindings** (§3): The binding of a channel in an NI device, a LabJack
+   device, a Modbus server, an OPC UA server, an EtherCAT slave, an HTTP server, an MQTT
+   broker, or a Kafka cluster is `detach`, not `restrict`, as decision 15 has it for a
+   bus. A deleted channel leaves its device, and the next deploy makes a new one. The
+   config of a task still refuses the delete of a channel that it names. With
+   `restrict`, no one could delete a channel whose task is gone, as no form edits the
+   bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
+   so nothing else would refuse the delete of a channel in use.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1305,11 +1343,12 @@ only, except for the copy of extra times in step 3.
    For each index that timed a channel, also one that stays or that the upgrade deletes,
    the step writes an entry to the retired index table (NEW, `RetiredClock` in
    `core/pkg/service/channel`): its key, its path, the channels that it timed, and the
-   channel that its extra times still go to. Imports read the entries later. A start
-   deletes an entry once storage does not name its key, no copy is owed, and none of its
-   channels has a record. No API shows the table. The records go through
-   `channel.Writer.RetireIndexes` with no storage delete: Cesium keeps the stamps, and
-   the key stays a clock until its last user ends it (RFC 0121 §4.1).
+   channel of its extra times. The entry keeps that channel, and `copied` says whether
+   the copy to it is done. Imports read the entries later. A start deletes an entry once
+   storage does not name its key, no copy is owed, and none of its channels has a
+   record. No API shows the table. The records go through `channel.Writer.RetireIndexes`
+   with no storage delete: Cesium keeps the stamps, and the key stays a clock until its
+   last user ends it (RFC 0121 §4.1).
 
 3. **Extra times**: An index can hold stamps that time no sample: event marks, or the
    times of a deleted channel. When it holds any, the upgrade makes a channel
@@ -1342,11 +1381,11 @@ only, except for the copy of extra times in step 3.
 
 - **Order**: The OPC UA read step and the ICD rename register in their own phases (36
   and 37), since their readers move with them. Every other holder step registers at
-  Phase 50 as a composition migration, and `v63_retire_indexes` runs last, so no
-  `restrict` link blocks it. They commit together. After the commit come the copy of
-  extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
-  converts graph Arcs to text goes before the retire. No writer opens during the
-  upgrade.
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last but for the
+  graph step, so no `restrict` link blocks it. They commit together. After the commit
+  come the copy of extra times, then `Task.SyncConfigs`, so task configs see the edits.
+  The step that converts graph Arcs to text goes right after the retire, so the text
+  names the final channels. No writer opens during the upgrade.
 - **Imports**: A file of v0.62 imports as the upgrade would have changed the same
   record. The version in the file tells it: each type holds its last v0.62 version as a
   fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
@@ -1356,9 +1395,11 @@ only, except for the copy of extra times in step 3.
   with one match it converts, with several it stays, and a warning names it.
   `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
   channel and no entry has stays, and a warning gives its line and
-  `time.of(<data channel>)`. A conversion that fails refuses neither the file nor the
-  bundle. When an index timed several channels, an import takes the one with the newest
-  sample at the import, the upgrade the one at the upgrade.
+  `time.of(<data channel>)`. A graph Arc becomes text as at the upgrade, but stays a
+  graph when the importer may not retrieve a channel of it or a folder above one, and
+  the warning then names no channel. A conversion that fails refuses neither the file
+  nor the bundle. When an index timed several channels, an import takes the one with the
+  newest sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.

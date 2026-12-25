@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -131,7 +132,10 @@ func importArc(
 	Expect(json.Unmarshal(file, &env)).To(Succeed())
 	var id resource.ID
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{Parent: testParent})
+		id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+			Parent: testParent,
+			Allows: func(access.Action, resource.ID) bool { return true },
+		})
 		return err
 	})).To(Succeed())
 	key := MustSucceed(uuid.Parse(id.Key))

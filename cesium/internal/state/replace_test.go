@@ -193,6 +193,32 @@ var _ = Describe("Candidates", func() {
 		Entry("past the most pointers", log.ReplacePointers(smallestEntry)+1, false),
 	)
 
+	DescribeTable(
+		"Should compare a segment with the format version of its data type",
+		func(version uint16, named bool) {
+			cfg := rewriting(&appended{})
+			cfg.Versions = set.New[uint16](1, 4)
+			cfg.Version = func(dataType uint8) uint16 {
+				if dataType == 4 {
+					return 4
+				}
+				return 1
+			}
+			s := MustSucceed(state.Open(cfg, sample(func(d *draft) {
+				d.six[0].Version = version
+			})))
+			Expect(s.Replay(10, []log.Record{sealThree, cutThree})).To(Succeed())
+			run(s)
+			if named {
+				Expect(candidates(s)).To(Equal([]uint64{3}))
+				return
+			}
+			Expect(candidates(s)).To(BeEmpty())
+		},
+		Entry("of that version", uint16(4), true),
+		Entry("of the version of another type", uint16(1), false),
+	)
+
 	It("Should not name a segment of another format version", func() {
 		cfg := rewriting(&appended{})
 		cfg.Versions = set.New[uint16](1, 2)

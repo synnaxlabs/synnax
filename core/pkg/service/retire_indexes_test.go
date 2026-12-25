@@ -39,11 +39,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -181,6 +185,8 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		// daqTime timed ai0 at 1 to 3 s and ai1 at 1 to 4 s. No channel has a sample
 		// at its other stamps.
 		daqTime, ai0, ai1 channelv1.Channel
+		// stampIn is a virtual channel that the programs use beside the stored ones.
+		stampIn channelv1.Channel
 	)
 	// write stores samples of channels at stamps on the clock of daqTime, as a v0.62
 	// Core did.
@@ -212,10 +218,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	// fill stores the channels and their samples in n.
 	fill := func(ctx SpecContext) {
 		GinkgoHelper()
-		// The virtual channels that the texts use beside the stored ones.
-		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
-			cs[1].DataType = telem.TimestampT
-		})
+		virtual := storeV062(
+			ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+				cs[1].DataType = telem.TimestampT
+			},
+		)
+		stampIn = virtual[1]
 		names := []string{"daq_time", "ai_0", "ai_1"}
 		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
 			key := hostKeyV062(n, distchannel.LocalKey(i+1))
@@ -244,33 +252,6 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		return MustSucceed(l.Channel.NewRetrieve().
 			Where(channel.MatchPaths(name)).
 			Exists(ctx, n.DB))
-	}
-	// stampsAt returns the samples of the timestamp channel at path.
-	stampsAt := func(
-		ctx SpecContext,
-		l *service.Layer,
-		path string,
-	) (stamps []telem.TimeStamp) {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchPaths(path)).
-			Entry(&ch).
-			Exec(ctx, n.DB)).To(Succeed())
-		Expect(ch.DataType).To(Equal(telem.TimestampT))
-		it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:   channel.Keys{ch.Key()},
-			Bounds: telem.TimeRangeMax,
-		}))
-		defer func() { Expect(it.Close()).To(Succeed()) }()
-		for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
-			telem.TimeSpanMax,
-		) {
-			for _, s := range it.Value().Get(ch.Key()).Series {
-				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-			}
-		}
-		return stamps
 	}
 	channelsOf := func(ctx SpecContext, l *service.Layer) []channel.Channel {
 		GinkgoHelper()
@@ -379,7 +360,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			key := storeArcV062(ctx, n, "stamp_in -> daq_time")
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
-			Expect(stampsAt(ctx, l, "daq_time_extra")).To(Equal(
+			Expect(stampsAt(ctx, n, l, "daq_time_extra")).To(Equal(
 				[]telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS},
 			))
 			Expect(told(ctx, l, "Time channels")).To(HaveExactElements(SatisfyAll(
@@ -391,12 +372,81 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		},
 	)
 
+	It("Should keep the times of two time channels with one name in their folders",
+		func(ctx SpecContext) {
+			stands := []groupv1.Group{folder("Stand A"), folder("Stand B")}
+			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, stands...)
+			clocks := make([]channel.Key, len(stands))
+			for i, stand := range stands {
+				clocks[i] = hostKeyV062(n, distchannel.LocalKey(101+2*i))
+				value := hostKeyV062(n, distchannel.LocalKey(102+2*i))
+				Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(
+					ctx,
+					&channelv1.Channel{
+						Name:        "clock",
+						Leaseholder: clocks[i].Lease(),
+						LocalKey:    clocks[i].LocalKey(),
+						LocalIndex:  clocks[i].LocalKey(),
+						IsIndex:     true,
+						DataType:    telem.TimestampT,
+						Group:       &stand.Key,
+					},
+					&channelv1.Channel{
+						Name: "pressure", Leaseholder: value.Lease(),
+						LocalKey: value.LocalKey(), LocalIndex: clocks[i].LocalKey(),
+						DataType: telem.Float32T, Group: &stand.Key,
+					},
+				)).To(Succeed())
+				clock, stamp := uint32(clocks[i]), telem.TimeStamp(i+1)
+				// An index whose data channels have no samples stays, so the second
+				// sample has data.
+				both := telem.MultiFrame(
+					[]cesium.ChannelKey{clock, uint32(value)},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamp + 10),
+						telem.NewSeriesV[float32](1),
+					},
+				)
+				for _, fr := range []cesium.Frame{
+					telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(stamp)), both,
+				} {
+					w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: fr.KeysSlice(),
+						Clock:    clock,
+						Types: map[cesium.ChannelKey]telem.DataType{
+							clock:         telem.TimestampT,
+							uint32(value): telem.Float32T,
+						},
+						Start: fr.Get(clock).Series[0].ValueAt[telem.TimeStamp](0),
+					}))
+					MustSucceed2(w.Write(ctx, fr, nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Close(ctx)).To(Succeed())
+				}
+			}
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(stampsAt(ctx, n, l, "Stand A.clock_extra")).
+				To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
+			Expect(stampsAt(ctx, n, l, "Stand B.clock_extra")).
+				To(Equal([]telem.TimeStamp{2 * telem.SecondTS}))
+			retired := MustSucceed(channel.RetiredClocks(ctx, n.DB))
+			for i, stand := range stands {
+				var extra channel.Channel
+				Expect(l.Channel.NewRetrieve().
+					Where(channel.MatchPaths(stand.Name+".clock_extra")).
+					Entry(&extra).
+					Exec(ctx, n.DB)).To(Succeed())
+				Expect(retired[clocks[i]].Extra).To(HaveValue(Equal(extra.Key())))
+			}
+		},
+	)
+
 	It("Should create the channel for the marks of a text when the store has none yet",
 		func(ctx SpecContext) {
 			key := storeArcV062(ctx, n, "stamp_in -> daq_time")
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(Equal("stamp_in -> daq_time_extra"))
-			Expect(stampsAt(ctx, l, "daq_time_extra")).To(BeEmpty())
+			Expect(stampsAt(ctx, n, l, "daq_time_extra")).To(BeEmpty())
 			Expect(told(ctx, l, "Time channels")).To(BeEmpty())
 			var extra channel.Channel
 			Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths("daq_time_extra")).
@@ -551,6 +601,26 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(told(ctx, second, "Time channels")).To(ConsistOf(statuses))
 	})
 
+	It("Should drop the index from a device that binds it, with no warning", func(
+		ctx SpecContext,
+	) {
+		dev := modbustestutil.NewServer(rack.NewKey(1, 1))
+		dev.Reads = []modbus.Read{{
+			Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
+			Channel:  daqTime.Key(),
+		}}
+		Expect(gorp.WrapWriter[modbus.Key, *modbus.Server](n.DB).
+			Set(ctx, &dev)).To(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
+		var got modbus.Server
+		Expect(l.Modbus.Servers.NewRetrieve().
+			Where(modbus.MatchKeys(dev.Key)).
+			Entry(&got).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(got.Reads).To(BeEmpty())
+	})
+
 	// storeKafkaRead stores a task that writes the field sent of each record to
 	// daq_time.
 	storeKafkaRead := func(ctx SpecContext) uuid.UUID {
@@ -589,7 +659,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	) {
 		key := storeKafkaRead(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(stampsAt(ctx, l, "daq_time")).To(Equal([]telem.TimeStamp{
+		Expect(stampsAt(ctx, n, l, "daq_time")).To(Equal([]telem.TimeStamp{
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS, 4 * telem.SecondTS,
 		}))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
@@ -720,12 +790,18 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			return l, nodesOf(ctx, key)
 		}
 
+		// kept is the status of a graph that no text replaces.
+		kept := SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Kept as a graph"),
+		)
+
 		It("Should give the data the level of a node for the time channel", func(
 			ctx SpecContext,
 		) {
 			l, got := upgrade(ctx, level(100, daqTime))
 			Expect(got["node_0"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+			Expect(told(ctx, l, "text")).To(HaveExactElements(kept))
 		})
 
 		It("Should keep the level of nodes that do not name the time channel", func(
@@ -734,7 +810,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l, got := upgrade(ctx, level(100, channelv1.Channel{}), level(150, ai0))
 			Expect(got["node_0"]).To(Equal(level(100, channelv1.Channel{})))
 			Expect(got["node_1"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+			Expect(told(ctx, l, "text")).To(HaveExactElements(kept))
 		})
 
 		stopped := SatisfyAll(
@@ -749,7 +825,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l, key := store(ctx, inputs("write", daqTime))
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
-			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+			Expect(told(ctx, l, "text")).To(ConsistOf(stopped, kept))
 		})
 
 		It("Should hold no channel at a node that stops it, also after a restart", func(
@@ -779,7 +855,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				l, key := store(ctx, inputs("write", daqTime))
 				Expect(l.Arc.CompileProgram(ctx, key)).Error().
 					To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
-				Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+				Expect(told(ctx, l, "text")).To(ConsistOf(stopped, kept))
 			},
 		)
 
@@ -807,12 +883,88 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			}))
 		})
 
-		It("Should change nothing with no level", func(ctx SpecContext) {
-			l, got := upgrade(ctx)
-			Expect(got).To(Equal(map[string]msgpack.EncodedJSON{
-				"on": inputs("on", ai1), "write": inputs("write", ai0),
-			}))
-			Expect(told(ctx, l, "text")).To(BeEmpty())
+		// passing returns a graph that writes from to to.
+		passing := func(from, to channelv1.Channel) arcv4.Source {
+			return arcv4.Source{Variant: arcv4.GraphSource{Graph: graph.Graph{
+				Nodes: graph.Nodes{{Key: "on"}, {Key: "write"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"on": inputs("on", from), "write": inputs("write", to),
+				},
+				Edges: graph.Edges{{
+					Key:    "e",
+					Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "write", Param: ir.DefaultInputParam},
+				}},
+			}}}
+		}
+
+		DescribeTable("Should become text that names the channels of the upgrade",
+			func(
+				ctx SpecContext,
+				ends func() (from, to channelv1.Channel),
+				want string,
+				statuses ...any,
+			) {
+				markApplied(
+					ctx, n.DB, "Composition", "v63_clear_unissued_channel_links",
+				)
+				key := storeNamedArcV062(ctx, n, "text", passing(ends()))
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(Equal(want))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+				Expect(told(ctx, l, "text")).To(HaveExactElements(statuses...))
+			},
+			Entry("with no time channel",
+				func() (from, to channelv1.Channel) { return ai1, ai0 },
+				"ai_1 -> ai_0\n"),
+			Entry("with a read of the time channel",
+				func() (from, to channelv1.Channel) { return daqTime, stampIn },
+				"import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n",
+				HaveField("Message", "Check a time channel")),
+			Entry("with a write of times that no data has",
+				func() (from, to channelv1.Channel) { return stampIn, daqTime },
+				"stamp_in -> daq_time_extra\n",
+				HaveField("Message", "Moved to the time of a data channel")),
+		)
+
+		It("Should become text that names a time channel by its new name", func(
+			ctx SpecContext,
+		) {
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			storeKafkaRead(ctx)
+			storeNamedArcV062(ctx, n, "fill", arcv4.Source{
+				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(
+					"stamp_in -> daq_time\n1.0 -> ai_0\n1.0 -> ai_1",
+				)}},
+			})
+			key := storeNamedArcV062(ctx, n, "text", passing(daqTime, stampIn))
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal("daq_time_2 -> stamp_in\n"))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(told(ctx, l, "text")).To(HaveExactElements(HaveField(
+				"Description",
+				HavePrefix("It reads `daq_time_2`, the new name of `daq_time`."),
+			)))
+		})
+
+		It("Should become text once on a store whose index channels are gone", func(
+			ctx SpecContext,
+		) {
+			markApplied(
+				ctx, n.DB, "Composition",
+				"v63_clear_unissued_channel_links", "v63_graph_arcs_to_text",
+			)
+			key := storeNamedArcV062(ctx, n, "text", passing(daqTime, stampIn))
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+			Expect(nodesOf(ctx, key)["on"]).To(HaveKeyWithValue("type", "time.of"))
+			forgetApplied(ctx, n.DB, "Composition", "v63_graph_arcs_to_text")
+			const want = "import ( time )\n\ntime.of(channel=ai_1) -> stamp_in\n"
+			for range 2 {
+				l := MustSucceed(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(Equal(want))
+				Expect(told(ctx, l, "text")).To(HaveLen(1))
+				Expect(l.Close(ctx)).To(Succeed())
+			}
 		})
 	})
 
@@ -895,7 +1047,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 
 			receiveKafka(ctx, n, second, readTask, `{"sent": 9}`)
 			Eventually(func() []telem.TimeStamp {
-				return stampsAt(ctx, second, "daq_time_2")
+				return stampsAt(ctx, n, second, "daq_time_2")
 			}).WithTimeout(15 * time.Second).Should(Equal([]telem.TimeStamp{
 				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 				4 * telem.SecondTS, 9 * telem.SecondTS,
@@ -937,7 +1089,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			)))
 			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_extra_3 -> stamp_in"))
 			Expect(sourceOf(ctx, n, marks)).To(Equal(want))
-			Expect(stampsAt(ctx, l, "daq_time_extra_2")).To(Equal(
+			Expect(stampsAt(ctx, n, l, "daq_time_extra_2")).To(Equal(
 				[]telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS},
 			))
 		},

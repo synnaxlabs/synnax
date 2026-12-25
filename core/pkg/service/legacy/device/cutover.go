@@ -10,7 +10,13 @@
 package device
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/v2"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -21,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -34,9 +41,59 @@ var typedKeyNamespace = uuid.MustParse("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
 // the same typed key in every integration.
 func TypedKey(key Key) uuid.UUID { return xuuid.NewV5(typedKeyNamespace, key) }
 
+// Decode decodes the properties of d into p. It returns an error that wraps
+// validate.ErrValidation when they do not decode, or when a text of d is not UTF-8,
+// which no typed record can hold. The error holds no value of them, as one can be a
+// password.
+func Decode[P any](d Device, p *P) error {
+	for _, text := range []string{d.Key, d.Name, d.Location, d.Model} {
+		if !utf8.ValidString(text) {
+			return validate.Errorf("a text of the device is not UTF-8")
+		}
+	}
+	b, err := json.Marshal(d.Properties)
+	if err == nil {
+		err = json.Unmarshal(b, p)
+	}
+	if err != nil {
+		return validate.Errorf("properties do not decode")
+	}
+	return nil
+}
+
+const replacement = string(utf8.RuneError)
+
+// Report writes a warning status with the name of d. The status has no owner, so it
+// stays when d leaves the legacy table. Bytes of its texts that are not UTF-8 become
+// replacement characters. A caller must not put a property of d that can be a password
+// into message or description.
+func Report(
+	ctx context.Context,
+	tx gorp.Tx,
+	statuses *status.Service,
+	d Device,
+	message, description string,
+) error {
+	return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+		Name:        strings.ToValidUTF8(cmp.Or(d.Name, d.Key), replacement),
+		Variant:     status.VariantWarning,
+		Message:     message,
+		Description: strings.ToValidUTF8(description, replacement),
+		Time:        telem.Now(),
+	})
+}
+
 // Drop logs a warning with reason that d cannot move to its typed table and is
-// dropped. It leaves d in place.
-func Drop(ins alamos.Instrumentation, d Device, reason string) {
+// dropped, and reports it. It leaves d in place. The report has the limit that Report
+// sets on its texts.
+func Drop(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	statuses *status.Service,
+	d Device,
+	reason string,
+) error {
 	ins.L.Warn(
 		"dropped a legacy device that cannot move to its typed table",
 		zap.String("key", d.Key),
@@ -44,6 +101,12 @@ func Drop(ins alamos.Instrumentation, d Device, reason string) {
 		zap.String("make", d.Make),
 		zap.String("reason", reason),
 	)
+	return Report(ctx, tx, statuses, d, "Deleted device in the update", fmt.Sprintf(
+		"The update could not move this `%s` device: %s. Add the device again, and "+
+			"select it in its tasks. A backup from before the update still holds it.",
+		d.Make,
+		strings.ReplaceAll(reason, "\n", "; "),
+	))
 }
 
 // CarryStatus copies the variant, message, description, and time of the status of the
@@ -102,4 +165,23 @@ func KeepGroup(
 		return nil, err
 	}
 	return d.Group, nil
+}
+
+// ReportPorts reports the ports of the legacy device d that a move left out, because
+// the device does not have them. It does nothing with no ports.
+func ReportPorts(
+	ctx context.Context,
+	tx gorp.Tx,
+	statuses *status.Service,
+	d Device,
+	ports []string,
+) error {
+	if len(ports) == 0 {
+		return nil
+	}
+	slices.Sort(ports)
+	return Report(ctx, tx, statuses, d, "Removed ports in the update", fmt.Sprintf(
+		"This device does not have these ports, so the update left them out: `%s`.",
+		strings.Join(slices.Compact(ports), "`, `"),
+	))
 }

@@ -76,7 +76,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	valueTable := func(keys ...channel.Key) table.Table {
 		cells := make([]table.Cell, len(keys))
 		for i, k := range keys {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = k
 			cells[i] = table.Cell{
@@ -126,7 +126,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		channelOf := func(c table.Cell) channel.Key {
 			GinkgoHelper()
-			v, ok := c.Config.Variant.(table.ValueCellConfig)
+			v, ok := c.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			return v.Channel
 		}
@@ -201,6 +201,30 @@ var _ = Describe("References across holders", Ordered, func() {
 			))
 			holder := gorp.NewTarget("schematic", sch.Key)
 			Expect(uses).To(Equal([][]channel.Use{
+				{{Holder: holder, Direction: channel.DirectionRead}},
+				{{Holder: holder, Direction: channel.DirectionWrite}},
+			}))
+		},
+	)
+
+	It(
+		"Should list a control cell as a reader of its state and a writer of its command",
+		func(ctx SpecContext) {
+			state, command := createChannel(ctx), createChannel(ctx)
+			var sw table.SwitchCellConfig
+			sw.SetDefaults()
+			sw.StateChannel, sw.CommandChannel = state.Key(), command.Key()
+			t := valueTable(0)
+			t.Rows[0].Cells[0].Config = table.CellConfig{Variant: sw}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			holder := gorp.NewTarget("table", t.Key)
+			Expect(layer.Channel.Uses(
+				ctx,
+				db,
+				[]channel.Key{state.Key(), command.Key()},
+			)).To(Equal([][]channel.Use{
 				{{Holder: holder, Direction: channel.DirectionRead}},
 				{{Holder: holder, Direction: channel.DirectionWrite}},
 			}))

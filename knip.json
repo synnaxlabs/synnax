@@ -69,6 +69,9 @@
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }
     },
+    "manager": {
+      "project": ["src/**/*.{ts,tsx}!"]
+    },
     "oracle/lsp/extensions/vscode": {
       "project": ["src/**/*.ts!"]
     },

@@ -819,7 +819,7 @@ func (s *Service) createKey(ch Channel) (channel.Key, error) {
 		}
 		return channel.FreeKey, nil
 	}
-	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.Leaseholder(0) {
+	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.HostKey() {
 		return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
 	}
 	return ch.Key, nil
@@ -865,8 +865,7 @@ type DeleteRequest struct {
 
 // DeleteResponse holds the key of each channel that a delete removed.
 type DeleteResponse struct {
-	// Keys are the keys of the request, the keys of its paths, and the index of each
-	// deleted calculated channel that no other channel uses.
+	// Keys are the keys of the request and the keys of its paths.
 	Keys channel.Keys `json:"keys" msgpack:"keys"`
 }
 

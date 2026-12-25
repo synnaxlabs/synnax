@@ -293,8 +293,11 @@ func (s *Service) Leaseholder(key Key) node.Key {
 	if key.Free() {
 		return node.KeyFree
 	}
-	return s.cfg.HostKey
+	return s.HostKey()
 }
+
+// HostKey returns the key of the host, which leases every channel that is not free.
+func (s *Service) HostKey() node.Key { return s.cfg.HostKey }
 
 // Idempotency returns the idempotency index of channels.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }

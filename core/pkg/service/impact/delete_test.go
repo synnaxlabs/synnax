@@ -12,7 +12,6 @@ package impact_test
 import (
 	"fmt"
 	"slices"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,9 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -325,26 +326,28 @@ var _ = Describe("Delete", Ordered, func() {
 		Entry("task first", true),
 	)
 
-	It("Should offer only cancel on an NI device that uses the channel", func(
+	It("Should offer only cancel on an RTSP camera that uses the channel", func(
 		ctx SpecContext,
 	) {
-		temp := createChannel(ctx)
-		dev := nidevice.Device{
-			Rack:         layer.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
-			Serial:       new(uuid.New().String()),
-			ResourceName: uuid.New().String(),
-			Model:        "PXI-6255",
-			AnalogInput:  nidevice.AnalogInputPorts{Temperature: new(temp.Key())},
-		}
+		live := createChannel(ctx)
+		host := rack.Rack{Name: "Cameras", Integrations: []rack.Integration{"rtsp"}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.NI.Devices.NewWriter(tx).Create(ctx, &dev)
+			return layer.Rack.NewWriter(tx).Create(ctx, &host)
 		})).To(Succeed())
-		id := nidevice.ResourceID(dev.Key)
+		var cam camera.Camera
+		cam.SetDefaults()
+		cam.Rack = host.Key
+		cam.Name = "Test Stand Camera"
+		cam.Address = net.Address{Host: "camera.example.com"}
+		cam.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: live.Key()}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.RTSP.Cameras.NewWriter(tx).Create(ctx, &cam)
+		})).To(Succeed())
+		id := camera.ResourceID(cam.Key)
 		p := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
-			deleteOf(temp.Key()),
+			deleteOf(live.Key()),
 			impact.PlanOptions{},
 		))
 		Expect(p.Entries).To(Equal([]impact.Entry{{
@@ -353,17 +356,17 @@ var _ = Describe("Delete", Ordered, func() {
 			Choices: []impact.Effect{impact.EffectCancel},
 			Default: new(impact.EffectCancel),
 		}}))
-		Expect(apply(ctx, impact.ApplyOptions{}, temp.Key())).
+		Expect(apply(ctx, impact.ApplyOptions{}, live.Key())).
 			Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: map[resource.ID]impact.Effect{id: impact.EffectDelete},
-		}, temp.Key())).Error().To(And(
+		}, live.Key())).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
 		))
-		Expect(exists(ctx, temp.Key())).To(BeTrue())
-		Expect(layer.NI.Devices.NewRetrieve().
-			Where(nidevice.MatchKeys(dev.Key)).
+		Expect(exists(ctx, live.Key())).To(BeTrue())
+		Expect(layer.RTSP.Cameras.NewRetrieve().
+			Where(camera.MatchKeys(cam.Key)).
 			Exists(ctx, db)).To(BeTrue())
 	})
 

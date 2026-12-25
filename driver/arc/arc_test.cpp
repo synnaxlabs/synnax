@@ -601,8 +601,8 @@ struct HandCommitRig {
         ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
     }
 
-    /// @brief writes the next samples of in, with their numbers as values, and returns
-    /// once the Core streamed them.
+    /// @brief writes samples of in at the stored samples of source with the given
+    /// numbers, with their numbers as values, and returns once the Core streamed them.
     void write_in(const std::vector<float> &values) {
         if (!samples.has_value()) {
             auto cfg = absolute_writer_config({in.key}, start, "samples");
@@ -610,7 +610,13 @@ struct HandCommitRig {
             samples.emplace(ASSERT_NIL_P(client->telem.open_writer(cfg)));
         }
         auto &writer = samples.value();
-        ASSERT_NIL(writer.write(x::telem::Frame(in.key, x::telem::Series(values))));
+        std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(values.size());
+        for (const auto value: values)
+            stamps.push_back(start + x::telem::SECOND * static_cast<int>(value));
+        x::telem::Frame frame(in.key, x::telem::Series(values));
+        frame.emplace_time(0, x::telem::Series(stamps));
+        ASSERT_NIL(writer.write(frame));
         ASSERT_NIL(writer.set_authority(x::control::AUTHORITY_ABSOLUTE));
     }
 
@@ -639,45 +645,34 @@ struct HandCommitRig {
     }
 };
 
-/// @brief it should give a program, and a calculation that it reads, each sample at its
-/// stamp when the Core streams the stamps after the samples, once their source commits.
-TEST(ArcTests, PairsSamplesWithStampsThatTheirSourceCommitsLater) {
+/// @brief it should give a program, and a calculation that it reads, each sample once
+/// and at its own stamp, when the program reads the source too, and the stamps reach it
+/// before the source commits and the samples come.
+TEST(ArcTests, PairsSamplesBehindTheStampsOfAnUncommittedSource) {
     HandCommitRig rig;
+    const auto echo = create_stored(rig.client, "commit_echo", x::telem::FLOAT32_T);
     const auto twice_out = create_stored(rig.client, "twice_out", x::telem::FLOAT32_T);
     const auto twice = ASSERT_NIL_P(create_calculated_channel(
         *rig.client,
         make_unique_channel_name("commit_twice"),
         "return " + rig.in.name + " * 2"
     ));
-    ASSERT_NO_FATAL_FAILURE(rig.open(twice.name + " -> " + twice_out.name + "\n"));
+    ASSERT_NO_FATAL_FAILURE(rig.open(
+        rig.source.name + " -> " + echo.name + "\n" + twice.name + " -> " +
+        twice_out.name + "\n"
+    ));
     for (const auto i: {0, 1, 2})
         rig.write_source(i);
+    ASSERT_EVENTUALLY_EQ(outputs_of(*rig.outputs, echo.key).size(), 3);
+    rig.commit();
     rig.write_in({0, 1, 2});
+    rig.write_source(3);
     rig.commit();
     rig.write_in({3});
-    rig.write_source(3);
     ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, rig.out.key).size(), 4);
     ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, twice_out.key).size(), 4);
     EXPECT_EQ(outputs_of(*rig.outputs, rig.out.key), rig.expected({0, 1, 2, 3}));
     EXPECT_EQ(outputs_of(*rig.outputs, twice_out.key), rig.expected({0, 1, 2, 3}, 2));
-    rig.close();
-}
-
-/// @brief it should give each sample once, at its own stamp, when the stamps reach a
-/// program that reads the source before the samples, and the source commits after them.
-TEST(ArcTests, PairsSamplesBehindTheStampsOfAnUncommittedSource) {
-    HandCommitRig rig;
-    const auto echo = create_stored(rig.client, "commit_echo", x::telem::FLOAT32_T);
-    ASSERT_NO_FATAL_FAILURE(rig.open(rig.source.name + " -> " + echo.name + "\n"));
-    for (const auto i: {0, 1, 2})
-        rig.write_source(i);
-    ASSERT_EVENTUALLY_EQ(outputs_of(*rig.outputs, echo.key).size(), 3);
-    rig.write_in({0, 1, 2});
-    rig.commit();
-    rig.write_in({3});
-    rig.write_source(3);
-    ASSERT_EVENTUALLY_GE(outputs_of(*rig.outputs, rig.out.key).size(), 4);
-    EXPECT_EQ(outputs_of(*rig.outputs, rig.out.key), rig.expected({0, 1, 2, 3}));
     rig.close();
 }
 
@@ -4011,7 +4006,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
                 bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::default_config("arc_test")
             )
         )
@@ -4549,7 +4544,7 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
             .channels = {this->out.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"exit_test_writer"},
+            .subject = {.name = "exit_test_writer"},
             .err_on_unauthorized = true,
         }
     ));
@@ -4776,10 +4771,7 @@ struct Run {
                 synnax::framer::WriterConfig{
                     .channels = this->keys(),
                     .authorities = {authority},
-                    .subject = x::control::Subject{
-                        .key = "holder",
-                        .name = "Schematic 1",
-                    },
+                    .subject = {.name = "Schematic 1"},
                 }
             ))
         );
@@ -5328,7 +5320,7 @@ protected:
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 std::move(unreachable),
                 this->bus,
-                x::control::Subject{},
+                x::control::WriterSubject{},
                 x::breaker::Config{
                     .name = "arc_test",
                     .base_interval = x::telem::MILLISECOND,

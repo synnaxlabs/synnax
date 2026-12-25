@@ -39,6 +39,7 @@ type IteratorConfig struct {
 	AutoChunkSize int64
 	// Reduction reduces the samples of each channel the iterator reads. A stride keeps
 	// the samples whose alignment is a multiple of its factor and never reads the rest.
+	// A stride above 1 fails at stored video, whose frames need the ones before them.
 	// A limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one index keeps the same alignments.
 	Reduction telem.Reduction
@@ -665,7 +666,7 @@ func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
 			continue
 		}
 		held := f.byClock[clock]
-		if !held.cover(s) {
+		if !held.find(s) {
 			held.series = append(held.series, s)
 			held.upper = max(held.upper, s.AlignmentBounds().Upper)
 			f.frame = f.frame.Append(clock, s)
@@ -677,8 +678,8 @@ func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
 	}
 }
 
-// cover reports whether a series of c covers s, and moves next after that series.
-func (c *clockStamps) cover(s telem.Series) bool {
+// find reports whether a series of c covers s, and moves next after that series.
+func (c *clockStamps) find(s telem.Series) bool {
 	if s.AlignmentBounds().Upper > c.upper {
 		return false
 	}

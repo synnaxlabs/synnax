@@ -177,6 +177,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
               clearError("dataType");
             }}
             disabled={lock != null}
+            hideDataTypes={[]}
             full="x"
           />
         </Input.Item>

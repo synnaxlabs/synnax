@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Control, Schematic } from "@synnaxlabs/pluto";
+import { Schematic } from "@synnaxlabs/pluto";
 import type { color, sticky } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -23,12 +23,11 @@ export const Legend = (): ReactElement | null => {
     dispatch(Session.Schematic.setLegendColors({ key, colors }));
   if (!visible) return null;
   return (
-    <Control.Legend
+    <Schematic.Control.Legend
       position={position}
       onPositionChange={handleLegendPositionChange}
       colors={colors}
       onColorsChange={handleLegendColorsChange}
-      allowEntryVisibleChange={false}
     />
   );
 };

@@ -16,14 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -38,23 +34,14 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(retrieveDB.Run)
-		channeltestutil.OpenGroups(ctx, retrieveDB)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
-		MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		env := racktestutil.OpenServicesOn(ctx, retrieveDB, 1)
+		stat := env.Status
+		racks := env.Rack
+		MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: stat,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: stat,
 		}))

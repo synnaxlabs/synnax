@@ -161,6 +161,11 @@ on:
         description: Driver release tag whose binaries the Core embeds
         type: string
         default: ""
+      manager:
+        description:
+          Embeds the management tool that build.manager.yaml built in this run
+        type: boolean
+        default: false
       docker_channel:
         description: Extra Docker tag for a release, latest or next
         type: string
@@ -407,7 +412,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
@@ -779,6 +784,14 @@ jobs:
               --dir core/pkg/console/update --pattern "$FILE"
           done
 
+      # A Core on Linux holds no tool.
+      - name: Download the management tool
+        if: inputs.manager && inputs.core && matrix.os-name != 'linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-${{ matrix.os-name }}
+          path: core/pkg/manager/assets
+
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
@@ -915,6 +928,7 @@ jobs:
         env:
           DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
           CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
+          MANAGER_ENABLED: ${{ inputs.manager && matrix.os-name != 'linux' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           ./require-assets.sh

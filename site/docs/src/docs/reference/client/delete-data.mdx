@@ -80,6 +80,10 @@ deleted data, so a small delete can leave the disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
+In a `video` channel, each frame needs the frames before it, back to a keyframe. When
+the first frame after the time range is not a keyframe, the delete ends early, at the
+keyframe that this frame needs.
+
 <Divider.Divider x />
 
 ## When the Core rejects a delete

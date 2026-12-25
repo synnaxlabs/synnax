@@ -47,6 +47,7 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/bypass/pipeline",
+        "//driver/control",
         "//driver/errors",
         "//driver/pipeline",
         "//driver/task",

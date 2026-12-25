@@ -1330,6 +1330,28 @@ var _ = Describe("@ref", func() {
 				ToContain("if e.Inner != nil {", "if e.Inner.Channel != 0 {")
 		})
 
+		It("Should check an optional fixed-size array of structs for nil before it "+
+			"ranges over it", func() {
+			generate(`
+				Inner struct {
+					channel channel.Key? @ref on_delete detach @ref kind use
+				}
+			`, `
+				inners Inner[4]?
+			`).
+				ToPreserveOrder(
+					"Targets: func(e *ReadConfig) []channel.Key {",
+					"if e.Inners != nil {",
+					"for _, v1 := range e.Inners {",
+				).
+				ToPreserveOrder(
+					"Retarget: func(",
+					"if e.Inners != nil {",
+					"for i",
+				).
+				ToBeValidGoSource()
+		})
+
 		It("Should hold no reference through a field that the codec omits", func() {
 			generate(`
 				Inner struct {

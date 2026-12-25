@@ -52,6 +52,7 @@
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/status.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -1171,11 +1172,11 @@ public:
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
                 ctx,
-                {task_meta.name, task_meta.name}
+                task_meta.name
             );
-        const x::control::Subject subject{
-            .key = task_meta.key.to_string(),
+        const x::control::WriterSubject subject{
             .name = task_meta.name,
+            .source = control::task_source(task_meta.key),
         };
         if (!task->runtime->write_channels.empty()) {
             auto initial_authorities = ::arc::runtime::build_authorities(
@@ -1207,7 +1208,7 @@ public:
                         shared.insert(ch.key);
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
-                    subject,
+                    control::local_subject(subject),
                     task->runtime->write_channels,
                     initial_authorities,
                     std::move(shared),
