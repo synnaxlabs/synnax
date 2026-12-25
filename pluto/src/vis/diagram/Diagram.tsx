@@ -460,14 +460,14 @@ export const create = ({
     const fitIfStale = (): void => {
       if (!editable && isFitStale()) fitView(fitViewOptions);
     };
-    const reveal = View.useReveal();
+    const reveal = View.useReveal(editable);
     const debouncedResize = useDebouncedCallback(
       () => {
-        if (editable) reveal();
-        else fitIfStale();
+        reveal();
+        fitIfStale();
       },
       FIT_VIEW_DEBOUNCE,
-      [editable, reveal, fitIfStale],
+      [reveal, fitIfStale],
     );
     // The pane can change size in edit mode, as when a toolbar opens and stays open.
     useEffect(fitIfStale, [editable]);

@@ -15,7 +15,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { location, TimeSpan } from "@synnaxlabs/x";
+import { location, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -690,19 +690,21 @@ describe("Diagram", () => {
       return left >= view.left && right <= view.right;
     };
 
-    const shrink = (width: string): void => {
+    const resize = (size: Pick<CSSProperties, "width" | "height">): void => {
       const parent = container().parentElement;
       if (parent == null) throw new Error("the diagram has no parent");
-      parent.style.width = width;
+      Object.assign(parent.style, size);
     };
 
-    // Shrinks the diagram and runs the debounce of the fit to its end. The observer
+    // Resizes the diagram and runs the debounce of the resize to its end. The observer
     // here starts last, so it reports after the observers of the diagram.
-    const shrinkAndSettle = async (width: string = "120px"): Promise<void> => {
+    const resizeAndSettle = async (
+      size: Pick<CSSProperties, "width" | "height"> = { width: "120px" },
+    ): Promise<void> => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       onTestFinished(() => void vi.useRealTimers());
       await act(async () => {
-        shrink(width);
+        resize(size);
         await new Promise<void>((resolve) => {
           const observer = new ResizeObserver(() => {
             observer.disconnect();
@@ -714,11 +716,25 @@ describe("Diagram", () => {
       await act(async () => void vi.runAllTimers());
     };
 
+    // A pan moves the view on each animation frame.
+    const waitForFrames = async (count: number): Promise<void> => {
+      for (let i = 0; i < count; i++) await scheduler.nextFrame();
+    };
+
+    const PanToEdge = (): ReactElement => {
+      const { setViewport } = useReactFlow();
+      return (
+        <button onClick={() => void setViewport({ x: 5, y: 40, zoom: 1 })}>
+          Pan to edge
+        </button>
+      );
+    };
+
     it("should fit again in view mode while the view is still a fit", async () => {
       const { onViewportChange } = await renderDiagram(undefined, { editable: false });
       await waitForFit(onViewportChange);
       onViewportChange.mockClear();
-      await shrinkAndSettle();
+      await resizeAndSettle();
       expect(onViewportChange).toHaveBeenCalled();
       expect(isInView("a")).toBe(true);
       expect(isInView("b")).toBe(true);
@@ -734,7 +750,7 @@ describe("Diagram", () => {
         ),
       );
       onViewportChange.mockClear();
-      await shrinkAndSettle();
+      await resizeAndSettle();
       expect(onViewportChange).not.toHaveBeenCalled();
     });
 
@@ -749,7 +765,7 @@ describe("Diagram", () => {
       await waitForFit(onViewportChange);
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
-      await shrinkAndSettle();
+      await resizeAndSettle();
       expect(isInView("a")).toBe(true);
       expect(isInView("b")).toBe(true);
     });
@@ -758,7 +774,7 @@ describe("Diagram", () => {
       const { onViewportChange, rerender } = await renderDiagram();
       await waitForFit(onViewportChange);
       onViewportChange.mockClear();
-      await shrinkAndSettle();
+      await resizeAndSettle();
       expect(onViewportChange).not.toHaveBeenCalled();
       rerender({ editable: false });
       expect(onViewportChange).toHaveBeenCalled();
@@ -771,7 +787,7 @@ describe("Diagram", () => {
       await waitForFit(onViewportChange);
       fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
       onViewportChange.mockClear();
-      await shrinkAndSettle();
+      await resizeAndSettle();
       expect(onViewportChange).not.toHaveBeenCalled();
     });
 
@@ -780,7 +796,7 @@ describe("Diagram", () => {
       await waitForFit(onViewportChange);
       fireEvent.click(node("b"));
       onViewportChange.mockClear();
-      await shrinkAndSettle("300px");
+      await resizeAndSettle({ width: "300px" });
       vi.useRealTimers();
       await waitFor(() => expect(isInView("b")).toBe(true));
       const zooms = onViewportChange.mock.calls.map(([{ zoom }]) => zoom);
@@ -797,8 +813,64 @@ describe("Diagram", () => {
       await waitForFit(onViewportChange);
       fireEvent.click(node("b"));
       onViewportChange.mockClear();
-      await shrinkAndSettle("900px");
+      await resizeAndSettle({ width: "900px" });
+      await waitForFrames(5);
       expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should pan to a selection that a lower height hides", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ height: "120px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { bottom } = node("b").getBoundingClientRect();
+        expect(bottom).toBeLessThanOrEqual(container().getBoundingClientRect().bottom);
+      });
+    });
+
+    it("should pan to a hidden selection after a resize in view mode", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      await resizeAndSettle({ width: "300px" });
+      rerender({ editable: false });
+      await resizeAndSettle({ width: "1000px" });
+      rerender({ editable: true });
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "300px" });
+      vi.useRealTimers();
+      await waitFor(() => expect(isInView("b")).toBe(true));
+    });
+
+    it("should keep the view when a selection near the edge stays in it", async () => {
+      const { onViewportChange } = await renderDiagram(<PanToEdge />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Pan to edge" }));
+      fireEvent.click(node("a"));
+      await waitFor(() => expect(node("a").classList).toContain("selected"));
+      expect(isInView("a")).toBe(true);
+      onViewportChange.mockClear();
+      await resizeAndSettle({ width: "900px" });
+      await waitForFrames(5);
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should fit when editing ends after a resize that interrupts a pan", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      await resizeAndSettle({ width: "500px" });
+      await waitForFrames(3);
+      await resizeAndSettle({ width: "250px" });
+      vi.useRealTimers();
+      await waitFor(() => {
+        const { right } = container().getBoundingClientRect();
+        expect(right - node("b").getBoundingClientRect().right).toBeCloseTo(24, 3);
+      });
+      rerender({ editable: false });
+      await waitFor(() => expect(isInView("a")).toBe(true));
+      expect(isInView("b")).toBe(true);
     });
 
     it("should keep the view when editing ends at the size of the fit", async () => {
