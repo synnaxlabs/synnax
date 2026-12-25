@@ -290,10 +290,10 @@ budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 ## 6 What this RFC does not cover
 
 - **Retention and compression**: They apply to every channel and get an RFC of their
-  own. Until it lands, a person deletes old video by hand. A delete inside a recording
-  is refused while it runs (RFC 0121 §5.6), so continuous recording is not a supported
-  use. That design has to delete the oldest data of a channel that still records, and
-  skip sample compression for `video`.
+  own. Until it lands, a camera that saves all day fills the disk to its reserve, and a
+  person deletes old video by hand. A delete inside a recording is refused while it runs
+  (RFC 0121 §5.6), so the person stops the task first. That design has to delete the
+  oldest data of a channel that still records, and skip sample compression for `video`.
 - **Other sources and outputs**: WHIP (OBS), RTMP, SRT, MP4 import and export, raw USB
   and machine-vision cameras, transcoding, and audio.
 - **A first picture at once**: The Core could keep the current GOP of each channel for
