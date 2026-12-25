@@ -171,8 +171,7 @@ func (h Host) Update() error {
 }
 
 // Uninstall stops the Core and removes the service, its management tool, its binaries,
-// a
-// hold, and the last update. It keeps the config, the data, and the logs. After a
+// a hold, and the last update. It keeps the config, the data, and the logs. After a
 // failure, another Uninstall finishes the work. The tool can ask for it as long as its
 // files are there, and the synnax command always can.
 func (h Host) Uninstall(ctx context.Context, tool manager.Tool) error {

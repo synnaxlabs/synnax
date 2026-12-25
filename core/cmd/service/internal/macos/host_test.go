@@ -502,7 +502,12 @@ var _ = Describe("Host", func() {
 							Version: "0.64.0",
 						},
 					))
-					return func() { reporter.Close(nil) }, ctx
+					return func() {
+						reporter.Close(nil)
+						// The state names this process, which goes on, unlike a Core.
+						Expect(os.Remove(filepath.Join(host.StateDir(), "core.json"))).
+							To(Succeed())
+					}, ctx
 				},
 			),
 			Entry("to end what keeps the Core off", true, "Could not enable service",
