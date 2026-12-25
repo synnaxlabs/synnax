@@ -12,6 +12,7 @@ package history_test
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -479,6 +480,193 @@ var _ = Describe("History", func() {
 				).To(Succeed())
 				Expect(next()).To(ConsistOf(whole(indirect.Key())))
 			})
+		})
+
+		Describe("Refreshed values", func() {
+			var a, b, slow channel.Key
+			// at returns the stamp ms milliseconds after the start of the data.
+			at := func(ms int) telem.TimeStamp {
+				return telem.HourTS.Add(telem.TimeSpan(ms) * telem.Millisecond)
+			}
+			// store writes a sample to key each step milliseconds from start to end.
+			store := func(ctx SpecContext, key channel.Key, start, end, step int) {
+				GinkgoHelper()
+				var (
+					stamps []telem.TimeStamp
+					values []float32
+				)
+				for ms := start; ms < end; ms += step {
+					stamps = append(stamps, at(ms))
+					values = append(values, float32(step+ms%977))
+				}
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{key},
+					Start:          stamps[0],
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[key], key},
+					[]telem.Series{
+						telem.NewSeriesV(stamps...), telem.NewSeriesV(values...),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+				Expect(w.Close()).To(Succeed())
+			}
+			// read returns the values of ch at each stamp, from a new read of its whole
+			// history.
+			read := func(
+				ctx SpecContext, ch channel.Channel,
+			) map[telem.TimeStamp][]float64 {
+				GinkgoHelper()
+				var (
+					found = make(map[telem.TimeStamp][]float64)
+					it    = MustSucceed(framerSvc.OpenIterator(
+						ctx,
+						framer.IteratorConfig{
+							Keys: channel.Keys{ch.Key()}, Bounds: telem.TimeRangeMax,
+						},
+					))
+				)
+				for ok := it.SeekFirst(); ok; {
+					if ok = it.Next(framer.IteratorAutoSpan); !ok {
+						break
+					}
+					fr := it.Value()
+					times := fr.Times()
+					for i, series := range fr.RawSeries() {
+						if fr.RawKeyAt(i) != ch.Key() {
+							continue
+						}
+						values := MustSucceed(telem.Convert(series, telem.Float64T))
+						for j, v := range values.Unmarshal[float64]() {
+							stamp := times[i].ValueAt[telem.TimeStamp](j)
+							found[stamp] = append(found[stamp], v)
+						}
+					}
+				}
+				Expect(it.Error()).ToNot(HaveOccurred())
+				Expect(it.Close()).To(Succeed())
+				return found
+			}
+			BeforeEach(func(ctx SpecContext) {
+				a, b, slow = input, createChannel(ctx), createChannel(ctx)
+				store(ctx, a, 2000, 8000, 100)
+				store(ctx, a, 12000, 30000, 100)
+				store(ctx, b, 2050, 8000, 130)
+				store(ctx, b, 12050, 30000, 130)
+				store(ctx, slow, 1000, 8000, 2300)
+				store(ctx, slow, 12000, 30000, 2300)
+			})
+			remove := func(ctx SpecContext, key channel.Key, start, end int) {
+				GinkgoHelper()
+				Expect(framerSvc.DeleteTimeRange(
+					ctx, channel.Keys{key}, at(start).Range(at(end)),
+				)).To(Succeed())
+			}
+
+			// A plot reads the named range again and keeps its other values. Together
+			// they must be what a new read of the whole history gives.
+			DescribeTable("Should be those of a new read after",
+				func(ctx SpecContext, change func(SpecContext)) {
+					var (
+						bName, slowName = nameOf(ctx, b), nameOf(ctx, slow)
+						window          = calculation.MaxOperation{
+							Window: calculation.Window{Duration: new(3 * telem.Second)},
+						}
+						calcs []channel.Channel
+						add   = func(
+							primary *channel.Key,
+							expression string,
+							ops ...calculation.OperationVariant,
+						) channel.Channel {
+							GinkgoHelper()
+							c := calctestutil.Calculation{
+								Name:       UniqueChannelName(),
+								Expression: "return " + expression,
+								Primary:    primary,
+							}
+							for _, op := range ops {
+								c.Operations = append(
+									c.Operations, calculation.Operation{Variant: op},
+								)
+							}
+							ch := MustSucceed(creator.Create(ctx, c))
+							calcs = append(calcs, ch)
+							return ch
+						}
+					)
+					sum := add(nil, name+" + "+bName)
+					double := add(nil, name+" * 2")
+					add(nil, name+" + "+bName+" + "+slowName)
+					add(&slow, name+" + "+slowName)
+					add(&a, name+" + "+slowName)
+					add(nil, sum.Name+" * 2")
+					add(nil, sum.Name+" + "+slowName)
+					add(&slow, sum.Name+" + "+slowName)
+					add(nil, double.Name+" + "+bName)
+					add(&b, double.Name+" + "+bName)
+					add(nil, name, calculation.DerivativeOperation{})
+					add(nil, double.Name, calculation.DerivativeOperation{})
+					add(&b, name+" + "+bName, calculation.DerivativeOperation{})
+					add(&b, name+" + "+bName, window)
+					next := openListStreamer(ctx, clock)
+					next()
+					before := make([]map[telem.TimeStamp][]float64, len(calcs))
+					for i, ch := range calcs {
+						before[i] = read(ctx, ch)
+						Expect(before[i]).ToNot(BeEmpty())
+					}
+					change(ctx)
+					ranges := make(map[channel.Key]telem.TimeRange)
+					for _, c := range next() {
+						ranges[c.Key] = c.TimeRange
+					}
+					for i, ch := range calcs {
+						var (
+							tr        = ranges[ch.Key()]
+							fresh     = read(ctx, ch)
+							refreshed = before[i]
+						)
+						maps.DeleteFunc(refreshed, func(
+							stamp telem.TimeStamp, _ []float64,
+						) bool {
+							return tr.ContainsStamp(stamp)
+						})
+						for stamp, values := range fresh {
+							if tr.ContainsStamp(stamp) {
+								refreshed[stamp] = values
+							}
+						}
+						Expect(refreshed).To(Equal(fresh), "calculation %d", i)
+					}
+				},
+				Entry("a write between samples", func(ctx SpecContext) {
+					store(ctx, a, 9000, 10000, 40)
+				}),
+				Entry("a write that makes a slow input fast", func(ctx SpecContext) {
+					store(ctx, slow, 9000, 11000, 20)
+				}),
+				Entry("a write before the first sample", func(ctx SpecContext) {
+					store(ctx, a, 0, 1500, 50)
+				}),
+				Entry("a delete between samples", func(ctx SpecContext) {
+					remove(ctx, a, 14000, 16500)
+				}),
+				Entry("a delete of the first samples", func(ctx SpecContext) {
+					remove(ctx, a, 0, 5000)
+				}),
+				Entry("a delete of the last samples", func(ctx SpecContext) {
+					remove(ctx, a, 28000, 31000)
+				}),
+				Entry("a delete with few samples after it", func(ctx SpecContext) {
+					remove(ctx, a, 27000, 29500)
+				}),
+				Entry("a change to two inputs", func(ctx SpecContext) {
+					store(ctx, a, 9000, 10000, 40)
+					remove(ctx, slow, 14000, 20000)
+				}),
+			)
 		})
 
 		It("Should not publish a rename of a calculation", func(ctx SpecContext) {

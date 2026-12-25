@@ -15,24 +15,29 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Recomputed", func() {
 	var (
+		node     testutil.Node
 		db       *gorp.DB
 		channels *channel.Service
 		svc      *calculation.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		db = node.DB
 		channels = openChannels(ctx, node)
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
@@ -295,15 +300,7 @@ var _ = Describe("Recomputed", func() {
 						calculation.MaxOperation{Reset: new(other.Key())},
 					}
 				}, telem.TimeRangeMax),
-			Entry("a derivative", "return IN",
-				func() []calculation.OperationVariant {
-					return []calculation.OperationVariant{
-						calculation.DerivativeOperation{},
-					}
-				}, telem.TimeRangeMax),
 			Entry("a stateful variable", "x $= 0.0\nx = x + IN\nreturn x",
-				noOperations, telem.TimeRangeMax),
-			Entry("a second channel", "if OTHER {\n\treturn IN\n}\nreturn 0.0",
 				noOperations, telem.TimeRangeMax),
 		)
 
@@ -347,6 +344,152 @@ var _ = Describe("Recomputed", func() {
 				calc.Key():   between(10, 80),
 				reader.Key(): between(10, 80),
 			}))
+		})
+
+		Describe("Of a held sample", func() {
+			var a, b channel.Channel
+			// store creates a channel with a sample at each of stamps, in seconds.
+			store := func(ctx SpecContext, stamps ...telem.TimeStamp) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Float64T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          stamps[0] * telem.SecondTS,
+					ControlSubject: control.Subject{Name: "recomputed"},
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeriesV(make([]float64, len(stamps))...),
+					},
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				return ch
+			}
+			// timedBy creates the output of a calculation of expression that primary
+			// times.
+			timedBy := func(
+				ctx SpecContext,
+				primary channel.Channel,
+				expression string,
+				ops ...calculation.Operation,
+			) channel.Channel {
+				GinkgoHelper()
+				var out channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					c := calculation.Calculation{
+						Expression: expression,
+						Operations: ops,
+						Primary:    new(primary.Key()),
+					}
+					created, err := svc.NewWriter(tx).
+						CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+					if err == nil {
+						out = created[0]
+					}
+					return err
+				})).To(Succeed())
+				return out
+			}
+			derivative := calculation.Operation{
+				Variant: calculation.DerivativeOperation{},
+			}
+			// rangeOf returns the range of the change to calc when a changes over tr.
+			rangeOf := func(ctx SpecContext, calc channel.Channel) telem.TimeRange {
+				GinkgoHelper()
+				return dependents(ctx, tr, a.Key())[calc.Key()]
+			}
+			from := func(start telem.TimeStamp) telem.TimeRange {
+				return start.Range(telem.TimeStampMax)
+			}
+			BeforeEach(func(ctx SpecContext) {
+				stamps := []telem.TimeStamp{72}
+				for i := range telem.TimeStamp(20) {
+					stamps = append(stamps, 80+i)
+				}
+				a, b = store(ctx, stamps...), store(ctx, 1, 100)
+			})
+
+			It("Should end at the next sample of an input that another one times", func(
+				ctx SpecContext,
+			) {
+				calc := timedBy(ctx, b, "return "+a.Name+" + "+b.Name)
+				reader := calculate(ctx, "return "+calc.Name+" * 2")
+				Expect(rangeOf(ctx, calc)).To(Equal(between(72, 80)))
+				Expect(rangeOf(ctx, reader)).To(Equal(between(72, 80)))
+			})
+
+			It("Should not grow for the input that times the output", func(
+				ctx SpecContext,
+			) {
+				calc := timedBy(ctx, a, "return "+a.Name+" + "+b.Name)
+				Expect(rangeOf(ctx, calc)).To(Equal(tr))
+			})
+
+			It("Should hold each stamp at which a join can pick another lead", func(
+				ctx SpecContext,
+			) {
+				calc := calculate(ctx, "return "+a.Name+" + "+b.Name)
+				Expect(rangeOf(ctx, calc)).To(Equal(telem.TimeRange{
+					Start: tr.Start.Add(-join.Stop), End: 96 * telem.SecondTS,
+				}))
+			})
+
+			It("Should have no end with too few later samples", func(
+				ctx SpecContext,
+			) {
+				calc := timedBy(ctx, a, "return "+a.Name+" + "+b.Name)
+				late := (101 * telem.SecondTS).Range(102 * telem.SecondTS)
+				Expect(dependents(ctx, late, b.Key())[calc.Key()]).
+					To(Equal(from(late.Start)))
+				auto := calculate(ctx, "return "+a.Name+" + "+b.Name)
+				Expect(dependents(ctx, between(85, 86), a.Key())[auto.Key()]).
+					To(Equal(from((85 * telem.SecondTS).Add(-join.Stop))))
+			})
+
+			It("Should hold the next output of a derivative", func(ctx SpecContext) {
+				calc := calculate(ctx, "return "+a.Name, derivative)
+				Expect(rangeOf(ctx, calc)).To(Equal(
+					tr.Start.Range(80*telem.SecondTS + 1),
+				))
+				joined := timedBy(ctx, a, "return "+a.Name+" + "+b.Name, derivative)
+				Expect(rangeOf(ctx, joined)).To(Equal(from(tr.Start)))
+			})
+
+			It("Should follow a held calculation of one input to its samples", func(
+				ctx SpecContext,
+			) {
+				double := calculate(ctx, "return "+a.Name+" * 2")
+				calc := timedBy(ctx, b, "return "+double.Name+" + "+b.Name)
+				Expect(rangeOf(ctx, calc)).To(Equal(between(72, 80)))
+			})
+
+			It("Should have no end for another held calculation", func(
+				ctx SpecContext,
+			) {
+				peak := calculate(ctx, "return "+a.Name, calculation.Operation{
+					Variant: calculation.MaxOperation{
+						Window: window(10 * telem.Second),
+					},
+				})
+				calc := timedBy(ctx, b, "return "+peak.Name+" + "+b.Name)
+				Expect(rangeOf(ctx, calc)).To(Equal(from(70 * telem.SecondTS)))
+			})
+
+			It("Should have no end when the read of the samples fails", func(
+				ctx SpecContext,
+			) {
+				missing := create(ctx, telem.Float64T)
+				calc := timedBy(ctx, b, "return "+missing.Name+" + "+b.Name)
+				Expect(dependents(ctx, tr, missing.Key())[calc.Key()]).
+					To(Equal(from(tr.Start)))
+			})
 		})
 	})
 })
