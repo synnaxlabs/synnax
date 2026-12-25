@@ -16,8 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -33,10 +31,8 @@ import (
 
 var _ = Describe("Fills", func() {
 	const (
-		index channel.Key = 1
-		a     channel.Key = 2
-		b     channel.Key = 3
-		free  channel.Key = 4
+		a channel.Key = 1
+		b channel.Key = 2
 	)
 
 	fill := func(key channel.Key, start, end int) ingest.Fill {
@@ -47,7 +43,7 @@ var _ = Describe("Fills", func() {
 
 	BeforeEach(func() {
 		fills = ingest.NewFills()
-		fills.Track(map[channel.Key]channel.Key{a: index, b: index, free: 0})
+		fills.Track(channel.Keys{a, b})
 	})
 
 	Describe("Start", func() {
@@ -55,15 +51,15 @@ var _ = Describe("Fills", func() {
 			Expect(fills.Started()).To(BeFalse())
 			fills.Start(at(0))
 			Expect(fills.Started()).To(BeTrue())
-			Expect(fills.Add(fill(index, 1, 2))).To(BeTrue())
-			fills.Start(at(0), fill(a, 5, 6))
-			Expect(fills.All()).To(Equal([]ingest.Fill{fill(a, 5, 6)}))
+			Expect(fills.Add(fill(a, 1, 2))).To(BeTrue())
+			fills.Start(at(0), fill(b, 5, 6))
+			Expect(fills.All()).To(Equal([]ingest.Fill{fill(b, 5, 6)}))
 		})
 	})
 
 	Describe("Add", func() {
 		It("Should ignore a fill before Start", func() {
-			Expect(fills.Add(fill(index, 1, 2))).To(BeFalse())
+			Expect(fills.Add(fill(a, 1, 2))).To(BeFalse())
 			fills.Start(at(0))
 			Expect(fills.All()).To(BeEmpty())
 		})
@@ -79,41 +75,30 @@ var _ = Describe("Fills", func() {
 				Expect(fills.All()).To(Equal(want))
 			},
 			Entry("each of two spans with a gap",
-				[]ingest.Fill{fill(index, 30, 40), fill(index, 10, 20)}, true,
-				fill(index, 10, 20), fill(index, 30, 40)),
+				[]ingest.Fill{fill(a, 30, 40), fill(a, 10, 20)}, true,
+				fill(a, 10, 20), fill(a, 30, 40)),
 			Entry("one span for two that touch",
-				[]ingest.Fill{fill(index, 10, 20), fill(index, 20, 30)}, true,
-				fill(index, 10, 30)),
+				[]ingest.Fill{fill(a, 10, 20), fill(a, 20, 30)}, true,
+				fill(a, 10, 30)),
 			Entry("one span for three that overlap",
 				[]ingest.Fill{
-					fill(index, 10, 20), fill(index, 30, 40), fill(index, 15, 35),
+					fill(a, 10, 20), fill(a, 30, 40), fill(a, 15, 35),
 				}, true,
-				fill(index, 10, 40)),
+				fill(a, 10, 40)),
 			Entry("no change for a span inside another",
-				[]ingest.Fill{fill(index, 10, 20), fill(index, 12, 14)}, false,
-				fill(index, 10, 20)),
-			Entry("the index in place of its channels",
-				[]ingest.Fill{
-					fill(a, 10, 20), fill(b, 10, 20), fill(index, 10, 20),
-				}, true,
-				fill(index, 10, 20)),
-			Entry("no channel that its index covers",
-				[]ingest.Fill{fill(index, 10, 20), fill(a, 10, 20)}, false,
-				fill(index, 10, 20)),
-			Entry("a channel that its index covers in part",
-				[]ingest.Fill{fill(index, 10, 20), fill(a, 15, 25)}, true,
-				fill(index, 10, 20), fill(a, 15, 25)),
-			Entry("a channel with no index beside an index",
-				[]ingest.Fill{fill(index, 10, 20), fill(free, 10, 20)}, true,
-				fill(index, 10, 20), fill(free, 10, 20)),
+				[]ingest.Fill{fill(a, 10, 20), fill(a, 12, 14)}, false,
+				fill(a, 10, 20)),
+			Entry("the same span of two channels",
+				[]ingest.Fill{fill(a, 10, 20), fill(b, 10, 20)}, true,
+				fill(a, 10, 20), fill(b, 10, 20)),
 			Entry("only the part from the start on",
-				[]ingest.Fill{fill(index, 5, 15)}, true,
-				fill(index, 10, 15)),
+				[]ingest.Fill{fill(a, 5, 15)}, true,
+				fill(a, 10, 15)),
 		)
 
 		It("Should join the two nearest spans of a channel above 1,000", func() {
 			fills.Start(at(0))
-			Expect(fills.Add(fill(free, 1, 2))).To(BeTrue())
+			Expect(fills.Add(fill(b, 1, 2))).To(BeTrue())
 			want := make([]ingest.Fill, 0, 1001)
 			for i := range 1001 {
 				start := 20 * i
@@ -122,7 +107,7 @@ var _ = Describe("Fills", func() {
 					// more.
 					start -= 5
 				}
-				span := fill(index, start, 20*i+10)
+				span := fill(a, start, 20*i+10)
 				Expect(fills.Add(span)).To(BeTrue())
 				if i == 501 {
 					want[500].TimeRange.End = span.TimeRange.End
@@ -131,7 +116,7 @@ var _ = Describe("Fills", func() {
 				}
 			}
 			Expect(want).To(HaveLen(1000))
-			Expect(fills.All()).To(Equal(append(want, fill(free, 1, 2))))
+			Expect(fills.All()).To(Equal(append(want, fill(b, 1, 2))))
 		})
 
 		DescribeTable("Should ignore what the stream does not owe",
@@ -140,8 +125,8 @@ var _ = Describe("Fills", func() {
 				Expect(fills.Add(f)).To(BeFalse())
 				Expect(fills.All()).To(BeEmpty())
 			},
-			Entry("a span before the start", fill(index, 5, 10)),
-			Entry("an empty span", fill(index, 12, 12)),
+			Entry("a span before the start", fill(a, 5, 10)),
+			Entry("an empty span", fill(a, 12, 12)),
 			Entry("a channel that is not tracked", fill(9, 10, 20)),
 		)
 	})
@@ -149,14 +134,11 @@ var _ = Describe("Fills", func() {
 	Describe("Track", func() {
 		It("Should drop the fills of the channels that it leaves out", func() {
 			fills.Start(at(0))
-			Expect(fills.Add(fill(index, 1, 2))).To(BeTrue())
 			Expect(fills.Add(fill(a, 3, 4))).To(BeTrue())
 			Expect(fills.Add(fill(b, 3, 4))).To(BeTrue())
-			fills.Track(map[channel.Key]channel.Key{b: index})
-			Expect(fills.All()).To(Equal([]ingest.Fill{
-				fill(index, 1, 2), fill(b, 3, 4),
-			}))
-			fills.Track(map[channel.Key]channel.Key{free: 0})
+			fills.Track(channel.Keys{b})
+			Expect(fills.All()).To(Equal([]ingest.Fill{fill(b, 3, 4)}))
+			fills.Track(nil)
 			Expect(fills.All()).To(BeEmpty())
 		})
 	})
@@ -200,14 +182,8 @@ var _ = Describe("Fills", func() {
 			channels ...channel.Channel,
 		) {
 			GinkgoHelper()
-			var (
-				keys    = channel.KeysFromChannels(channels)
-				indexes = make(map[channel.Key]channel.Key, len(channels))
-			)
-			for _, ch := range channels {
-				indexes[ch.Key()] = ch.Index()
-			}
-			fills.Track(indexes)
+			keys := channel.KeysFromChannels(channels)
+			fills.Track(keys)
 			if !fills.Started() {
 				fills.Start(at(0))
 			}
@@ -245,7 +221,7 @@ var _ = Describe("Fills", func() {
 			done := make(chan error, 1)
 			// The cleanup stops the stream after the ctx of the spec has ended.
 			ctx = context.WithoutCancel(ctx)
-			go func() { done <- e.Stream(ctx, from, nil) }()
+			go func() { done <- e.Stream(ctx, from) }()
 			DeferCleanup(func() {
 				e.Stop()
 				Eventually(done).Should(Receive(Succeed()))
@@ -264,7 +240,7 @@ var _ = Describe("Fills", func() {
 		// points.
 		writeLong := func(
 			ctx context.Context,
-			idx, ch channel.Channel,
+			ch channel.Channel,
 			count int,
 		) []fake.Point {
 			GinkgoHelper()
@@ -278,7 +254,7 @@ var _ = Describe("Fills", func() {
 				values[i] = float64(i)
 				want[i] = point(stamps[i], values[i])
 			}
-			write(ctx, idx, stamps,
+			write(ctx, stamps,
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
 			return want
 		}
@@ -295,16 +271,13 @@ var _ = Describe("Fills", func() {
 		It("Should send a long fill in steps, each value once", func(ctx SpecContext) {
 			const count = 500
 			sendInParts()
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+			ch := createData(ctx, telem.Float64T)
+			fills.Track(channel.Keys{ch.Key()})
 			fills.Start(at(0))
-			write(ctx, idx, []telem.TimeStamp{at(100)},
+			write(ctx, []telem.TimeStamp{at(100)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-			// Storage reports the index and the channel one after the other. Both
-			// reports are in before the stream starts, so it sends one fill.
-			want := writeLong(ctx, idx, ch, count)
-			stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
+			want := writeLong(ctx, ch, count)
+			stream(ctx, ingest.Positions{ch.Key(): at(20)}, ch)
 			end := at(1).Add((count-1)*telem.Millisecond) + 1
 			Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 			// ConsistOf compares each pair, which is slow for this many points.
@@ -313,12 +286,12 @@ var _ = Describe("Fills", func() {
 			mu.Lock()
 			defer mu.Unlock()
 			Expect(owed).To(ContainElement(HaveExactElements(SatisfyAll(
-				HaveField("Channel", idx.Key()),
+				HaveField("Channel", ch.Key()),
 				HaveField("TimeRange.Start", BeNumerically(">", at(1))),
 				HaveField("TimeRange.End", end),
 			))))
 			Expect(rec.last().Positions).To(Equal(
-				ingest.Positions{idx.Key(): at(100) + 1},
+				ingest.Positions{ch.Key(): at(100) + 1},
 			))
 		})
 
@@ -326,13 +299,12 @@ var _ = Describe("Fills", func() {
 			func(ctx SpecContext) {
 				const count = 500
 				sendInParts()
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+				ch := createData(ctx, telem.Float64T)
+				fills.Track(channel.Keys{ch.Key()})
 				fills.Start(at(0))
-				write(ctx, idx, []telem.TimeStamp{at(100)},
+				write(ctx, []telem.TimeStamp{at(100)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-				writeLong(ctx, idx, ch, count)
+				writeLong(ctx, ch, count)
 				failed := false
 				onOwed = func(owed []ingest.Fill) {
 					if failed || len(owed) == 0 || owed[0].TimeRange.Start <= at(1) {
@@ -341,7 +313,7 @@ var _ = Describe("Fills", func() {
 					failed = true
 					server.Fail(status.Error(codes.Unavailable, "down"))
 				}
-				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
+				stream(ctx, ingest.Positions{ch.Key(): at(20)}, ch)
 				Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 				Expect(points(ch)()).To(HaveLen(count + 1))
 				// A fill that went out again from its start would add to the count.
@@ -359,14 +331,12 @@ var _ = Describe("Fills", func() {
 		It("Should send every value while late data lands just behind the live samples",
 			func(ctx SpecContext) {
 				const count = 100
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
+				ch := createData(ctx, telem.Float64T)
+				stream(ctx, ingest.Positions{ch.Key(): at(0)}, ch)
 				put := func(s int) {
 					GinkgoHelper()
 					write(
 						ctx,
-						idx,
 						[]telem.TimeStamp{at(s)},
 						map[channel.Key]telem.Series{
 							ch.Key(): telem.NewSeriesV(float64(s)),
@@ -375,7 +345,9 @@ var _ = Describe("Fills", func() {
 				}
 				want := make([]fake.Point, 0, 2*count)
 				for i := range count {
-					live := 10 * (i + 1)
+					// Storage joins writers at a regular step, and then takes no late
+					// value between them.
+					live := 10 + 100*(i/2) + 10*(i%2)
 					put(live)
 					put(live - 5)
 					want = append(
@@ -392,46 +364,46 @@ var _ = Describe("Fills", func() {
 				Eventually(fills.All).Should(BeEmpty())
 			})
 
-		It("Should send the fill of a channel twice at most, when storage gives its "+
-			"next value", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			other := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(100)},
+		It("Should send once the stored values of a channel that other channels are "+
+			"ahead of", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float64T)
+			other := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(100)},
 				map[channel.Key]telem.Series{other.Key(): telem.NewSeriesV(100.0)})
-			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch, other)
+			stream(
+				ctx,
+				ingest.Positions{ch.Key(): at(0), other.Key(): at(0)},
+				ch,
+				other,
+			)
 			Eventually(points(other)).Should(HaveLen(1))
-			keys := channel.Keys{idx.Key(), ch.Key()}
-			persist(ctx, at(1), keys,
-				telem.NewSeriesV(at(1), at(2)), telem.NewSeriesV(1.0, 2.0))
-			Eventually(points(ch)).Should(HaveLen(2))
-			expectSamples(3)
-			// A fill moves no time of a last value, so the read that finds the next
-			// value sends the two values of the fill again.
-			persist(ctx, at(101), keys,
-				telem.NewSeriesV(at(101)), telem.NewSeriesV(101.0))
-			expectSamples(6)
-			persist(ctx, at(102), keys,
-				telem.NewSeriesV(at(102)), telem.NewSeriesV(102.0))
-			expectSamples(7)
-			Expect(points(ch)()).To(Equal([]fake.Point{
-				point(at(1), 1.0),
-				point(at(2), 2.0),
-				point(at(101), 101.0),
-				point(at(102), 102.0),
-			}))
-			Expect(fills.All()).To(BeEmpty())
+			want := make([]fake.Point, 0, 4)
+			for _, seconds := range [][]int{{1, 2}, {101}, {102}} {
+				var (
+					stamps = make([]telem.TimeStamp, len(seconds))
+					values = make([]float64, len(seconds))
+				)
+				for i, s := range seconds {
+					stamps[i], values[i] = at(s), float64(s)
+					want = append(want, point(at(s), float64(s)))
+				}
+				persist(ctx, stamps, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeries(values),
+				})
+				Eventually(points(ch)).Should(Equal(want))
+			}
+			Eventually(fills.All).Should(BeEmpty())
+			expectSamples(5)
 		})
 
 		It("Should keep a fill that Sift did not confirm", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(100)},
+			ch := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(100)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
+			stream(ctx, ingest.Positions{ch.Key(): at(0)}, ch)
 			Eventually(points(ch)).Should(HaveLen(1))
 			server.Fail(status.Error(codes.Unavailable, "down"))
-			write(ctx, idx, []telem.TimeStamp{at(5), at(6)},
+			write(ctx, []telem.TimeStamp{at(5), at(6)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(5.0, 6.0)})
 			Eventually(points(ch)).Should(ConsistOf(
 				point(at(5), 5.0), point(at(6), 6.0), point(at(100), 100.0),
@@ -445,14 +417,12 @@ var _ = Describe("Fills", func() {
 
 		It("Should send once a fill that its position still covers",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+				ch := createData(ctx, telem.Float64T)
+				fills.Track(channel.Keys{ch.Key()})
 				fills.Start(at(0))
 				for _, s := range []int{100, 50, 5} {
 					write(
 						ctx,
-						idx,
 						[]telem.TimeStamp{at(s)},
 						map[channel.Key]telem.Series{
 							ch.Key(): telem.NewSeriesV(float64(s)),
@@ -460,7 +430,7 @@ var _ = Describe("Fills", func() {
 					)
 				}
 				Expect(fills.All()).To(HaveLen(2))
-				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
+				stream(ctx, ingest.Positions{ch.Key(): at(20)}, ch)
 				Eventually(fills.All).Should(BeEmpty())
 				Eventually(points(ch)).Should(ConsistOf(
 					point(at(5), 5.0), point(at(50), 50.0), point(at(100), 100.0),
@@ -471,9 +441,8 @@ var _ = Describe("Fills", func() {
 		It("Should keep a fill ahead of its position when the read of it fails",
 			func(ctx SpecContext) {
 				const count = 5000
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+				ch := createData(ctx, telem.Float64T)
+				fills.Track(channel.Keys{ch.Key()})
 				fills.Start(at(0))
 				var (
 					stamps = make([]telem.TimeStamp, count)
@@ -483,12 +452,11 @@ var _ = Describe("Fills", func() {
 					stamps[i] = at(100) + telem.TimeStamp(i)
 					values[i] = float64(i)
 				}
-				write(ctx, idx, stamps,
+				write(ctx, stamps,
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
 				for _, s := range []int{50, 5} {
 					write(
 						ctx,
-						idx,
 						[]telem.TimeStamp{at(s)},
 						map[channel.Key]telem.Series{
 							ch.Key(): telem.NewSeriesV(float64(s)),
@@ -501,7 +469,7 @@ var _ = Describe("Fills", func() {
 					status.Error(codes.Unavailable, "down"),
 					status.Error(codes.Unavailable, "down"),
 				)
-				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
+				stream(ctx, ingest.Positions{ch.Key(): at(20)}, ch)
 				Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 				Eventually(points(ch)).Should(HaveLen(count + 2))
 				Expect(points(ch)()).To(ContainElements(
@@ -513,64 +481,26 @@ var _ = Describe("Fills", func() {
 				Expect(kept).To(HaveExactElements(Equal(late), Equal(late)))
 			})
 
-		It("Should send the late values of a channel with no index",
-			func(ctx SpecContext) {
-				ch := createData(ctx, channel.Channel{}, telem.Float64T)
-				put := func(s int) {
-					GinkgoHelper()
-					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-						Keys:           channel.Keys{ch.Key()},
-						TimeGroups:     []channel.Keys{{ch.Key()}},
-						Start:          at(s),
-						ControlSubject: testSubject,
-						Sync:           new(true),
-					}))
-					clock := w.Clocks[ch.Key()]
-					stamps := telem.NewSeriesV(at(s))
-					value := telem.NewSeriesV(float64(s))
-					stamps.Clock, value.Clock = uint32(clock), uint32(clock)
-					Expect(MustSucceed(w.Write(frame.NewMulti(
-						channel.Keys{clock, ch.Key()},
-						[]telem.Series{stamps, value},
-					)))).To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-				}
-				put(100)
-				stream(ctx, ingest.Positions{ch.Key(): at(0)}, ch)
-				Eventually(points(ch)).Should(HaveLen(1))
-				put(5)
-				Eventually(points(ch)).Should(ConsistOf(
-					point(at(5), 5.0), point(at(100), 100.0),
-				))
-				Eventually(fills.All).Should(BeEmpty())
-				expectSamples(2)
-				Expect(rec.last().Positions).To(Equal(
-					ingest.Positions{ch.Key(): at(100) + 1},
-				))
-			})
-
-		It("Should send the late values of a channel with no index that lie on the "+
-			"index of another channel", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			src := createData(ctx, idx, telem.Float64T)
-			ch := createData(ctx, channel.Channel{}, telem.Float64T)
+		It("Should send the late values of a channel that lie on the clock of another "+
+			"channel", func(ctx SpecContext) {
+			src, ch := createData(ctx, telem.Float64T), createData(ctx, telem.Float64T)
 			put := func(s int) {
 				GinkgoHelper()
 				source := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:             channel.Keys{idx.Key(), src.Key()},
+					Keys:             channel.Keys{src.Key()},
 					Start:            at(s),
 					ControlSubject:   testSubject,
 					EnableAutoCommit: new(true),
 					Sync:             new(true),
 				}))
-				Expect(MustSucceed(source.Write(frame.NewMulti(
-					channel.Keys{idx.Key(), src.Key()},
-					[]telem.Series{
-						telem.NewSeriesV(at(s)),
-						telem.NewSeriesV(float64(s)),
+				Expect(MustSucceed(source.Write(timed(
+					source,
+					[]telem.TimeStamp{at(s)},
+					map[channel.Key]telem.Series{
+						src.Key(): telem.NewSeriesV(float64(s)),
 					},
 				)))).To(BeTrue())
-				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:             channel.Keys{ch.Key()},
 					TimeOf:           src.Key(),
 					Start:            at(s),
@@ -578,15 +508,19 @@ var _ = Describe("Fills", func() {
 					EnableAutoCommit: new(true),
 					Sync:             new(true),
 				}))
-				Expect(w.Clocks[ch.Key()]).To(Equal(idx.Key()))
-				Expect(MustSucceed(w.Write(
-					frame.NewUnary(ch.Key(), telem.NewSeriesV(float64(s))),
-				))).To(BeTrue())
+				Expect(w.Clocks()[ch.Key()]).To(Equal(source.Clocks()[src.Key()]))
+				Expect(MustSucceed(w.Write(timed(
+					w,
+					[]telem.TimeStamp{at(s)},
+					map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(float64(s)),
+					},
+				)))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				Expect(source.Close()).To(Succeed())
 			}
 			put(100)
-			stream(ctx, ingest.Positions{idx.Key(): at(0), ch.Key(): at(0)}, src, ch)
+			stream(ctx, ingest.Positions{src.Key(): at(0), ch.Key(): at(0)}, src, ch)
 			Eventually(points(ch)).Should(ConsistOf(point(at(100), 100.0)))
 			Eventually(points(src)).Should(ConsistOf(point(at(100), 100.0)))
 			put(5)
@@ -597,49 +531,14 @@ var _ = Describe("Fills", func() {
 			Expect(points(ch)()).To(want)
 		})
 
-		It("Should skip the values that its index does not time in a fill",
-			func(ctx SpecContext) {
-				idxA, idxB := createIndex(ctx), createIndex(ctx)
-				ch := createData(ctx, idxB, telem.Float64T)
-				write(ctx, idxB, []telem.TimeStamp{at(100)},
-					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-				// The framer times each channel by its index, so only storage can put
-				// ch on the clock of idxA, as before a move of the channel.
-				clock, key := uint32(idxA.Key()), uint32(ch.Key())
-				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-					Clock:    clock,
-					Channels: []cesium.ChannelKey{clock, key},
-					Types: map[cesium.ChannelKey]telem.DataType{
-						clock: telem.TimestampT,
-						key:   telem.Float64T,
-					},
-					Start: at(5),
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{clock, key},
-					[]telem.Series{telem.NewSeriesV(at(5)), telem.NewSeriesV(5.0)},
-				), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-				stream(ctx, ingest.Positions{idxB.Key(): at(50)}, ch)
-				Eventually(points(ch)).Should(HaveLen(1))
-				write(ctx, idxB, []telem.TimeStamp{at(4), at(5), at(6)}, nil)
-				Eventually(fills.All).Should(BeEmpty())
-				Expect(rec.retryErrors()).To(BeEmpty())
-				Expect(points(ch)()).To(ConsistOf(point(at(100), 100.0)))
-			})
-
 		It("Should drop the fill of a channel that the engine left out",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch, mixed := createData(ctx, idx, telem.Float64T),
-					createData(ctx, idx, telem.StringT)
-				write(ctx, idx, []telem.TimeStamp{at(100)},
+				ch, mixed := createData(ctx, telem.Float64T),
+					createData(ctx, telem.StringT)
+				write(ctx, []telem.TimeStamp{at(100)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-				stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
-				fills.Track(map[channel.Key]channel.Key{
-					ch.Key(): idx.Key(), mixed.Key(): idx.Key(),
-				})
+				stream(ctx, ingest.Positions{ch.Key(): at(0), mixed.Key(): at(0)}, ch)
+				fills.Track(channel.Keys{ch.Key(), mixed.Key()})
 				Expect(fills.Add(ingest.Fill{
 					Channel: mixed.Key(), TimeRange: at(5).Range(at(6)),
 				})).To(BeTrue())

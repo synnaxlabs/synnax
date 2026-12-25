@@ -134,19 +134,13 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							stamps[i] = 10*telem.SecondTS + telem.TimeStamp(i)*
 								telem.TimeStamp(step)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values(n, base)),
 							telem.NewSeries(values(n, 2*base)),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					write(telem.Second, 10, 0)
 					cfg := config([]cesium.ChannelKey{a, b})
@@ -330,18 +324,12 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
 							values = append(values, base+int64(s-first))
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					// span returns the values from first to last, one more at each
 					// step.
@@ -495,18 +483,12 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							stamps = append(stamps, ms(m))
 							values = append(values, r.version*1_000_000+m)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					write(rewrite{first: 10_000, last: 19_000, step: 1_000})
 					for _, r := range writes {
@@ -606,18 +588,12 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							values = append(values, "v"+strconv.Itoa(version)+
 								strings.Repeat("_", pad)+"@"+strconv.FormatInt(m, 10))
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-							Types:    types,
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					write(0, 12)
 					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{

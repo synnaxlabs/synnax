@@ -64,8 +64,8 @@ const (
 
 // readMigrations returns the migrations of the stored read configs in their v2 shape.
 // The cutover runs them before the move, and the table then skips them.
-func readMigrations(cfg ServiceConfig) []gorp.Migration {
-	return []gorp.Migration{v2.ReadMigration, readIndexMigration(cfg.Channel)}
+func readMigrations() []gorp.Migration {
+	return []gorp.Migration{v2.ReadMigration, readIndexMigration()}
 }
 
 // cutover moves the legacy devices into the server table. It first brings the stored
@@ -77,7 +77,7 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       types.Name[ReadConfig](),
-		Migrations:      readMigrations(cfg),
+		Migrations:      readMigrations(),
 	}); err != nil {
 		return err
 	}

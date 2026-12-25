@@ -10,11 +10,13 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -449,6 +451,9 @@ public:
     /// @brief returns and clears the truncations that ingest recorded, at most one for
     /// each channel until a reset.
     [[nodiscard]] std::vector<stl::channels::Truncation> take_truncations();
+    /// @brief returns and clears the channels whose samples lost their times, at most
+    /// one for each channel until a reset.
+    [[nodiscard]] std::vector<stl::channels::Skip> take_skips();
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
     /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
     /// flush_into does not count the timestamps from now through last as supplied.
@@ -472,6 +477,16 @@ public:
     /// @brief returns the most series that ingest added to one channel since the reads
     /// were cleared.
     [[nodiscard]] std::uint64_t most_added() const;
+    /// @brief keeps the times of frame for samples that come later. See
+    /// stl::channels::State::hold.
+    void hold(const x::telem::Frame &frame);
+    /// @brief finds the times that the newest series of the channels can use. See
+    /// stl::channels::State::use_times.
+    [[nodiscard]] bool use_times(
+        const std::vector<x::telem::GroupTime> &times,
+        std::span<const std::size_t> by_clock,
+        std::vector<std::size_t> &used
+    ) const;
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

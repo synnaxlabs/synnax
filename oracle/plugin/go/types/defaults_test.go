@@ -731,6 +731,60 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 
 		It(
+			"Should bind a generic struct's type arguments in a struct default",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Mode enum {
+					a = "a"
+					b = "b"
+				}
+
+				Inner struct { name string }
+
+				Box struct<T> { value T }
+
+				Cfg struct {
+					box   Box<Inner> = { value = { name = "x" } }
+					mode  Box<Mode> = { value = b }
+					names Box<string[]> = { value = ["y"] }
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`c.Box.Value.Name = "x"`,
+					"c.Mode.Value = ModeB",
+					`c.Names.Value = []string{"y"}`,
+				)
+			},
+		)
+
+		It(
+			"Should give a defaulted type parameter its default in a struct default",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct { name string }
+
+				Box struct<T = Inner> { value T }
+
+				Cfg struct {
+					box  Box = { value = { name = "x" } }
+					boxes Box[] = [{ value = { name = "y" } }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"Value Inner",
+					`c.Box.Value.Name = "x"`,
+					`v0.Value.Name = "y"`,
+				)
+			},
+		)
+
+		It(
 			"Should give a defaulted type parameter its default in an array default",
 			func() {
 				source := `

@@ -23,9 +23,8 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-// freeWriteAlignments tracks a monotonically increasing alignment counter for each free
-// index channel and each free channel with no index, shared across every writer opened
-// on the service.
+// freeWriteAlignments tracks a monotonically increasing alignment counter for each
+// channel that Cesium does not store, shared across every writer opened on the service.
 type freeWriteAlignments struct {
 	// clock times the start of each counter.
 	clock    xtime.Clock
@@ -33,35 +32,29 @@ type freeWriteAlignments struct {
 	mu       sync.Mutex
 }
 
-// reserve returns the first alignment of a new domain for the index channel of each key
-// in keys, or for the key itself when indexes holds no index for it.
+// reserve returns the first alignment of a new domain for each key in keys.
 func (f *freeWriteAlignments) reserve(
 	keys []channel.Key,
-	indexes map[channel.Key]channel.Key,
 ) (map[channel.Key]telem.Alignment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	alignments := make(map[channel.Key]telem.Alignment, len(keys))
 	for _, key := range keys {
-		idx, indexed := indexes[key]
-		if !indexed {
-			idx = key
-		}
-		if _, ok := alignments[idx]; ok {
+		if _, ok := alignments[key]; ok {
 			continue
 		}
-		c, ok := f.counters[idx]
+		c, ok := f.counters[key]
 		if !ok {
 			c = telem.NewAlignmentCounter(
 				telem.LeadingDomainAt(telem.NewTimeStamp(f.clock.Now())),
 			)
-			f.counters[idx] = c
+			f.counters[key] = c
 		}
 		a, err := c.Next()
 		if err != nil {
 			return nil, err
 		}
-		alignments[idx] = a
+		alignments[key] = a
 	}
 	return alignments, nil
 }
@@ -182,46 +175,26 @@ func (w *freeWriter) exec(
 }
 
 // aligner sets the alignment of each series of a frame of channels that Cesium does not
-// store, and times the series of the channels with no index from the host's clock. It
-// is not safe for concurrent use.
+// store, and times the series from the host's clock. It is not safe for concurrent use.
 type aligner struct {
-	// indexes maps each channel with an index to that index channel's key.
-	indexes map[channel.Key]channel.Key
-	// alignments is the next alignment of each index channel and each channel with no
-	// index.
+	// alignments is the next alignment of each channel.
 	alignments map[channel.Key]telem.Alignment
-	// written holds the samples of each indexed key in the earlier series of the frame
-	// that align is aligning.
-	written map[channel.Key]uint32
-	stamper *unindexedStamper[channel.Key]
+	stamper    *virtualStamper[channel.Key]
 	// kept is true when the aligner keeps the alignment and the time range of each
 	// series.
 	kept bool
 }
 
-// newAligner returns the aligner of keys. indexes maps each key with an index to that
-// index, and reserved holds the first alignment of each index and each key with no
-// index.
+// newAligner returns the aligner of keys. reserved holds the first alignment of each.
 func newAligner(
 	keys []channel.Key,
-	indexes map[channel.Key]channel.Key,
 	reserved map[channel.Key]telem.Alignment,
 ) *aligner {
-	a := &aligner{
-		indexes:    indexes,
-		alignments: make(map[channel.Key]telem.Alignment, len(keys)),
-		written:    make(map[channel.Key]uint32, len(keys)),
-	}
-	var unindexed []channel.Key
+	a := &aligner{alignments: make(map[channel.Key]telem.Alignment, len(keys))}
 	for _, key := range keys {
-		idx, indexed := indexes[key]
-		if !indexed {
-			idx = key
-			unindexed = append(unindexed, key)
-		}
-		a.alignments[idx] = reserved[idx]
+		a.alignments[key] = reserved[key]
 	}
-	a.stamper = newUnindexedStamper(unindexed)
+	a.stamper = newVirtualStamper(keys)
 	return a
 }
 
@@ -249,25 +222,14 @@ func (a *aligner) align(fr frame.Frame) frame.Frame {
 		return fr
 	}
 	a.stamper.stamp(fr.Frame)
-	clear(a.written)
 	for rawI, s := range fr.RawSeries() {
 		if fr.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		key, n := fr.RawKeyAt(rawI), uint32(s.Len())
-		if idx, ok := a.indexes[key]; ok {
-			s.Alignment = a.alignments[idx].AddSamples(a.written[key])
-			a.written[key] += n
-		} else {
-			s.Alignment = a.alignments[key]
-			a.alignments[key] = s.Alignment.AddSamples(n)
-		}
+		key := fr.RawKeyAt(rawI)
+		s.Alignment = a.alignments[key]
+		a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
 		fr.SetRawSeriesAt(rawI, s)
-	}
-	for key, n := range a.written {
-		if a.indexes[key] == key {
-			a.alignments[key] = a.alignments[key].AddSamples(n)
-		}
 	}
 	return fr
 }

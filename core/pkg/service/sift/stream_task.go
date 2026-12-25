@@ -18,7 +18,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -130,31 +129,21 @@ func (t *streamTask) open(
 		labels:   make(set.Set[label.Key]),
 		rejected: make(map[ranger.Key]string),
 	}
-	saved, behind := p.from()
-	// Positions and Behind of one checkpoint share no key.
-	since := make(map[channel.Key]telem.TimeStamp, len(saved)+len(behind))
-	maps.Copy(since, saved)
-	maps.Copy(since, behind)
-	e, err := t.newEngine(ctx, conn, runs, start, since)
+	saved := p.from()
+	e, err := t.newEngine(ctx, conn, runs, start, saved)
 	if err != nil {
 		closeConn()
 		return nil, err
 	}
 	runs.engine, t.engine = e, e
-	from := make(ingest.Positions)
-	for _, key := range e.PositionKeys() {
-		from[key] = start
-		if pos, ok := saved[key]; ok {
-			from[key] = pos
-		}
-	}
+	from := e.Positions(saved, start)
 	p.begin(ctx, from)
 	return func(ctx context.Context) error {
 		defer closeConn()
 		if dropped := e.Dropped(); len(dropped) > 0 {
 			h.setDropped(ctx, leftOut(dropped))
 		}
-		return t.stream(ctx, runs, from, behind)
+		return t.stream(ctx, runs, from)
 	}, nil
 }
 
@@ -169,14 +158,14 @@ func leftOut(dropped []error) string {
 }
 
 // newEngine returns the engine that streams the channels of the task to Sift over
-// conn from start, and each key of since from its time. Its checkpoints advance the
-// progress of runs.
+// conn from start, and each one with a position in since from there. Its checkpoints
+// advance the progress of runs.
 func (t *streamTask) newEngine(
 	ctx context.Context,
 	conn *grpc.ClientConn,
 	runs *runSync,
 	start telem.TimeStamp,
-	since map[channel.Key]telem.TimeStamp,
+	since ingest.Positions,
 ) (*ingest.Engine, error) {
 	return ingest.New(ctx, ingest.Config{
 		DB:                 t.factoryCfg.DB,
@@ -186,7 +175,6 @@ func (t *streamTask) newEngine(
 		Conn:               conn,
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
-		Flow:               t.task.Name,
 		TimeRange:          telem.TimeRange{Start: start, End: telem.TimeStampMax},
 		Since:              since,
 		Fills:              t.progress.fills,
@@ -212,7 +200,6 @@ func (t *streamTask) stream(
 	ctx context.Context,
 	runs *runSync,
 	from ingest.Positions,
-	behind ingest.ChannelPositions,
 ) error {
 	runsCtx, cancel := signal.WithCancel(
 		ctx,
@@ -232,7 +219,7 @@ func (t *streamTask) stream(
 			return runs.run(ctx)
 		}, signal.RecoverWithErrOnPanic())
 	}
-	err := runs.engine.Stream(ctx, from, behind)
+	err := runs.engine.Stream(ctx, from)
 	cancel()
 	return errors.Combine(
 		errors.Skip(runsCtx.Wait(), context.Canceled),

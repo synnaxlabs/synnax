@@ -68,16 +68,17 @@ const baseWriterConfigZ = z.object({
   /**
    * start sets where the time range that the writer claims begins. The claim keeps late
    * data and deletes of other callers out. With no start, the writer claims no time
-   * until its first write, in every mode. A writer that writes data channels without
-   * their index needs a start, and it must be a sample of that index.
+   * until its first write, in every mode. A writer opened with timeOf needs a start,
+   * and it must be a stored stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
-   * controlSubject sets the control subject of the writer. Without a name, the Core
-   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
-   * name or username.
+   * controlSubject says what opens the writer: a name, and the resource that it writes
+   * for as source. Without a name, the Core names it "<owner> (<qualifier>)": the user
+   * or rack that logged in, and its API key name or username. The Core makes the key of
+   * the subject, which the writer holds as subjectKey.
    */
-  controlSubject: control.subjectZ.partial({ name: true }).optional(),
+  controlSubject: control.writerSubjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -126,16 +127,16 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
-   * each stored data channel with no index channel is in exactly one group. A write
-   * holds all or none of the channels of a group. A channel with an index channel that
-   * is in no group takes the times of its index channel. Without it, the channels that
-   * have one index channel share their times. The channels with no index channel then
-   * also share one time, and a write can hold some of them.
+   * each stored channel is in exactly one group. A write holds all or none of the
+   * channels of a group. Without it, the channels of the writer share one time, and a
+   * write can hold some of them.
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
-   * timeOf names a stored channel whose stamps the samples take, in order, from start.
-   * Use it to add data to times that are already stored.
+   * timeOf names a stored channel whose stamps the samples take. Use it to add data to
+   * times that are already stored. Each write holds `time`, and the Core refuses a
+   * write with a time at which that channel has no stored sample. While the disk of the
+   * Core is full, a write fails with a DiskFullError.
    */
   timeOf: channel.lookupZ.optional(),
 });
@@ -164,8 +165,11 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  // The key of the control subject of the writer, in the reply to an open.
+  subjectKey: z.string().optional(),
 });
 
 /** The result of a commit. */
@@ -181,6 +185,12 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * True if the Core streamed a write since the last commit and did not save it,
+   * because its disk was full. Each such write is reported at one commit only. The
+   * writer saves again once the disk has room.
+   */
+  unsaved: boolean;
 }
 
 const authorityParamsZ = z
@@ -258,6 +268,7 @@ export class Writer {
 
   private readonly stream: Stream<typeof reqZ, typeof resZ>;
   private readonly adapter: WriteAdapter;
+  private openedSubjectKey = "";
   // The calls that wait, in the order of their requests. The Core answers in order.
   private waiting: Waiting[] = [];
   private readonly endHandlers = new Set<EndHandler>();
@@ -289,12 +300,21 @@ export class Writer {
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    const { clocks } = await writer.execute({
+    const { clocks, subjectKey } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
+    writer.openedSubjectKey = subjectKey ?? "";
     return writer;
+  }
+
+  /**
+   * The key that the Core made for the control subject of the writer. The writer holds
+   * a channel when the subject in the control state of the channel has this key.
+   */
+  get subjectKey(): string {
+    return this.openedSubjectKey;
   }
 
   async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
@@ -316,17 +336,13 @@ export class Writer {
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
    * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples. It goes to the index channel of each channel
-   * in the write, except an index channel that the write holds. When the writer opened
-   * on a channel named `time`, `time` is that channel. The data must follow these
-   * rules:
+   * `time` holds the time of the samples, and is never a channel. The data must follow
+   * these rules:
    *
-   *    1. An index channel and each of its data channels have the same number of
-   *       samples, and each channel of the writer that shares the index is in the
-   *       write.
-   *    2. The writer writes an index channel before or together with its data
-   *       channels, unless arrivalTimed is on. Then no write holds an index channel.
-   *    3. The values of an index channel increase monotonically.
+   *    1. A write of stored channels holds `time`, unless the writer opened with
+   *       arrivalTimed. Then no write holds it.
+   *    2. `time` and each channel have the same number of samples.
+   *    3. The values of `time` increase from sample to sample and from write to write.
    *
    * An array holds many samples, one for each item. A Uint8Array for a bytes channel
    * and an object for a json channel are each one sample. To write one json sample that
@@ -401,8 +417,10 @@ export class Writer {
    */
   async commitResult(): Promise<CommitResult> {
     if (this.endErr != null) throw this.endErr;
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const { end, authorized, unsaved } = await this.execute({
+      command: WriterCommand.Commit,
+    });
+    return { end, authorized, unsaved };
   }
 
   /**

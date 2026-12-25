@@ -1,0 +1,189 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/telem"
+
+@go output "core/pkg/installation"
+@ts output "client/ts/src/installation"
+
+Phase enum {
+    starting = "starting"
+    running  = "running"
+    stopping = "stopping"
+    stopped  = "stopped"
+    failed   = "failed"
+
+    @doc value "is where a Core is between its start and its stop."
+}
+
+Step enum {
+    config   = "config"
+    data     = "data"
+    services = "services"
+    port     = "port"
+    driver   = "driver"
+
+    @doc value """
+        is a step of the start of a Core, in the order that the Core takes them.
+    """
+}
+
+BaseCause struct {
+    message string {
+        @doc value "is the text of the error."
+    }
+
+    @doc value "carries the fields shared by every cause."
+}
+
+Cause union on type extends BaseCause {
+    port_in_use {
+        port    uint16  {
+            @doc value "is the port that another program holds."
+        }
+        program string? {
+            @doc value "is the name of that program, when the Core can read it."
+        }
+
+        @doc value "is a port that another program holds."
+    }
+    disk_full {
+        @doc value "is a disk with no space left for the data."
+    }
+    data_locked {
+        @doc value "is a data directory that another process holds."
+    }
+    data_refused {
+        @doc value "is data that this version of the Core does not open."
+    }
+    config_invalid {
+        @doc value "is a flag or a config value that a person must fix."
+    }
+    certificate_invalid {
+        @doc value "is a certificate or a key that the Core cannot use."
+    }
+    driver_unavailable {
+        @doc value "is an embedded Driver that cannot load on this computer."
+    }
+    other {
+        @doc value "is any other error."
+    }
+
+    @doc value "is why a Core stopped or could not start."
+}
+
+BaseActivity struct {
+    name    string          {
+        @doc value "is the name of the task, or of the control subject of the writer."
+    }
+    started telem.TimeStamp {
+        @doc value """
+            is when the Core first saw the task running, or when the writer opened. For
+            writers that share a name, it is the earliest that is still open.
+        """
+    }
+
+    @doc value "carries the fields shared by every activity."
+}
+
+Activity union on type extends BaseActivity {
+    task {
+        auto_start bool {
+            @doc value """
+                is whether the task starts again by itself when its Driver starts. It is
+                false when the config of the task has no such setting.
+            """
+        }
+
+        @doc value "is a running task."
+    }
+    writer {
+        @doc value "is a client writer that belongs to no task."
+    }
+
+    @doc value "is one thing that a stop of the Core interrupts."
+}
+
+Address struct {
+    host   string {
+        @doc value "is the host that the Core listens on."
+    }
+    port   uint16 {
+        @doc value "is the port that the Core listens on."
+    }
+    secure bool   {
+        @doc value "is whether the address serves TLS."
+    }
+
+    @doc value "is one address that the Core serves."
+}
+
+State struct {
+    version    string          {
+        @doc value "is the version of the Core."
+    }
+    data       string          {
+        @doc value """
+            is the absolute path of the folder that holds the data of the Core. It is
+            empty for a Core that keeps its data in memory, or that could not read its
+            config file.
+        """
+    }
+    phase      Phase           {
+        @doc value "is where the Core is between its start and its stop."
+    }
+    step       Step            {
+        @doc value "is the last step of the start that the Core reached."
+    }
+    process    uint32          {
+        @doc value "is the ID of the process of the Core."
+    }
+    started    telem.TimeStamp {
+        @doc value "is when that process started."
+    }
+    updated    telem.TimeStamp {
+        @doc value "is when the Core last wrote this state."
+    }
+    addresses  Address[]       {
+        @doc value "are the addresses that the Core serves."
+    }
+    activities Activity[]      {
+        @doc value "are the things that a stop of the Core interrupts now."
+    }
+    cause      Cause?          {
+        @doc value """
+            is why the last start failed or the Core stopped. A Core that starts again
+            keeps it until it serves.
+        """
+    }
+
+    @doc value "is what an installed Core tells the users of its own computer."
+}
+
+StartType enum {
+    automatic = "automatic"
+    delayed   = "delayed"
+    manual    = "manual"
+
+    @doc value "is when the operating system starts the service of the Core."
+}
+
+Hold struct {
+    user       string          {
+        @doc value "is the name of the administrator that stopped the Core."
+    }
+    created    telem.TimeStamp {
+        @doc value "is when the administrator stopped the Core."
+    }
+    start_type StartType       {
+        @doc value "is the start type that the end of the hold restores."
+    }
+
+    @doc value "is a stop by an administrator that also blocks a start."
+}

@@ -37,7 +37,6 @@ import {
   fakeSaveFileHandle,
   hideSaveFilePicker,
   installSaveFilePicker,
-  readBlob,
   removeSaveFilePicker,
 } from "@/testutil";
 
@@ -214,21 +213,15 @@ describe("useDownloadModal", () => {
   });
 
   describe("with test client", () => {
-    // Creates a float64 channel on a new index channel.
+    // Creates a stored float64 channel.
     const createChannels = async () => {
       const client = createTestClient();
       const suffix = id.create().replace(/-/g, "_");
-      const indexCh = await client.channels.create({
-        name: `csv_dl_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const dataCh = await client.channels.create({
         name: `csv_dl_data_${suffix}`,
         dataType: DataType.FLOAT64,
-        index: indexCh.key,
       });
-      return { client, indexCh, dataCh };
+      return { client, dataCh };
     };
 
     let downloads: CapturedDownloads;
@@ -240,10 +233,10 @@ describe("useDownloadModal", () => {
     });
 
     it("reads the selected channels, downloads their data as CSV, and closes", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 5 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5],
       });
 
@@ -263,7 +256,7 @@ describe("useDownloadModal", () => {
       await waitFor(() => expect(downloads.anchors).toHaveLength(1));
       expect(downloads.anchors[0].download).toEqual("export.csv");
 
-      const text = await readBlob(downloads.blobs[0]);
+      const text = await downloads.blobs[0].text();
       const rows = text.trim().split("\n");
       expect(rows).toHaveLength(6);
       expect(rows[0]).toContain(dataCh.name);
@@ -277,10 +270,10 @@ describe("useDownloadModal", () => {
     });
 
     it("downloads the data as TDMS when the user picks TDMS", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 3 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3],
       });
       await openDownloadModal(
@@ -298,17 +291,17 @@ describe("useDownloadModal", () => {
       });
       await waitFor(() => expect(downloads.anchors).toHaveLength(1));
       expect(downloads.anchors[0].download).toEqual("export.tdms");
-      const text = await readBlob(downloads.blobs[0]);
+      const text = await downloads.blobs[0].text();
       // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
       expect(text.startsWith("TDSm")).toBe(true);
       expect(text).toContain(dataCh.name);
     });
 
     it("reads only the samples inside each of several time ranges", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 8 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5, 6, 7, 8],
       });
       await openDownloadModal(
@@ -327,7 +320,7 @@ describe("useDownloadModal", () => {
         fireEvent.click(downloadButton);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const rows = (await downloads.blobs[0].text()).trim().split("\n");
       expect(rows[0]).toEqual(`time,${dataCh.name}`);
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
         1, 2, 6, 7,
@@ -335,10 +328,10 @@ describe("useDownloadModal", () => {
     });
 
     it("reads every sample of a range that still runs up to the download", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       // A float of this start rounds up past it.
       const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
-      await client.write(start, { [indexCh.key]: [start], [dataCh.key]: [1] });
+      await client.write(start, { time: [start], [dataCh.key]: [1] });
       await openDownloadModal(
         {
           timeRanges: [new TimeRange(start, TimeStamp.MAX)],
@@ -349,28 +342,24 @@ describe("useDownloadModal", () => {
       );
       const downloadButton = await findEnabledDownload();
       const late = TimeStamp.now().add(TimeSpan.SECOND);
-      await client.write(late, { [indexCh.key]: [late], [dataCh.key]: [2] });
+      await client.write(late, { time: [late], [dataCh.key]: [2] });
       await act(async () => {
         fireEvent.click(downloadButton);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const rows = (await downloads.blobs[0].text()).trim().split("\n");
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 
     it("lists stored and calculated channels, and no other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
-      const index = await client.channels.create({
-        name: `${prefix}_time`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `${prefix}_data`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await client.channels.create([
+        {
+          name: `${prefix}_data`,
+          dataType: DataType.FLOAT64,
+        },
+      ]);
       const plain = await client.channels.create({
         name: `${prefix}_plain`,
         dataType: DataType.FLOAT64,

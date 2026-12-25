@@ -24,6 +24,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -45,6 +46,19 @@ func fakeCore(version string) []byte {
 func writeCore(path, version string) {
 	GinkgoHelper()
 	Expect(os.WriteFile(path, fakeCore(version), 0o755)).To(Succeed())
+}
+
+var errWrite = errors.New("write failed")
+
+// failAfter is a writer that accepts n writes, then fails each write with errWrite.
+type failAfter struct{ n int }
+
+func (w *failAfter) Write(p []byte) (int, error) {
+	if w.n == 0 {
+		return 0, errWrite
+	}
+	w.n--
+	return len(p), nil
 }
 
 func coreAt(path string) string {
@@ -77,6 +91,15 @@ var _ = Describe("Update with a Core service", func() {
 	run := func(args ...string) error {
 		cmd := update.NewCmd(cfg)
 		cmd.SetOut(out)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(args)
+		return cmd.Execute()
+	}
+
+	// runFailingOutput runs the command with an output that fails after n writes.
+	runFailingOutput := func(n int, args ...string) error {
+		cmd := update.NewCmd(cfg)
+		cmd.SetOut(&failAfter{n: n})
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs(args)
 		return cmd.Execute()
@@ -182,6 +205,34 @@ var _ = Describe("Update with a Core service", func() {
 			)))
 			Expect(systemctl.Calls()).To(BeEmpty())
 		})
+
+		It("Should finish the update when the output fails after the stop", func() {
+			systemctl.OnStart(fmt.Sprintf(
+				"printf 0.61.0 > %q",
+				filepath.Join(data, "VERSION"),
+			))
+			Expect(runFailingOutput(1, "--file", next)).To(MatchError(errWrite))
+			Expect(systemctl.Calls()).To(Equal([]string{"stop synnax", "start synnax"}))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
+		})
+
+		It("Should start the old Core when the output fails and the update is undone",
+			func() {
+				systemctl.OnStart(fmt.Sprintf(
+					"printf 0.61.0 > %q",
+					filepath.Join(data, "UPDATE_FAILED"),
+				))
+				Expect(runFailingOutput(1, "--file", next)).To(MatchError(HavePrefix(
+					"Update to Core 0.61.0 failed. Core 0.60.0 runs again.",
+				)))
+				Expect(systemctl.Calls()).To(Equal([]string{
+					"stop synnax",
+					"start synnax",
+					"stop synnax",
+					"start synnax",
+				}))
+				Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
+			})
 
 		It("Should stop waiting at the timeout", func() {
 			Expect(run("--file", next, "--timeout", "500ms")).To(MatchError(
@@ -358,6 +409,21 @@ var _ = Describe("Update with a Core service", func() {
 			To(Equal("Core 0.61.0 updates the data again at its next start.\n"))
 	})
 
+	// Only root changes its user, so this spec makes the change fail for any user.
+	DescribeTable(
+		"Should create no log folder before it runs as the owner of the data",
+		func(sub string) {
+			logs := filepath.Join(data, "logs")
+			Expect(service.AsOwner(data, func() error {
+				return run(sub, "--log-file-path", filepath.Join(logs, "synnax.log"))
+			})).To(MatchError("another call of AsOwner has not returned"))
+			Expect(logs).ToNot(BeAnExistingFile())
+		},
+		Entry("history", "history"),
+		Entry("retry", "retry"),
+		Entry("undo", "undo"),
+	)
+
 	Describe("Undo", func() {
 		BeforeEach(func() {
 			writeCore(binary+".old", "0.60.0")
@@ -381,6 +447,38 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
 		})
+
+		It("Should undo on other data when the user cannot read the config", func() {
+			if os.Geteuid() == 0 {
+				Skip("root can read each file")
+			}
+			dir := filepath.Dir(data)
+			config := filepath.Join(dir, "config.yaml")
+			Expect(os.WriteFile(config, nil, 0)).To(Succeed())
+			systemctl.Install(dir, binary, "start", "--config="+config)
+			createBackup(data, "0000000001-0.60.0")
+			Expect(run(
+				"undo",
+				"--data", data,
+				"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+			)).To(Succeed())
+			Expect(out.String()).To(HaveSuffix("Run Core 0.60.0 on the data.\n"))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
+		})
+
+		It(
+			"Should put back the binary when the output fails after the restore",
+			func() {
+				createBackup(data, "0000000001-0.60.0")
+				Expect(runFailingOutput(
+					0,
+					"undo",
+					"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+				)).To(MatchError(errWrite))
+				Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
+				Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
+			},
+		)
 
 		It(
 			"Should restore the data as its owner, and put back the binary as root",

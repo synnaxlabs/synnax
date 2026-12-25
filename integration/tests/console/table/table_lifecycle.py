@@ -50,11 +50,7 @@ class TableLifecycle(ConsoleCase):
         """Create test channels for value cell telemetry."""
         self.data_name = f"table_test_data_{self.suffix}"
 
-        create_channel(
-            self.client,
-            self.data_name,
-            data_type=sy.DataType.FLOAT32,
-        )
+        create_channel(self.client, self.data_name)
 
     def run(self) -> None:
         """Run all table lifecycle tests."""
@@ -66,6 +62,7 @@ class TableLifecycle(ConsoleCase):
         self.test_add_rows_and_columns(table)
         self.test_delete_rows_and_columns(table)
         self.test_add_redlines(table)
+        self.test_show_sparkline(table)
 
         # Save link + name, then close
         self.main_table_link = table.copy_link()
@@ -172,6 +169,17 @@ class TableLifecycle(ConsoleCase):
         assert thresholds == ["10", "90"], (
             f"Thresholds should be ['10', '90'], got {thresholds}"
         )
+
+    def test_show_sparkline(self, table: Table) -> None:
+        """Test showing a sparkline in a value cell and moving its number."""
+        self.log("Testing sparkline in value cell")
+
+        table.show_sparkline(row=1, col=0)
+        table.expect_value_position(row=1, col=0, position="Left")
+        table.set_value_position(row=1, col=0, position="Bottom right")
+        # Another cell takes the form, so the first one reads its stored settings.
+        table.select_cell(0, 0)
+        table.expect_value_position(row=1, col=0, position="Bottom right")
 
     def test_open_table_from_resources(self) -> None:
         """Test opening a table by double-clicking in the project resources toolbar."""

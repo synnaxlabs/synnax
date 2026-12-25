@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,9 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -90,21 +89,24 @@ func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
 			return err
 		}
 		ctx, w := cmd.Context(), cmd.OutOrStdout()
-		switch {
-		case len(args) == 1 && file != "":
+		if len(args) == 1 && file != "" {
 			return errors.Mark(
 				errors.New("Give a version or --file, not both."),
 				validate.ErrValidation,
 			)
-		case len(args) == 1:
-			cmd.SilenceUsage = true
-			return fromRelease(ctx, w, cfg, args[0], timeout)
-		case file != "":
-			cmd.SilenceUsage = true
-			return fromFile(ctx, w, file, timeout)
-		default:
+		}
+		if len(args) == 0 && file == "" {
 			return cmd.Help()
 		}
+		cmd.SilenceUsage = true
+		// The update ends with a start of the service, which a hold blocks.
+		if err = service.CheckHold(); err != nil {
+			return err
+		}
+		if file != "" {
+			return fromFile(ctx, w, file, timeout)
+		}
+		return fromRelease(ctx, w, cfg, args[0], timeout)
 	}
 }
 
@@ -132,10 +134,6 @@ func newUndoCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
@@ -150,7 +148,6 @@ func newUndoCmd() *cobra.Command {
 				cmd.Context(),
 				cmd.InOrStdin(),
 				cmd.OutOrStdout(),
-				ins,
 				dir,
 				yes,
 				args,
@@ -179,15 +176,11 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				failed, err := b.Retry()
 				if err != nil {
 					return err
@@ -214,15 +207,11 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				return history(cmd.OutOrStdout(), b)
 			})
 		},
@@ -239,17 +228,31 @@ func undo(
 	ctx context.Context,
 	in io.Reader,
 	w io.Writer,
-	ins alamos.Instrumentation,
 	dir string,
 	yes bool,
 	args []string,
 ) error {
 	inst, installed, err := installation()
-	if err != nil {
+	// A user who cannot read the config of the service cannot open its data either, so
+	// dir holds other data.
+	closed := errors.Is(err, fs.ErrPermission)
+	if err != nil && !closed {
 		return err
 	}
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
-	owned := !installed || filepath.Clean(inst.Data) == dir
+	owned := !closed && (!installed || filepath.Clean(inst.Data) == dir)
+	if owned && installed {
+		// An undo can put back a Core from before there were holds, and no command of
+		// that Core can end one.
+		if err = service.CheckHold(); err != nil {
+			return errors.Wrap(
+				err,
+				"an undo needs a Core that is stopped without a hold. Run `synnax "+
+					"service start` as an administrator, then `synnax service stop`, "+
+					"and undo again. Cause",
+			)
+		}
+	}
 	var (
 		res storage.Restored
 		// restored tells that the data is back at res.Backup, and undone holds
@@ -257,7 +260,7 @@ func undo(
 		restored bool
 		undone   error
 	)
-	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
+	if err = withLoggedBackups(dir, func(b *storage.Backups) (err error) {
 		if err = confirmUndo(in, w, b, yes, args); err != nil {
 			return err
 		}
@@ -284,6 +287,20 @@ func undo(
 		// The data is back, but the binary of the update may still be in place.
 		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}
+	out := &errWriter{w: w}
+	err = finishUndo(ctx, out, inst.Binary, owned, res)
+	return errors.Combine(err, out.err)
+}
+
+// finishUndo puts back the Core of the restored backup in res when owned tells that
+// binary belongs to the restored data. It writes its output to w.
+func finishUndo(
+	ctx context.Context,
+	w io.Writer,
+	binary string,
+	owned bool,
+	res storage.Restored,
+) error {
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
 	if res.OrphanedDir != "" {
 		lines = append(lines, fmt.Sprintf(
@@ -291,28 +308,38 @@ func undo(
 			res.OrphanedDir,
 		))
 	}
-	if err = printLines(w, lines...); err != nil {
+	if err := printLines(w, lines...); err != nil {
 		return err
 	}
 	run := coreToRun(res.Backup)
 	if !owned {
 		return printLines(w, run)
 	}
-	back, err := putBackFor(ctx, inst.Binary, res.Backup.Version)
+	back, err := putBackFor(ctx, binary, res.Backup.Version)
 	if err != nil {
 		return errors.Combine(
-			errors.Wrapf(err, "failed to put back the binary at %s", inst.Binary),
+			errors.Wrapf(err, "failed to put back the binary at %s", binary),
 			printLines(w, run),
 		)
 	}
 	if back != "" {
-		return printLines(w, fmt.Sprintf(
-			"Put back Core %s at %s. Start the Core.",
-			back,
-			inst.Binary,
-		))
+		return finishPutBack(ctx, w, binary, back)
 	}
 	return printLines(w, run)
+}
+
+// finishPutBack ends an undo that put Core v back at binary.
+func finishPutBack(ctx context.Context, w io.Writer, binary, v string) error {
+	if err := printLines(
+		w,
+		fmt.Sprintf("Put back Core %s at %s. Start the Core.", v, binary),
+	); err != nil {
+		return err
+	}
+	return errors.Wrap(
+		service.FinishUndo(ctx, w, v),
+		"failed to remove the management tool",
+	)
 }
 
 // confirmUndo asks to go on when the restore of the backup that args names, or of the
@@ -409,11 +436,10 @@ func putBackUndone(
 	if err != nil || back == "" {
 		return errors.Combine(undone, err)
 	}
-	return printLines(
-		w,
-		"The Core already undid the update.",
-		fmt.Sprintf("Put back Core %s at %s. Start the Core.", back, binary),
-	)
+	if err = printLines(w, "The Core already undid the update."); err != nil {
+		return err
+	}
+	return finishPutBack(ctx, w, binary, back)
 }
 
 // putBackFor swaps binary with the binary that an update replaced, when that binary is

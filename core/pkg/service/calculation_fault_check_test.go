@@ -17,15 +17,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -74,41 +73,52 @@ var _ = Describe("Calculation fault checks", func() {
 				})).To(Succeed())
 			}
 			start := 10 * telem.SecondTS
-			// stored creates a channel whose index holds 3 stamps.
+			// stored creates a channel that has an index and holds 3 samples.
 			stored := func(name string) {
 				GinkgoHelper()
 				index := channel.Channel{
 					Name:     name + "_time",
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				create(&index)
-				w := MustSucceed(n.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{index.Key()},
-					Start:          start,
-					Sync:           new(true),
-					ControlSubject: testSubject,
+				data := channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+				}
+				create(&data)
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+					return nil
+				})).To(Succeed())
+				// A v0.62 Core stored the samples on the clock of their index.
+				clock, key := uint32(index.Key()), uint32(data.Key())
+				keys := []cesium.ChannelKey{clock, key}
+				w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						key:   telem.Float32T,
+					},
+					Clock: clock,
+					Start: start,
 				}))
-				Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(
-					start, start.Add(telem.Second), start.Add(2*telem.Second),
-				)))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				create(&channel.Channel{
-					Name:       name,
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
-				})
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV(
+						start, start.Add(telem.Second), start.Add(2*telem.Second),
+					),
+					telem.NewSeriesV[float32](1, 2, 3),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			stored("a")
 			stored("b")
 			// A v0.62 Core gave the output an index, a free virtual channel.
 			index := channel.Channel{
-				Name:        "out_time",
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				Name:     "out_time",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
 			}
 			create(&index)
 			c := calculation.Calculation{Expression: "return a + b"}
@@ -118,10 +128,10 @@ var _ = Describe("Calculation fault checks", func() {
 				if err != nil {
 					return err
 				}
-				index.DataType, index.IsIndex = telem.TimestampT, true
-				index.LocalIndex, outs[0].LocalIndex = index.LocalKey, index.LocalKey
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), outs[0].Key())
+				index.DataType = telem.TimestampT
 				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-					Set(ctx, &index, &outs[0])
+					Set(ctx, &index)
 			})).To(Succeed())
 			stop(ctx, n, l)
 

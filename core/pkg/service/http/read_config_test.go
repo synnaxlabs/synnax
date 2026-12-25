@@ -11,7 +11,6 @@ package http_test
 
 import (
 	"context"
-	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -193,13 +192,13 @@ var _ = Describe("Read config", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+		idx := createChannel(ctx, telem.TimestampT)
 		return format{
 			ic:    ic,
 			m:     m,
 			other: other,
 			idx:   idx,
-			value: createChannel(ctx, telem.Float64T, idx),
+			value: createChannel(ctx, telem.Float64T),
 		}
 	}
 	createFormat := func(ctx context.Context) format {
@@ -311,23 +310,60 @@ var _ = Describe("Read config", func() {
 			"is also written by endpoints.0.messages.0.bindings.0.channel"),
 	)
 
-	It("Should reject two endpoints that write one index channel", func(
+	DescribeTable("Should reject an endpoint with a request or replies but no ICD",
+		func(ctx SpecContext, absent string) {
+			f := createFormat(ctx)
+			ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			delete(ep, "icd")
+			delete(ep, absent)
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"endpoints.0.icd: required for an endpoint with a request or replies",
+				),
+			))
+		},
+		Entry("a request", "messages"),
+		Entry("replies", "request"),
+	)
+
+	It("Should import an endpoint whose ICD the Core lacks, without its request and "+
+		"replies", func(ctx SpecContext) {
+		f := createFormat(ctx)
+		missing := f.ic
+		missing.Key = uuid.New()
+		data := MustSucceed(MustSucceed(svc.Read.Decode(
+			ctx,
+			svc.Read.Version(),
+			readConfigOf(missing, readMessage(f.m, binding(f.m, 1, f.value))),
+		)).Normalize(ctx, db))
+		key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+		var cfg http.ReadConfig
+		Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
+			To(Succeed())
+		Expect(cfg.Endpoints).To(HaveExactElements(SatisfyAll(
+			HaveField("ICD", BeNil()),
+			HaveField("Request", BeNil()),
+			HaveField("Messages", BeEmpty()),
+		)))
+	})
+
+	It("Should save two endpoints whose channels one index timed", func(
 		ctx SpecContext,
 	) {
 		f := createFormat(ctx)
-		level := createChannel(ctx, telem.Float64T, f.idx)
-		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
+		level := createChannel(ctx, telem.Float64T)
+		MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
 			f.ic,
 			readMessage(f.m, binding(f.m, 1, f.value)),
 			readMessage(f.m, binding(f.m, 1, level)),
-		))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(fmt.Sprintf(
-				"endpoints.1.messages.0: channel %d is also written by "+
-					"endpoints.0.messages.0",
-				f.idx.Key(),
-			)),
-		))
+		)))
 	})
 
 	DescribeTable(
@@ -494,14 +530,13 @@ var _ = Describe("Read config", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			endpoints := make([]any, 2)
 			for i, value := range []string{"3", "7"} {
 				read := m
 				if i == broken {
 					read = lacked
 				}
-				ch := createChannel(ctx, telem.Float64T, idx)
+				ch := createChannel(ctx, telem.Float64T)
 				endpoints[i] = map[string]any{
 					"key": uuid.New().String(),
 					"icd": ic.Key,

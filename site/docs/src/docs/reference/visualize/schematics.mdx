@@ -70,8 +70,8 @@ A lens keeps some parts of a schematic bright and fades the rest. Turn editing o
 the pointer over the schematic, and choose a lens in the top right:
 
 - **All** -> shows everything.
-- **Active** -> highlights open valves, running equipment, moving lines, and readouts
-  that are in a [redline band](/reference/alarms/redlines#bands).
+- **Active** -> highlights open valves, running equipment, moving lines, and readouts in
+  a [redline band](/reference/alarms/redlines#bands) that is not marked normal.
 - **Controls** -> highlights every readout, and the symbols that can send a command.
 
 Hold the pointer on a lens to preview it, and click it to keep it. Press **Escape** to
@@ -128,10 +128,10 @@ schematic. Each channel adds a symbol that shows it:
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
 
-Index, `uuid`, and `video` channels add no symbol. Each symbol takes the name of its
-channel, and a pair takes `<name>`. The first symbol goes with its top left corner at
-the pointer, and the others go below it in a column. The new symbols are selected, the
-schematic gets the keyboard focus, and one undo removes them all.
+`timestamp`, `uuid`, and `video` channels add no symbol. Each symbol takes the name of
+its channel, and a pair takes `<name>`. The first symbol goes with its top left corner
+at the pointer, and the others go below it in a column. The new symbols are selected,
+the schematic gets the keyboard focus, and one undo removes them all.
 
 To bind a symbol that is on the schematic, drop a channel on it. A channel whose name
 ends in `_cmd` becomes its command channel, and another channel becomes its state
@@ -265,7 +265,7 @@ setting that a selected item has:
   **Valve**, **Symbol size**, **Pipe ends**, and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
 - **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
-- **Control** -> the control chip.
+- **Control** -> the control icon.
 
 A change applies only to the items that have the setting. A section that applies to some
 of the items tells how many, such as "2 of 5". A field shows **Mixed** when the items
@@ -503,7 +503,7 @@ lists it.
 | **Alignment**  | The side that the lines of the label line up on.                             |
 
 **Places** shows the symbol with the items around it: its name, its readout, and its
-control chip. Drag an item to a side, then set how that side holds its items:
+control icon. Drag an item to a side, then set how that side holds its items:
 
 | Field       | Description                                                          |
 | ----------- | -------------------------------------------------------------------- |
@@ -571,7 +571,7 @@ of the [Properties tabs](#properties-tabs) table. It has these fields:
 | -------- | ------------ | ------------------------------------------------------------------------------------------------- |
 | Commands | A state      | The channel that the commands of the state write. A state with a **Local** source has no channel. |
 | Commands | A command    | The channel that a command with no state writes.                                                  |
-| Commands | Control chip | Shows the chip that tells who has control of the channel.                                         |
+| Commands | Control icon | Shows the icon that tells who has control of the channel.                                         |
 | Clicks   | Clickable    | When off, a click on the symbol does nothing.                                                     |
 | Clicks   | Delay        | The time that an operator must press and hold before the symbol writes.                           |
 
@@ -587,7 +587,7 @@ Setpoints, text inputs, and selects have these fields:
 | State     | Channel      | The channel that reports the value of the device.                          |
 | Command   | Channel      | The channel that the Console writes to when an operator clicks the symbol. |
 | Command   | Delay        | The time that an operator must press and hold before the symbol writes.    |
-| Command   | Control chip | Shows the chip that tells who has control of the channel.                  |
+| Command   | Control icon | Shows the icon that tells who has control of the channel.                  |
 | Staleness | Timeout      | The same as on the [Telemetry tab](#telemetry-tab).                        |
 
 On a setpoint, text input, or select, the state channel sets the value under the field.
@@ -601,7 +601,7 @@ A button has these fields:
 | Section   | Field        | Description                                                                                   |
 | --------- | ------------ | --------------------------------------------------------------------------------------------- |
 | Command   | Channel      | The channel that the Console writes to when an operator clicks the button.                    |
-| Command   | Control chip | Shows the chip that tells who has control of the channel.                                     |
+| Command   | Control icon | Shows the icon that tells who has control of the channel.                                     |
 | Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                          |
 | Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**. |
 

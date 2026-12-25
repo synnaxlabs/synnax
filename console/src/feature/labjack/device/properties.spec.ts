@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -38,26 +38,17 @@ describe("LabJack.Device properties with typed devices", async () => {
       identifier: "bench",
       ports: { model },
     });
-  const createChannel = async (isIndex: boolean, index?: number): Promise<number> =>
-    (
-      await client.channels.create({
-        name: uniqueName("labjack_ch"),
-        dataType: isIndex ? "timestamp" : "float32",
-        isIndex,
-        index,
-      })
-    ).key;
+  const createChannel = async (): Promise<number> =>
+    (await newStoredChannel(client)).key;
 
   it("should store read and write channels on the typed device", async () => {
     const dev = await create();
     const target = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(target.configured).toBe(true);
     expect(target.rack).toBe(rack.key);
-    const readIndex = await createChannel(true);
-    const ain0 = await createChannel(false, readIndex);
-    const stateIndex = await createChannel(true);
-    const cmd = await createChannel(false, readIndex);
-    const state = await createChannel(false, stateIndex);
+    const ain0 = await createChannel();
+    const cmd = await createChannel();
+    const state = await createChannel();
     const after = {
       ...target.properties,
       AI: { channels: { AIN0: ain0 } },
@@ -74,8 +65,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should keep a channel that another write stored", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const [a, b] = await Promise.all([0, 1].map(() => createChannel(false, index)));
+    const [a, b] = await Promise.all([0, 1].map(() => createChannel()));
     const add = async (port: string, key: number) =>
       await LabJack.Device.writeProperties(client, dev.key, properties, {
         ...properties,
@@ -90,10 +80,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should give a pin to the port that a later write maps", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const [input, cmd] = await Promise.all(
-      [0, 1].map(() => createChannel(false, index)),
-    );
+    const [input, cmd] = await Promise.all([0, 1].map(() => createChannel()));
     const read = { ...properties, DI: { channels: { DIO4: input } } };
     await LabJack.Device.writeProperties(client, dev.key, properties, read);
     await LabJack.Device.writeProperties(client, dev.key, read, {
@@ -108,8 +95,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should not store a pair that has no command", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const stateIndex = await createChannel(true);
-    const state = await createChannel(false, stateIndex);
+    const state = await createChannel();
     await LabJack.Device.writeProperties(client, dev.key, properties, {
       ...properties,
       DO: { channels: { DIO4: { command: 0, state } } },
@@ -121,8 +107,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should attach a Mux80 when a T7 maps one of its ports", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const ain48 = await createChannel(false, index);
+    const ain48 = await createChannel();
     await LabJack.Device.writeProperties(client, dev.key, properties, {
       ...properties,
       AI: { channels: { AIN48: ain48 } },
@@ -134,14 +119,13 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should take the Mux80 address lines when a T7 maps a Mux80 port", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const dio20 = await createChannel(false, index);
+    const dio20 = await createChannel();
     const withLine = {
       ...properties,
       DI: { channels: { DIO20: dio20 } },
     };
     await LabJack.Device.writeProperties(client, dev.key, properties, withLine);
-    const ain48 = await createChannel(false, index);
+    const ain48 = await createChannel();
     await LabJack.Device.writeProperties(client, dev.key, withLine, {
       ...withLine,
       AI: { channels: { AIN48: ain48 } },
@@ -154,10 +138,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should refuse an address line that the same write maps with a Mux80 port", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const [ain48, dio21] = await Promise.all(
-      [0, 1].map(() => createChannel(false, index)),
-    );
+    const [ain48, dio21] = await Promise.all([0, 1].map(() => createChannel()));
     await expect(
       LabJack.Device.writeProperties(client, dev.key, properties, {
         ...properties,
@@ -173,9 +154,8 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should detach the Mux80 when a later write maps an address line", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
     const [ain0, ain48, dio21] = await Promise.all(
-      [0, 1, 2].map(() => createChannel(false, index)),
+      [0, 1, 2].map(() => createChannel()),
     );
     const withMux80 = {
       ...properties,
@@ -198,8 +178,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should give a T4 analog input the pin of its digital port", async () => {
     const dev = await create("t4");
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const [dio, ain] = await Promise.all([0, 1].map(() => createChannel(false, index)));
+    const [dio, ain] = await Promise.all([0, 1].map(() => createChannel()));
     const digital = {
       ...properties,
       DI: { channels: { DIO4: dio } },
@@ -217,8 +196,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should remove the pairs that a write clears", async () => {
     const dev = await create();
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
-    const index = await createChannel(true);
-    const cmd = await createChannel(false, index);
+    const cmd = await createChannel();
     const mapped = {
       ...properties,
       AO: { channels: { DAC0: { command: cmd, state: 0 } } },
@@ -244,11 +222,11 @@ describe("LabJack.Device properties with typed devices", async () => {
         ),
     );
 
-  it("should create a channel with no index", async () => {
+  it("should create a stored channel", async () => {
     const name = uniqueName("labjack_port");
     const [{ key }] = await createPort("", name);
     const ch = await client.channels.retrieve(key);
-    expect([ch.isIndex, ch.index, ch.virtual]).toEqual([false, 0, false]);
+    expect(ch.virtual).toBe(false);
   });
 
   it("should take back a channel that has the default name", async () => {
@@ -256,14 +234,6 @@ describe("LabJack.Device properties with typed devices", async () => {
     const [first] = await createPort("", name);
     const [again] = await createPort("", name);
     expect(again.key).toBe(first.key);
-  });
-
-  it("should take back a channel on an index that has the default name", async () => {
-    const index = await createChannel(true);
-    const name = uniqueName("labjack_port");
-    const old = await client.channels.create({ name, dataType: "float32", index });
-    const [again] = await createPort("", name);
-    expect(again.key).toBe(old.key);
   });
 
   it("should refuse a name that the user gave when a channel has it", async () => {

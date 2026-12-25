@@ -22,9 +22,8 @@ import "schemas/x/telem"
 
 Key uint32 {
     @doc value    """
-        is a unique identifier for a channel in the Synnax database. Composed of a node
-        key (first 12 bits) and a local key (last 20 bits), enabling distributed
-        assignment while maintaining global uniqueness.
+        is a unique identifier for a channel in the Synnax database. Only a free key, or
+        a key of v0.62, holds a node in its first 12 bits.
     """
     @go output    "core/pkg/service/channel"
     @key
@@ -34,9 +33,8 @@ Key uint32 {
 LocalKey uint20 {
     @cpp omit
     @doc value """
-        is a 20-bit unsigned integer representing the locally-unique portion of a
-        channel key within a node. Combined with a node.Key to form the global channel
-        Key.
+        is the last 20 bits of a channel key. In a free key, and in a key of v0.62, it
+        is the number of the channel on the node in the first 12 bits.
     """
     @go output "core/pkg/service/channel"
     @py omit
@@ -76,57 +74,35 @@ Tombstone struct {
 }
 
 Channel struct {
-    name        Name                {
+    key         Key            {
+        @doc value "is the key of the channel."
+        @go name   "RawKey"
+        @key
+    }
+    name        Name           {
         @doc value    "is the human-readable channel name."
         @index sorted
         @search
     }
-    leaseholder node.Key            {
-        @doc value """
-            is the node that holds the lease for this channel and is authorized to
-            accept writes.
-        """
+    data_type   telem.DataType {
+        @doc value "is the data type of samples stored in this channel."
     }
-    data_type   telem.DataType      {
-        @doc value         "is the data type of samples stored in this channel."
-        @validate required
-    }
-    is_index    bool                {
-        @doc value """
-            is true if this channel is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        """
-    }
-    local_key   LocalKey            {
-        @doc value "is the locally-unique portion of this channel's key."
-    }
-    local_index LocalKey            {
-        @doc value "is the locally-unique portion of the index channel's key."
-    }
-    virtual     bool                {
+    virtual     bool           {
         @doc value """
             is true if this channel does not persist data and is used only for
             streaming.
         """
     }
-    concurrency control.Concurrency {
-        @doc value """
-            sets the policy for concurrent writes to the channel's data. Only virtual
-            channels can have a policy of shared concurrency.
-        """
+    description string = "" {
+        @doc value        "is free text that says what the channel holds."
+        @search secondary
     }
-    group       group.Key?          {
+    group       group.Key?     {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
         @ref kind         place
         @ref on_delete    detach
-    }
-    description string = "" {
-        @doc value           "is free text that says what the channel holds."
-        @search secondary
-        @validate max_length 1024
     }
 
     action Create {
@@ -156,10 +132,10 @@ Channel struct {
 
     @cpp hand
     @doc value       """
-        is an internal representation of a channel containing all storage and
-        cluster-routing metadata. This type is used internally by the server; clients
-        should use APIChannel instead.
+        is a channel as the Core stores it. This type is used internally by the server;
+        clients should use APIChannel instead.
     """
+    @go entry
     @go marshal
     @go migrate
     @go output       "core/pkg/service/channel"
@@ -167,7 +143,6 @@ Channel struct {
     @py hand
     @resource type   "channel"
     @retrieve custom
-    @retrieve key    "Key"
     @ts hand
 }
 
@@ -211,39 +186,30 @@ APIChannel struct {
             timestamp).
         """
     }
-    is_index    bool = false {
-        @doc value """
-            is true if this is an index channel. Index channels must have int64 values
-            (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-            nanosecond timestamps.
-        """
-    }
-    index       Key = 0 {
-        @doc value """
-            is the channel used to index this channel's values, associating each value
-            with a timestamp.
-        """
-    }
     virtual     bool = false {
         @cpp name  "is_virtual"
         @doc value """
             is true if this channel does not store data in the database but can still be
             used for streaming purposes.
         """
+        @pb number 7
     }
     builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
+        @pb number 8
     }
     concurrency control.Concurrency = control.ConcurrencyExclusive {
         @doc value """
             sets the policy for concurrent writes to the channel's data. Only virtual
             channels can have a policy of shared concurrency.
         """
+        @pb number 9
     }
     group       group.Key?          {
         @cpp omit
         @doc value "is the group the channel sits in, if any."
+        @pb number 10
     }
     uses        Use[]?              {
         @cpp omit
@@ -253,6 +219,7 @@ APIChannel struct {
             shows as its task.
         """
         @include
+        @pb number 11
         @pb omit
     }
     path        string?             {
@@ -262,9 +229,11 @@ APIChannel struct {
             the caller can retrieve every folder on it.
         """
         @include
+        @pb number 12
     }
     description string = "" {
         @doc value           "is free text that says what the channel holds."
+        @pb number           13
         @validate max_length 1024
     }
     calculated  bool = false {
@@ -273,6 +242,7 @@ APIChannel struct {
             is true if a calculation writes the channel, whether or not the caller can
             retrieve the calculation.
         """
+        @pb number 14
     }
     calculation uuid?               {
         @cpp omit
@@ -280,6 +250,7 @@ APIChannel struct {
             is the key of the calculation that writes the channel. It is set only when
             the caller can retrieve the calculation.
         """
+        @pb number 15
         @py omit
     }
 
@@ -293,6 +264,7 @@ APIChannel struct {
     @go name       "Channel"
     @go output     "core/pkg/api/channel"
     @pb name       "Channel"
+    @pb reserved   5 6
     @py name       "Payload"
     @resource type "channel"
     @ts name       "Payload"
@@ -357,40 +329,42 @@ CountLimitedResponse struct {
 Where filter Channel {
     key
     name
-    leaseholder
-    data_type
-    is_index    {
-        @doc value "matches the index channels, or every other channel when false."
+    leaseholder filter.Set<node.Key> {
+        @doc value """
+            matches the channels that any of the given nodes holds the lease of.
+        """
+        @go match  "MatchLeaseholders"
     }
-    builtin     filter.Bool        {
+    data_type
+    builtin     filter.Bool          {
         @doc value "matches the built-in channels, or every other channel when false."
     }
-    virtual     bool               {
+    virtual     bool                 {
         @doc value "matches virtual channels, or every other channel when false."
     }
-    path        filter.Set<string> {
+    path        filter.Set<string>   {
         @doc value """
             matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         """
         @go match  "MatchPaths"
     }
-    groups      group.Key[]        {
+    groups      group.Key[]          {
         @cpp omit
         @doc value "matches the channels in any of the given groups."
     }
-    within      group.Key[]        {
+    within      group.Key[]          {
         @cpp omit
         @doc value """
             matches the channels in any of the given groups or in any group under them.
         """
         @go match  "MatchWithin"
     }
-    grouped     bool               {
+    grouped     bool                 {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
     }
-    calculated  bool               {
+    calculated  bool                 {
         @cpp omit
         @doc value """
             matches the channels that calculations write, or every other channel when
@@ -398,7 +372,7 @@ Where filter Channel {
             retrieve.
         """
     }
-    used        filter.Bool        {
+    used        filter.Bool          {
         @cpp omit
         @doc value """
             matches channels that a record reads or writes through a stored link, or
@@ -443,6 +417,47 @@ PendingDrop struct {
     @go entry
     @go marshal
     @go migrate
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+RetiredClock struct {
+    key    Key    {
+        @doc value "is the key of the index channel, which still names its samples."
+        @key
+    }
+    path   string {
+        @doc value "is the path that the index channel had."
+    }
+    extra  Key?   {
+        @doc value """
+            is the channel for the stamps of the clock that time no channel. The upgrade
+            or an import made it. Absent when neither did.
+        """
+    }
+    copied bool = false {
+        @doc value "is true when no copy of stamps to extra is left to do."
+    }
+    users  Key[]  {
+        @doc value """
+            are the data channels that the index timed by its v0.62 records, in rising
+            order of key. A channel that is deleted later stays in it.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is an index channel of v0.62 that no longer times its channels. The upgrade
+        removed its record, unless something else still needs the channel. Its samples
+        stay as the clock of the channels that it timed. An import of a v0.62 file finds
+        the channel that its path or key named here. A start deletes the entry once
+        storage holds no sample of the key, no copy to extra is left to do, and no
+        channel of users has a record.
+    """
+    @go entry   "retired_clock"
+    @go marshal
     @go output  "core/pkg/service/channel"
     @pb omit
     @py omit

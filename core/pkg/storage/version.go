@@ -36,11 +36,11 @@ var ErrRefused = errors.New("data refused")
 const UnknownVersion = "before-0.61.0"
 
 // checkVersion compares cfg.Version, the version of the Core that opens the data, with
-// the recorded version. It refuses data that a newer Core opened, or whose time-series
-// layout this Core cannot read, and changes nothing then. For data that an older Core
-// opened, it records cfg.Version. Unless cfg.UpdateBackupDisabled, it first backs up
-// the metadata, marks the update, and returns it. It returns the update also when it
-// fails after the mark, so that the caller undoes it.
+// the recorded version. It refuses data that a newer Core opened, and changes nothing
+// then. For data that an older Core opened, it records cfg.Version. Unless
+// cfg.UpdateBackupDisabled, it first backs up the metadata, marks the update, and
+// returns it. It returns the update also when it fails after the mark, so that the
+// caller undoes it.
 func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	current := cfg.Version
 	if version.IsDev(current) {
@@ -121,6 +121,16 @@ func (b *Backups) clearDeletes() error {
 		return err
 	}
 	return cesium.ClearDeletes(ts)
+}
+
+// Dirs returns the path of each directory in the data directory dirname. Each of them
+// can be a link to a directory on another disk.
+func Dirs(dirname string) []string {
+	return []string{
+		filepath.Join(dirname, kvDir),
+		filepath.Join(dirname, cesiumDir),
+		filepath.Join(dirname, backupsDir),
+	}
 }
 
 // openStore returns the directory of a store, and makes it when there is none. It fails

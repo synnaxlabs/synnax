@@ -58,12 +58,14 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
     };
 }
 
-ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client) {
-    return [client](
-               const std::uint32_t channel,
-               const x::telem::TimeRange bounds,
-               const std::shared_ptr<freighter::Canceler> &canceler
-           ) { return spool::read_samples(client->telem, channel, bounds, canceler); };
+ReadTimes read_times(const std::shared_ptr<synnax::Synnax> &client) {
+    return
+        [client](
+            const std::uint32_t channel,
+            const x::telem::DataType &type,
+            const x::telem::TimeRange bounds,
+            const std::shared_ptr<freighter::Canceler> &canceler
+        ) { return spool::read_times(client->telem, channel, type, bounds, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
@@ -105,7 +107,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
                 },
             .spill_size = outage.spill_size,
             .read_stored = read_stored(ctx->client),
-            .read_samples = read_samples(ctx->client),
+            .read_times = read_times(ctx->client),
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );
@@ -113,7 +115,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
 
 std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(
     const std::shared_ptr<task::Context> &ctx,
-    const x::control::Subject &subject
+    const std::string &name
 ) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxStreamerFactory>(
         ctx->client
@@ -122,15 +124,13 @@ std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(
         VLOG(1) << "[bypass] no bus available, using direct Core streamer";
         return factory;
     }
-    auto sub = subject;
-    if (ctx->rack_key() != 0 && sub.group == 0) sub.group = ctx->rack_key();
     VLOG(1) << "[bypass] wrapping streamer factory with bus subscription, subject="
-            << sub.name << ", group=" << sub.group;
+            << name << ", group=" << ctx->rack_key();
     return std::make_shared<StreamerFactory>(
         factory,
         ctx->bus(),
-        sub,
-        x::breaker::default_config("bypass.streamer." + sub.name)
+        x::control::WriterSubject{.name = name, .group = ctx->rack_key()},
+        x::breaker::default_config("bypass.streamer." + name)
     );
 }
 }

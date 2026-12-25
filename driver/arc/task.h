@@ -52,6 +52,7 @@
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/status.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -116,7 +117,6 @@ digest_of(const synnax::channel::Channel &ch) {
     return {
         .key = ch.key,
         .data_type = ch.data_type,
-        .index = ch.index,
         .is_virtual = ch.is_virtual,
         .name = ch.name,
     };
@@ -350,7 +350,7 @@ class Task final : public task::Task {
                 this->timer_thread = std::thread([this] { this->run_timer(); });
             this->timer_cv.notify_one();
         }
-        if (frame.empty()) return x::errors::NIL;
+        if (frame.empty() && !frame.has_times()) return x::errors::NIL;
         const auto err = this->runtime->write(std::move(frame));
         // A runtime that stopped itself already reported why, so the frame drops.
         if (err.matches(::arc::runtime::errors::CLOSED)) return x::errors::NIL;
@@ -524,7 +524,7 @@ class Task final : public task::Task {
         explicit Sink(Task &task): task(task) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
-            if (frame.empty()) return x::errors::NIL;
+            if (frame.empty() && !frame.has_times()) return x::errors::NIL;
             std::lock_guard lock(this->task.compute_mu);
             return this->task.compute(std::move(frame));
         }
@@ -1172,11 +1172,11 @@ public:
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
                 ctx,
-                {task_meta.name, task_meta.name}
+                task_meta.name
             );
-        const x::control::Subject subject{
-            .key = task_meta.key.to_string(),
+        const x::control::WriterSubject subject{
             .name = task_meta.name,
+            .source = control::task_source(task_meta.key),
         };
         if (!task->runtime->write_channels.empty()) {
             auto initial_authorities = ::arc::runtime::build_authorities(
@@ -1208,7 +1208,7 @@ public:
                         shared.insert(ch.key);
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
-                    subject,
+                    control::local_subject(subject),
                     task->runtime->write_channels,
                     initial_authorities,
                     std::move(shared),

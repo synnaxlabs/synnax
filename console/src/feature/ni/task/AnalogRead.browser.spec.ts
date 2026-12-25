@@ -364,7 +364,7 @@ describe("AnalogRead", () => {
     await screen.findByText("Custom scaling");
   });
 
-  it("should create data channels with no index, update the device, and save the task", async () => {
+  it("should create data channels, update the device, and save the task", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("ai_named");
     const { container, draft } = await renderAnalogRead({
@@ -394,7 +394,6 @@ describe("AnalogRead", () => {
     const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-    expect([dataChannel.index, named.index]).toEqual([0, 0]);
   });
 
   it("should persist coefficients added and removed through the polynomial editor", async () => {
@@ -1789,17 +1788,11 @@ describe("AnalogRead stored channels", () => {
     unmount();
   };
 
-  it("should keep a channel on an index and give a new port one with no index", async () => {
+  it("should keep its channel and give a new port a new one", async () => {
     const dev = await createNIDevice(client);
-    const index = await client.channels.create({
-      name: uniqueName("old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const ai0 = await client.channels.create({
       name: uniqueName("ai_0"),
       dataType: "float32",
-      index: index.key,
     });
     await client.ni.devices.dispatch(
       dev.key,
@@ -1807,8 +1800,7 @@ describe("AnalogRead stored channels", () => {
     );
     const { channels } = await deploy(dev.key, [0, 1]);
     expect(channels[0].channel).toBe(ai0.key);
-    const ai1 = await client.channels.retrieve(channels[1].channel);
-    expect(ai1.index).toBe(0);
+    expect([0, ai0.key]).not.toContain(channels[1].channel);
   });
 
   it("should refuse a second device with the same identifier", async () => {

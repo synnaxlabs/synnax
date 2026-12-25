@@ -34,10 +34,12 @@ import (
 
 // taskFixture is the config of a bus read task, with its ICDs and channels. The
 // Driver's Receiver runs the same fixtures. An invalid one holds the error of the
-// first problem and its path in the config.
+// first problem and its path in the config. DriverError holds the error of the Driver
+// when the Driver refuses the task through a lower check that words it differently.
 type taskFixture struct {
 	Description string          `json:"description"`
 	Error       string          `json:"error"`
+	DriverError string          `json:"driver_error"`
 	Path        string          `json:"path"`
 	ICDs        []icd.ICD       `json:"icds"`
 	Channels    []taskChannel   `json:"channels"`

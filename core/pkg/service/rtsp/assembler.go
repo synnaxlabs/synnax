@@ -152,15 +152,14 @@ func (a *assembler) lose(reason string) {
 // frame returns the sample of units, the NAL units of one frame with the timestamp ts.
 func (a *assembler) frame(units [][]byte, ts uint32) (result, error) {
 	var (
-		sets                  = make([][][]byte, len(a.parameters))
-		first                 []byte
-		picture, key, updated bool
+		sets         = make([][][]byte, len(a.parameters))
+		first        []byte
+		picture, key bool
 	)
 	for _, u := range units {
 		kind, i := a.codec.kind(u)
 		if kind == unitParameters {
 			sets[i] = append(sets[i], u)
-			updated = true
 		}
 		if kind != unitPicture && kind != unitKeyPicture {
 			continue
@@ -170,11 +169,9 @@ func (a *assembler) frame(units [][]byte, ts uint32) (result, error) {
 		}
 		picture, key = true, key || kind == unitKeyPicture
 	}
-	if updated {
-		for i, s := range sets {
-			if len(s) > 0 {
-				a.parameters[i] = s
-			}
+	for i, s := range sets {
+		if len(s) > 0 {
+			a.parameters[i] = s
 		}
 	}
 	if !picture {

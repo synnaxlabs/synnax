@@ -208,18 +208,18 @@
 
 ## Items around a symbol
 
-- The name, the readout, and the control chip of a symbol share one layout, its places.
+- The name, the readout, and the control icon of a symbol share one layout, its places.
   Each side of the body, and the center of a body that can hold a name, has an ordered
   list of items. The items on a side stack or sit side by side, and line up at its
   start, center, or end. An item can sit off its place by a nudge.
 - A node stores only what a person moved. An item with no place takes its start side: a
-  name above, or inside an instrument bubble, a control chip below, and a readout away
-  from the actuator. A side with no layout stacks above and below the body, sits side by
-  side beside it, and centers.
+  name above, or inside an instrument bubble, and a readout away from the actuator. A
+  control icon that nobody placed is on no side: see "Who has control". A side with no
+  layout stacks above and below the body, sits side by side beside it, and centers.
 - Places turn and mirror with a body that turns. Text stays level, unless its label is
-  vertical. A name or a control chip that nobody moved keeps its side of the screen. A
-  body that stays still, such as a tank, a box, or a gauge, keeps its places on the
-  sides of the screen. Change symbol keeps each placed item on its side of the screen.
+  vertical. A name that nobody moved keeps its side of the screen. A body that stays
+  still, such as a tank, a box, or a gauge, keeps its places on the sides of the screen.
+  Change symbol keeps each placed item on its side of the screen.
 - In edit mode a drag on an item of a selected symbol shows a dot at each free place and
   a box at the place that it takes. The items of a locked symbol stay in place. The drop
   stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
@@ -236,6 +236,37 @@
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the
   symbol.
+
+## Who has control
+
+- One icon next to each symbol that sends commands shows who has control, and it is the
+  button that takes and returns control. It is 20 px: a person or an automation (`<>`)
+  in the color of the holder. Yours has no box, another's has a thin line box, and
+  absolute control fills the box.
+- A click takes control of only that symbol, one step above the holder, or at the
+  authority of the schematic when that is higher, and at most 254. A second click
+  returns it. No dialog and no hover card opens. The word is "Return", never "Give
+  back".
+- Nobody can take control from a holder with absolute control.
+- The one tooltip is the standard one, below the icon, in two sentences: who has
+  control, then what a click does. "Purge sequence has control. Click to take control."
+- A click on a symbol that another controls sends nothing. Its icon flashes, and the
+  tooltip says who has control for 3 s. A typed value stays in its field.
+- When another takes a symbol from you, a ring stays around the icon until the person
+  points at it. It never blinks without end.
+- Nobody in control draws no icon. The Controls lens shows an empty box there.
+- A symbol whose **Control icon** is off shows it in two cases only: in the Controls
+  lens, and for 3 s after a refused click.
+- An icon that nobody placed goes to the first clear spot next to the readout or the
+  body. It never moves another item or a line, and its spot is not stored. A drag places
+  it like any other item.
+- The legend uses the same icons, with absolute control on a line of its own. Pointing
+  at an icon marks its line, and pointing at a line keeps only its symbols bright. A
+  click on a line's icon takes or returns all of its symbols. A click on its name opens
+  the color picker.
+- The context menu of a symbol holds Take control, Take absolute control, and Return
+  control. The control button of the schematic takes everything. While the schematic has
+  control of any symbol, the button shows that, and a click releases all of them.
 
 ## Readouts
 
@@ -282,6 +313,13 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. The cell keeps its height, and the number stays level with the number of a cell
+  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
+  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
+  number is hard to read on it, and the strip of a readout, because many of them in one
+  table hide the values past a limit.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
@@ -923,9 +961,9 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
-  stack in a column from the pointer, are selected, and undo in one step. A drop on a
-  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  else a setpoint, named `<base>`. Timestamp, UUID, and video channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`

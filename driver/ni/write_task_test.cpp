@@ -462,6 +462,98 @@ TEST(WriteTaskConfigTest, testNoDevice) {
     EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
 }
 
+/// @brief it should refuse two outputs that take commands from one channel, instead of
+/// dropping one of them.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "NI 9263",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    const auto cmd = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("cmd"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto output = [&](const int port) {
+        const auto state = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("state"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+        return x::json::json{
+            {"type", "ao_voltage"},
+            {"device", dev.key.to_string()},
+            {"key", "voltage" + std::to_string(port)},
+            {"port", port},
+            {"disabled", false},
+            {"range", {{"lower", 0}, {"upper", 5}}},
+            {"state_channel", state.key},
+            {"cmd_channel", cmd.key},
+            {"custom_scale", {{"type", "none"}}}
+        };
+    };
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels", x::json::json::array({output(0), output(1)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(p.error().message().find("channels.1.cmd_channel"), std::string::npos);
+}
+
+/// @brief it should refuse two outputs that write their state to one channel, instead
+/// of leaving one of them with no state channel.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "NI 9263",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    const auto state = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("state"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto output = [&](const int port) {
+        const auto cmd = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("cmd"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+        return x::json::json{
+            {"type", "ao_voltage"},
+            {"device", dev.key.to_string()},
+            {"key", "voltage" + std::to_string(port)},
+            {"port", port},
+            {"disabled", false},
+            {"range", {{"lower", 0}, {"upper", 5}}},
+            {"state_channel", state.key},
+            {"cmd_channel", cmd.key},
+            {"custom_scale", {{"type", "none"}}}
+        };
+    };
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels", x::json::json::array({output(0), output(1)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(p.error().message().find("channels.1.state_channel"), std::string::npos);
+}
+
 /// @brief it should give a function generator beside a commanded output no command or
 /// state channel, and leave its write slot unused after the commanded value.
 TEST_F(GeneratorWriteTest, testFunctionGeneratorIsNotCommanded) {
@@ -590,9 +682,9 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief runs write tasks on one device whose state channels share an index, each
+/// @brief runs write tasks on one device that write their states to one channel, each
 /// writing to a live Core.
-class SharedIndexWriteTest : public ::testing::Test {
+class SharedChannelWriteTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
     x::breaker::Breaker cancel;
@@ -605,11 +697,11 @@ protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
     synnax::ni::device::Device dev;
-    synnax::channel::Channel state_index;
+    synnax::channel::Channel state;
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->state_index = create_index_channel(*this->client, "state_index");
+        this->state = create_stored_channel(*this->client, x::telem::FLOAT64_T);
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
@@ -622,12 +714,6 @@ protected:
     }
 
     void create_task(const std::string &name, const int port, Run &run) {
-        const auto state = create_indexed_channel(
-            *this->client,
-            "state",
-            x::telem::FLOAT64_T,
-            this->state_index.key
-        );
         const auto cmd = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("cmd"),
             x::telem::FLOAT64_T,
@@ -646,7 +732,7 @@ protected:
                   {"port", port},
                   {"disabled", false},
                   {"range", {{"lower", 0}, {"upper", 1}}},
-                  {"state_channel", state.key},
+                  {"state_channel", this->state.key},
                   {"cmd_channel", cmd.key},
                   {"custom_scale", {{"type", "none"}}}},
              })}
@@ -688,9 +774,9 @@ protected:
     }
 };
 
-/// @brief a second task on a running task's state index should fail and name that
+/// @brief a second task on a running task's state channel should fail and name that
 /// task.
-TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
+TEST_F(SharedChannelWriteTest, testSecondTaskFails) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
@@ -715,8 +801,8 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
 }
 
 /// @brief a task should reopen its writer after a stop, and a stopped task should
-/// leave the state index free for another task.
-TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
+/// leave the state channel free for another task.
+TEST_F(SharedChannelWriteTest, testRestartIgnoresReleasedWriter) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);

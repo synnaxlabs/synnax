@@ -157,7 +157,7 @@ public:
 
         if (timed)
             *this->state.output_time(0) = x::telem::Series(
-                std::vector<int64_t>{input_time->at<int64_t>(-1)}
+                input_time->at<x::telem::Timestamp>(-1)
             );
         else
             this->state.stamp_cycle(ctx.cycle.now, 0);

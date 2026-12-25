@@ -30,12 +30,10 @@ from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
 from synnax.exceptions import (
-    AccessDenied,
     MultipleFoundError,
     NotFoundError,
     ValidationError,
 )
-from synnax.framer.clock_access import ClockAccess
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -69,24 +67,19 @@ class Frame:
 
     :ivar names: The names of channels in the frame, by channel key. Frames read from
         the Core carry the names of the channels they read.
-    :ivar indexes: The key of the index channel of each channel, by channel key. An
-        index channel is its own index. Frames read from the Core carry the indexes of
-        the channels they read: for a channel read across a change of index, the index
-        of its last series.
     """
 
     channels: list[channel.Key | str]
     series: list[Series] = Field(default_factory=list)
     names: dict[channel.Key, str]
-    indexes: dict[channel.Key, channel.Key]
     # _times holds the time series of each clock, by clock key.
     _times: dict[int, list[Series]]
     # _paths holds the text that keys each channel of a read by name or path, by channel
     # key.
     _paths: dict[channel.Key, str]
-    # _clock_access tells whether the caller may read a clock whose time the frame
-    # lacks. None for a frame that no timed read made.
-    _clock_access: ClockAccess | None
+    # _extremes is True when a sample is the least or the greatest one of a group, so
+    # the stamps of the group are not the time of the sample.
+    _extremes: bool
 
     @overload
     def __init__(
@@ -132,18 +125,16 @@ class Frame:
         series: Sequence[TypedCrudeSeries] | None = None,
     ) -> None:
         self.names = {}
-        self.indexes = {}
         self._times = {}
         self._paths = {}
-        self._clock_access = None
+        self._extremes = False
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
             self.names = channels.names
-            self.indexes = channels.indexes
             self._times = channels._times
             self._paths = channels._paths
-            self._clock_access = channels._clock_access
+            self._extremes = channels._extremes
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
             self.series = channels.series
@@ -170,7 +161,7 @@ class Frame:
     @override
     def __str__(self) -> str:
         # A print asks the Core for nothing.
-        return self._tabulate(check_access=False).__str__()
+        return self.to_df().__str__()
 
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
@@ -203,11 +194,10 @@ class Frame:
             self.series.extend(col_or_frame.series)
             self.channels.extend(col_or_frame.channels)
             self.names.update(col_or_frame.names)
-            self.indexes.update(col_or_frame.indexes)
             self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
-            self._clock_access = self._clock_access or col_or_frame._clock_access
+            self._extremes = self._extremes or col_or_frame._extremes
         else:
             if series is None:
                 raise ValueError("series must be provided when appending a channel")
@@ -234,7 +224,7 @@ class Frame:
     @overload
     def __getitem__(self, key: npt.NDArray[np.bool_]) -> DataFrame:
         """Selects the rows of to_df() where the boolean mask is true. The mask has one
-        value for each row of to_df(). When the caller may not read the time of a
+        value for each row of to_df(). When the frame does not hold the time of a
         channel, the result has a RangeIndex.
         """
 
@@ -242,7 +232,7 @@ class Frame:
         self, key: channel.Key | str | npt.NDArray[np.bool_]
     ) -> MultiSeries | DataFrame:
         if not isinstance(key, (channel.Key, str)):
-            return self._tabulate(check_access=False)[key]
+            return self.to_df()[key]
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
@@ -296,7 +286,8 @@ class Frame:
     @overload
     def time(self, target: channel.Key | str) -> MultiSeries:
         """Gets the time of a channel: one time series for each series of the channel,
-        with the same length.
+        with the same length. Under a min_max reduction, a group of samples has its
+        first and last stamp.
         """
 
     @overload
@@ -304,13 +295,11 @@ class Frame:
         """Gets the time series of one series of the frame, with the same length."""
 
     def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series. When the
-        frame lacks the time, the first call asks the Core why, and blocks on it.
+        """Gets the time of a channel by its key or name, or of one series.
 
-        :raises AccessDenied: If the caller may read the channel but not its time.
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
-            read, or it has no index.
+            read, or the samples came with none, as those of a virtual channel do.
         """
         if isinstance(target, Series):
             return self._time_of(target, "the series", {})
@@ -332,29 +321,13 @@ class Frame:
             return time
         if series.clock == 0:
             raise NotFoundError(
-                f"The frame holds no time for {name}, which has no index"
+                f"The frame holds no time for {name}, because its samples came "
+                "with none"
             )
-        col = next((k for k, s in self.items() if s is series), name)
-        self._check_clock_access(
-            series.clock,
-            self.names.get(col, col) if isinstance(col, channel.Key) else col,
-        )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
-            "stamps are in another frame of the read. To get them in this frame, leave "
-            "its index out of the read"
+            "stamps are in another frame of the read"
         )
-
-    def _check_clock_access(self, clock: int, name: object) -> None:
-        """Raises AccessDenied if the caller may not read the clock, which holds the
-        time of the channel with the name.
-        """
-        if self._clock_access is not None and self._clock_access.denied(clock):
-            raise AccessDenied(
-                f"No access to the time of {name}. Its times are on channel {clock}. "
-                "Ask an administrator for access to that channel. You can still read "
-                f"the values of {name}"
-            )
 
     def to_payload(self) -> FramePayload:
         """Converts the frame to its payload for transport over the network, for
@@ -377,65 +350,44 @@ class Frame:
         or when two channels in the frame share the name.
 
         When the frame holds the time of every channel, the DataFrame index is a UTC
-        DatetimeIndex and the index channels are not columns. The DatetimeIndex has the
-        name of the index channel when the frame holds one as a channel, or else "time".
-        Each sample takes the time of its own series' index, in the order of the data.
-        Channels on different index channels are joined on time, and a cell is blank
-        when its channel has no sample at that time. Integer columns with blanks use
-        pandas nullable dtypes, such as Int64. When the frame does not hold the time of
-        a channel, the DataFrame index is a RangeIndex, and the first call asks the Core
-        why, and blocks on it.
-
-        :raises AccessDenied: If the caller may read a channel but not its time. The
-            frame still gives the values of the channel by its key or name.
-        """
-        return self._tabulate(check_access=True)
-
-    def _tabulate(self, *, check_access: bool) -> DataFrame:
-        """Returns the DataFrame of the frame, by position when a channel has no time.
-        With check_access, it raises AccessDenied when the caller may not read one.
+        DatetimeIndex named "time", and a channel that holds the time of a channel in
+        the frame is not a column. Channels with different times are joined on time, and
+        a cell is blank when its channel has no sample at that time. Integer columns
+        with blanks use pandas nullable dtypes, such as Int64. When the frame does not
+        hold the time of a channel, the DataFrame index is a RangeIndex. A min_max
+        reduction gives a RangeIndex too, since the least and the greatest sample of a
+        group are not at its stamps.
         """
         names = self._column_names()
         if len(names) == 0:
             return DataFrame()
-        # A series read from the Core names its clock; one built by hand takes the index
-        # of its channel.
-        indexes: dict[channel.Key | str, channel.Key] = {}
-        clocks: dict[channel.Key | str, list[int]] = {}
+        if self._extremes:
+            return self._by_position()
+        clocks = {k: [s.clock for s in self[k].series] for k in names}
+        held = {c for cs in clocks.values() for c in cs} - {0}
+        columns = [k for k in names if self._key(k) not in held]
+        timed = len(held) > 0 and all(0 not in clocks[k] for k in columns)
         times: dict[int, Sequence[Series]] = {}
-        timed = True
         for k in names:
-            idx = self._index(k)
-            if idx is None:
-                timed = False
-                continue
-            clocks[k] = [s.clock or idx for s in self[k].series]
-            for c in set(clocks[k]):
+            for c in set(clocks[k]) - {0}:
                 clock_times = self._clock_times(c)
                 if clock_times is None:
                     timed = False
-                    if check_access:
-                        self._check_clock_access(c, names[k])
                     continue
                 times[c] = clock_times
-            indexes[k] = idx
         if not timed:
             return self._by_position()
-        index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
-        held = {c for cs in clocks.values() for c in cs}
         lookups = {c: _ClockTimes(times[c]) for c in held}
         merged = _time_index(
             np.unique(np.concatenate([t.to_numpy() for c in held for t in times[c]]))
         )
-        only = next(iter(held))
-        merged.name = (
-            names[index_cols[only]] if len(held) == 1 and only in index_cols else "time"
-        )
+        merged.name = "time"
         data: dict[channel.Key | str, pd.Series] = {}
-        for k in names:
-            if k in index_cols.values():
-                continue
-            t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
+        for k in columns:
+            stamps = _sample_times(self[k].series, clocks[k], lookups)
+            if stamps is None:
+                return self._by_position()
+            t = _time_index(stamps)
             if len(t) == len(merged):
                 data[names[k]] = _column(self[k], t)
             else:
@@ -474,10 +426,6 @@ class Frame:
         if text in self._paths.values():
             return [k for k, path in self._paths.items() if path == text]
         return [k for k, name in self.names.items() if name == text]
-
-    def _index(self, key: channel.Key | str) -> channel.Key | None:
-        k = self._key(key)
-        return None if k is None else self.indexes.get(k)
 
     def __contains__(self, key: channel.Key | str) -> bool:
         return not self._columns(key).isdisjoint(self.channels)
@@ -602,9 +550,12 @@ class _SortedTimes:
 
 def _sample_times(
     series: Sequence[Series], clocks: Sequence[int], lookups: Mapping[int, _ClockTimes]
-) -> npt.NDArray[np.int64]:
+) -> npt.NDArray[np.int64] | None:
     """Returns the stamp of each sample of a channel, where clocks holds the clock of
-    each of its series.
+    each of its series, or None if a clock has no time series at the alignment multiple
+    of a series. A limit reduces a channel that holds time but keeps every text.
+
+    :raises ValueError: If the time series at that multiple do not hold every sample.
     """
     # Series built by hand default to alignment 0, so their position names a sample.
     if len(set(clocks)) == 1:
@@ -616,8 +567,11 @@ def _sample_times(
     for s, c in zip(series, clocks, strict=True):
         time = lookups[c].slice(s)
         if time is None:
+            steps = {t.alignment_multiple for t in lookups[c].times}
+            if s.alignment_multiple not in steps:
+                return None
             raise ValueError(
-                "A channel has samples at alignments its index does not hold."
+                "A channel has samples at alignments its time does not hold."
             )
         stamps.append(time)
     return _stamps(stamps)

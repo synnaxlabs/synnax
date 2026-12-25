@@ -45,9 +45,9 @@ A task holds entries. An entry reads the messages of one ICD.
 - **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
   JSON message can instead take its time from a timestamp field.
 - **Bad values** -> when a field of a message fails to decode, the task writes no sample
-  for that message to the index channel of the field, or to any channel on that index. A
-  virtual channel loses only its own sample. The task shows the warning "Failed to
-  decode message".
+  for that message to any data channel. A virtual channel loses only its own sample.
+  Fields that different multiplexor values select drop separately. The task shows the
+  warning "Failed to decode message".
 - **One read task** -> a UDP device runs one read task at a time. To read more messages,
   add entries to that task.
 
@@ -92,12 +92,7 @@ import synnax as sy
 from synnax import udp
 
 socket = client.udp.sockets.retrieve(name="Flow controller")
-time = client.channels.create(
-    name="controller_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-flow = client.channels.create(
-    name="controller_flow", index=time.key, data_type=sy.DataType.FLOAT32
-)
+flow = client.channels.create(name="controller_flow", data_type=sy.DataType.FLOAT32)
 
 # Each datagram holds a little-endian float32 flow, then a float32 pressure.
 flow_field = sy.icd.FloatBinaryField(name="flow", start_bit=0, bit_length=32)
@@ -140,14 +135,8 @@ import { icd, udp } from "@synnaxlabs/client";
 const [socket] = await client.udp.sockets.retrieve({
   where: { name: { eq: "Flow controller" } },
 });
-const time = await client.channels.create({
-  name: "controller_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const flow = await client.channels.create({
   name: "controller_flow",
-  index: time.key,
   dataType: "float32",
 });
 
@@ -250,9 +239,10 @@ each task that sends the message. Set the **Reply time** of a message in the
 Two messages with no prefix, identifier, or match rule look the same to the task. The
 task can read both only when each one is the reply of a request and no request names
 both. The task then reads a message that no rule claims as the reply of the request that
-waits. Otherwise, the task does not start. Such a reply must arrive whole within the
-reply time of its request: the task drops one that is still arriving when the next
-request goes out.
+waits. Otherwise, the task does not start. Such a reply must arrive within the reply
+time of its request. The task drops a reply that is still arriving when the next request
+goes out, and it reads a reply that starts after the next request goes out as the reply
+to that request. So set the reply time above the slowest reply of the device.
 
 A reply that is not data, such as an acknowledgment of a start request, is read like any
 other message, so give each message a match rule that the reply does not meet.
@@ -420,6 +410,7 @@ Change the bytes of the request so that they [fit the framing](#send-requests).
   message={[
     "messages <a> and <b> both have no <rule>, and no request names <a> as its reply",
     "replies <a> and <b> of message <name> both have no <rule>, so the task cannot tell them apart",
+    "messages <a> and <b> both have no <rule>",
   ]}
 >
 <Problem.Cause>
@@ -477,7 +468,8 @@ the manual of the device. For one message in each datagram, remove the framing.
 
 A reply with no prefix, identifier, or match rule was still arriving when the reply time
 of its request ended and the next request went out. The task cannot tell which request
-the reply answers.
+the reply answers. A late reply that starts after the next request goes out gives no
+warning: the task reads it as the reply to that request.
 
 </Problem.Cause>
 <Problem.Fix>

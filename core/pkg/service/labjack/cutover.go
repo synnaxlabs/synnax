@@ -467,12 +467,9 @@ func dropRepeats(
 		slices.SortStableFunc(ports, func(a, b device.PortChannel) int {
 			return device.ComparePorts(a.Port, b.Port)
 		})
-		keep := 0
-		if i := slices.IndexFunc(ports, func(pc device.PortChannel) bool {
+		keep := max(0, slices.IndexFunc(ports, func(pc device.PortChannel) bool {
 			return paired[ch].Contains(pc.Port)
-		}); i >= 0 {
-			keep = i
-		}
+		}))
 		for i, pc := range ports {
 			if i != keep {
 				pc.Drop()
@@ -518,6 +515,8 @@ func (p portPairs) addWrite(c WriteConfig) {
 // into their tables, it decodes each inline config as its table decodes a legacy
 // config, and skips one that does not decode.
 func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
+	// The devices have no typed row to read a model from yet, and the pairs need none.
+	ctx = v4.WithFitDeferred(ctx)
 	tasks, err := taskversions.Unmigrated(ctx, tx)
 	if err != nil {
 		return nil, err

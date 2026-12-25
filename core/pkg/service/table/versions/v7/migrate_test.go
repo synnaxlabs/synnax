@@ -30,6 +30,8 @@ var _ = Describe("MigrateCellConfig", func() {
 	c := color.Color{R: 1, G: 2, A: 128}
 	fixed := &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
 	noBands := colorv3.Scale{Bands: []colorv3.Band{}}
+	var sparkline v7.Sparkline
+	sparkline.SetDefaults()
 	DescribeTable("Should store each cell color as a fixed color",
 		func(ctx SpecContext, old v6.CellConfig, expected v7.CellConfig) {
 			Expect(v7.MigrateCellConfig(ctx, old)).To(Equal(expected))
@@ -58,6 +60,26 @@ var _ = Describe("MigrateCellConfig", func() {
 				StalenessColor:   fixed,
 				StalenessTimeout: 5 * telem.Second,
 				Redline:          noBands,
+				Sparkline:        sparkline,
+			}},
+		),
+		Entry("value with a fill below its bands",
+			v6.CellConfig{Variant: v6.ValueCellConfig{
+				FillColor:        &c,
+				TextColor:        &c,
+				StalenessTimeout: 5,
+				Redline: color.Scale{Bands: []color.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+			}},
+			v7.CellConfig{Variant: v7.ValueCellConfig{
+				RollingAverage:   1,
+				TextColor:        fixed,
+				StalenessTimeout: 5 * telem.Second,
+				Redline: colorv3.Scale{Bands: []colorv3.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+				Sparkline: sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -71,6 +93,7 @@ var _ = Describe("MigrateCellConfig", func() {
 				RollingAverage:   1,
 				StalenessTimeout: 5 * telem.Second,
 				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 	)
@@ -178,7 +201,7 @@ var _ = Describe("Migration", func() {
 			Expect(cells[1].Key).To(Equal("value"))
 			value, ok := cells[1].Config.Variant.(v7.ValueCellConfig)
 			Expect(ok).To(BeTrue())
-			Expect(value.FillColor).To(Equal(fixed(3)))
+			Expect(value.FillColor).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
@@ -187,6 +210,9 @@ var _ = Describe("Migration", func() {
 			Expect(value.Redline.Bands).To(Equal([]colorv3.Band{
 				{Key: "b", Threshold: 7, Color: *c(6), Flashing: true, Normal: false},
 			}))
+			Expect(value.Sparkline.Visible).To(BeFalse())
+			Expect(value.Sparkline.TimeSpan).To(Equal(2 * telem.Minute))
+			Expect(value.Sparkline.Validate()).To(Succeed())
 		},
 	)
 })

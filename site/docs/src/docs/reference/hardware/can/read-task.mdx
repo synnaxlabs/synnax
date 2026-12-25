@@ -35,8 +35,8 @@ Each entry of a task reads the messages of one ICD.
   [bus status](/reference/hardware/can/connect-bus#bus-status) says which clock the
   times come from.
 - **Bad values** -> when a field fails to decode, the task writes no sample for that
-  frame to the field's index or to any channel on that index. A virtual channel loses
-  only its own sample.
+  frame to any data channel. A virtual channel loses only its own sample. Fields that
+  different multiplexor values select drop separately.
 - **Long messages** -> a J1939 message or an NMEA 2000 fast packet can span several
   frames. Set the **Transport** of its CAN identifier, and the task joins the frames
   into one message with the time of the last frame. See
@@ -76,12 +76,7 @@ import synnax as sy
 from synnax import can
 
 bus = client.can.buses.retrieve(name="Engine")
-time = client.channels.create(
-    name="engine_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-speed = client.channels.create(
-    name="engine_speed", index=time.key, data_type=sy.DataType.FLOAT64
-)
+speed = client.channels.create(name="engine_speed", data_type=sy.DataType.FLOAT64)
 
 speed_field = sy.icd.UnsignedBinaryField(
     name="speed", start_bit=24, bit_length=16, scale=0.125, units="rpm"
@@ -125,14 +120,8 @@ TypeScript does not create channels. Create the channels and the ICD first.
 import { can } from "@synnaxlabs/client";
 
 const bus = await client.can.buses.retrieve({ name: "Engine" });
-const time = await client.channels.create({
-  name: "engine_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const speed = await client.channels.create({
   name: "engine_speed",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -188,7 +177,7 @@ await task.start();
 
 <Divider.Divider x />
 
-## Poll a device
+## Send requests
 
 Some devices send a value only after they receive a request. A request is a message of
 the ICD that the task sends on the bus, in one frame with the CAN ID of the message.
@@ -206,7 +195,7 @@ task waits 100 ms. Each entry waits only for its own device, so a device that do
 answer does not slow the others. A frame with the CAN ID of the request is not a reply,
 because the task also reads the frames that it sends.
 
-This example polls a vehicle with OBD-II. The request and its reply are one frame each:
+This example reads a vehicle with OBD-II. The request and its reply are one frame each:
 
 | Frame   | CAN ID  | Data                      | Meaning                                   |
 | ------- | ------- | ------------------------- | ----------------------------------------- |
@@ -241,16 +230,15 @@ change the message for every task that sends it. You can also select a message o
 ICD that has a CAN identifier. When it has a field with no default, give the field a
 value under the request.
 
-The Console puts the fields of a message on one index channel, and a reply holds only
-one of the values. So in the Console, make one task for each value of a device that
-answers this way. The tasks do not take turns, so a device can miss a request that comes
-while it answers another. In Python and TypeScript, one task can read them all.
+A reply holds only one of the values, and one task can read them all. Give the entry one
+request for each value: the requests take turns, so the device answers one before the
+next goes out.
 
   </Fragment>
   <Fragment slot="python">
 
 This task reads the coolant temperature and the intake manifold pressure. Each reply
-holds only one of them, so give each value its own index channel.
+holds only one of them, and the task writes each value with the time of its reply.
 
 ```python
 import synnax as sy
@@ -309,12 +297,7 @@ ic = client.icds.create(
 
 bindings = []
 for field in (temperature, pressure):
-    time = client.channels.create(
-        name=f"{field.name}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    value = client.channels.create(
-        name=field.name, index=time.key, data_type=sy.DataType.FLOAT64
-    )
+    value = client.channels.create(name=field.name, data_type=sy.DataType.FLOAT64)
     bindings.append(sy.icd.ReadBinding(field=field.key, channel=value.key))
 
 task = can.ReadTask(
@@ -345,7 +328,7 @@ task.start()
   <Fragment slot="typescript">
 
 This task reads the coolant temperature and the intake manifold pressure. Each reply
-holds only one of them, so give each value its own index channel.
+holds only one of them, and the task writes each value with the time of its reply.
 
 ```typescript
 import { can } from "@synnaxlabs/client";
@@ -405,16 +388,7 @@ const [replyMessage, temperatureQuery, pressureQuery] = ic.messages;
 
 const bindings = [];
 for (const { key: field, name } of replyMessage.payload.fields.slice(1)) {
-  const time = await client.channels.create({
-    name: `${name}_time`,
-    isIndex: true,
-    dataType: "timestamp",
-  });
-  const channel = await client.channels.create({
-    name,
-    index: time.key,
-    dataType: "float64",
-  });
+  const channel = await client.channels.create({ name, dataType: "float64" });
   bindings.push({ field, channel: channel.key });
 }
 
@@ -450,8 +424,9 @@ The replies and the reply time belong to the message in the ICD, so a change app
 each task that sends the message. Set the **Reply time** of a message in the
 [ICD editor](/reference/hardware/icds), next to its **Cycle time**.
 
-- **Two tasks that poll one device** -> the tasks do not take turns. A device can miss a
-  request that comes while it answers another, so you can lose a sample.
+- **Two tasks that send requests to one device** -> the tasks do not take turns. A
+  device can miss a request that comes while it answers another, so you can lose a
+  sample.
 
 <Divider.Divider x />
 
@@ -469,7 +444,7 @@ Entry settings:
 | --------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `icd`           |         | The ICD that holds the messages.                                                                |
 | `messages`      |         | The messages to read, and the channel of each field.                                            |
-| `start_request` |         | The [message](#poll-a-device) that the task sends each time it starts. Absent when none.        |
+| `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
 | `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
 | `disabled`      | `false` | The task skips a disabled entry.                                                                |
 
@@ -554,7 +529,7 @@ Turn off **Listen-only** on the bus, or remove the requests of the entry.
 >
 <Problem.Cause>
 
-A request does not [fit in one frame](#poll-a-device).
+A request does not [fit in one frame](#send-requests).
 
 </Problem.Cause>
 <Problem.Fix>

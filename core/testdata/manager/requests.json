@@ -1,0 +1,11 @@
+{
+  "macos": {
+    "socket": "/var/run/com.synnaxlabs.core.control.sock",
+    "right": "com.synnaxlabs.core.manage",
+    "requests": ["start", "start-held", "stop", "restart", "set port 9091"]
+  },
+  "windows": {
+    "pipe": "\\\\.\\pipe\\synnax-core-",
+    "commands": ["start", "stop --hold", "restart", "set port 9091"]
+  }
+}

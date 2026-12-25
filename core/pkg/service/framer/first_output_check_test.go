@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
@@ -187,7 +186,7 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 				for i, name := range []string{"a", "b"} {
 					name = fmt.Sprintf("%s_%d_%t", name, try, first)
 					keys[i] = c.stored(ctx, name, telem.Float64T)
-					inputs[i] = c.named(ctx, channel.MatchKeys(keys[i][1]))
+					inputs[i] = c.named(ctx, channel.MatchKeys(keys[i]...))
 				}
 				one := c.calculation(
 					ctx, "one_"+inputs[0].Name, inputs[0].Name+" * 2",
@@ -223,10 +222,10 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 				write := func(i, n int) {
 					GinkgoHelper()
 					ms, scale := 20*n+7*i, []float64{1, 1000}[i]
-					Expect(w[i].Write(frame.NewMulti(keys[i], []telem.Series{
+					Expect(w[i].Write(framed(w[i], []telem.Series{
 						telem.NewSeriesV(useStamp(float64(ms) / 1000)),
 						telem.NewSeriesV(scale * float64(n+1)),
-					}))).To(BeTrue())
+					}, keys[i]))).To(BeTrue())
 				}
 				// The sum reads the stored samples of b at the first sample of a. It
 				// finds none, as b has none before the output of one.

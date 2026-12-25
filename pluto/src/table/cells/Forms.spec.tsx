@@ -99,6 +99,59 @@ describe("ValueForm", () => {
     });
   });
 
+  describe("style tab", () => {
+    const show = () => {
+      const result = renderTab("Style");
+      fireEvent.click(result.getByLabelText("Visible"));
+      return result;
+    };
+
+    it("should hide the settings of a hidden sparkline", () => {
+      const { queryByText } = renderTab("Style");
+      expect(queryByText("Overlay")).toBeNull();
+      expect(queryByText("Position")).toBeNull();
+    });
+
+    it("should show the sparkline and its settings", () => {
+      const { getByText } = show();
+      expect(methods.get(path.sparkline.visible).value).toBe(true);
+      ["Overlay", "Redline", "Time span", "Extra channels", "Position"].forEach(
+        (label) =>
+          expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
+      );
+    });
+
+    it("should write the style", () => {
+      const { getByText } = show();
+      fireEvent.click(getByText("Line and fill"));
+      expect(methods.get(path.sparkline.style).value).toBe("area");
+    });
+
+    it("should say when it holds all the extra channels a sparkline draws", () => {
+      const { queryByText } = show();
+      const help = "A sparkline draws up to four extra channels";
+      act(() => methods.set(path.sparkline.channels, [1, 2, 3]));
+      expect(queryByText(help)).toBeNull();
+      act(() => methods.set(path.sparkline.channels, [1, 2, 3, 4]));
+      expect(queryByText(help)).not.toBeNull();
+    });
+
+    it("should write each place of the value", () => {
+      const { getByLabelText } = show();
+      expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
+      fireEvent.click(getByLabelText("Bottom right"));
+      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+        x: "right",
+        y: "bottom",
+      });
+      fireEvent.click(getByLabelText("Center"));
+      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+        x: "center",
+        y: "center",
+      });
+    });
+  });
+
   describe("redline tab", () => {
     const bars = (container: HTMLElement) =>
       Array.from(container.querySelectorAll<HTMLElement>(".pluto-redline-form__bar"));
@@ -133,7 +186,7 @@ describe("ValueForm", () => {
     it("should flash the bar of a flashing band", () => {
       const { getByText, container } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const bar = bars(container)[1];
+      const [bar] = bars(container);
       expect(bar.classList).not.toContain("pluto--flashing");
       fireEvent.click(
         container.querySelector(".pluto-redline-form__bands [aria-pressed]")!,
@@ -149,11 +202,11 @@ describe("ValueForm", () => {
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByText("Add band"));
       expect(
-        bars(container)[1].style.getPropertyValue("--pluto-redline-on"),
+        bars(container)[0].style.getPropertyValue("--pluto-redline-on"),
       ).not.toContain("gradient");
       fireEvent.click(getByText("Smooth"));
       expect(methods.value().redline.smooth).toBe(true);
-      expect(bars(container)[1].style.getPropertyValue("--pluto-redline-on")).toContain(
+      expect(bars(container)[0].style.getPropertyValue("--pluto-redline-on")).toContain(
         "linear-gradient",
       );
     });
@@ -208,29 +261,10 @@ describe("ValueForm", () => {
       expect(flagged()).toEqual([true, true, false]);
     });
 
-    it("should show that values below the lowest band paint no fill", () => {
-      const { getByText, container } = renderTab("Redline");
-      expect(getByText("All values")).toBeDefined();
+    it("should not offer to mark a band as normal, which nothing in a table reads", () => {
+      const { getByText, queryByLabelText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const floor = () =>
-        container.querySelector(".pluto-redline-form__floor-value")?.textContent;
-      expect(floor()).toBe("0");
-      expect(
-        container.querySelector(".pluto-redline-form__floor-value")?.classList,
-      ).not.toContain("lyra--square");
-      expect(container.querySelector(".pluto-redline-form__floor input")).toBeNull();
-      expect(getByText("No fill")).toBeDefined();
-      act(() => methods.set(path.units, "psi"));
-      expect(floor()).toBe("0 psi");
-    });
-
-    it("should show the fill below the lowest band once one is set", () => {
-      const { getByText } = renderTab("Redline");
-      fireEvent.click(getByText("Add band"));
-      act(() =>
-        methods.set(path.fillColor, { type: "fixed", value: [0, 255, 0, 255] }),
-      );
-      expect(getByText("Fill")).toBeDefined();
+      expect(queryByLabelText("Normal")).toBeNull();
     });
   });
 });

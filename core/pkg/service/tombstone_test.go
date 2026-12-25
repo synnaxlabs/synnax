@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
@@ -233,7 +234,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(
 				HaveField("Record", channel.ResourceID(dead.Key())),
 			))
@@ -357,6 +358,62 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		expectShows(ctx, sch, live.Key())
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
+
+	It(
+		"Should heal the extra channels of a table's sparkline onto a channel made at a "+
+			"tombstone path",
+		func(ctx SpecContext) {
+			g := createFolder(ctx)
+			create := func(name string) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    &g.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			dead, kept := create(UniqueChannelName()), create(UniqueChannelName())
+			t := table.Table{
+				Name:    "readings",
+				Project: &proj.Key,
+				Columns: []table.Column{{Key: "column", Size: 72}},
+				Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
+					{
+						Key: "cell",
+						Config: defaults.Fill(
+							table.CellConfig{Variant: table.ValueCellConfig{
+								Sparkline: table.Sparkline{
+									Channels: []channel.Key{dead.Key(), kept.Key()},
+								},
+							}},
+						),
+					},
+				}}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			live := create(dead.Name)
+			var res table.Table
+			Expect(layer.Table.NewRetrieve().
+				Where(table.MatchKeys(t.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			cell, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+			Expect(ok).To(BeTrue())
+			Expect(
+				cell.Sparkline.Channels,
+			).To(Equal([]channel.Key{live.Key(), kept.Key()}))
+		},
+	)
 
 	Describe("Line plot and log heals", func() {
 		create := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
@@ -502,7 +559,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			index := channel.Channel{
 				Name:     x.Name,
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1688,15 +1744,9 @@ var _ = Describe("Channel heals across starts", func() {
 				Entry(&dead).
 				Exec(ctx, n.DB)).To(Succeed())
 			proj := project.Project{Name: "Metrics"}
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = dead.Key()
 			sch := schematic.Schematic{
-				Name: "host",
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Name:  "host",
+				Nodes: []schematic.Node{readoutNode(dead.Key())},
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {

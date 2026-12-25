@@ -29,14 +29,13 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // maxClockChunk is the most samples of each channel that one step of a clock reads.
 const maxClockChunk = 32768
 
-// clock reads the stored channels of one index for a history read that runs
-// calculations, or one stored channel with no index.
+// clock reads the stored channels on the same clocks for a history read that runs
+// calculations.
 type clock struct {
 	// it is the iterator that reads the clock now: narrow, which reads chunks of the
 	// chunk size of the read, or wide.
@@ -44,12 +43,6 @@ type clock struct {
 	// wide reads chunks of maxClockChunk. It is nil until a Prev of AutoSpan needs it.
 	wide *framer.Iterator
 	keys channel.Keys
-	// index is the index of the channels of the clock, or the key of its channel with
-	// no index.
-	index channel.Key
-	// timed is true when index is a channel with no index, so the clocks of its
-	// segments give its stamps.
-	timed bool
 	// past is how far past a stamp the clock must read before the requested
 	// calculations have their output at it.
 	past telem.TimeSpan
@@ -57,7 +50,7 @@ type clock struct {
 	// channels in the current pass.
 	through telem.TimeStamp
 	ended   bool
-	// stamps holds the stamps of the clock's last chunk.
+	// stamps holds the stamps of the samples of the clock's last chunk.
 	stamps []telem.Series
 }
 
@@ -82,14 +75,18 @@ func (c *clock) step() (framer.Frame, error) {
 		return framer.Frame{}, c.it.Error()
 	}
 	fr := c.it.Value()
-	if c.timed {
-		c.stamps = fr.TimeOf(c.index).Series
-	} else {
-		c.stamps = fr.Get(c.index).Series
-	}
-	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
+	c.stamps = c.stamps[:0]
+	ends := make(map[channel.Key]telem.TimeStamp, len(c.keys))
 	for key, s := range fr.Entries() {
-		ends[key] = max(ends[key], s.TimeRange.End)
+		// A frame holds the stamps of a series under the key of its clock.
+		if s.Clock == uint32(key) {
+			c.stamps = append(c.stamps, s)
+		}
+		// The stamps of one clock can end before a chunk whose channel moved to
+		// another clock.
+		if slices.Contains(c.keys, key) {
+			ends[key] = max(ends[key], s.TimeRange.End)
+		}
 	}
 	through := telem.TimeStampMax
 	for _, end := range ends {
@@ -210,10 +207,10 @@ type pacer struct {
 	// hidden holds the own clocks of the untimed calculations. Their samples stay in
 	// the frames until the alignments of the outputs are set.
 	hidden channel.Keys
-	// storedClocks holds the clocks of the calculations that the stored read sends, so
-	// the pacer does not send their samples again.
-	storedClocks channel.Keys
-	// storedStamps holds the series of storedClocks that the stored read sent for the
+	// storedTimes holds the timestamp channels that the stored read sends. One can be
+	// the clock of a calculation, and the pacer does not send its samples again.
+	storedTimes channel.Keys
+	// storedStamps holds the series of storedTimes that the stored read sent for the
 	// current request.
 	storedStamps framer.Frame
 	bounds       telem.TimeRange
@@ -250,9 +247,6 @@ type pacer struct {
 	// pending holds output past the end of the last Next with a span.
 	pending framer.Frame
 	err     error
-	// keyframeErr is the error of a keyframe seek. It stops only the calculations, so
-	// the stored channels keep the ack of the seek and of each read after it.
-	keyframeErr error
 }
 
 type pacerConfig struct {
@@ -265,49 +259,25 @@ type pacerConfig struct {
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
-	// stored holds the channels that the stored read sends.
-	stored    set.Set[channel.Key]
-	bounds    telem.TimeRange
-	chunkSize int64
-}
-
-// clockKeys groups the stored channels of a read by index: one group of keys per clock,
-// led by the index. A channel with no index has a group of its own, led by the channel.
-type clockKeys struct {
-	byIndex map[channel.Key]int
-	keys    [][]channel.Key
-	// channels holds each channel added, by key.
-	channels map[channel.Key]channel.Channel
-}
-
-// add adds ch to the group of its index, and returns the position of the group.
-func (c *clockKeys) add(ch channel.Channel) int {
-	idx := timeKey(ch)
-	i, ok := c.byIndex[idx]
-	if !ok {
-		i = len(c.keys)
-		c.byIndex[idx] = i
-		c.keys = append(c.keys, []channel.Key{idx})
-	}
-	if _, added := c.channels[ch.Key()]; !added && ch.Key() != idx {
-		c.keys[i] = append(c.keys[i], ch.Key())
-	}
-	c.channels[ch.Key()] = ch
-	return i
+	// storedTimes holds the timestamp channels that the stored read sends.
+	storedTimes channel.Keys
+	bounds      telem.TimeRange
+	chunkSize   int64
 }
 
 // openPacer opens a pacer with the clocks of cfg's calculations.
 func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	p := &pacer{
-		framer:  cfg.framer,
-		cfg:     cfg,
-		keep:    cfg.keep,
-		untimed: cfg.untimed,
-		bounds:  cfg.bounds,
-		modules: make([]pacedModule, len(cfg.modules)),
-		held:    telem.TimeStampMax,
-		fill:    max(0, cfg.chunkSize),
-		wide:    cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
+		framer:      cfg.framer,
+		cfg:         cfg,
+		keep:        cfg.keep,
+		untimed:     cfg.untimed,
+		bounds:      cfg.bounds,
+		modules:     make([]pacedModule, len(cfg.modules)),
+		held:        telem.TimeStampMax,
+		storedTimes: cfg.storedTimes,
+		fill:        max(0, cfg.chunkSize),
+		wide:        cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
 		// The pacers of one read share it, so that their frames can hold one another's
 		// series.
 		timeKeys: new(calculator.TimeKeys),
@@ -324,17 +294,18 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	if cfg.chunkSize > 0 {
 		chunk = min(chunk, cfg.chunkSize)
 	}
-	groups := clockKeys{
-		byIndex:  make(map[channel.Key]int),
-		channels: make(map[channel.Key]channel.Channel),
-	}
-	byOutput, err := p.paceModules(cfg, &groups)
+	byOutput, groups, err := p.paceModules(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	p.channels = groups.channels
-	past := p.reachPast(len(groups.keys))
-	for i, k := range groups.keys {
+	clockOf := make(map[channel.Key]int, len(p.channels))
+	for i, keys := range groups {
+		for _, key := range keys {
+			clockOf[key] = i
+		}
+	}
+	past := p.reachPast(len(groups))
+	for i, k := range groups {
 		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
 			Keys:      k,
 			Bounds:    cfg.bounds,
@@ -343,30 +314,19 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		if err != nil {
 			return nil, err
 		}
-		ch, ok := groups.channels[k[0]]
-		timed := ok && ch.Index() == 0
-		p.clocks = append(p.clocks, &clock{
-			it: it, narrow: it, keys: k,
-			index: k[0],
-			timed: timed,
-			past:  past[i],
-		})
+		p.clocks = append(p.clocks, &clock{it: it, narrow: it, keys: k, past: past[i]})
 	}
 	leads := make(set.Set[int])
 	for i := range p.modules {
 		m := &p.modules[i]
 		own, primaries := make(set.Set[int]), make(set.Set[channel.Key])
-		p.addLeads(own, primaries, i, byOutput, groups.byIndex)
+		p.addLeads(own, primaries, i, byOutput, clockOf)
 		m.leads = own.Slice()
 		for key := range primaries {
-			m.primaries = append(m.primaries, groups.channels[key])
+			m.primaries = append(m.primaries, p.channels[key])
 		}
 		if cfg.keep.Contains(m.Channel.Key()) {
 			leads.Add(m.leads...)
-		}
-		if m.Clock != 0 && cfg.stored.Contains(m.Clock) &&
-			!slices.Contains(p.storedClocks, m.Clock) {
-			p.storedClocks = append(p.storedClocks, m.Clock)
 		}
 	}
 	p.leads = leads.Slice()
@@ -374,25 +334,32 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	return p, nil
 }
 
-// paceModules sets the clocks that each module of cfg reads, grouped in groups, the
-// window of its operations, and the modules that it reads and holds. It returns the
-// position of each module by its output.
+// paceModules sets the stored channels of the pacer, and the clocks that each module of
+// cfg reads, the window of its operations, and the modules that it reads and holds. It
+// returns the position of each module by its output, and the keys of each clock.
 func (p *pacer) paceModules(
+	ctx context.Context,
 	cfg pacerConfig,
-	groups *clockKeys,
-) (map[channel.Key]int, error) {
-	byOutput := make(map[channel.Key]int, len(cfg.modules))
+) (map[channel.Key]int, []channel.Keys, error) {
+	var (
+		stored   channel.Keys
+		users    = make(map[channel.Key][]int)
+		byOutput = make(map[channel.Key]int, len(cfg.modules))
+	)
+	p.channels = make(map[channel.Key]channel.Channel)
 	for i, mod := range cfg.modules {
 		byOutput[mod.Channel.Key()] = i
 		m := pacedModule{Module: mod}
 		bases, err := cfg.bases(mod.Channel.Key())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, ch := range bases {
-			if c := groups.add(ch); !slices.Contains(m.clocks, c) {
-				m.clocks = append(m.clocks, c)
+			if _, ok := p.channels[ch.Key()]; !ok {
+				p.channels[ch.Key()] = ch
+				stored = append(stored, ch.Key())
 			}
+			users[ch.Key()] = append(users[ch.Key()], i)
 		}
 		for _, op := range mod.Calculation.Operations {
 			m.window = max(m.window, window(op))
@@ -406,7 +373,23 @@ func (p *pacer) paceModules(
 		p.addReads(&m, i, byOutput)
 		p.modules[i] = m
 	}
-	return byOutput, nil
+	if len(stored) == 0 {
+		return byOutput, nil, nil
+	}
+	groups, err := cfg.framer.ClockGroups(ctx, stored, cfg.bounds)
+	if err != nil {
+		return nil, nil, err
+	}
+	for c, keys := range groups {
+		for _, key := range keys {
+			for _, i := range users[key] {
+				if m := &p.modules[i]; !slices.Contains(m.clocks, c) {
+					m.clocks = append(m.clocks, c)
+				}
+			}
+		}
+	}
+	return byOutput, groups, nil
 }
 
 // reachPast sets the past of each module, and returns that of each of n clocks.
@@ -490,7 +473,7 @@ func (p *pacer) addLeads(
 	primaries set.Set[channel.Key],
 	i int,
 	byOutput map[channel.Key]int,
-	byIndex map[channel.Key]int,
+	clockOf map[channel.Key]int,
 ) {
 	m := p.modules[i]
 	var inputs []channel.Key
@@ -503,10 +486,8 @@ func (p *pacer) addLeads(
 		}
 	default:
 		resets := resetKeys(m.Calculation.Operations)
-		for _, d := range m.Dependencies.ChannelDigests {
-			key := channel.Key(d.Key)
-			if m.Dependencies.Reads.Contains(key) && !resets.Contains(key) &&
-				d.Index != d.Key {
+		for key := range m.Dependencies.Reads {
+			if !resets.Contains(key) {
 				inputs = append(inputs, key)
 			}
 		}
@@ -514,24 +495,14 @@ func (p *pacer) addLeads(
 	added := false
 	for _, in := range inputs {
 		if j, ok := byOutput[in]; ok {
-			p.addLeads(leads, primaries, j, byOutput, byIndex)
+			p.addLeads(leads, primaries, j, byOutput, clockOf)
 			added = true
 			continue
 		}
-		for _, d := range m.Dependencies.ChannelDigests {
-			if channel.Key(d.Key) != in {
-				continue
-			}
-			// A stored input with no index leads a clock of its own.
-			idx := channel.Key(d.Index)
-			if idx == 0 {
-				idx = in
-			}
-			if c, ok := byIndex[idx]; ok {
-				leads.Add(c)
-				primaries.Add(in)
-				added = true
-			}
+		if c, ok := clockOf[in]; ok {
+			leads.Add(c)
+			primaries.Add(in)
+			added = true
 		}
 	}
 	if !added {
@@ -619,7 +590,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
 	p.storedStamps = framer.Frame{}
 	if p.storedPipe != nil {
-		clocks := set.New(p.storedClocks...)
+		clocks := set.New(p.storedTimes...)
 		stored := p.storedPipe.ExecFunc(req, func(res Response) error {
 			if len(clocks) > 0 {
 				p.storedStamps = p.storedStamps.Extend(res.Frame.KeepKeys(clocks))
@@ -634,7 +605,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	}
 	ack.Ack = ack.Ack || ok
 	if req.Command == CommandError {
-		ack.Error = errors.Combine(ack.Error, errors.Combine(p.err, p.keyframeErr))
+		ack.Error = errors.Combine(ack.Error, p.err)
 	} else if p.err != nil {
 		ack.Ack = false
 	}
@@ -679,14 +650,6 @@ func (p *pacer) run(
 			Start: p.bounds.Start,
 			End:   min(req.Stamp, p.bounds.End-1) + 1,
 		})
-	case CommandSeekKeyframe:
-		p.clearErr()
-		p.positioned, p.pass, p.pending = false, pass{}, framer.Frame{}
-		p.apart, p.floor, p.late = false, nil, nil
-		p.keyframeErr = errors.Wrap(
-			validate.ErrValidation,
-			"cannot seek a keyframe in a calculated channel",
-		)
 	case CommandNext:
 		if err = p.failed(); err != nil {
 			return false, err
@@ -718,7 +681,7 @@ func (p *pacer) run(
 	case CommandValid:
 		return p.positioned && p.valid, nil
 	case CommandError:
-		return p.err == nil && p.keyframeErr == nil, nil
+		return p.err == nil, nil
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
@@ -731,11 +694,10 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// clearErr clears the errors of the pacer and of each clock, so that Close does not
+// clearErr clears the error of the pacer and of each clock, so that Close does not
 // return a fault that a seek or SetBounds has cleared. A clock keeps the error of a
 // read only when the pacer does, so a pacer with no error has no clock to clear.
 func (p *pacer) clearErr() {
-	p.keyframeErr = nil
 	if p.err == nil {
 		return
 	}
@@ -1053,7 +1015,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 	if p.apart {
 		fr = p.withStamps(fr)
 	} else {
-		fr = fr.KeepTimed(p.keep, p.untimed, p.hidden).ExcludeKeys(p.storedClocks)
+		fr = fr.KeepTimed(p.keep, p.untimed, p.hidden).ExcludeKeys(p.storedTimes)
 	}
 	if fr.Count() == 0 {
 		return nil
@@ -1351,5 +1313,5 @@ func (p *pacer) close(ctx context.Context) error {
 	if p.storedPipe != nil {
 		err = errors.Join(err, p.storedPipe.Close())
 	}
-	return errors.Combine(err, errors.Combine(p.err, p.keyframeErr))
+	return errors.Combine(err, p.err)
 }

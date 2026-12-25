@@ -9,7 +9,7 @@
 
 import { box, type location, xy } from "@synnaxlabs/x";
 
-import { rect } from "@/schematic/edge/common/rect";
+import { rect } from "@/schematic/rect";
 import type { diagram } from "@/vis/diagram/aether";
 
 /** Request asks for an orthogonal path between two handles. */

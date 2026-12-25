@@ -481,7 +481,7 @@ jobs:
           if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
           for FILE in files/*; do
             # A rerun downloads the signatures of the first run too, and the Core and
-            # Driver releases hold the statements of sign-statements.
+            # Driver releases hold the statements of the sign jobs.
             case "$FILE" in *.sig | *.mldsa | *.ed25519) continue ;; esac
             npx --yes @tauri-apps/cli@2.13.1 signer sign "${ARGS[@]}" "$FILE"
           done
@@ -1070,6 +1070,31 @@ jobs:
             needs.resolve.outputs.core_driver_version }}).
           prerelease: ${{ inputs.prerelease }}
 
+  build-manager:
+    name: Build the management tool
+    needs: resolve
+    if: inputs.core
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: ${{ matrix.os }}
+      sign_binaries: true
+      version: ${{ needs.resolve.outputs.core_version }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
   # The Core embeds the Console and the Driver. When the run releases one, the build
   # downloads it from the draft, which holds every file after that build and the
   # manifest job pass. If not, it downloads the newest published release on the train. A
@@ -1077,11 +1102,11 @@ jobs:
   # its own. Without one, a run with no Console or Driver skips the Core.
   build-core:
     name: Build Core
-    needs: [resolve, draft-core, manifest-console, build-driver]
+    needs: [resolve, draft-core, build-manager, manifest-console, build-driver]
     if: >-
-      !cancelled() && needs.draft-core.result == 'success' && (!inputs.console ||
-      needs.manifest-console.result == 'success') && (!inputs.driver ||
-      needs.build-driver.result == 'success')
+      !cancelled() && needs.draft-core.result == 'success' && needs.build-manager.result
+      == 'success' && (!inputs.console || needs.manifest-console.result == 'success') &&
+      (!inputs.driver || needs.build-driver.result == 'success')
     uses: ./.github/workflows/build.synnax.yaml
     permissions:
       actions: read
@@ -1092,6 +1117,7 @@ jobs:
       macos: true
       ubuntu: true
       core: true
+      manager: true
       sign_binaries: true
       use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.core_version }}
@@ -1155,24 +1181,15 @@ jobs:
           name: synnax-core-windows
           path: .github/scripts/
 
-      - name: Rename binary for installer
-        shell: powershell
-        run:
-          Move-Item -Force ".github/scripts/synnax-v$env:VERSION.exe"
-          .github/scripts/synnax-server.exe
-
       - name: Set up trusted-signing-cli
         id: signer
         uses: ./.github/actions/setup-trusted-signing-cli
 
       - name: Build Windows installer
         shell: powershell
-        run: |
-          choco install nsis -y --no-progress
-          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
-          $env:Path = "$nsisDir;$env:Path"
-          Copy-Item -Force .\.github\scripts\EnVar.dll "$nsisDir\Plugins\x86-unicode\EnVar.dll"
-          makensis "/DVERSION=$env:VERSION" .\.github\scripts\windows_installer.nsi
+        run: >-
+          .github/scripts/build_windows_installer.ps1 -Version $env:VERSION -Core
+          ".github/scripts/synnax-v$env:VERSION.exe"
 
       - name: Sign Windows installer
         env:

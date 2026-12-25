@@ -25,95 +25,92 @@ from synnax.framer.codec import (
     LOW_PERF_SPECIAL_CHAR,
     Codec,
 )
+from tests.channel import create_stored
 from tests.framer import SlowUnaryClient, framer_client
 from x.codec import JSONCodec
 from x.exceptions import Registry
 from x.strings import random_name
-from x.telem import seconds_linspace
+from x.telem import CrudeSeries, seconds_linspace
 
 
-def _write_ten(idx_ch: sy.Channel, data_ch: sy.Channel) -> None:
-    """Writes the values 1 to 10 to data_ch at seconds 1 to 10."""
-    idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-    data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+def _write(ch: sy.Channel, values: CrudeSeries, *, first: int = 1) -> None:
+    """Writes values to ch, one second apart, from second first."""
+    stamps = seconds_linspace(first, count=len(np.asarray(values)))
+    ch.write(stamps[0], values, time=stamps)
+
+
+def _write_ten(ch: sy.Channel) -> None:
+    """Writes the values 1 to 10 to ch at seconds 1 to 10."""
+    _write(ch, np.arange(1, 11))
 
 
 @pytest.mark.framer
 @pytest.mark.iterator
 class TestIterator:
-    def test_basic_iterate(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        idx_ch, _ = indexed_pair
-        d = seconds_linspace(1, count=50)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, d)
-        with client.open_iterator(sy.TimeRange.MAX, idx_ch.key) as i:
-            for f in i:
-                assert np.array_equal(f[idx_ch.key], d)
+    def test_basic_iterate(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        data_ch = stored_channel
+        d = np.arange(50.0)
+        _write(data_ch, d)
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
+            frames = [f[data_ch.key].to_numpy() for f in i]
+        assert np.array_equal(np.concatenate(frames), d)
 
-    def test_valid(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_valid(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should be valid after a read and invalid after a seek."""
-        idx_ch, _ = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=5))
-        with client.open_iterator(sy.TimeRange.MAX, idx_ch.key) as i:
+        _write(stored_channel, np.arange(5.0))
+        with client.open_iterator(sy.TimeRange.MAX, stored_channel.key) as i:
             assert i.seek_first()
             assert not i.valid()
             assert i.next(sy.framer.AUTO_SPAN)
             assert i.valid()
 
-    def test_auto_chunk(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        d = seconds_linspace(1, count=10)
-        idx_ch, _ = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, d)
-        with client.open_iterator(sy.TimeRange.MAX, idx_ch.key, chunk_size=4) as i:
+    def test_auto_chunk(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        data_ch = stored_channel
+        _write_ten(data_ch)
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key, chunk_size=4) as i:
             assert i.seek_first()
             for start, count in ((1, 4), (5, 4), (9, 2)):
-                i.next(sy.framer.AUTO_SPAN)
-                values = i.value[idx_ch.key].to_numpy().tolist()
-                assert np.array_equal(values, seconds_linspace(start, count=count))
+                assert i.next(sy.framer.AUTO_SPAN)
+                values = i.value[data_ch.key].to_numpy().tolist()
+                assert values == list(range(start, start + count))
+                times = i.value.time(data_ch.key)
+                assert list(times) == list(seconds_linspace(start, count=count))
             assert not i.next(sy.framer.AUTO_SPAN)
 
     def test_auto_chunk_reverse(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        d = seconds_linspace(1, count=10)
-        idx_ch, _ = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, d)
-        with client.open_iterator(sy.TimeRange.MAX, idx_ch.key, chunk_size=4) as i:
+        data_ch = stored_channel
+        _write_ten(data_ch)
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key, chunk_size=4) as i:
             assert i.seek_last()
             for start, count in ((7, 4), (3, 4), (1, 2)):
                 assert i.prev(sy.framer.AUTO_SPAN)
-                values = i.value[idx_ch.key].to_numpy().tolist()
-                assert np.array_equal(values, seconds_linspace(start, count=count))
+                values = i.value[data_ch.key].to_numpy().tolist()
+                assert values == list(range(start, start + count))
             assert not i.prev(sy.framer.AUTO_SPAN)
 
     def test_time_of_a_read(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should give the time of a channel that the iterator reads."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         stamps = seconds_linspace(1, count=3)
-        with client.open_writer(start=sy.TimeSpan.SECOND, channels=indexed_pair) as w:
-            w.write({idx_ch.key: stamps, data_ch.key: np.arange(3.0)})
-            w.commit()
+        _write(data_ch, np.arange(3.0))
         with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
             assert i.seek_first()
             assert i.next(sy.framer.AUTO_SPAN)
             assert list(i.value.time(data_ch.key)) == list(stamps)
 
     def test_advanced_iterate(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         for block in ([0, 1, 2, 3, 4, 5], [10, 11, 12, 13], [15, 16, 17, 18, 19]):
             seconds = np.array(block).astype(np.int64)
             client.write(
                 sy.Timestamp(block[0] * sy.TimeSpan.SECOND),
-                {idx_ch.key: seconds * int(sy.TimeSpan.SECOND), data_ch.key: seconds},
+                {"time": seconds * int(sy.TimeSpan.SECOND), data_ch.key: seconds},
             )
         with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
             assert i.seek_ge(sy.Timestamp(16 * sy.TimeSpan.SECOND))
@@ -138,23 +135,11 @@ class TestIterator:
             assert not i.seek_le(sy.Timestamp(-1))
             assert not i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
 
-    def test_seek_keyframe_not_video(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """Should fail to seek a keyframe in a channel that is not video."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
-        iterator = client.open_iterator(sy.TimeRange.MAX, data_ch.key)
-        assert not iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
-        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
-            iterator.close()
-
     def def_test_calculated_channel(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
-        idx_ch, data_ch = indexed_pair
-        idx_ch.write(0, np.array([0, 1, 2, 3, 4, 5]).astype(np.int64))
-        data_ch.write(0, np.array([0, 1, 2, 3, 4, 5]).astype(np.int64))
+        data_ch = stored_channel
+        _write(data_ch, np.arange(6.0))
         calc = client.channels.retrieve(
             client.calculations.create(
                 name="calc", expression=f"return 2 * {data_ch.name}"
@@ -163,65 +148,67 @@ class TestIterator:
         data = calc.read(sy.TimeRange.MAX)
         assert np.array_equal(data, np.array([0, 2, 4, 6, 8, 10]))
 
-    def test_read_latest(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+    def test_read_latest(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        data_ch = stored_channel
+        _write_ten(data_ch)
         latest = client.read_latest(data_ch.key, n=3)
         assert np.array_equal(latest, np.array([8, 9, 10]))
 
     def test_read_latest_single_name(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should return a MultiSeries for a single name"""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         latest = client.read_latest(data_ch.name, n=3)
         assert isinstance(latest, sy.MultiSeries)
         assert np.array_equal(latest, np.array([8, 9, 10]))
 
     def test_read_latest_one_key_list(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should return a Frame for a list with one key"""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         frame = client.read_latest([data_ch.key], n=3)
         assert isinstance(frame, sy.Frame)
         assert frame.channels == [data_ch.key]
         assert np.array_equal(frame[data_ch.key], np.array([8, 9, 10]))
 
     def test_read_latest_one_name_list(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should return a Frame for a list with one name"""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         frame = client.read_latest([data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
     def test_read_latest_keys_and_names(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should return a Frame for a list that mixes keys and names"""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
-        frame = client.read_latest([idx_ch.key, data_ch.name], n=3)
+        data_ch = stored_channel
+        other = create_stored(client, sy.DataType.FLOAT64)
+        _write_ten(data_ch)
+        _write_ten(other)
+        frame = client.read_latest([other.key, data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
-        assert frame.channels == [idx_ch.key, data_ch.name]
+        assert frame.channels == [other.key, data_ch.name]
+        assert np.array_equal(frame[other.key], np.array([8, 9, 10]))
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
     def test_read_latest_frame(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
-        frame = client.read_latest([idx_ch.key, data_ch.key], n=3)
+        data_ch = stored_channel
+        _write_ten(data_ch)
+        frame = client.read_latest([data_ch.key], n=3)
+        assert frame.channels == [data_ch.key]
         assert np.array_equal(frame[data_ch.key], np.array([8, 9, 10]))
         assert np.array_equal(
-            frame[idx_ch.key],
+            frame.time(data_ch.key),
             np.array(
                 [
                     8 * sy.TimeSpan.SECOND,
@@ -232,31 +219,29 @@ class TestIterator:
         )
 
     def test_read_latest_empty_channel(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest from an empty channel."""
-        _idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         # Don't write any data
         result = client.read_latest(data_ch.key, n=5)
         assert len(result) == 0
 
     def test_read_latest_empty_channel_frame(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest frame from empty channels."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         # Don't write any data
-        frame = client.read_latest([idx_ch.key, data_ch.key], n=5)
+        frame = client.read_latest([data_ch.key], n=5)
         assert len(frame[data_ch.key]) == 0
-        assert len(frame[idx_ch.key]) == 0
 
     def test_read_latest_single_sample(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest when channel has only one sample."""
-        idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=1))
-        data_ch.write(sy.TimeSpan.SECOND * 1, [42.0])
+        data_ch = stored_channel
+        _write(data_ch, [42.0])
 
         # Request more samples than available
         result = client.read_latest(data_ch.key, n=5)
@@ -268,12 +253,12 @@ class TestIterator:
 
     def test_read_latest_n_zero(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Test reading latest with n=0."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
 
         # n=0 should return empty result
         result = client.read_latest(data_ch.key, n=0)
@@ -281,12 +266,12 @@ class TestIterator:
 
     def test_read_latest_n_negative(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Test reading latest with negative n (should handle gracefully)."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
 
         # Negative n might be treated as 0 or raise an error
         try:
@@ -298,14 +283,11 @@ class TestIterator:
             pass
 
     def test_read_latest_very_large_n(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest with n much larger than available data."""
-        idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=5)
-        data = np.arange(1, 6)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        data_ch = stored_channel
+        _write(data_ch, np.arange(1, 6))
 
         # Request 1 million samples when only 5 exist
         result = client.read_latest(data_ch.key, n=1_000_000)
@@ -315,34 +297,14 @@ class TestIterator:
         self, client: sy.Synnax
     ) -> None:
         """Test reading latest from multiple channels with different data lengths."""
-        # Create channels with shared index
-        idx_ch = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-
-        data_ch1 = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        data_ch2 = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-
-        # Write different amounts of data to each channel
-        time_data_long = seconds_linspace(1, count=20)
+        data_ch1 = create_stored(client, sy.DataType.FLOAT32)
+        data_ch2 = create_stored(client, sy.DataType.FLOAT32)
 
         # Write 20 samples to channel 1
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data_long)
-        data_ch1.write(sy.TimeSpan.SECOND * 1, np.arange(1, 21))
+        _write(data_ch1, np.arange(1, 21))
 
         # Write only 5 samples to channel 2 (at the beginning of the time range)
-        data_ch2.write(sy.TimeSpan.SECOND * 1, np.arange(100, 105))
+        _write(data_ch2, np.arange(100, 105))
 
         # Request latest 10 samples
         frame = client.read_latest([data_ch1.key, data_ch2.key], n=10)
@@ -355,25 +317,17 @@ class TestIterator:
         assert np.array_equal(frame[data_ch2.key], np.arange(100, 105))
 
     def test_read_latest_sparse_data(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest with gaps in the data."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
 
         # Write data with gaps
         # First chunk: samples at t=1,2,3
-        idx_ch.write(
-            sy.TimeSpan.SECOND * 1,
-            seconds_linspace(1, count=3),
-        )
-        data_ch.write(sy.TimeSpan.SECOND * 1, [1.0, 2.0, 3.0])
+        _write(data_ch, [1.0, 2.0, 3.0])
 
         # Second chunk: samples at t=10,11,12 (gap from 3 to 10)
-        idx_ch.write(
-            sy.TimeSpan.SECOND * 10,
-            seconds_linspace(10, count=3),
-        )
-        data_ch.write(sy.TimeSpan.SECOND * 10, [10.0, 11.0, 12.0])
+        _write(data_ch, [10.0, 11.0, 12.0], first=10)
 
         # Read latest 4 samples - should get the last 4 available
         result = client.read_latest(data_ch.key, n=4)
@@ -383,11 +337,11 @@ class TestIterator:
         assert 12.0 in result  # Should definitely include the latest value
 
     def test_read_latest_default_n(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Test reading latest with default n=1."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
 
         # Call without specifying n (should default to 1)
         result = client.read_latest(data_ch.key)
@@ -406,20 +360,16 @@ class TestIterator:
         self,
         factor: int,
         expected: list[float],
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should keep every factor-th sample and report the factor as the multiple,
         and keep every sample under a factor of 0 or 1"""
-        idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=8))
-        data_ch.write(
-            sy.TimeSpan.SECOND * 1,
-            np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], dtype=np.float32),
-        )
+        data_ch = stored_channel
+        _write(data_ch, np.arange(1, 9, dtype=np.float32))
         with client.open_iterator(
             sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
+            data_ch.key,
             reduction=sy.StrideReduction(factor=factor),
         ) as i:
             assert i.seek_first()
@@ -430,33 +380,17 @@ class TestIterator:
 
     def test_stride_multiple_domains(self, client: sy.Synnax) -> None:
         """Should keep every factor-th sample of each domain"""
-        idx_ch = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data_ch = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
+        data_ch = create_stored(client, sy.DataType.FLOAT32)
 
         # First domain
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=3))
-        data_ch.write(
-            sy.TimeSpan.SECOND * 1, np.array([1.0, 2.0, 3.0], dtype=np.float32)
-        )
+        _write(data_ch, [1.0, 2.0, 3.0])
 
         # Second domain (gap)
-        idx_ch.write(sy.TimeSpan.SECOND * 10, seconds_linspace(10, count=4))
-        data_ch.write(
-            sy.TimeSpan.SECOND * 10,
-            np.array([10.0, 11.0, 12.0, 13.0], dtype=np.float32),
-        )
+        _write(data_ch, [10.0, 11.0, 12.0, 13.0], first=10)
 
         with client.open_iterator(
             sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
+            data_ch.key,
             reduction=sy.StrideReduction(factor=2),
         ) as i:
             assert i.seek_first()
@@ -479,19 +413,15 @@ class TestIterator:
         point_limit: int,
         expected: list[float],
         multiple: int,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should reduce each channel under the point limit with the aggregation."""
-        idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=8))
-        data_ch.write(
-            sy.TimeSpan.SECOND * 1,
-            np.array([4.0, 1.0, 3.0, 8.0, 5.0, 2.0, 6.0, 7.0], dtype=np.float32),
-        )
+        data_ch = stored_channel
+        _write(data_ch, [4.0, 1.0, 3.0, 8.0, 5.0, 2.0, 6.0, 7.0])
         with client.open_iterator(
             sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
+            data_ch.key,
             reduction=sy.LimitReduction(
                 aggregation=aggregation, point_limit=point_limit
             ),
@@ -499,10 +429,10 @@ class TestIterator:
             assert i.seek_first()
             assert i.next(sy.framer.AUTO_SPAN)
             data = i.value[data_ch.key].series[0]
-            index = i.value[idx_ch.key].series[0]
+            time = i.value.time(data_ch.key).series[0]
             assert np.array_equal(data.to_numpy(), np.array(expected))
             assert data.alignment_multiple == multiple
-            assert data.alignment == index.alignment
+            assert data.alignment == time.alignment
             assert not i.next(sy.framer.AUTO_SPAN)
 
     @pytest.mark.parametrize(
@@ -528,26 +458,24 @@ class TestIterator:
 class TestAsyncIterator:
     @pytest.mark.asyncio
     async def test_basic_iterate(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should read every chunk in order, and start over in a second loop."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         async with await client.open_async_iterator(
-            sy.TimeRange.MAX, [idx_ch.key, data_ch.name], chunk_size=4
+            sy.TimeRange.MAX, data_ch.name, chunk_size=4
         ) as i:
             for _ in range(2):
                 chunks = [f[data_ch.name].to_numpy().tolist() async for f in i]
                 assert chunks == [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]]
 
     @pytest.mark.asyncio
-    async def test_valid(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    async def test_valid(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should be valid after a read and invalid after a seek."""
-        _write_ten(*indexed_pair)
+        _write_ten(stored_channel)
         async with await client.open_async_iterator(
-            sy.TimeRange.MAX, indexed_pair[0].key
+            sy.TimeRange.MAX, stored_channel.key
         ) as i:
             assert await i.seek_first()
             assert not await i.valid()
@@ -555,12 +483,10 @@ class TestAsyncIterator:
             assert await i.valid()
 
     @pytest.mark.asyncio
-    async def test_seek(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    async def test_seek(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should read forward and backward from each seek."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         async with await client.open_async_iterator(sy.TimeRange.MAX, data_ch.key) as i:
             assert await i.seek_ge(sy.Timestamp(8 * sy.TimeSpan.SECOND))
             assert await i.next(2 * sy.TimeSpan.SECOND)
@@ -577,24 +503,12 @@ class TestAsyncIterator:
             assert not await i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
 
     @pytest.mark.asyncio
-    async def test_seek_keyframe_not_video(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should fail to seek a keyframe in a channel that is not video."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
-        iterator = await client.open_async_iterator(sy.TimeRange.MAX, data_ch.key)
-        assert not await iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
-        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
-            await iterator.close()
-
-    @pytest.mark.asyncio
     async def test_reduction(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should send the reduction to the Core."""
-        idx_ch, data_ch = indexed_pair
-        _write_ten(idx_ch, data_ch)
+        data_ch = stored_channel
+        _write_ten(data_ch)
         async with await client.open_async_iterator(
             sy.TimeRange.MAX, data_ch.key, reduction=sy.StrideReduction(factor=3)
         ) as i:

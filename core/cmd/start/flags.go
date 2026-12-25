@@ -61,9 +61,15 @@ const (
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
+	FlagDiskReserve                  = "disk-reserve"
 )
 
-const defaultStreamPartSize = 1 << 20
+const (
+	defaultStreamPartSize = 1 << 20
+	// defaultDiskReserve is the default of storage.LayerConfig.DiskReserve on a disk of
+	// 20 GB or more, in megabytes. It is for the help text only.
+	defaultDiskReserve = 1000
+)
 
 // ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
 const ServiceConfigVersion = 2
@@ -132,6 +138,14 @@ func AddFlags(cmd *cobra.Command) {
 		"Check each block of stored samples that a read reads against its checksum, "+
 			"and fail the read of a damaged block. Without it, a read of a damaged "+
 			"block returns wrong data with no error",
+	)
+	cmd.Flags().Int64(
+		FlagDiskReserve,
+		defaultDiskReserve,
+		"Free disk space in megabytes at which the Core stops saving telemetry. Live "+
+			"values and control go on, and saving starts again once the disk has room. "+
+			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
+			"5 % of the disk",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,

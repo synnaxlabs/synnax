@@ -27,25 +27,20 @@ import {
 } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
-import {
-  afterAll,
-  assert,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import {
+  createControl,
+  type TestControl,
+  TestProvider,
+} from "@/schematic/control/testutil";
 import { PartsMenu, srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -498,6 +493,8 @@ interface RenderOptions {
   /** The theme whose colors the schematic draws in. Without one, the drawing has no
    * theme colors. */
   theme?: Theming.ThemeSpec;
+  /** Who has control of the channels. Without one, the schematic has no controller. */
+  control?: TestControl;
 }
 
 const renderSchematic = async (
@@ -511,6 +508,7 @@ const renderSchematic = async (
     theme,
     listed = "valve",
     accessory,
+    control,
   }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
@@ -530,7 +528,7 @@ const renderSchematic = async (
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
-      ...controlTest.createRegistry(),
+      ...control?.registry,
     },
     renderContext: canvasTest.record(),
     telemFactories: [],
@@ -683,7 +681,14 @@ const renderSchematic = async (
     "position: fixed; left: 0; top: 0; width: 1000px; height: 600px";
   document.body.appendChild(container);
   await act(async () => {
-    const view = <View />;
+    const view =
+      control == null ? (
+        <View />
+      ) : (
+        <TestProvider editable={editable}>
+          <View />
+        </TestProvider>
+      );
     render(
       <Haul.Provider>
         <Source />
@@ -810,17 +815,10 @@ const FRAME: NewNode = {
 };
 
 describe("Schematic editing", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
     await page.viewport(1200, 1000);
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
   });
-
-  afterAll(() => canvas.remove());
 
   describe("pen", () => {
     const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 500, y: 300 })];
@@ -6453,6 +6451,43 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect(await placesOf("a")).toEqual({ items: [], sides: [] }),
       );
+    });
+  });
+
+  describe("control icon", () => {
+    it("should keep clear of a symbol that comes to its spot", async () => {
+      const command = await client.channels.create({
+        name: `command_${uuid.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const control = createControl();
+      await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 300, y: 200 },
+            config: { variant: "setpoint", commandChannel: command.key },
+          },
+          { key: "b", position: { x: 600, y: 400 }, config: { variant: "setpoint" } },
+        ],
+        [],
+        [],
+        { control },
+      );
+      await control.hold({ channel: command.key, key: "purge" });
+      const boxOf = (selector: string): box.Box => box.construct(query(selector));
+      const icon = (): box.Box => boxOf(".pluto-control-icon--floating");
+      const a = boxOf('.react-flow__node[data-id="a"]');
+      const under = await waitFor(icon);
+      expect(box.top(under)).toBeGreaterThan(box.bottom(a));
+      await drag(body("b"), box.center(under));
+      await waitFor(() => {
+        expect(xy.equals(box.topLeft(icon()), box.topLeft(under))).toBe(false);
+        const b = boxOf('.react-flow__node[data-id="b"]');
+        expect(box.area(box.intersection(icon(), b))).toBe(0);
+        expect(box.area(box.intersection(icon(), a))).toBe(0);
+      });
     });
   });
 

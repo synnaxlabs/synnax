@@ -19,8 +19,10 @@
 
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/pointer.h"
 
 #include "driver/codec/json.h"
+#include "driver/common/status.h"
 #include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -63,6 +65,11 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
         [](const auto &r) -> const std::string & { return r.pointer; },
         *expected
     );
+    const auto [parsed, err] = x::json::Pointer::parse(pointer);
+    if (err) return "The health check cannot read the response: " + err.data() + ".";
+    x::json::json::json_pointer ptr;
+    for (const auto &token: parsed.tokens)
+        ptr.push_back(token);
     const auto value = expected_value(*expected);
     x::json::json body;
     try {
@@ -70,7 +77,6 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     } catch (const x::json::json::parse_error &e) {
         return "The response body is not valid JSON: " + std::string(e.what()) + ".";
     }
-    const auto ptr = x::json::json::json_pointer(pointer);
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {
         // contains throws when an array index token overflows size_t.
@@ -252,7 +258,7 @@ bool Scanner::exec(
 ) {
     auto [grant, err] = this->reader->spend(cmd);
     if (err) {
-        auto status = this->command_status(cmd);
+        auto status = common::command_status(this->task, cmd);
         status.message = "Failed to spend grant";
         status.description = err.data();
         this->ctx->set_status(status);
@@ -270,27 +276,13 @@ bool Scanner::exec(
     return false;
 }
 
-synnax::task::Status Scanner::command_status(const synnax::task::Command &cmd) const {
-    return synnax::task::Status{
-        .name = this->task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = this->task.config_hash,
-            },
-        .owner = synnax::task::resource_id(this->task.key),
-    };
-}
-
 void Scanner::test_connection(
     const synnax::task::Command &cmd,
     const std::optional<synnax::secret::Grant> &grant
 ) const {
     x::json::Parser parser(cmd.args);
     const auto server = srv::Server::parse(parser.child("server"));
-    auto status = this->command_status(cmd);
+    auto status = common::command_status(this->task, cmd);
     const auto fail = [&](const std::string &message, const std::string &description) {
         status.message = message;
         status.description = description;
@@ -351,7 +343,7 @@ sample_request(const device::ConnectionConfig &conn, ReadRequest &req) {
 void Scanner::sample(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const SampleCommandArgs args(parser);
-    auto status = this->command_status(cmd);
+    auto status = common::command_status(this->task, cmd);
     const auto fail = [&](const std::string &message, const std::string &description) {
         status.message = message;
         status.description = description;

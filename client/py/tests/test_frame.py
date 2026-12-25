@@ -14,9 +14,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
-from threading import Barrier, Event
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import Mock
@@ -25,14 +23,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import freighter
 import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax.channel.payload import Payload as ChannelPayload
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import RetrieveResponse
 from synnax.framer.adapter import (
-    ReadChannels,
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
@@ -168,6 +164,14 @@ class TestFrame:
         assert f.get("small", default) is default
 
 
+def _set_clocks(frame: sy.Frame, clocks: dict[int, int]) -> None:
+    """Gives the series of each channel the clock that clocks holds for its key."""
+    keys = {name: key for key, name in frame.names.items()}
+    for channel, series in frame.items():
+        key = channel if isinstance(channel, int) else keys[channel]
+        series.clock = clocks[key]
+
+
 @pytest.mark.framer
 @pytest.mark.telem
 class TestFrameToDF:
@@ -198,7 +202,7 @@ class TestFrameToDF:
         if timed:
             stamps = sy.Series([1, 2, 3], data_type=sy.DataType.TIMESTAMP)
             f = sy.Frame({1: stamps, 2: data})
-            f.indexes = {1: 1, 2: 1}
+            _set_clocks(f, {1: 1, 2: 1})
         f.names = {1: "time", 2: "dog"}
         col = f.to_df()["dog"]
         assert col.dtype == object
@@ -226,7 +230,7 @@ class TestFrameToDF:
         )
         f = sy.Frame({1: stamps, 2: data})
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         df = f.to_df()
         assert list(df.index.astype("int64")) == [1, 2, 3, 4, 5]
         assert df["dog"].isna().tolist() == [True, True, False, False, True]
@@ -248,7 +252,7 @@ class TestFrameToDF:
         )
         f = sy.Frame({1: stamps, 2: data})
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         assert f.to_df()["dog"].dropna().index.astype("int64").tolist() == [3]
 
     def test_backfill_with_a_higher_number(self) -> None:
@@ -279,7 +283,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         df = f.to_df()
         assert list(df.index.astype("int64")) == [10, 20, 30, 40]
         dog = df["dog"].dropna()
@@ -304,7 +308,7 @@ class TestFrameToDF:
             )
         )
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         df = f.to_df()
         assert list(df.index.astype("int64")) == [10, 20, 30, 40]
         assert df["dog"].tolist() == [1.5, 2.5, 3.5, 4.5]
@@ -332,7 +336,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         dog = f.to_df()["dog"].dropna()
         assert dog.index.astype("int64").tolist() == [3, 4, 5, 6]
         assert dog.tolist() == [2.5, 3.5, 4.5, 5.5]
@@ -361,10 +365,10 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         with pytest.raises(
             ValueError,
-            match=r"^A channel has samples at alignments its index does not hold\.$",
+            match=r"^A channel has samples at alignments its time does not hold\.$",
         ):
             f.to_df()
 
@@ -392,7 +396,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         dog = f.to_df()["dog"].dropna()
         assert dog.index.astype("int64").tolist() == [40]
         assert dog.tolist() == [4.5]
@@ -411,7 +415,7 @@ class TestFrameToDF:
         )
         f = sy.Frame({1: stamps, 2: data})
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         with pytest.raises(ValueError, match="alignments"):
             f.to_df()
 
@@ -425,7 +429,7 @@ class TestFrameToDF:
         )
         f = sy.Frame({1: stamps, 2: data})
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         with pytest.raises(ValueError, match="alignments"):
             f.to_df()
 
@@ -442,7 +446,7 @@ class TestFrameToDF:
         )
         f = sy.Frame([1, 2, 2], [stamps, old, new])
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         df = f.to_df()
         assert df["dog"].dtype == np.float32
         assert df["dog"].tolist() == [1, 2, 2.5]
@@ -498,11 +502,28 @@ class TestFrameToDF:
         f.append(other)
         assert list(f.to_df().columns) == ["big"]
 
-    def test_range_index_without_indexes(self) -> None:
-        """Should use a RangeIndex when the frame does not hold the indexes."""
+    def test_range_index_without_time(self) -> None:
+        """Should use a RangeIndex when the frame does not hold the time."""
         f = sy.Frame({1: sy.Series([1, 2]), 2: sy.Series([3, 4])})
-        f.indexes = {1: 3, 2: 3}
+        _set_clocks(f, {1: 3, 2: 3})
         assert isinstance(f.to_df().index, pd.RangeIndex)
+
+    def test_range_index_with_one_untimed_channel(self) -> None:
+        """Should use a RangeIndex for the whole frame when one series has no clock."""
+        f = sy.Frame({1: sy.Series([10, 20]), 2: sy.Series([1.5]), 3: sy.Series([2.5])})
+        _set_clocks(f, {1: 1, 2: 1, 3: 0})
+        df = f.to_df()
+        assert isinstance(df.index, pd.RangeIndex)
+        assert df.columns.equals(pd.Index([1, 2, 3]))
+
+    def test_time_with_no_clock(self) -> None:
+        """Should take the time of a channel from the channel that its clock names, when
+        that one names no clock."""
+        f = sy.Frame({1: sy.Series([10, 20]), 2: sy.Series([1.5, 2.5])})
+        _set_clocks(f, {1: 0, 2: 1})
+        df = f.to_df()
+        assert df.index.astype("int64").tolist() == [10, 20]
+        assert df.columns.equals(pd.Index([2]))
 
     def test_empty_frame(self) -> None:
         """Should convert an empty frame to an empty DataFrame."""
@@ -522,7 +543,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "pressure"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         df = f.to_df()
         assert list(df.index) == [start.datetime(UTC), end.datetime(UTC)]
         assert df.index.name == "time"
@@ -530,7 +551,7 @@ class TestFrameToDF:
         assert list(df["pressure"]) == [1.5, 2.5]
 
     def test_name_keyed_frame(self) -> None:
-        """Should find the indexes of a frame keyed by channel name."""
+        """Should find the time of a frame keyed by channel name."""
         f = sy.Frame(
             ["time", "pressure"],
             [
@@ -539,7 +560,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "pressure"}
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         assert list(f.to_df().index) == list(
             pd.to_datetime([10, 20], unit="ns", utc=True)
         )
@@ -557,7 +578,7 @@ class TestFrameToDF:
             ],
         )
         f.names = {1: "time", 2: "a", 3: "b_time", 4: "b"}
-        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        _set_clocks(f, {1: 1, 2: 1, 3: 3, 4: 3})
         df = f.to_df()
         assert list(df.index) == list(pd.to_datetime([10, 20, 30], unit="ns", utc=True))
         assert df["a"].tolist()[0] == 1.5
@@ -568,13 +589,14 @@ class TestFrameToDF:
         assert list(df.columns) == ["a", "b"]
 
     def test_index_only_frame(self) -> None:
-        """Should give no columns for a frame that holds only an index channel."""
+        """Should give no columns, and an index named time, for a frame that holds only
+        the channel of a clock."""
         f = sy.Frame([1], [sy.Series([10, 20], data_type=sy.DataType.TIMESTAMP)])
         f.names = {1: "stamps"}
-        f.indexes = {1: 1}
+        _set_clocks(f, {1: 1})
         df = f.to_df()
         assert list(df.columns) == []
-        assert df.index.name == "stamps"
+        assert df.index.name == "time"
         assert len(df) == 2
 
     def test_large_integers_with_blanks(self) -> None:
@@ -589,7 +611,7 @@ class TestFrameToDF:
                 sy.Series([7], data_type=sy.DataType.UINT32),
             ],
         )
-        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        _set_clocks(f, {1: 1, 2: 1, 3: 3, 4: 3})
         df = f.to_df()
         assert df[2].dtype == pd.Int64Dtype()
         assert df[2].iloc[0] == big
@@ -608,7 +630,7 @@ class TestFrameToDF:
                 sy.Series([{"k": 1}]),
             ],
         )
-        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        _set_clocks(f, {1: 1, 2: 1, 3: 3, 4: 3})
         df = f.to_df()
         assert df[2].tolist()[0] == "on"
         assert df[2].tolist()[2] == "off"
@@ -624,7 +646,7 @@ class TestFrameToDF:
                 sy.Series([], data_type=sy.DataType.STRING),
             ],
         )
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         assert list(f.to_df()[2]) == []
         assert list(sy.Frame([2], [f.series[1]]).to_df()[2]) == []
 
@@ -637,7 +659,7 @@ class TestFrameToDF:
                 sy.Series([1.5, 2.5]),
             ],
         )
-        f.indexes = {1: 1, 2: 1}
+        _set_clocks(f, {1: 1, 2: 1})
         assert list(f[f[2] > 2][2]) == [2.5]
 
     def test_mask_on_joined_rows(self) -> None:
@@ -651,7 +673,7 @@ class TestFrameToDF:
                 sy.Series([2.0, 3.0]),
             ],
         )
-        f.indexes = {1: 1, 2: 1, 3: 3, 4: 3}
+        _set_clocks(f, {1: 1, 2: 1, 3: 3, 4: 3})
         assert list(f[f.to_df()[4].to_numpy() > 2.5][2]) == [3.5]
         with pytest.raises(ValueError, match="wrong length"):
             f[f[2] > 2]
@@ -1525,100 +1547,6 @@ class TestReadFrameAdapter:
         assert adapter.keys == []
         assert adapter.codec is not None
 
-    def test_update_virtual_without_index(
-        self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
-    ) -> None:
-        """Should not read an index for a virtual channel."""
-        ch1, _, _ = channels
-        adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
-        adapter.update([ch1.key])
-        assert adapter.keys == [ch1.key]
-
-    def test_update_includes_index(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """Should add the index of a channel after the requested channels."""
-        idx_ch, data_ch = indexed_pair
-        adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
-        adapter.update([data_ch.name])
-        assert adapter.keys == [data_ch.key, idx_ch.key]
-
-    @pytest.mark.parametrize(
-        ("keys", "streamed", "columns"),
-        [
-            pytest.param([4, 1], True, [4], id="streamed calculation"),
-            pytest.param([1], True, [1], id="streamed index alone"),
-            pytest.param([4, 3, 1], True, [1, 3, 4], id="streamed beside stored data"),
-            pytest.param([4, 1], False, [1, 4], id="read"),
-        ],
-    )
-    def test_adapt_index_beside_calculation(
-        self, keys: list[int], streamed: bool, columns: list[int]
-    ) -> None:
-        """Should give a streamed frame of calculations no column of the index, and keep
-        their time."""
-        channels = [
-            ChannelPayload(
-                key=1, name="t", data_type=sy.DataType.TIMESTAMP, is_index=True
-            ),
-            ChannelPayload(key=3, name="data", data_type=sy.DataType.FLOAT32, index=1),
-            ChannelPayload(
-                key=4,
-                name="calc",
-                data_type=sy.DataType.FLOAT32,
-                virtual=True,
-                calculated=True,
-            ),
-        ]
-        series = {
-            1: sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
-            3: sy.Series([2.0], data_type=sy.DataType.FLOAT32, clock=1),
-            4: sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
-        }
-        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
-        adapter.apply(ReadChannels(lookups=[1, 3, 4], found=channels, fetched=channels))
-        fr = adapter.adapt(
-            sy.Frame(keys, [series[key] for key in keys]), streamed=streamed
-        )
-        assert fr.channels == columns
-        assert list(fr.time(keys[0])) == [5]
-
-    def test_adapt_takes_indexes_from_clocks(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """Should take the index of each channel from the clock of its series."""
-        idx_ch, data_ch = indexed_pair
-        adapter = ReadFrameAdapter(client.channels._retriever)
-        adapter.update([idx_ch.key, data_ch.key])
-        fr = adapter.adapt(
-            sy.Frame(
-                [idx_ch.key, data_ch.key],
-                [
-                    sy.Series([1], data_type=sy.DataType.TIMESTAMP, clock=idx_ch.key),
-                    sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=99),
-                ],
-            )
-        )
-        assert fr.indexes == {idx_ch.key: idx_ch.key, data_ch.key: 99}
-
-    def test_adapt_gives_no_index_to_a_series_with_no_clock(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """Should give no index to a channel whose series carry no clock."""
-        idx_ch, data_ch = indexed_pair
-        adapter = ReadFrameAdapter(client.channels._retriever)
-        adapter.update([idx_ch.key, data_ch.key])
-        fr = adapter.adapt(
-            sy.Frame(
-                [idx_ch.key, data_ch.key],
-                [
-                    sy.Series([1], data_type=sy.DataType.TIMESTAMP, clock=idx_ch.key),
-                    sy.Series([1.0], data_type=sy.DataType.FLOAT32),
-                ],
-            )
-        )
-        assert fr.indexes == {idx_ch.key: idx_ch.key}
-
     def test_update_with_keys(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
@@ -2066,13 +1994,7 @@ class TestFramePandasLoading:
         assert result.stdout.strip() == "False"
 
 
-_A = ChannelPayload(
-    key=1, name="a_time", data_type=sy.DataType.TIMESTAMP, is_index=True
-)
-_B = ChannelPayload(
-    key=2, name="b_time", data_type=sy.DataType.TIMESTAMP, is_index=True
-)
-_D = ChannelPayload(key=3, name="d", data_type=sy.DataType.FLOAT64, index=1)
+_D = ChannelPayload(key=3, name="d", data_type=sy.DataType.FLOAT64)
 
 
 def _stamps(
@@ -2115,7 +2037,6 @@ class TestReadFrameAdapterClocks:
                 ],
             ),
         )
-        assert fr.indexes == {3: 2}
         assert list(fr.time(3)) == [100, 600]
         d = fr.to_df()["d"]
         assert d.index.astype("int64").tolist() == [100, 500, 600]
@@ -2171,7 +2092,7 @@ def _pass(first: int, count: int, *, clock: int = 1) -> tuple[sy.Series, sy.Seri
     """Returns the values and the times of one frame of a contiguous read. Sample k has
     the value k, the stamp k seconds, and the exact number 100 + 2k. The first sample
     keeps its exact number, and each later one has the next."""
-    k = np.arange(first, first + count)
+    k = np.arange(first, first + count, dtype=np.int64)
     at = 100 + 2 * first
     values = sy.Series(k.astype(np.float64), alignment=at, clock=clock)
     times = sy.Series(
@@ -2192,7 +2113,6 @@ class TestScopedAlignments:
     ) -> sy.Frame:
         """Joins the passes in one frame, with the times of those that are timed."""
         fr = sy.Frame()
-        fr.indexes[4] = 1
         for i, (values, times) in enumerate(passes):
             fr.append(4, values)
             if timed is None or timed[i]:
@@ -2242,7 +2162,7 @@ class TestScopedAlignments:
         """Should fail to_df when the times belong to another read."""
         one, two = _pass(0, 5), _pass(0, 5)
         fr = self._frame((one[0], two[1]))
-        with pytest.raises(ValueError, match="alignments its index does not hold"):
+        with pytest.raises(ValueError, match="alignments its time does not hold"):
             fr.to_df()
 
     @pytest.mark.parametrize(
@@ -2302,14 +2222,14 @@ def _read(
     keys: list[int],
     frame: sy.Frame,
     *,
-    read_clock: Callable[[int], None] | None = None,
-    blocking: bool = True,
+    reduction: sy.Reduction | None = None,
 ) -> sy.Frame:
     """Adapts frame as a read of keys over the fixed channels."""
-    channels = [c for c in (_A, _B, _D, _CALC) if c.key in keys]
+    channels = [c for c in (_D, _CALC) if c.key in keys]
     client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
     adapter = ReadFrameAdapter(
-        Retriever(client=client), read_clock=read_clock, blocking=blocking
+        Retriever(client=client),
+        reduction=reduction,
     )
     adapter.update(keys)
     return adapter.adapt(frame)
@@ -2322,26 +2242,21 @@ def _writer(
     clocks: list[int] | None = None,
     groups: list[Any] | None = None,
     strict: bool = False,
+    time_of: int | None = None,
 ) -> WriteFrameAdapter:
     """Returns the adapter of a writer open on channels. Any later lookup fails."""
     client = MockUnaryClient(responses=[RetrieveResponse(channels=found)])
     adapter = WriteFrameAdapter(
         retriever=Retriever(client=client), strict_data_types=strict
     )
-    adapter.update(channels, time_groups=groups)
+    adapter.update(channels, time_groups=groups, time_of=time_of)
     adapter.set_clocks(clocks or [])
     return adapter
 
 
-def _index(key: int, name: str) -> ChannelPayload:
+def _data(key: int, name: str = "") -> ChannelPayload:
     return ChannelPayload(
-        key=key, name=name, data_type=sy.DataType.TIMESTAMP, is_index=True, index=key
-    )
-
-
-def _data(key: int, index: int, name: str = "") -> ChannelPayload:
-    return ChannelPayload(
-        key=key, name=name or f"d{key}", data_type=sy.DataType.FLOAT64, index=index
+        key=key, name=name or f"d{key}", data_type=sy.DataType.FLOAT64
     )
 
 
@@ -2391,7 +2306,7 @@ class TestWriteTime:
     def test_every_form(self, data: Any, series: Any) -> None:
         """Should send the time under the clock of the channel, with no lookup of a
         channel named time, in a frame that the codec takes."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         frame = adapter.adapt(data, series)
         assert _columns(frame) == {3: [1.0, 2.0], 1: [5, 6]}
         time = frame.series[frame.channels.index(1)]
@@ -2399,69 +2314,78 @@ class TestWriteTime:
         assert time.clock == 1
         adapter.codec.encode(frame)
 
-    def test_one_time_for_each_clock(self) -> None:
-        """Should send one time for channels that share a clock, and one for each
-        other clock of the write."""
-        adapter = _writer(
-            [3, 4, 5, 6],
-            [_data(3, 1), _data(4, 1), _data(5, 2), _data(6, 7)],
-            clocks=[1, 2, 7],
-        )
-        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0], 4: [2.0], 5: [3.0]}))
-        assert _columns(frame) == {3: [1.0], 4: [2.0], 5: [3.0], 1: [5], 2: [5]}
+    def test_one_clock_with_no_groups(self) -> None:
+        """Should send one time for the channels of a writer with no groups."""
+        adapter = _writer([3, 4, 5], [_data(3), _data(4), _data(5)], clocks=[9])
+        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0], 4: [2.0]}))
+        assert _columns(frame) == {3: [1.0], 4: [2.0], 9: [5]}
 
-    def test_index_of_the_writer(self) -> None:
-        """Should send the time as the samples of an index that the writer holds."""
-        adapter = _writer([1, 3], [_index(1, "stamps"), _data(3, 1)], clocks=[1])
-        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
-        assert _columns(frame) == {3: [1.0], 1: [5]}
-
-    @pytest.mark.parametrize("open_on", [[1, 3], [3]])
-    def test_time_of_text(self, open_on: list[int]) -> None:
-        """Should refuse a time of text, for an index in the writer and outside it."""
-        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
-        adapter = _writer(open_on, found, clocks=[1])
+    def test_time_of_text(self) -> None:
+        """Should refuse a time of text."""
+        adapter = _writer([3], [_data(3)], clocks=[1])
         with pytest.raises(sy.ValidationError, match="cannot hold string samples"):
             adapter.adapt(_data_of({"time": sy.Series(["a"]), 3: [1.0]}))
 
-    @pytest.mark.parametrize(("open_on", "clock"), [([1, 3], 0), ([3], 1)])
-    def test_time_from_a_read(self, open_on: list[int], clock: int) -> None:
+    def test_time_from_a_read(self) -> None:
         """Should drop the clock that a time from a read names."""
-        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
-        adapter = _writer(open_on, found, clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         read = sy.Series([sy.Timestamp(5)], clock=77)
         frame = adapter.adapt(_data_of({"time": read, 3: [1.0]}))
-        assert frame.series[frame.channels.index(1)].clock == clock
-
-    def test_index_given_by_name(self) -> None:
-        """Should keep the time given for an index, and fill only the other clock."""
-        adapter = _writer(
-            ["stamps", 3, 4],
-            [_index(2, "stamps"), _data(3, 1), _data(4, 2)],
-            clocks=[1, 2],
-        )
-        frame = adapter.adapt(
-            _data_of({"time": [5], 3: [1.0], "stamps": [9], 4: [2.0]})
-        )
-        assert _columns(frame) == {3: [1.0], 2: [9], 4: [2.0], 1: [5]}
+        assert frame.series[frame.channels.index(1)].clock == 1
 
     def test_several_series(self) -> None:
         """Should send each time series of a frame that holds many for a channel."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         written = _mixed({"time": [5], 3: [1.0]})
         written.append("time", sy.Series([6]))
         written.append(3, sy.Series([2.0]))
         frame = adapter.adapt(written)
         assert [list(s) for s in frame[1].series] == [[5], [6]]
 
-    def test_channel_without_index(self) -> None:
-        """Should send the time of a channel with no index under the clock that the
-        Core returned for it."""
-        adapter = _writer([3, 4], [_data(3, 1), _data(4, 0)], clocks=[1, 9])
-        assert _columns(adapter.adapt(_data_of({"time": [5], 4: [1.0]}))) == {
-            4: [1.0],
-            9: [5],
-        }
+    @pytest.mark.parametrize("parts", [0, 1, 2])
+    @pytest.mark.parametrize("is_array", [False, True])
+    def test_read_with_gaps(self, parts: int, is_array: bool) -> None:
+        """Should send the time and the samples of a read as one series each, for a read
+        of no samples and of several series too."""
+        adapter = _writer([3], [_data(3)], clocks=[1], strict=True)
+        time = sy.MultiSeries(
+            [
+                sy.Series([sy.Timestamp(2 * i), sy.Timestamp(2 * i + 1)], clock=77)
+                for i in range(parts)
+            ]
+        )
+        samples = sy.MultiSeries(
+            [sy.Series([2.0 * i, 2.0 * i + 1], clock=77) for i in range(parts)]
+        )
+        frame = adapter.adapt(
+            _data_of({"time": time, 3: samples.to_numpy() if is_array else samples})
+        )
+        want = list(range(2 * parts))
+        assert _columns(frame) == {3: want, 1: want}
+        assert frame.series[frame.channels.index(1)].clock == 1
+        adapter.codec.encode(frame)
+
+    def test_text_with_gaps(self) -> None:
+        """Should join samples of variable length."""
+        text = ChannelPayload(key=3, name="d3", data_type=sy.DataType.STRING)
+        adapter = _writer([3], [text], clocks=[1])
+        samples = sy.MultiSeries([sy.Series(["a", "bcd"]), sy.Series(["ef"])])
+        frame = adapter.adapt(_data_of({"time": [5, 6, 7], 3: samples}))
+        assert list(frame[3]) == ["a", "bcd", "ef"]
+
+    @pytest.mark.parametrize("column", ["time", 3])
+    def test_series_of_several_types(self, column: int | str) -> None:
+        """Should refuse to widen the series of one column, which can change a time."""
+        adapter = _writer([3], [_data(3)], clocks=[1])
+        data: dict[int | str, Any] = {"time": [5, 6], 3: [1.0, 2.0]}
+        data[column] = sy.MultiSeries(
+            [
+                sy.Series([1], data_type=sy.DataType.INT64),
+                sy.Series([2], data_type=sy.DataType.FLOAT64),
+            ]
+        )
+        with pytest.raises(sy.ValidationError, match="several data types: int64, flo"):
+            adapter.adapt(data)
 
     @pytest.mark.parametrize(
         ("data", "want"),
@@ -2473,51 +2397,22 @@ class TestWriteTime:
                 {3: [1.0], 4: [2.0], 5: [3.0], 1: [5], 2: [5]},
             ),
             ({"time": [5], 8: [1.0]}, {8: [1.0], 1: [5]}),
-            ({"time": [5], 3: [1.0], 6: [9]}, {3: [1.0], 6: [9], 1: [5]}),
         ],
     )
     def test_groups(self, data: Any, want: dict[int, list[Any]]) -> None:
         """Should send the time once under each clock that the Core returned for the
-        groups of the write. Groups 1 and 3 share an index, so they share a clock, and
-        channel 8 is of group 1 but has another index."""
+        groups of the write. Groups 1 and 3 share a clock."""
         adapter = _writer(
-            [3, 4, 5, 8, 6],
-            [_data(3, 1), _data(4, 2), _data(5, 1), _data(8, 7), _index(6, "stamps")],
+            [3, 4, 5, 8],
+            [_data(3), _data(4), _data(5), _data(8)],
             clocks=[1, 2, 1],
             groups=[[3, 8], [4], [5]],
         )
         assert _columns(adapter.adapt(data)) == want
 
-    @pytest.mark.parametrize(
-        ("data", "want"),
-        [
-            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
-            (
-                {"time": [5], 3: [1.0], 8: [2.0], 4: [3.0]},
-                {3: [1.0], 8: [2.0], 4: [3.0], 1: [5], 2: [5]},
-            ),
-            (
-                {"time": [5], 3: [1.0], 8: [2.0], 9: [3.0]},
-                {3: [1.0], 8: [2.0], 9: [3.0], 1: [5]},
-            ),
-        ],
-    )
-    def test_channel_in_no_group(self, data: Any, want: dict[int, list[Any]]) -> None:
-        """Should send the time of a channel with an index channel and no group under
-        that index, or under the clock of a group that the index also times."""
-        adapter = _writer(
-            [3, 8, 4, 9],
-            [_data(3, 1), _data(8, 7), _data(4, 2), _data(9, 7)],
-            clocks=[1],
-            groups=[[3, 8]],
-        )
-        frame = adapter.adapt(data)
-        assert _columns(frame) == want
-        adapter.codec.encode(frame)
-
     def test_virtual_channel_in_a_group(self) -> None:
         """Should refuse a time for a virtual channel, also when a group holds it."""
-        adapter = _writer([4, 3], [_CALC, _data(3, 1)], clocks=[1], groups=[[4, 3]])
+        adapter = _writer([4, 3], [_CALC, _data(3)], clocks=[1], groups=[[4, 3]])
         with pytest.raises(sy.ValidationError, match="use its key"):
             adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
 
@@ -2535,20 +2430,22 @@ class TestWriteTime:
     def test_datetime_index(self, index: pd.DatetimeIndex, strict: bool) -> None:
         """Should send the DatetimeIndex of a DataFrame as the time, in nanoseconds
         since the epoch in UTC."""
-        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1], strict=strict)
+        adapter = _writer(["d3"], [_data(3)], clocks=[1], strict=strict)
         frame = adapter.adapt(pd.DataFrame({"d3": [1.0, 2.0]}, index=index))
         assert _columns(frame) == {3: [1.0, 2.0], 1: [5000, 6000]}
         adapter.codec.encode(frame)
 
-    @pytest.mark.parametrize("column", ["time", "stamps"])
-    def test_datetime_index_beside_a_time_column(self, column: str) -> None:
-        """Should send the time column or the index channel column of a DataFrame, not
-        its DatetimeIndex."""
-        adapter = _writer(
-            ["stamps", "d3"], [_index(1, "stamps"), _data(3, 1)], clocks=[1]
-        )
+    def test_datetime_index_with_time_of(self) -> None:
+        """Should send the DatetimeIndex when the writer opened with time_of."""
+        adapter = _writer([3], [_data(3), _data(7)], clocks=[1], time_of=7)
+        df = pd.DataFrame({3: [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6]))
+        assert _columns(adapter.adapt(df)) == {3: [1.0, 2.0], 1: [5, 6]}
+
+    def test_datetime_index_beside_a_time_column(self) -> None:
+        """Should send the time column of a DataFrame, not its DatetimeIndex."""
+        adapter = _writer(["d3"], [_data(3)], clocks=[1])
         df = pd.DataFrame(
-            {column: [7, 8], "d3": [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6])
+            {"time": [7, 8], "d3": [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6])
         )
         assert _columns(adapter.adapt(df)) == {1: [7, 8], 3: [1.0, 2.0]}
 
@@ -2561,67 +2458,72 @@ class TestWriteTime:
 
     def test_datetime_index_with_blank(self) -> None:
         """Should refuse a DatetimeIndex that holds a blank."""
-        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1])
+        adapter = _writer(["d3"], [_data(3)], clocks=[1])
         df = pd.DataFrame({"d3": [1.0]}, index=pd.DatetimeIndex([pd.NaT]))
         with pytest.raises(ValueError, match="'index' has missing values"):
             adapter.adapt(df)
 
-    @pytest.mark.parametrize("name", ["index", "data"])
-    def test_open_names_a_channel_time(self, name: str) -> None:
-        """Should write the channel when the open list of the writer names it."""
-        time = _index(1, "time") if name == "index" else _data(1, 2, "time")
-        adapter = _writer(["time", 3], [time, _data(3, 1)], clocks=[1])
-        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
-        assert _columns(frame) == {1: [5], 3: [1.0]}
-        assert _columns(adapter.adapt("time", [6])) == {1: [6]}
+    @pytest.mark.parametrize(
+        ("channels", "groups"), [(["time", 3], None), ([3], [["time", 3]])]
+    )
+    def test_open_names_time(
+        self, channels: list[int | str], groups: list[list[int | str]] | None
+    ) -> None:
+        """Should refuse an open list or a time group that names "time", and look up
+        nothing."""
+        with pytest.raises(
+            sy.ValidationError,
+            match=r'^"time" is not a channel\. Writes take time under "time", and '
+            r"frame\.time\(channel\) gives a channel's time\. To write to a channel "
+            r'named "time", use its key\.$',
+        ):
+            WriteFrameAdapter(retriever=Retriever(client=MockUnaryClient())).update(
+                channels, time_groups=groups
+            )
+
+    def test_open_on_the_key_of_a_channel_named_time(self) -> None:
+        """Should write a channel named time by its key, and take "time" as the time."""
+        adapter = _writer([4], [_data(4, "time")], clocks=[2])
+        frame = adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
+        assert _columns(frame) == {2: [5], 4: [1.0]}
 
     @pytest.mark.parametrize(
         "data",
         [
             {"time": [5]},
-            {"time": [5], 1: [6], 3: [1.0]},
             {"time": [5], 4: [1.0]},
             pd.DataFrame({"time": [5]}),
         ],
     )
     def test_time_of_no_channel(self, data: Any) -> None:
-        """Should refuse a time with no channel to time: alone, beside its index, and
-        beside a virtual channel."""
-        adapter = _writer([1, 3, 4], [_index(1, "stamps"), _data(3, 1), _CALC])
+        """Should refuse a time with no channel to time: alone, and beside a virtual
+        channel."""
+        adapter = _writer([3, 4], [_data(3), _CALC], clocks=[1])
         with pytest.raises(sy.ValidationError, match="use its key"):
             adapter.adapt(data)
 
-    def test_virtual_channel_with_index(self) -> None:
-        """Should refuse a time beside a virtual channel, which has no clock, also when
-        its record names an index channel."""
-        virtual = _data(4, 1)
-        virtual.virtual = True
-        adapter = _writer([3, 4], [_data(3, 1), virtual], clocks=[1])
-        with pytest.raises(sy.ValidationError, match="use its key"):
-            adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
-
     def test_time_alone(self) -> None:
         """Should refuse a write of the time as one channel."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         with pytest.raises(sy.ValidationError, match="use its key"):
             adapter.adapt("time", [5])
 
     def test_strict(self) -> None:
         """Should refuse a time of another data type when strict."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1], strict=True)
+        adapter = _writer([3], [_data(3)], clocks=[1], strict=True)
         with pytest.raises(sy.ValidationError, match="for the time of a write"):
             adapter.adapt(_data_of({"time": np.array([5.0]), 3: [1.0]}))
 
     def test_extra_channel(self) -> None:
         """Should name a channel that the writer does not hold, not the time."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         with pytest.raises(sy.PathError, match=r"extra keys \{8\}"):
             adapter.adapt(_data_of({"time": [5], 8: [1.0]}))
 
     def test_cached(self) -> None:
         """Should need no lookup for the time of a write, and one for a channel named
         time in any other use."""
-        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        adapter = _writer([3], [_data(3)], clocks=[1])
         assert adapter.is_cached(_data_of({"time": [5], 3: [1.0]}), is_write=True)
         assert not adapter.is_cached({"time": 5})
 
@@ -2749,8 +2651,7 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed, or its stamps are in another frame of the read\. To get them "
-            r"in this frame, leave its index out of the read$",
+            r"untimed, or its stamps are in another frame of the read$",
         ):
             fr.time(fr[3].series[0])
 
@@ -2767,8 +2668,7 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed, or its stamps are in another frame of the read\. To get them "
-            r"in this frame, leave its index out of the read$",
+            r"untimed, or its stamps are in another frame of the read$",
         ):
             fr.time(between)
 
@@ -2787,24 +2687,67 @@ class TestFrameTime:
         fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
         assert list(fr.time(3)) == [5, 6]
 
-    def test_time_of_a_requested_index_in_another_frame(self) -> None:
-        """Should time samples whose stamps come as a requested index in a later
-        frame."""
-        # A read that names an index gives each of its stamps once, in the steps of the
-        # index.
-        fr = _read([3, 1], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]))
-        with pytest.raises(sy.NotFoundError, match="another frame of the read"):
-            fr.time(3)
-        fr.append(_read([3, 1], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
-        assert list(fr.time(3)) == [5, 6]
-        assert list(fr[1]) == [5, 6]
+    @pytest.mark.parametrize(
+        "frames",
+        [
+            pytest.param(
+                [([1.0, 2.0, 3.0], 0, [([5, 6], 0), ([6, 7], 1)])],
+                id="twice in one frame",
+            ),
+            pytest.param(
+                [
+                    ([1.0, 2.0], 0, [([5, 6], 0)]),
+                    ([3.0], 2, [([5, 6, 7], 0)]),
+                ],
+                id="in two frames",
+            ),
+            pytest.param(
+                [
+                    ([2.0, 3.0], 1, [([6, 7], 1)]),
+                    ([1.0], 0, [([5, 6], 0)]),
+                ],
+                id="the older one last",
+            ),
+            pytest.param(
+                [([1.0, 2.0, 3.0], 0, [([7], 2), ([5, 6, 7], 0), ([5], 0)])],
+                id="the older one last in one frame",
+            ),
+        ],
+    )
+    def test_time_of_a_stamp_sent_twice(
+        self, frames: list[tuple[list[float], int, list[tuple[list[int], int]]]]
+    ) -> None:
+        """Should give each sample its own stamp, and no sample twice, when a stream
+        sends a stamp again."""
+        want = {1.0: 5, 2.0: 6, 3.0: 7}
+        total = sy.Frame()
+        for values, at, times in frames:
+            fr = _read(
+                [3],
+                sy.Frame(
+                    [3, *(1 for _ in times)],
+                    [_values(values, at, 1), *(_stamps(t, a, 1) for t, a in times)],
+                ),
+            )
+            assert list(fr[3]) == values
+            assert list(fr.time(3)) == [want[v] for v in values]
+            assert list(fr.time(fr[3].series[0])) == [want[v] for v in values]
+            d = fr.to_df()["d"].dropna()
+            assert dict(zip(d, d.index.astype("int64"), strict=True)) == {
+                v: want[v] for v in values
+            }
+            total.append(fr)
+        assert dict(zip(total[3], total.time(3), strict=True)) == want
+        df = total.to_df()
+        assert df.index.astype("int64").tolist() == [5, 6, 7]
+        assert df["d"].tolist() == [1.0, 2.0, 3.0]
 
-    def test_drops_time_of_an_unread_clock(self) -> None:
-        """Should drop the stamps of a clock that no requested channel uses."""
-        fr = _read([3], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
+    def test_time_of_a_clock_with_no_samples(self) -> None:
+        """Should keep the stamps of a clock whose samples are not in the frame, since
+        they can be in an earlier frame."""
+        fr = _read([4], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
         assert len(fr.series) == 0
-        with pytest.raises(sy.NotFoundError):
-            fr.time(_values([1.0, 2.0], 0, 2))
+        assert list(fr.time(_values([1.0, 2.0], 0, 2))) == [5, 6]
 
     def test_no_time(self) -> None:
         """Should fail for a channel whose time the frame does not hold."""
@@ -2812,165 +2755,18 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for d\. The read marked it untimed, or "
-            r"its stamps are in another frame of the read\. To get them in this "
-            r"frame, leave its index out of the read$",
+            r"its stamps are in another frame of the read$",
         ):
             fr.time(3)
-
-    def test_no_access_to_time(self) -> None:
-        """Should name a channel whose time the caller may not read and the channel that
-        holds the time, and still give the values."""
-        asked: list[int] = []
-
-        def refuse(clock: int) -> None:
-            asked.append(clock)
-            raise sy.AccessDenied("no access")
-
-        fr = _read([3], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]), read_clock=refuse)
-        assert "2.0" in str(fr)
-        assert asked == []
-        total = sy.Frame()
-        total.append(fr)
-        for copy in (
-            lambda: fr,
-            lambda: sy.Frame(fr),
-            lambda: total,
-            lambda: pickle.loads(pickle.dumps(total)),
-        ):
-            frame = copy()
-            for get in (
-                lambda f=frame: f.time(3),
-                lambda f=frame: f.time(f.series[0]),
-                frame.to_df,
-            ):
-                with pytest.raises(
-                    sy.AccessDenied,
-                    match=r"^No access to the time of d\. Its times are on channel 1\. "
-                    r"Ask an administrator for access to that channel\. You can still "
-                    r"read the values of d$",
-                ):
-                    get()
-            assert list(frame["d"]) == [1.0, 2.0]
-            assert "2.0" in str(frame)
-        assert asked == [1]
-
-    @pytest.mark.parametrize("keys", [[3, 4], [4, 3]])
-    def test_no_access_to_time_beside_no_index(self, keys: list[int]) -> None:
-        """Should refuse to_df in any order of a channel whose time the caller may not
-        read and a channel with no index."""
-
-        def refuse(clock: int) -> None:
-            raise sy.AccessDenied("no access")
-
-        series = {3: _values([1.0], 0, 1), 4: _values([5.0], 0, 0)}
-        fr = _read(keys, sy.Frame(keys, [series[k] for k in keys]), read_clock=refuse)
-        with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
-            fr.to_df()
-
-    def test_select_by_value_with_no_access_to_time(self) -> None:
-        """Should select samples by value, which asks the Core for no time."""
-        asked: list[int] = []
-        fr = _read(
-            [3],
-            sy.Frame([3], [_values([1.0, 2.0, 3.0], 0, 1)]),
-            read_clock=asked.append,
-        )
-        assert list(fr[np.asarray(fr["d"]) > 1.5]["d"]) == [2.0, 3.0]
-        assert asked == []
-
-    def test_no_access_to_time_in_two_threads(self) -> None:
-        """Should name the refusal in a thread that asks while another waits."""
-        both_ask = Barrier(2, timeout=5)
-
-        def refuse(clock: int) -> None:
-            both_ask.wait()
-            raise sy.AccessDenied("no access")
-
-        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=refuse)
-        with ThreadPoolExecutor(2) as pool:
-            for asked in [pool.submit(fr.time, 3) for _ in range(2)]:
-                with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
-                    asked.result()
-
-    def test_no_access_to_time_on_an_event_loop(self) -> None:
-        """Should not wait for the Core, ask it one time, and name the refusal after
-        its answer."""
-        asked: list[int] = []
-        answer = Event()
-
-        def refuse(clock: int) -> None:
-            asked.append(clock)
-            answer.wait(timeout=5)
-            raise sy.AccessDenied("no access")
-
-        fr = _read(
-            [3],
-            sy.Frame([3], [_values([1.0], 0, 1)]),
-            read_clock=refuse,
-            blocking=False,
-        )
-        for _ in range(2):
-            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
-                fr.time(3)
-        answer.set()
-
-        def refused() -> bool | None:
-            try:
-                fr.time(3)
-            except sy.AccessDenied:
-                return True
-            except sy.NotFoundError:
-                return None
-            return False
-
-        assert sy.poll(refused, timeout=5, interval=0.01) is True
-        assert asked == [1]
-
-    @pytest.mark.parametrize(
-        "error", [None, sy.NotFoundError("gone"), freighter.Unreachable()]
-    )
-    def test_no_time_for_another_reason(self, error: Exception | None) -> None:
-        """Should not blame access when the Core does not refuse the clock, and ask
-        for it one time."""
-        asked: list[int] = []
-
-        def answer(clock: int) -> None:
-            asked.append(clock)
-            if error is not None:
-                raise error
-
-        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=answer)
-        for _ in range(2):
-            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
-                fr.time(3)
-            assert isinstance(fr.to_df().index, pd.RangeIndex)
-        assert asked == [1]
-
-    @pytest.mark.parametrize(
-        ("keys", "frame"),
-        [
-            ([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)])),
-            ([3, 1], sy.Frame([3], [_values([1.0], 0, 1)])),
-            ([4], sy.Frame([4], [_values([1.0], 0, 0)])),
-        ],
-        ids=["time arrived", "clock requested", "no clock"],
-    )
-    def test_asks_for_no_clock(self, keys: list[int], frame: sy.Frame) -> None:
-        """Should not ask the Core for a time that the frame holds, for a clock that
-        the read holds, or for a channel with no clock."""
-
-        def fail(clock: int) -> None:
-            pytest.fail(f"asked for clock {clock}")
-
-        fr = _read(keys, frame, read_clock=fail)
-        fr.to_df()
+        assert isinstance(fr.to_df().index, pd.RangeIndex)
 
     def test_no_time_for_a_virtual_channel(self) -> None:
         """Should say that a virtual channel has no time."""
         fr = _read([4], sy.Frame([4], [_values([1.0], 0, 0)]))
         with pytest.raises(
             sy.NotFoundError,
-            match=r"^The frame holds no time for calc, which has no index$",
+            match=r"^The frame holds no time for calc, because its samples came with "
+            r"none$",
         ):
             fr.time(4)
 
@@ -2979,28 +2775,6 @@ class TestFrameTime:
         fr = _read([3], sy.Frame([3, 1], [_values([1.0], 7, 1), _stamps([5], 0, 1)]))
         with pytest.raises(sy.NotFoundError, match="no time for d"):
             fr.time(3)
-
-    def test_requested_index(self) -> None:
-        """Should hold a requested index once, as its channel and as the time of the
-        channels on it."""
-        fr = _read(
-            [1, 3], sy.Frame([1, 3], [_stamps([5, 6], 0, 1), _values([1.0, 2.0], 0, 1)])
-        )
-        assert list(fr[1]) == [5, 6]
-        assert list(fr.time(3)) == [5, 6]
-        assert list(fr.time(1)) == [5, 6]
-
-    def test_index_alone(self) -> None:
-        """Should keep the samples of an index that the read requests alone."""
-        fr = _read([1], sy.Frame([1], [_stamps([5, 6], 0, 1)]))
-        assert list(fr[1]) == [5, 6]
-        assert list(fr.time(1)) == [5, 6]
-
-    def test_calculation_index(self) -> None:
-        """Should hold a calculation's index as its channel and as time."""
-        fr = _read([1, 4], sy.Frame([4, 1], [_values([2.0], 0, 1), _stamps([5], 0, 1)]))
-        assert list(fr[1]) == [5]
-        assert list(fr.time(4)) == [5]
 
     def test_time_with_no_series(self) -> None:
         """Should give "time" no samples when the frame holds no series for it, as for
@@ -3024,6 +2798,22 @@ class TestFrameTime:
         assert df.index.name == "time"
         assert list(df.index.astype("int64")) == [5, 6]
         assert list(df.columns) == ["d"]
+
+    def test_data_frame_of_a_min_max_read(self) -> None:
+        """Should index the least and the greatest samples by position, since they are
+        not at the stamps of their group, also in an appended and a copied frame."""
+        fr = _read(
+            [3],
+            sy.Frame([3, 1], [_values([1.0, 9.0], 0, 1), _stamps([5, 8], 0, 1)]),
+            reduction=sy.LimitReduction(aggregation="min_max", point_limit=4),
+        )
+        total = sy.Frame()
+        total.append(fr)
+        for frame in (fr, sy.Frame(fr), total):
+            df = frame.to_df()
+            assert isinstance(df.index, pd.RangeIndex)
+            assert df["d"].tolist() == [1.0, 9.0]
+            assert list(frame.time(3)) == [5, 8]
 
     def test_data_frame_of_a_backfill(self) -> None:
         """Should stamp each sample in the data's order when a backfill with a higher

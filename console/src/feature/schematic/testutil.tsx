@@ -41,6 +41,7 @@ import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -80,8 +81,8 @@ class ControllerStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class LegendStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "Legend";
+class ControlStatesStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "ControlStates";
   override schema = stubStateZ;
 }
 
@@ -118,7 +119,7 @@ class GridStub extends aether.Leaf<typeof stubStateZ> {
 export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
   [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
+  [ControlStatesStub.TYPE]: ControlStatesStub,
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
@@ -183,15 +184,6 @@ export const createPreloadedState = (
   },
 });
 
-// Canvas.useRegion measures against the lower2d canvas and bails without it, so the
-// diagram never reads as sized.
-const mountCanvas = (): void => {
-  if (document.querySelector(".pluto-canvas--lower2d") != null) return;
-  const canvas = document.createElement("div");
-  canvas.className = "pluto-canvas--lower2d";
-  document.body.appendChild(canvas);
-};
-
 /**
  * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
  * passes presses through, but the stand-in takes them, so the element at a point is the
@@ -213,8 +205,8 @@ export interface RenderSchematicOptions {
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
   /**
-   * Selects the panel and its tab and mounts a canvas, so the diagram renders its
-   * contents.
+   * Selects the panel and its tab in the pointer scope of a canvas, so the diagram
+   * renders its contents.
    */
   visible?: boolean;
   /** Keys bound beside the schematic's own commands, by command. */
@@ -250,7 +242,7 @@ export const renderSchematic = async (
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
-    additionalRegistry,
+    additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -261,12 +253,12 @@ export const renderSchematic = async (
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {
-    mountCanvas();
     store.dispatch(Session.Panel.select({ key: panelKey }));
     store.dispatch(
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
+  const Content = visible ? inPointer(Component) : Component;
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
@@ -274,7 +266,7 @@ export const renderSchematic = async (
     result = render(
       <PlutoPanel.Scope.Provider value={panelKey}>
         <PlutoPanel.TabScope.Provider value={tabKey}>
-          <Component />
+          <Content />
           <Modals.Stack />
         </PlutoPanel.TabScope.Provider>
       </PlutoPanel.Scope.Provider>,

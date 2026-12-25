@@ -15,11 +15,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -112,10 +113,10 @@ func (u pickUpgrade) create(
 func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 	GinkgoHelper()
 	idx := channel.Channel{
-		Name:        out.Name + "_time",
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Leaseholder: node.KeyFree,
+		Name:     out.Name + "_time",
+		DataType: telem.Float32T,
+		Virtual:  true,
+		RawKey:   channel.FreeKey,
 	}
 	holder := drift.Record{Task: uuid.New()}
 	Expect(u.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -123,17 +124,14 @@ func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 			return err
 		}
 		idx.DataType = telem.TimestampT
-		idx.IsIndex = true
-		idx.LocalIndex = idx.LocalKey
-		out.LocalIndex = idx.LocalKey
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), out.Key())
 		if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-			Set(ctx, &idx, &out); err != nil {
+			Set(ctx, &idx); err != nil {
 			return err
 		}
 		holder.Reads = []channel.Key{idx.Key()}
 		return u.holders.NewCreate().Entry(&holder).Exec(ctx, tx)
 	})).To(Succeed())
-	Expect(out.Index()).To(Equal(idx.Key()))
 	return holder.Task
 }
 
@@ -152,6 +150,14 @@ func (u pickUpgrade) migration() gorp.Migration {
 		Status: u.statuses,
 		Views:  set.New(pickHolderReference),
 	})
+}
+
+// index returns the index that ch had in v0.62.
+func (u pickUpgrade) index(ctx context.Context, ch channel.Channel) channel.Key {
+	GinkgoHelper()
+	return MustSucceed(
+		channel.IndexFactsOf(ctx, u.db, channel.Keys{ch.Key()}),
+	)[ch.Key()].Index
 }
 
 // held returns the channel that the record with key holds.
@@ -177,4 +183,33 @@ func (u pickUpgrade) primary(
 		Entry(&c).
 		Exec(ctx, u.db)).To(Succeed())
 	return c.Primary
+}
+
+// storeV062 stores one float32 sample of data at each of stamps as a v0.62 Core did, on
+// the clock of its index.
+func storeV062(
+	ctx context.Context,
+	db *cesium.DB,
+	index channel.Key,
+	data channel.Key,
+	stamps []telem.TimeStamp,
+) {
+	GinkgoHelper()
+	clock, key := uint32(index), uint32(data)
+	keys := []cesium.ChannelKey{clock, key}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Types: map[cesium.ChannelKey]telem.DataType{
+			clock: telem.TimestampT,
+			key:   telem.Float32T,
+		},
+		Clock: clock,
+		Start: stamps[0],
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.MakeSeries(telem.Float32T, len(stamps)),
+	}), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
 }

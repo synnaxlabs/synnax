@@ -20,25 +20,23 @@ WriterCommand enum {
     SetAuthority = 3
 
     @doc value """
-        defines commands controlling the lifecycle of frame write operations in the
-        Synnax framer protocol. Writers follow a strict sequence: Open → Write+ → Commit
-        → Close.
+        defines the commands of a frame writer in the Synnax framer protocol. A writer
+        opens first, and then writes, commits, and sets its authority.
     """
 }
 
 IteratorCommand enum {
-    Open         = 0
-    Next         = 1
-    Prev         = 2
-    SeekFirst    = 3
-    SeekLast     = 4
-    SeekLE       = 5
-    SeekGE       = 6
-    Valid        = 7
-    Error        = 8
-    // 9 is SetBounds, which only the Core uses.
-    SeekKeyframe = 10
+    Open      = 0
+    Next      = 1
+    Prev      = 2
+    SeekFirst = 3
+    SeekLast  = 4
+    SeekLE    = 5
+    SeekGE    = 6
+    Valid     = 7
+    Error     = 8
 
+    // 9 is SetBounds, which only the Core uses.
     @doc value """
         defines commands driving an iterator's traversal of a time range. Open
         initializes the iterator with the requested keys, bounds, and chunk size; the

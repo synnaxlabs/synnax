@@ -287,19 +287,12 @@ const renderWithServer = async (
   return { ...rendered, httpServer, draft };
 };
 
-/** @returns a float channel on a new index, as deploying creates one. */
-const createIndexed = async (name: string): Promise<channel.Channel> => {
-  const time = await client.channels.create({
-    name: uniqueName(`${name}_time`),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  return await client.channels.create({
+/** @returns a float channel, as deploying creates one. */
+const createFloat = async (name: string): Promise<channel.Channel> =>
+  await client.channels.create({
     name: uniqueName(name),
     dataType: DataType.FLOAT64,
-    index: time.key,
   });
-};
 
 /** @returns a read that a server stores for the pointer of a request. */
 const storedRead = (
@@ -816,7 +809,7 @@ describe("Read", () => {
   });
 
   it("should read a field again with the channel that the server stores for it", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const temperature = createField("temperature");
     const ep = await createEndpoint({
       key: "ep1",
@@ -882,7 +875,7 @@ describe("Read", () => {
   });
 
   it("should keep the stored channel of a pointer when the message format changes", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -911,7 +904,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel that another endpoint reads", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const temperature = createField("temperature");
     const ep = await createEndpoint({
       key: "ep1",
@@ -937,7 +930,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel of another endpoint with the same path", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const other = await createEndpoint({
       key: "ep1",
       method: "POST",
@@ -1014,7 +1007,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel that the field does not convert to", async () => {
-    const ch = await createIndexed("mode");
+    const ch = await createFloat("mode");
     const mode = createField("mode", "string");
     const ep = await createEndpoint({ key: "ep1", path: "/data", fields: [mode] });
     const { draft } = await renderWithServer([ep], [storedRead(ch, "/mode")]);
@@ -1027,7 +1020,7 @@ describe("Read", () => {
   });
 
   it("should wait for the data types of the stored channels before it binds", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -1071,7 +1064,7 @@ describe("Read", () => {
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should give the old time field a data channel with no index when it reads again", async () => {
+  it("should give the old time field a data channel when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
@@ -1086,7 +1079,7 @@ describe("Read", () => {
       path: "/data",
       fields: [createField("temperature"), sent, logged],
     });
-    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const { container, draft } = await renderWithServer([ep]);
     const retrieveMessage = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0];
     const retrieveChannel = async (field: string) => {
@@ -1111,10 +1104,6 @@ describe("Read", () => {
     );
     await deploy(container, draft.key);
     const read = await retrieveChannel(sent.key);
-    expect([read.isIndex, read.index]).toEqual([false, 0]);
-    const reads = await retrieveReads(httpServer.key);
-    const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);
@@ -1195,7 +1184,7 @@ describe("Read", () => {
   });
 
   it("should deploy a new channel for a field whose stored channel a disabled endpoint binds", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const other = await createEndpoint({
       key: "ep1",
       method: "POST",
@@ -1223,7 +1212,7 @@ describe("Read", () => {
     expect(reads.map(({ channel }) => channel)).toEqual([bound]);
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
-    const kept = await createIndexed("kept");
+    const kept = await createFloat("kept");
     const original = client.channels.create.bind(client.channels);
     // A new channel of the later message fails.
     const create = vi

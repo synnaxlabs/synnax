@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -104,7 +103,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
-		never := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+		never := ch.Key() + 1000
 		t := valueTable(ch.Key(), never)
 		env := imex.Envelope{
 			Version: tableversions.Latest,
@@ -144,16 +143,10 @@ var _ = Describe("References across holders", Ordered, func() {
 		) {
 			ch := createChannel(ctx)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
@@ -336,16 +329,10 @@ var _ = Describe("References across holders", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}

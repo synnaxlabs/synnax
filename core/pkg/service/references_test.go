@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -206,16 +205,10 @@ var _ = Describe("References", Ordered, func() {
 					"channel": ch.Key(),
 				}},
 			})
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
@@ -254,7 +247,7 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates an index, a channel that it indexes, and a
+		// createBindingChannels creates a timestamp channel, a data channel, and a
 		// virtual command channel.
 		createBindingChannels := func(
 			ctx SpecContext,
@@ -263,15 +256,13 @@ var _ = Describe("References", Ordered, func() {
 			idx = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
 			state = channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			cmd = channel.Channel{
 				Name:     UniqueChannelName(),
@@ -386,10 +377,7 @@ var _ = Describe("References", Ordered, func() {
 					)
 				}
 				keys := []channel.Key{b.idx, b.state}
-				idxUses := []any{channel.Use{
-					Holder:    gorp.NewTarget("channel", b.state),
-					Direction: channel.DirectionRead,
-				}}
+				var idxUses []any
 				if holdsIndex {
 					idxUses = append(idxUses, use(channel.DirectionWrite))
 				}
@@ -605,8 +593,7 @@ var _ = Describe("References", Ordered, func() {
 			}, false, true),
 		)
 
-		DescribeTable("Should refuse deleting the channel of a record's read, and its "+
-			"index by the channel's own index link",
+		DescribeTable("Should refuse deleting the channel of a record's read",
 			func(
 				ctx SpecContext,
 				create func(
@@ -615,23 +602,15 @@ var _ = Describe("References", Ordered, func() {
 					state channel.Key,
 				) (gorp.Target, error),
 			) {
-				idx, state, _ := createBindingChannels(ctx)
+				_, state, _ := createBindingChannels(ctx)
 				var holder gorp.Target
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					holder, err = create(ctx, tx, state.Key())
 					return err
 				})).To(Succeed())
-				deleteChannel := func(k channel.Key) error {
-					return db.WithTx(ctx, func(tx gorp.Tx) error {
-						return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
-					})
-				}
-				Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", idx.Key()),
-					Holder:    gorp.NewTarget("channel", state.Key()),
-					Reference: "index",
-				}))
-				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", state.Key()),
 					Holder:    holder,
 					Reference: "reads.channel",
@@ -730,16 +709,10 @@ var _ = Describe("References", Ordered, func() {
 		}
 
 		valueSchematic := func(key channel.Key) schematic.Schematic {
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			return schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(key)},
 			}
 		}
 
@@ -764,7 +737,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should refuse a schematic that names a channel key never issued", func(
 			ctx SpecContext,
 		) {
-			key := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+			key := ch.Key() + 1000
 			s := valueSchematic(key)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
@@ -779,7 +752,7 @@ var _ = Describe("References", Ordered, func() {
 			dead := valueSchematic(ch.Key())
 			deleteChannel(ctx)
 			never := valueSchematic(
-				distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000),
+				ch.Key() + 1000,
 			)
 			dead.Nodes = append(dead.Nodes, never.Nodes[0])
 			dead.Nodes[1].Key = "never"
@@ -820,6 +793,7 @@ var _ = Describe("References", Ordered, func() {
 			var cell table.ValueCellConfig
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
+			cell.Sparkline.Channels = []channel.Key{ch.Key()}
 			t := table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
@@ -845,6 +819,7 @@ var _ = Describe("References", Ordered, func() {
 			stored, ok := res.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(stored.Channel).To(Equal(ch.Key()))
+			Expect(stored.Sparkline.Channels).To(Equal([]channel.Key{ch.Key()}))
 		})
 	})
 
@@ -881,3 +856,11 @@ var _ = Describe("References", Ordered, func() {
 		},
 	)
 })
+
+// readoutNode returns a schematic node with the key value that reads ch.
+func readoutNode(ch channel.Key) schematic.Node {
+	var value schematic.ReadoutNodeConfig
+	value.SetDefaults()
+	value.Channel = ch
+	return schematic.Node{Key: "value", Config: schematic.NodeConfig{Variant: value}}
+}

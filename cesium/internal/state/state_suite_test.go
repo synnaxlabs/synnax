@@ -10,6 +10,7 @@
 package state_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -78,4 +79,22 @@ func held(
 			HaveField("Holders", ConsistOf(holders...)),
 		)),
 	)
+}
+
+// expectClaimFrom checks that the claim of an open writer of s on key starts at first.
+func expectClaimFrom(
+	ctx context.Context,
+	s *state.State,
+	key uint32,
+	first telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Expect(s.OpenWriter(ctx, state.WriterConfig{
+		Keys:  []state.WriterKey{{Key: key, DataType: 4}},
+		Clock: key,
+		Start: telem.TimeStampMax - 1,
+	})).Error().To(WithTransform(func(err error) telem.TimeStamp {
+		h, _ := errors.AsType[claim.HeldError](err)
+		return h.TimeRange.Start
+	}, Equal(first)))
 }

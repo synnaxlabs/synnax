@@ -7,7 +7,7 @@
   [RFC 0079 - Kafka integration](0079-kafka-integration.md),
   [RFC 0100 - Gorp references](0100-gorp-references.md),
   [RFC 0103 - Strongly typed task fields](0103-typed-task-fields.md),
-  [RFC 0131 - WebSocket integration](0131-websocket-integration.md),
+  [RFC 0140 - WebSocket integration](0140-websocket-integration.md),
   [PR #4417 - SY-4970: Add a general-purpose ICD service, clients, and Console editor](https://github.com/synnaxlabs/synnax/pull/4417)
 
 ## 0 Summary
@@ -131,18 +131,20 @@ device's reply time. A bus task waits that long for a reply, or 100 ms when the 
 states none. The wait ends when the framer has joined the whole reply, so a reply in
 several frames counts from the request to its last frame. A reply that comes after the
 wait still decodes when its identifier, prefix, or match rule finds its message. When a
-task reads two or more messages that nothing identifies, a late reply has no request to
-route it, and the task drops it. HTTP pairs each reply with its request, so an HTTP task
-waits the server's `timeout` instead. A read entry may also name a start request, the
-message the device must receive once each time the connection opens before it sends,
-such as a subscribe message. The task sends it after each open and each task start,
-before any other request, in the framing of the ICD (RFC 0131 §3.0). Phase 35 builds
-this for bus tasks.
+task reads two or more messages that nothing identifies, a late reply that began before
+the next request went out has no request to route it, and the task drops it with a
+warning. One that begins after the next request goes out reads as the reply to that
+request, so the reply time must cover the device's slowest reply. HTTP pairs each reply
+with its request, so an HTTP task waits the server's `timeout` instead. A read entry may
+also name a start request, the message the device must receive once each time the
+connection opens before it sends, such as a subscribe message. The task sends it after
+each open and each task start, before any other request, in the framing of the ICD (RFC
+0140 §3.0). Phase 35 builds this for bus tasks.
 
 Phase 36 builds requests for HTTP. An HTTP read endpoint sends one request at the rate
 of its task, where a bus entry gives each request a rate. Its `request` is a write
 message of its ICD whose message has an `http` part, and each message that it reads must
-be a reply of that request, which the Core checks at save. A value binding of a string
+be a reply of that request, which the Core checks at start. A value binding of a string
 gives the value of each open parameter, and a parameter with no binding sends its
 default. A header or a query parameter with no value and no default is not sent, as
 `required` defaults to false for every location but `path` in OpenAPI 3.1. A path
@@ -154,10 +156,11 @@ default changes each time. HTTP opens no lasting connection, so an HTTP endpoint
 start request.
 
 A bus task tells two read messages that have no identifier, prefix, or match rule apart
-only by the request that waits for a reply. The Core and the Driver refuse to start a
-task whose request names two such messages as replies, or that reads two such messages
-when one of them is not a reply that a request names. The Core checks this at start, not
-at save, so a draft entry can wait for its requests.
+only by the request that waits for a reply. The Core refuses to start a task whose
+request names two such messages as replies, or that reads two such messages when one of
+them is not a reply that a request names. The Core checks this at start, not at save, so
+a draft entry can wait for its requests. The Driver's decoder refuses such a message
+that no request names as its one reply with no rule.
 
 A write task binds each field to a channel or to a fixed `value` that the task picks,
 such as a unit ID. Two tasks on one ICD can then send different values. A field with no
@@ -409,7 +412,8 @@ real adapter (§6.16).
    `enum_values`.)_
 
 5. **One topic carries many messages**: The codec parses each document once and looks up
-   the match value. It refuses duplicate rules and a second message with no rule.
+   the match value. It refuses duplicate rules, and a second message with no rule unless
+   a request names each such message as its reply (decision 17).
 6. **No live reload and no restart for the user**: #5802 and #6213 swapped codecs inside
    running tasks and were closed (2026-11-17). The config hash and Redeploy replace
    them.
@@ -498,4 +502,4 @@ real adapter (§6.16).
     revised 2026-12-21): A device that waits for a start or subscribe command gets a
     start request on the read entry. Its bytes are an ICD message, by decision 17, and
     the entry chooses to send it. A message on the device was rejected, because it would
-    go out while no read task runs (RFC 0131 decision 1).
+    go out while no read task runs (RFC 0140 decision 1).

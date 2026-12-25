@@ -50,15 +50,16 @@ message IteratorResponse {
 }
 
 message WriterConfig {
+  // control_subject with a key that the writer picks, and auto_index, which
+  // arrival_timed replaces.
+  reserved 4, 9;
   repeated uint32 keys = 1;
   repeated uint32 authorities = 2;
   int64 start = 3;
-  .x.control.pb.Subject control_subject = 4;
   int32 mode = 5;
   bool enable_auto_commit = 6;
   int64 auto_index_persist_interval = 7;
   bool err_on_unauthorized = 8;
-  bool auto_index = 9;
   // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
   // fails.
   bool arrival_timed = 10;
@@ -75,6 +76,7 @@ message WriterConfig {
   // last one of another control subject on its channel. The response names both in
   // late.
   bool skips_late = 14;
+  .x.control.pb.WriterSubject control_subject = 15;
 }
 
 // TimeGroup is a group of channels that take one time.
@@ -106,6 +108,12 @@ message WriterResponse {
   // late holds, for a writer with skips_late, the samples that a write did not stream
   // for their time. A clock can have more than one entry.
   repeated LateSamples late = 8;
+  // subject_key is, in the reply to the open command only, the key of the control
+  // subject of the writer.
+  string subject_key = 9;
+  // unsaved is true in the reply to a commit when a write since the last commit streamed
+  // and was not saved, since the disk was full. Each such write is reported once.
+  bool unsaved = 10;
 }
 
 // LateSamples describes samples of one clock that a write did not stream for their time.

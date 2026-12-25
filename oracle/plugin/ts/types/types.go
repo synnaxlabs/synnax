@@ -1112,11 +1112,16 @@ func (p *Plugin) processExtendingFields(
 		sd.OmittedFields = append(sd.OmittedFields, FieldName(f))
 	}
 	parentFields := make(map[string]resolution.Field)
+	// parentClears holds the fields whose schema in the parent parses null as absent.
+	parentClears := make(set.Set[string])
 	for _, extendsRef := range form.Extends {
 		parentType, _, _ := resolution.Dealias(extendsRef, table)
 		for _, pf := range resolution.UnifiedFields(parentType, table) {
 			if _, exists := parentFields[pf.Name]; !exists {
 				parentFields[pf.Name] = pf // First parent wins
+				if pf.Optional && data.patched.clears(pf, parentType) {
+					parentClears.Add(pf.Name)
+				}
 			}
 		}
 	}
@@ -1126,10 +1131,13 @@ func (p *Plugin) processExtendingFields(
 			// The omit below drops the parent's rules, so restate them.
 			field = resolution.MergeOverrideField(parentField, field)
 		}
-		if existsInParent && isFieldUnchanged(parentField, field) {
+		// The parent's schema refuses the null of a field that only this struct clears.
+		inheritable := existsInParent && (!field.Optional ||
+			!data.patched.clears(field, entry) || parentClears.Contains(field.Name))
+		if inheritable && isFieldUnchanged(parentField, field) {
 			continue
 		}
-		if existsInParent && isOnlyOptionalityChange(parentField, field) {
+		if inheritable && isOnlyOptionalityChange(parentField, field) {
 			sd.PartialFields = append(
 				sd.PartialFields,
 				fieldData{TSName: FieldName(field.Name)},
@@ -3915,18 +3923,23 @@ func arrayElementType(
 }
 
 // structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields by unqualified name. It returns an empty map when typeRef does not
-// resolve to a struct.
+// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
+// empty map when typeRef does not resolve to a struct.
 func structFieldsByName(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
-	resolved, _, ok := resolution.Dealias(typeRef, table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, table)
 	if !ok {
 		return out
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	for _, f := range resolution.UnifiedFields(resolved, table) {
+		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}
 	return out

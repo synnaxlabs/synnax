@@ -285,15 +285,6 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
-// SeekKeyframe moves the iterator to the last keyframe at or before ts, from which a
-// Next reads frames that decode up to ts. A channel gives false when it holds no such
-// keyframe, or when a frame between the keyframe and ts is missing. A channel that is
-// not video fails with validate.ErrValidation.
-func (i *Iterator) SeekKeyframe(ctx context.Context, ts telem.TimeStamp) bool {
-	i.guard.check()
-	return i.seek(func(u *unary.Iterator) bool { return u.SeekKeyframe(ctx, ts) })
-}
-
 // Valid returns true if any channel's iterator points to data. It returns false once
 // the iterator is closed.
 func (i *Iterator) Valid() bool {
@@ -471,8 +462,9 @@ func (i *Iterator) read(
 		i.capAuto(ctx, prev)
 	}
 	var (
-		fr, stamps Frame
-		ok         bool
+		fr     Frame
+		stamps frameStamps
+		ok     bool
 	)
 	for _, u := range i.internal {
 		if u.Error() != nil {
@@ -491,11 +483,11 @@ func (i *Iterator) read(
 		ok = true
 		fr = fr.Extend(u.Value())
 		if i.stamps != nil {
-			stamps = i.addStamps(stamps, u.Time())
+			stamps.add(u.Time(), i.requested)
 		}
 	}
 	if i.stamps != nil {
-		fr = fr.Extend(stamps)
+		fr = fr.Extend(stamps.frame)
 	}
 	if err := emitFrame(emit, fr, false); err != nil {
 		return false, err
@@ -540,7 +532,10 @@ func (i *Iterator) readInChunks(
 			end = min(end, chunkEnd)
 		}
 		end = i.cutToBytes(ctx, ends, end)
-		var chunk, stamps Frame
+		var (
+			chunk  Frame
+			stamps frameStamps
+		)
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
 			if stop <= u.View().End {
@@ -556,11 +551,11 @@ func (i *Iterator) readInChunks(
 			ok = true
 			chunk = chunk.Extend(u.Value())
 			if i.stamps != nil {
-				stamps = i.addStamps(stamps, u.Time())
+				stamps.add(u.Time(), i.requested)
 			}
 		}
 		if i.stamps != nil {
-			chunk = chunk.Extend(stamps)
+			chunk = chunk.Extend(stamps.frame)
 		}
 		if err = emitFrame(emit, chunk, end < last); err != nil {
 			return false, err
@@ -646,21 +641,51 @@ func (i *Iterator) startChunks(
 	return ends, last
 }
 
-// addStamps adds to stamps each series of src that no series of the same clock in
-// stamps covers. It leaves out each clock that is a channel of the read.
-func (i *Iterator) addStamps(stamps, src Frame) Frame {
-	for clock, s := range src.Entries() {
-		if !i.requested.Contains(clock) && !holdsStamps(stamps, clock, s) {
-			stamps = stamps.Append(clock, s)
-		}
-	}
-	return stamps
+// frameStamps is the stamps that a read adds to one frame.
+type frameStamps struct {
+	frame   Frame
+	byClock map[channel.Key]clockStamps
 }
 
-// holdsStamps reports whether stamps holds a series of clock that covers s.
-func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
-	for key, held := range stamps.Entries() {
-		if key == clock && covers(held, s) {
+// clockStamps is the series of one clock in a frameStamps.
+type clockStamps struct {
+	series []telem.Series
+	// next is the position after the last series that a search found. Channels on one
+	// clock mostly hold the same pieces in the same order, so a search starts there.
+	next int
+	// upper is the highest upper alignment bound in series.
+	upper telem.Alignment
+}
+
+// add adds each series of src that no series of the same clock covers. It leaves out
+// each clock in requested, which are the channels of the read.
+func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
+	for clock, s := range src.Entries() {
+		if requested.Contains(clock) {
+			continue
+		}
+		held := f.byClock[clock]
+		if !held.find(s) {
+			held.series = append(held.series, s)
+			held.upper = max(held.upper, s.AlignmentBounds().Upper)
+			f.frame = f.frame.Append(clock, s)
+		}
+		if f.byClock == nil {
+			f.byClock = make(map[channel.Key]clockStamps)
+		}
+		f.byClock[clock] = held
+	}
+}
+
+// find reports whether a series of c covers s, and moves next after that series.
+func (c *clockStamps) find(s telem.Series) bool {
+	if s.AlignmentBounds().Upper > c.upper {
+		return false
+	}
+	for i := range c.series {
+		at := (c.next + i) % len(c.series)
+		if covers(c.series[at], s) {
+			c.next = at + 1
 			return true
 		}
 	}
