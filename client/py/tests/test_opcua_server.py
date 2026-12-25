@@ -34,9 +34,10 @@ def new_scan_driver(
     description: str = "",
     data: dict[str, JsonValue] | None = None,
     node_id: str = "",
+    command: str = "browse",
 ) -> Driver:
     """Creates the OPC UA scan task of the rack of server, and answers its next command,
-    a browse of node_id, with a status."""
+    a command of node_id, with a status."""
     scan = client.tasks.create(
         sy.Task(name="OPC UA Scanner", type="opc_scan", rack=server.rack, internal=True)
     )
@@ -44,12 +45,11 @@ def new_scan_driver(
     def answer(ready: threading.Event) -> None:
         cmd = read_command(client, ready)
         assert cmd.task == scan.key
-        assert cmd.type == "browse"
-        assert cmd.args == {
-            "device": str(server.key),
-            "node_id": node_id,
-            "field": "",
-        }
+        assert cmd.type == command
+        args = {"device": str(server.key), "node_id": node_id}
+        if command == "browse":
+            args["field"] = ""
+        assert cmd.args == args
         set_reply(client, cmd, variant, message, description, data)
 
     return Driver(answer)
@@ -246,10 +246,10 @@ class TestServerClient:
             client.opcua.servers.browse_variables(server)
 
     def test_browse_variables_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
             client,
-            scan,
+            server,
             sy.status.VARIANT_SUCCESS,
             "Found variables",
             data={
@@ -257,11 +257,11 @@ class TestServerClient:
                 "truncated": True,
                 "skipped": ["BadNodeIdUnknown"],
             },
+            node_id="ns=2;s=Line1",
+            command="browse_variables",
         )
         result = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
-        cmd = driver.join()
-        assert cmd.type == "browse_variables"
-        assert cmd.args == {"device": str(server.key), "node_id": "ns=2;s=Line1"}
+        driver.join()
         assert [v.name for v in result.variables] == ["Tank"]
         assert result.variables[0].data_type == sy.DataType.FLOAT32
         assert result.variables[0].path == ["Line1", "Tank"]
@@ -271,13 +271,14 @@ class TestServerClient:
     def test_browse_variables_error_reply(
         self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
             client,
-            scan,
+            server,
             sy.status.VARIANT_ERROR,
             "Failed to find variables",
             "BadNodeIdUnknown",
+            command="browse_variables",
         )
         with pytest.raises(
             RuntimeError, match=r"^Failed to find variables: BadNodeIdUnknown$"
