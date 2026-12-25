@@ -550,7 +550,7 @@ describe("range/explorer/Explorer", () => {
       expect(screen.queryByRole("listitem", { name: first.name })).toBeNull();
     });
 
-    it("should reorder the ranges above the matches when another client retimes one", async () => {
+    it("should reorder the ranges above the matches when another client moves one", async () => {
       const token = uniqueToken();
       const now = TimeStamp.now();
       const older = await createRange(uniqueName("older"), {

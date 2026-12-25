@@ -693,7 +693,7 @@ export interface ToolbarHandle {
 }
 
 /**
- * Renders a domain's navdrawer toolbar content inside the full console provider stack
+ * Renders a domain's nav drawer toolbar content inside the full console provider stack
  * with haul and tree items and a live modal stack, so the toolbar's resource tree and
  * its actions run against the real Core.
  */
