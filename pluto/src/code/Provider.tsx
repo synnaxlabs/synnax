@@ -169,7 +169,7 @@ interface ContextValue {
 }
 
 // One rejected promise, not one per call: use() re-renders on an uncached promise, so a
-// fresh rejection each time livelocks the boundary instead of settling it.
+// fresh rejection each time renders the boundary forever instead of settling it.
 const NOT_MOUNTED: Promise<Monaco> = Promise.reject(
   new Error("Code.Provider is not mounted"),
 );
