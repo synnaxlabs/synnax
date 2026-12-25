@@ -26,8 +26,8 @@ import (
 
 var _ = Describe("ImportedOnly", func() {
 	var (
-		rt    wazero.Runtime
-		binop = compiler.FunctionType{
+		rt     wazero.Runtime
+		binary = compiler.FunctionType{
 			Params:  []compiler.ValueType{compiler.F64, compiler.F64},
 			Results: []compiler.ValueType{compiler.F64},
 		}
@@ -36,7 +36,7 @@ var _ = Describe("ImportedOnly", func() {
 		guest = func(ctx context.Context, module, name string) wazero.CompiledModule {
 			GinkgoHelper()
 			m := compiler.NewModule()
-			imported := m.AddImport(module, name, binop)
+			imported := m.AddImport(module, name, binary)
 			w := compiler.NewWriter()
 			w.WriteLocalGet(0)
 			w.WriteLocalGet(1)
@@ -45,7 +45,7 @@ var _ = Describe("ImportedOnly", func() {
 			m.AddExport(
 				"call",
 				compiler.ExportKindFunc,
-				m.AddFunction(m.AddType(binop), nil, w.Bytes()),
+				m.AddFunction(m.AddType(binary), nil, w.Bytes()),
 			)
 			return MustSucceed(rt.CompileModule(ctx, m.Generate()))
 		}
