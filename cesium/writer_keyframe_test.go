@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -556,21 +557,39 @@ var _ = Describe("Video files", func() {
 
 	It("Should keep the frames of a split that a commit skips when a delete takes the "+
 		"file to twice the limit", func(ctx SpecContext) {
-		// A file ends at 8,192 pointers with no keyframe since 4,096 of them. Each end
-		// of a domain starts a pointer, and a delete inside one makes two of it.
+		// A file ends at 8,192 pointers with no keyframe since 4,096 of them, and a
+		// delete inside a pointer makes two of it.
 		const pointers = 8191
-		db := mustOpenDBOnFS(ctx, fs)
-		old := openWriter(ctx, db, 0, idx, video)
 		frames := recording(0, pointers+4, pointers+3)
 		// A delete ends only at a keyframe.
 		frames[2].key = true
-		write(ctx, old, 0, frames[:3]...)
-		for _, f := range frames[3 : pointers+2] {
-			MustSucceed(old.EndDomain(ctx, nil))
-			write(ctx, old, 0, f)
+		old := frames[:pointers+2]
+		// Each old domain of the clock starts a pointer in the one commit of the video.
+		clock := oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name: "time", DataType: telem.TimestampT, Key: idx, Index: idx,
+				IsIndex: true, Version: 3,
+			},
+			Counter: 1,
+			Pointers: []oldlayout.Pointer{
+				{Start: stamp(0), End: stamp(2) + 1, File: 1, Size: 24},
+			},
+			Files: map[uint16][]byte{1: stampsOf(old).Data},
 		}
-		commit(ctx, old)
-		Expect(old.Close(ctx)).To(Succeed())
+		for _, f := range old[3:] {
+			start := stamp(f.n)
+			clock.Pointers = append(clock.Pointers, oldlayout.Pointer{
+				Start: start, End: start + 1, File: 1, Offset: uint32(f.n * 8), Size: 8,
+			})
+		}
+		Expect(oldlayout.Write(fs, clock)).To(Succeed())
+		db := mustOpenDBOnFS(ctx, fs)
+		first := openWriter(ctx, db, 0, video)
+		MustSucceed2(first.Write(ctx, telem.UnaryFrame(video, telem.Series{
+			DataType: telem.VideoT, Data: encodeVideo(0, old...),
+		}), nil))
+		commit(ctx, first)
+		Expect(first.Close(ctx)).To(Succeed())
 		w := openWriter(ctx, db, pointers+2, idx, video)
 		write(ctx, w, 0, frames[pointers+2:]...)
 		Expect(db.DeleteTimeRange(
