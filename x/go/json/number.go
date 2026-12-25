@@ -286,10 +286,6 @@ type decimal struct {
 // as it overflows or truncates to zero.
 const maxExponent = 1 << 20
 
-// float32Overflow is the least magnitude that rounds to infinity as a float32: halfway
-// from the largest float32 to the next power of two.
-const float32Overflow = 0x1.ffffffp127
-
 // parseDecimal returns the decimal number text times 10^scale. ok is false when text is
 // not a decimal number.
 func parseDecimal(text []byte, scale int) (d decimal, ok bool) {
@@ -532,8 +528,7 @@ func integerBounds(dt telem.DataType) (lo int64, hi uint64, ok bool) {
 // checkFits returns an error wrapping validate.ErrValidation when n does not convert
 // into dt without wrapping, truncating, or overflowing to infinity.
 func checkFits(n number, dt telem.DataType) error {
-	if n.kind == floatNumber && dt == telem.Float32T && !math.IsInf(n.f, 0) &&
-		math.Abs(n.f) >= float32Overflow {
+	if n.kind == floatNumber && dt == telem.Float32T && xmath.OverflowsFloat32(n.f) {
 		return errors.Wrapf(validate.ErrValidation, "%s overflows %s", n, dt)
 	}
 	lo, hi, ok := integerBounds(dt)
