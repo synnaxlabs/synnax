@@ -52,6 +52,7 @@ var publicKeys = keys{
 	"debug":                           nil,
 	"disable-channel-name-validation": nil,
 	"disable-integrations":            nil,
+	"disk-reserve":                    nil,
 	"enable-integrations":             nil,
 	"fips":                            nil,
 	"idempotency-ttl":                 nil,
