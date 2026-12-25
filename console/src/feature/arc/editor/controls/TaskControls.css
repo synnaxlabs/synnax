@@ -33,8 +33,23 @@
 
     .console-arc-editor__controls {
         flex-shrink: 0;
-        margin: 2rem;
+        margin: auto 2rem 2rem;
+        max-height: calc(100% - 4rem);
         box-shadow: var(--pluto-shadow-overlay);
+
+        /* In a short pane the status scrolls, so the stop button stays in view. */
+        > .console-task-status {
+            flex-shrink: 1;
+            overflow-y: auto;
+        }
+
+        &.console-task-controls--expanded > .console-task-status {
+            flex-basis: auto;
+        }
+
+        > .console-task-controls__actions {
+            flex-shrink: 0;
+        }
 
         /* The selects take these widths, not the widths of their names. The rack select
            takes the space that is left. */
