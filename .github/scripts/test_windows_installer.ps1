@@ -207,6 +207,19 @@ function Invoke-Core([string[]]$arguments) {
 
 function Start-Core { return Invoke-Core "service", "start" }
 
+# Waits until the state names the user that a first setup is left for, or nobody when
+# $username is empty. The Core finds that out after it serves.
+function Wait-Setup([string]$username) {
+    $core = "$state\state\core.json"
+    $deadline = (Get-Date).AddSeconds(30)
+    while ([string](Get-Content $core -Raw | ConvertFrom-Json).setup.username -ne `
+        $username) {
+        Assert ((Get-Date) -lt $deadline) `
+            "after 30 s, the first setup in the state is not for '$username'"
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 # Pipes a password to the first setup, and checks that the user can log in with it.
 function Set-Password([string]$chosen) {
     # As in Invoke-Core.
@@ -640,19 +653,13 @@ Test-Check "An uninstall that cannot remove the tool finishes later" {
 }
 
 Test-Check "The first setup replaces the password that the Core made" {
-    $core = "$state\state\core.json"
-    $left = (Get-Content $core -Raw | ConvertFrom-Json).setup
-    Assert ($left.username -eq "synnax") "the state does not say that a setup is left"
+    Wait-Setup "synnax"
     # The password is new for each test and only opens this throwaway Core.
     $chosen = [guid]::NewGuid().ToString("N")
     # As in Invoke-Core.
     $ErrorActionPreference = "Continue"
     Set-Password $chosen
-    $deadline = (Get-Date).AddSeconds(30)
-    while ((Get-Content $core -Raw | ConvertFrom-Json).setup) {
-        Assert ((Get-Date) -lt $deadline) "the state still says that a setup is left"
-        Start-Sleep -Milliseconds 500
-    }
+    Wait-Setup ""
     $chosen | & $synnax service setup
     Assert ($LASTEXITCODE -ne 0) "a second setup exited with 0"
     $holds = Select-String -SimpleMatch $chosen -Path $log, "$state\state\*.json"
