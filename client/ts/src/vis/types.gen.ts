@@ -101,7 +101,6 @@ export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
 
 const settableConfigZSchema = commandConfigZ.extend(stalenessConfigZ.shape).extend({
   stateChannel: channel.keyZ.default(0),
-  disabled: z.boolean().default(false),
 });
 type SettableConfigZSchema = typeof settableConfigZSchema;
 export interface SettableConfigZ extends SettableConfigZSchema {}

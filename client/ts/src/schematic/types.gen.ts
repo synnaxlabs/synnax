@@ -544,6 +544,7 @@ export interface ButtonSymbolConfig extends z.infer<typeof buttonSymbolConfigZ> 
 const inputSymbolConfigZSchema = labeledConfigZ
   .extend(vis.settableConfigZ.shape)
   .extend({
+    disabled: z.boolean().default(false),
     size: componentSizeZ.default("medium"),
     dimensions: spatial.dimensionsZ.prefault({ width: 0, height: 0 }),
     control: controlStateConfigZ.prefault({}),
@@ -557,6 +558,7 @@ export interface InputSymbolConfig extends z.infer<typeof inputSymbolConfigZ> {}
 const selectSymbolConfigZSchema = labeledConfigZ
   .extend(vis.selectConfigZ.shape)
   .extend({
+    disabled: z.boolean().default(false),
     size: componentSizeZ.default("medium"),
     control: controlStateConfigZ.prefault({}),
     inlineSize: zod.uint16.min(1).default(100),
@@ -569,6 +571,7 @@ export interface SelectSymbolConfig extends z.infer<typeof selectSymbolConfigZ> 
 const setpointSymbolConfigZSchema = labeledConfigZ
   .extend(vis.setpointConfigZ.shape)
   .extend({
+    disabled: z.boolean().default(false),
     size: componentSizeZ.default("medium"),
     dimensions: spatial.dimensionsZ.prefault({ width: 0, height: 0 }),
     control: controlStateConfigZ.prefault({}),
