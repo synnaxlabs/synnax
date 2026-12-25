@@ -124,6 +124,19 @@ function Wait-Core([string]$version, [int]$seconds = 90) {
     return $answer
 }
 
+# Returns the state of the Core once it says that the Core serves, and so holds its
+# addresses and its CA. The Core writes the state at most once per second.
+function Wait-State {
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        $core = Get-Content "$state\state\core.json" -Raw | ConvertFrom-Json
+        if ($core.phase -eq "running") { return $core }
+        Assert ((Get-Date) -lt $deadline) `
+            "after 30 s, the state of the Core is '$($core.phase)'"
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 # Returns the program that Windows starts at each login for the management tool.
 function Get-ToolLogin {
     return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
@@ -298,7 +311,7 @@ Test-Check "A fresh silent install starts the service" {
 }
 
 Test-Check "A new Core encrypts connections, and serves only this computer" {
-    $core = Get-Content "$state\state\core.json" -Raw | ConvertFrom-Json
+    $core = Wait-State
     $served = $core.addresses | ForEach-Object {
         "$($_.secure) $($_.loopback) $($_.plain_loopback)"
     }
@@ -321,7 +334,8 @@ Test-Check "A new Core encrypts connections, and serves only this computer" {
         -ErrorAction SilentlyContinue
     Assert (-not $rules) "the installer opened the firewall"
     $status = Invoke-Core "service", "status"
-    Assert ($status.Output -match "Certificate code: ") "the status has no Certificate code"
+    Assert ($status.Output -match "Certificate code: ") `
+        "the status has no certificate code"
 }
 
 Test-Check "A Core lets in other computers when an administrator says so" {
