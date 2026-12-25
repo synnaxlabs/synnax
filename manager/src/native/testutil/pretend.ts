@@ -49,6 +49,12 @@ export const PRETEND_SHARED: Partial<installation.State> = {
   ca: AUTHORITY,
 };
 
+/** Like PRETEND_SHARED, with a certificate that ends soon. */
+export const PRETEND_EXPIRING: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
+};
+
 const RECORDINGS: installation.Activity[] = [
   {
     type: "task",
@@ -216,13 +222,7 @@ const SCENES: Record<string, () => Core.Snapshot> = {
       snapshot: { firewallOpen: false },
     }),
   certificate_ends: () =>
-    pretendSnapshot("running", {
-      state: {
-        ...PRETEND_SHARED,
-        ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
-        activities: [],
-      },
-    }),
+    pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
   disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
   other: () =>
     pretendSnapshot("failed", {

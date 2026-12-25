@@ -18,6 +18,7 @@ import { Native } from "@/native";
 import {
   pretend,
   PRETEND_ENCRYPTED,
+  PRETEND_EXPIRING,
   PRETEND_SHARED,
   pretendSnapshot,
   pretendUpdate,
@@ -153,6 +154,105 @@ describe("Window", () => {
     });
     expect(crowded.top).toBeLessThan(calm.top);
     expect(crowded.height).toBe(calm.height);
+  });
+
+  describe("many problems at once", () => {
+    const onWindows = { platform: "windows" } as const;
+    const windowsState: Partial<installation.State> = {
+      ...PRETEND_EXPIRING,
+      data: "C:\\ProgramData\\Synnax\\data",
+    };
+    const waiting = pretendUpdate({ phase: "waiting" });
+    const failed = pretendUpdate({ phase: "failed", error: UPDATE_ERROR });
+
+    it.each<[string, Partial<Core.Snapshot>, Partial<Native.Bridge>?]>([
+      ["an update on Windows", { firewallOpen: false, latest: "0.64.0" }, onWindows],
+      [
+        "a waiting update on Windows",
+        { firewallOpen: false, update: waiting },
+        onWindows,
+      ],
+      [
+        "a failed update on Windows",
+        { firewallOpen: false, update: failed },
+        onWindows,
+      ],
+      [
+        "a waiting update on macOS",
+        { fileVault: true, iconHidden: true, update: waiting },
+      ],
+    ])(
+      "should show a full disk and %s, with no scroll",
+      async (_, snapshot, bridge) => {
+        const { container, getByRole, getByText } = await renderWindow(
+          pretendSnapshot("running", {
+            state: {
+              ...(bridge == null ? PRETEND_EXPIRING : windowsState),
+              diskFull: true,
+            },
+            snapshot,
+          }),
+          bridge,
+        );
+        // Only the list of recordings scrolls.
+        expect(measureOverflow(container.querySelector(".manager-window"))).toBe(0);
+        expect(measureOverflow(getGroups(container))).toBe(0);
+        for (const el of [
+          getByText("Data is not being saved"),
+          getByText(/^The disk that holds/),
+          getByRole("button", { name: /^Stop/ }),
+          getByText(/^The certificate ends on/),
+          getByRole("button", { name: /^Save support file/ }),
+        ])
+          expect(isInView(el.element())).toBe(true);
+      },
+    );
+
+    const listLines = (el: Element): DOMRect[] => {
+      const lines: DOMRect[] = [];
+      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode() != null) {
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        lines.push(...range.getClientRects());
+      }
+      return lines;
+    };
+
+    it.each<[string, Partial<installation.State>, Partial<Core.Snapshot>, boolean]>([
+      ["macOS", { ...PRETEND_EXPIRING, diskFull: true }, { fileVault: true }, false],
+      ["Windows", windowsState, { firewallOpen: false }, true],
+    ])(
+      "should scroll with the keys when a failed update has no room on %s",
+      async (_, state, snapshot, windows) => {
+        const { container, getByRole } = await renderWindow(
+          pretendSnapshot("running", {
+            state,
+            snapshot: { ...snapshot, update: failed },
+          }),
+          windows ? onWindows : undefined,
+        );
+        const groups = getGroups(container);
+        if (groups == null) throw new Error("the window has no groups");
+        expect(measureOverflow(groups)).toBeGreaterThan(0);
+        // A line cut in half shows that more follow.
+        const { bottom } = groups.getBoundingClientRect();
+        const cut = listLines(groups).filter(
+          (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
+        );
+        expect(cut).not.toHaveLength(0);
+        const dismiss = getByRole("button", { name: "Dismiss" });
+        for (let i = 0; i < 10 && document.activeElement !== dismiss.element(); i++)
+          await userEvent.tab();
+        expect(document.activeElement).toBe(dismiss.element());
+        await userEvent.keyboard("{End}");
+        await expect
+          .poll(() => measureOverflow(groups) - groups.scrollTop)
+          .toBeLessThan(1);
+        for (const name of [/^Stop/, /^Save support file/])
+          expect(isInView(getByRole("button", { name }).element())).toBe(true);
+      },
+    );
   });
 
   describe("menu of the version", () => {

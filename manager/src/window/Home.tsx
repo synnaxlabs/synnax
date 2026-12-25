@@ -278,8 +278,13 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
   return (
     <>
       <Hero>
-        <Logo.Mark className={CSS.BE("window", "mark")} />
-        <Space />
+        {/* A full disk is the first thing to read, and what follows needs the room. */}
+        {!Core.isDiskFull(core) && (
+          <>
+            <Logo.Mark className={CSS.BE("window", "mark")} />
+            <Space />
+          </>
+        )}
         <State />
         <Space />
         {setupLeft ? (

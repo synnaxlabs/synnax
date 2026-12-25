@@ -63,13 +63,13 @@ describe("connections", () => {
     it("should say nothing until 60 days before the end", () => {
       expect(describeAt(TimeSpan.days(61))).toBeUndefined();
       expect(describeAt(TimeSpan.days(59))).toMatch(
-        /^The CA certificate ends on \d{4}-\d\d-\d\d\. After that, no other computer can connect\./,
+        /^The certificate ends on \d{4}-\d\d-\d\d, and then no other computer can connect\./,
       );
     });
 
     it("should say what ended, and how to make a new one", () => {
       expect(describeAt(TimeSpan.days(-1))).toMatch(
-        /^The CA certificate ended on \d{4}-\d\d-\d\d, so no other computer can connect\. To make a new one, stop the Core, delete ca\.crt and ca\.key/,
+        /^The certificate ended on \d{4}-\d\d-\d\d, so no other computer can connect\. Delete ca\.crt and ca\.key .* trust the new one on each computer\.$/,
       );
     });
   });

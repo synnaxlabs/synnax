@@ -46,7 +46,7 @@ export const readAuthority = ({
   return served ? state?.ca : undefined;
 };
 
-// `synnax service status` has the same span and the same words.
+// `synnax service status` warns as early.
 const SOON = TimeSpan.days(60);
 
 /** @returns what a person must do about a certificate that ends soon, or undefined. */
@@ -57,7 +57,7 @@ export const describeExpiry = (
   if (now.add(SOON).before(expires)) return undefined;
   const date = expires.toString("ISODate", "local");
   const ends = now.after(expires)
-    ? `ended on ${date}, so no other computer can connect`
-    : `ends on ${date}. After that, no other computer can connect`;
-  return `The CA certificate ${ends}. To make a new one, stop the Core, delete ca.crt and ca.key in its certificate folder, and start it. Then trust the new certificate on each computer.`;
+    ? `ended on ${date}, so`
+    : `ends on ${date}, and then`;
+  return `The certificate ${ends} no other computer can connect. Delete ca.crt and ca.key in the certificate folder, restart the Core, and trust the new one on each computer.`;
 };
