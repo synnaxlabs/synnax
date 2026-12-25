@@ -596,6 +596,7 @@ schematicversions
 scpi
 scrollport
 sddl
+sdsu
 secrettestutil
 secretversions
 sedosaur
