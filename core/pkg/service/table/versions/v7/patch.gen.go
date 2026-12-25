@@ -118,6 +118,58 @@ func (cc *CellConfig) Patch(c patch.Cursor) error {
 		}
 		cc.Variant = v
 		return nil
+	case ButtonCellConfig:
+		c, ok := c.Guard("variant", "button")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SwitchCellConfig:
+		c, ok := c.Guard("variant", "switch")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SetpointCellConfig:
+		c, ok := c.Guard("variant", "setpoint")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SelectCellConfig:
+		c, ok := c.Guard("variant", "select")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
 	default:
 		return patch.Absent(cc, c, "variant")
 	}
@@ -236,6 +288,132 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 			})
 		}
 		return rcc.Sparkline.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (bcc *ButtonCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&bcc.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&bcc.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || bcc.ButtonConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bcc.ButtonConfig.CommandConfig.FillColor, c)
+		}
+		next := *bcc.ButtonConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		bcc.ButtonConfig.CommandConfig.FillColor = &next
+		return nil
+	case "mode":
+		return patch.Defaulted(&bcc.ButtonConfig.Mode, c.Next(), func(def *ButtonCellConfig) {
+			bcc.ButtonConfig.Mode = def.ButtonConfig.Mode
+		})
+	case "label":
+		return patch.Value(&bcc.Label, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SwitchCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SwitchCellConfig) {
+			scc.SettableConfig.StalenessConfig.StalenessTimeout = def.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SettableConfig.StateChannel, c.Next())
+	case "disabled":
+		return patch.Value(&scc.SettableConfig.Disabled, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SetpointCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SetpointConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SetpointConfig.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SetpointConfig.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SetpointConfig.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SetpointCellConfig) {
+			scc.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.StateChannel, c.Next())
+	case "disabled":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.Disabled, c.Next())
+	case "units":
+		return patch.Value(&scc.SetpointConfig.Units, c.Next())
+	case "level":
+		return patch.Defaulted(&scc.Level, c.Next(), func(def *SetpointCellConfig) {
+			scc.Level = def.Level
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SelectCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SelectConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SelectConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SelectConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SelectConfig.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SelectConfig.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SelectConfig.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SelectCellConfig) {
+			scc.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SelectConfig.SettableConfig.StateChannel, c.Next())
+	case "disabled":
+		return patch.Value(&scc.SelectConfig.SettableConfig.Disabled, c.Next())
+	case "enumeration":
+		return patch.OptionalValue(&scc.SelectConfig.Enumeration, c.Next())
 	default:
 		return c.UnknownField()
 	}

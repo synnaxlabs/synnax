@@ -16,6 +16,7 @@ from framework.utils import (
     assert_envelope,
     assert_link_format,
     create_channel,
+    create_virtual_channels,
     get_fixture_path,
 )
 from x import random_name
@@ -110,6 +111,7 @@ class TableLifecycle(ConsoleCase):
             self.test_multi_cell_level_empty_when_disagreed(interaction)
         finally:
             interaction.close()
+        self.test_command_from_cell()
 
         self.client.channels.delete(self.data_name)
 
@@ -589,6 +591,57 @@ class TableLifecycle(ConsoleCase):
         table.toggle_editing()
         add_row_btn.wait_for(state="visible", timeout=5000)
         add_col_btn.wait_for(state="visible", timeout=5000)
+
+    def test_command_from_cell(self) -> None:
+        """Test that a switch cell takes control, commands a channel, follows the state
+        that comes back, and returns control.
+        """
+        self.log("Testing commands from a switch cell")
+        command, state = create_virtual_channels(
+            self.client,
+            [
+                (f"table_test_cmd_{self.suffix}", sy.DataType.UINT8),
+                (f"table_test_state_{self.suffix}", sy.DataType.UINT8),
+            ],
+        )
+        table = self.console.pages.create(Table, f"Control Test {self.suffix}")
+        self._cleanup_pages.append(table.page_name)
+        try:
+            table.set_cell_control("Switch", command=command.name, state=state.name)
+            table.toggle_editing()
+            switch = table.get_cell_switch()
+            icon = table.get_own_control_icon()
+            expect(icon).to_have_count(0)
+            with (
+                self.client.open_streamer(command.name) as commands,
+                self.client.open_writer(sy.TimeStamp.now(), state.name) as device,
+            ):
+
+                def expect_command(want: int) -> None:
+                    frame = commands.read(timeout=5)
+                    assert frame is not None, f"Expected command {want}, got none"
+                    sent = frame[command.name].to_numpy().tolist()
+                    assert sent == [want], f"Expected command {want}, got {sent}"
+
+                # No state has come back yet, so the click asks which command to send.
+                switch.click()
+                table.choose_command("On")
+                expect_command(1)
+                expect(icon).to_be_visible()
+                device.write(state.name, 1)
+                expect(switch).to_be_checked()
+
+                switch.click()
+                expect_command(0)
+                device.write(state.name, 0)
+                expect(switch).not_to_be_checked()
+
+            icon.click()
+            expect(icon).to_have_count(0)
+            table.toggle_editing()
+        finally:
+            table.close()
+            self.client.channels.delete([command.key, state.key])
 
     def test_undo_redo_text_edit(self, table: Table) -> None:
         """Test that Cmd+Z reverts a text edit and Cmd+Shift+Z re-applies it.

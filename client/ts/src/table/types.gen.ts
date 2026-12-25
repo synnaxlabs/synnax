@@ -142,7 +142,56 @@ export interface ReadoutCellConfigZ extends ReadoutCellConfigZSchema {}
 export const readoutCellConfigZ: ReadoutCellConfigZ = readoutCellConfigZSchema;
 export interface ReadoutCellConfig extends z.infer<typeof readoutCellConfigZ> {}
 
-export const CELL_CONFIG_TYPES = ["text", "readout"] as const;
+const buttonCellConfigZSchema = vis.buttonConfigZ.extend({
+  variant: z.literal("button"),
+  /** label is the text on the button. */
+  label: z.string().default(""),
+});
+type ButtonCellConfigZSchema = typeof buttonCellConfigZSchema;
+export interface ButtonCellConfigZ extends ButtonCellConfigZSchema {}
+/** ButtonCellConfig is the configuration for a cell that sends a command on a press. */
+export const buttonCellConfigZ: ButtonCellConfigZ = buttonCellConfigZSchema;
+export interface ButtonCellConfig extends z.infer<typeof buttonCellConfigZ> {}
+
+const switchCellConfigZSchema = vis.settableConfigZ.extend({
+  variant: z.literal("switch"),
+});
+type SwitchCellConfigZSchema = typeof switchCellConfigZSchema;
+export interface SwitchCellConfigZ extends SwitchCellConfigZSchema {}
+/** SwitchCellConfig is the configuration for a cell that turns a device on and off. */
+export const switchCellConfigZ: SwitchCellConfigZ = switchCellConfigZSchema;
+export interface SwitchCellConfig extends z.infer<typeof switchCellConfigZ> {}
+
+const setpointCellConfigZSchema = vis.setpointConfigZ.extend({
+  variant: z.literal("setpoint"),
+  /** level is the typography level of the value. */
+  level: text.levelZ.default("h5"),
+});
+type SetpointCellConfigZSchema = typeof setpointCellConfigZSchema;
+export interface SetpointCellConfigZ extends SetpointCellConfigZSchema {}
+/** SetpointCellConfig is the configuration for a cell that sends a number. */
+export const setpointCellConfigZ: SetpointCellConfigZ = setpointCellConfigZSchema;
+export interface SetpointCellConfig extends z.infer<typeof setpointCellConfigZ> {}
+
+const selectCellConfigZSchema = vis.selectConfigZ.extend({
+  variant: z.literal("select"),
+});
+type SelectCellConfigZSchema = typeof selectCellConfigZSchema;
+export interface SelectCellConfigZ extends SelectCellConfigZSchema {}
+/**
+ * SelectCellConfig is the configuration for a cell that sends one of several states.
+ */
+export const selectCellConfigZ: SelectCellConfigZ = selectCellConfigZSchema;
+export interface SelectCellConfig extends z.infer<typeof selectCellConfigZ> {}
+
+export const CELL_CONFIG_TYPES = [
+  "text",
+  "readout",
+  "button",
+  "switch",
+  "setpoint",
+  "select",
+] as const;
 const cellConfigTypeZSchema = z.enum(CELL_CONFIG_TYPES);
 type CellConfigTypeZSchema = typeof cellConfigTypeZSchema;
 export interface CellConfigTypeZ extends CellConfigTypeZSchema {}
@@ -152,6 +201,10 @@ export type CellConfigType = z.infer<typeof cellConfigTypeZ>;
 const cellConfigZSchema = z.discriminatedUnion("variant", [
   textCellConfigZ,
   readoutCellConfigZ,
+  buttonCellConfigZ,
+  switchCellConfigZ,
+  setpointCellConfigZ,
+  selectCellConfigZ,
 ]);
 type CellConfigZSchema = typeof cellConfigZSchema;
 export interface CellConfigZ extends CellConfigZSchema {}
@@ -160,13 +213,23 @@ export interface CellConfigZ extends CellConfigZSchema {}
  * component renders the cell.
  */
 export const cellConfigZ: CellConfigZ = cellConfigZSchema;
-export type CellConfig = TextCellConfig | ReadoutCellConfig;
+export type CellConfig =
+  | TextCellConfig
+  | ReadoutCellConfig
+  | ButtonCellConfig
+  | SwitchCellConfig
+  | SetpointCellConfig
+  | SelectCellConfig;
 
 export const CELL_CONFIG_SCHEMAS: {
   [K in CellConfigType]: z.ZodType<Extract<CellConfig, { variant: K }>>;
 } = {
   text: textCellConfigZ,
   readout: readoutCellConfigZ,
+  button: buttonCellConfigZ,
+  switch: switchCellConfigZ,
+  setpoint: setpointCellConfigZ,
+  select: selectCellConfigZ,
 };
 
 /** Where is a filter that selects tables. */

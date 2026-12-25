@@ -20,11 +20,11 @@ import { afterEach, assert, describe, expect, it } from "vitest";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
-import { Provider, usePart, useSnapshot } from "@/schematic/control/Provider";
-import type { Holder } from "@/schematic/control/store";
 import { synnax } from "@/synnax/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
+import { Provider, usePart, useSnapshot } from "@/telem/control/parts/Provider";
+import type { Holder } from "@/telem/control/parts/store";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -40,7 +40,7 @@ const WorkerClient = ({ children }: PropsWithChildren): ReactElement => {
   return <Aether.Composite path={path}>{children}</Aether.Composite>;
 };
 
-describe("schematic/control/Provider", { timeout: 30_000 }, () => {
+describe("telem/control/parts/Provider", { timeout: 30_000 }, () => {
   const writers: framer.Writer[] = [];
   afterEach(async () => {
     await Promise.all(writers.splice(0).map(async (w) => await w.close()));

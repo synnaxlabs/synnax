@@ -220,6 +220,30 @@ var _ = Describe("References across holders", Ordered, func() {
 		},
 	)
 
+	It(
+		"Should list a control cell as a reader of its state and a writer of its command",
+		func(ctx SpecContext) {
+			state, command := createChannel(ctx), createChannel(ctx)
+			var sw table.SwitchCellConfig
+			sw.SetDefaults()
+			sw.StateChannel, sw.CommandChannel = state.Key(), command.Key()
+			t := valueTable(0)
+			t.Rows[0].Cells[0].Config = table.CellConfig{Variant: sw}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			holder := gorp.NewTarget("table", t.Key)
+			Expect(layer.Channel.Uses(
+				ctx,
+				db,
+				[]channel.Key{state.Key(), command.Key()},
+			)).To(Equal([][]channel.Use{
+				{{Holder: holder, Direction: channel.DirectionRead}},
+				{{Holder: holder, Direction: channel.DirectionWrite}},
+			}))
+		},
+	)
+
 	It("Should match the channels that a record reads or writes as used", func(
 		ctx SpecContext,
 	) {

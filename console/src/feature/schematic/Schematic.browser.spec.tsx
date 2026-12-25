@@ -61,9 +61,11 @@ import {
 import { Nav } from "@/platform/nav";
 import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
+import { createControlRegistry } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
   createTestClientWithGrants,
   dragHandle,
   getIconButton,
@@ -83,10 +85,16 @@ const EDIT: Grants = {
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 
-const openMenu = async (grants: Grants): Promise<void> => {
+const openMenu = async (
+  grants: Grants,
+  ...commandChannels: number[]
+): Promise<void> => {
   await renderSchematic(Content, {
     as: await createTestClientWithGrants(client, grants),
-    additionalRegistry: STUB_REGISTRY,
+    additionalRegistry: {
+      ...STUB_REGISTRY,
+      ...createControlRegistry(...commandChannels),
+    },
     sessionState: { editable: false },
     visible: true,
   });
@@ -131,12 +139,17 @@ describe("Schematic tab content", () => {
 
   describe("control menu", () => {
     it("should offer control to a user who can command", async () => {
-      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] }, 1);
       expect(await screen.findByText("Take control")).toBeTruthy();
     });
 
     it("should not offer control to a user who cannot command", async () => {
-      await openMenu(EDIT);
+      await openMenu(EDIT, 1);
+      expect(screen.queryByText("Take control")).toBeNull();
+    });
+
+    it("should not offer control of a schematic that sends no command", async () => {
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
       expect(screen.queryByText("Take control")).toBeNull();
     });
   });
@@ -715,6 +728,46 @@ describe("Schematic tab content", () => {
           b: { x: 200, y: 0 },
         }),
       );
+    });
+
+    it("should say so when there is no line to straighten", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const onStatuses = vi.fn();
+      const WithStatuses = (): ReactElement => (
+        <>
+          <Content />
+          <CaptureStatuses onStatuses={onStatuses} />
+        </>
+      );
+      const { key } = await renderSchematic(WithStatuses, {
+        schematic: { nodes: [tank("a", 0), tank("b", 200)], edges: [line] },
+        sessionState: { editable: true, selected: ["b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("b");
+      await open(getElement("b"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(() =>
+        expect(onStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            variant: "info",
+            message: "No lines to straighten",
+          }),
+        ]),
+      );
+      expect(await positionsOf(key)).toEqual({
+        a: { x: 0, y: 0 },
+        b: { x: 200, y: 0 },
+      });
     });
 
     it("should straighten a line by its free end when the other end is locked", async () => {

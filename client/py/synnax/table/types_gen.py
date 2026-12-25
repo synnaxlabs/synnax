@@ -183,10 +183,41 @@ class ReadoutCellConfig(vis.ReadoutConfig):
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
 
+class ButtonCellConfig(vis.ButtonConfig):
+    """Is the configuration for a cell that sends a command on a press."""
+
+    variant: Literal["button"] = "button"
+    label: str = ""
+
+
+class SwitchCellConfig(vis.SettableConfig):
+    """Is the configuration for a cell that turns a device on and off."""
+
+    variant: Literal["switch"] = "switch"
+
+
+class SetpointCellConfig(vis.SetpointConfig):
+    """Is the configuration for a cell that sends a number."""
+
+    variant: Literal["setpoint"] = "setpoint"
+    level: text.Level = "h5"
+
+
+class SelectCellConfig(vis.SelectConfig):
+    """Is the configuration for a cell that sends one of several states."""
+
+    variant: Literal["select"] = "select"
+
+
 # Is the configuration of one cell. The variant selects which Pluto cell component
 # renders the cell.
 CellConfig = Annotated[
-    TextCellConfig | ReadoutCellConfig,
+    TextCellConfig
+    | ReadoutCellConfig
+    | ButtonCellConfig
+    | SwitchCellConfig
+    | SetpointCellConfig
+    | SelectCellConfig,
     Field(discriminator="variant"),
 ]
 

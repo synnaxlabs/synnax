@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, user } from "@synnaxlabs/client";
-import { color, compare, control, observe, TimeSpan, xy } from "@synnaxlabs/x";
+import { color, compare, control, observe, TimeSpan } from "@synnaxlabs/x";
 
 import { control as aetherControl } from "@/telem/control/aether";
 
@@ -19,20 +19,20 @@ export interface Holder {
   colorKey: string;
   /** name is the person, or the automation. */
   name: string;
-  /** person is true when a person sends the commands, from any schematic. */
+  /** person is true when a person sends the commands, from any view. */
   person: boolean;
-  /** mine is true when this schematic is the holder. */
+  /** mine is true when this view is the holder. */
   mine: boolean;
   absolute: boolean;
   authority: control.Authority;
-  /** color is undefined for this schematic until a person picks one. */
+  /** color is undefined for this view until a person picks one. */
   color?: color.Color;
 }
 
 /** Snapshot is the control of one part. It keeps its identity while nothing changes. */
 export interface Snapshot {
   holder: Holder | null;
-  /** lost is true when another took the part from this schematic. */
+  /** lost is true when another took the part from this view. */
   lost: boolean;
   /** changes counts the times that others changed who holds the part. */
   changes: number;
@@ -40,7 +40,7 @@ export interface Snapshot {
 
 export const EMPTY: Snapshot = { holder: null, lost: false, changes: 0 };
 
-/** Part is a symbol that sends commands. */
+/** Part is what sends commands in a view, such as a symbol of a schematic. */
 export interface Part {
   name: string;
   channels: channel.Key[];
@@ -58,14 +58,6 @@ export interface Group {
   items: Item[];
 }
 
-/** Placement is where the icons that nobody placed draw. */
-export interface Placement {
-  /** scale keeps an icon large enough to click on a schematic that is zoomed out. */
-  scale: number;
-  /** spots holds the top left of each icon from the top left of its node. */
-  spots: ReadonlyMap<string, xy.XY>;
-}
-
 export interface Config {
   /** picked holds the colors that a person picked, by the color key of the holder. */
   picked: Record<string, color.Color>;
@@ -75,8 +67,11 @@ export interface Config {
 
 const NOTICE = TimeSpan.seconds(3);
 
-/** @returns whether a person at a schematic is behind a subject. */
-const isPerson = ({ source }: control.Subject): boolean => source?.type === "schematic";
+const VIEW_TYPES = new Set(["schematic", "table"]);
+
+/** @returns whether a person at a schematic or a table is behind a subject. */
+const isPerson = ({ source }: control.Subject): boolean =>
+  source != null && VIEW_TYPES.has(source.type);
 
 /** @returns the keys of the users behind the subjects that are people. */
 export const userKeysOf = (states: aetherControl.HeldState[]): user.Key[] => {
@@ -90,14 +85,6 @@ const sameKeys = (a: ReadonlySet<string> | null, b: string[] | null): boolean =>
   a == null || b == null
     ? a === b
     : a.size === b.length && b.every((key) => a.has(key));
-
-const samePlacement = (a: Placement, b: Placement): boolean =>
-  a.scale === b.scale &&
-  a.spots.size === b.spots.size &&
-  [...b.spots].every(([key, at]) => {
-    const prev = a.spots.get(key);
-    return prev != null && xy.equals(prev, at);
-  });
 
 const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
   if (a == null || b == null) return a === b;
@@ -114,8 +101,8 @@ const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
 };
 
 /**
- * Store joins the control of channels with the parts of one schematic that command
- * them. The icons, the legend, and the menu read it, so they always agree.
+ * Store joins the control of channels with the parts of one view that command them. The
+ * icons, the legend, and the menu read it, so they always agree.
  */
 export class Store {
   private config: Config = { picked: {}, users: new Map() };
@@ -124,14 +111,13 @@ export class Store {
   private shared: ReadonlySet<channel.Key> = new Set();
   private readonly parts = new Map<string, Part>();
   private readonly snapshots = new Map<string, Snapshot>();
-  /** returned holds the parts this schematic gave up and still showed as its own. */
+  /** returned holds the parts this view gave up and still showed as its own. */
   private readonly returned = new Set<string>();
   private groups: Group[] = [];
   private notice: string | null = null;
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private pointed: string | null = null;
   private focus: ReadonlySet<string> | null = null;
-  private placement: Placement = { scale: 1, spots: new Map() };
   private scheduled = false;
   private readonly observer = new observe.Observer<void>();
 
@@ -152,13 +138,6 @@ export class Store {
 
   /** @returns the parts of the legend line under the pointer, or null. */
   readonly getFocus = (): ReadonlySet<string> | null => this.focus;
-
-  readonly getScale = (): number => this.placement.scale;
-
-  /** @returns where the icon of a part draws, and undefined before the first layout. */
-  getSpot(part: string): xy.XY | undefined {
-    return this.placement.spots.get(part);
-  }
 
   has(part: string): boolean {
     return this.parts.has(part);
@@ -244,18 +223,6 @@ export class Store {
     this.observer.notify();
   }
 
-  setPlacement(next: Placement): void {
-    const { spots } = this.placement;
-    if (samePlacement(this.placement, next)) return;
-    // A spot that stays keeps its identity, so only the icons that move draw again.
-    const kept = [...next.spots].map(([key, at]): [string, xy.XY] => {
-      const prev = spots.get(key);
-      return [key, prev != null && xy.equals(prev, at) ? prev : at];
-    });
-    this.placement = { scale: next.scale, spots: new Map(kept) };
-    this.observer.notify();
-  }
-
   private clearNotice(): void {
     clearTimeout(this.noticeTimer);
     if (this.notice == null) return;
@@ -280,7 +247,7 @@ export class Store {
       // Zero authority gives the channel to anyone who wants it.
       return state?.authority === control.ZERO_AUTHORITY ? undefined : state;
     });
-    // This schematic is the holder only when it holds every channel.
+    // This view is the holder only when it holds every channel.
     const state = states.every((s) => s?.mine)
       ? states[0]
       : states.find((s) => s != null && !s.mine);

@@ -32,6 +32,10 @@ export const colorFallbacks = {
   fillColor: (): color.Color => color.TRANSPARENT,
 };
 
+/** @returns the color a control cell paints while its color is absent. */
+export const controlColorFallback = (theme: Theming.Theme): color.Color =>
+  theme.colors.primary.z;
+
 /** Props for a cell variant's form. */
 export interface FormProps extends Properties.SelectionProps {}
 
