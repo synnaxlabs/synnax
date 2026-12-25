@@ -6455,6 +6455,215 @@ describe("Schematic editing", () => {
   });
 
   describe("control icon", () => {
+    const createChannel = async (): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: `control_icon_${uuid.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      return key;
+    };
+    const boxIn = (node: string, selector: string): box.Box =>
+      box.construct(query(`.react-flow__node[data-id="${node}"] ${selector}`));
+
+    // The boxes of the symbols, then the lines, then the icons follow a change.
+    const settle = async (): Promise<void> =>
+      await act(async () => {
+        for (let i = 0; i < 8; i++) await frame();
+      });
+
+    // The canvas of a spec draws no number, so this gives the box of a readout the width
+    // that a longer number asks for.
+    const widen = async (node: string, width: number): Promise<void> => {
+      const el = query(
+        `.react-flow__node[data-id="${node}"] .pluto-readout__reading`,
+      ) as HTMLElement;
+      el.style.minWidth = `${width}px`;
+      await settle();
+    };
+
+    const pump = (
+      key: string,
+      position: xy.XY,
+      command: channel.Key,
+      config: Partial<schematic.SymbolNodeConfig> = {},
+    ): NewNode => ({
+      key,
+      position,
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "active", source: { type: "channel", command } }],
+        ...config,
+      },
+    });
+    const FLOATING = ".pluto-control-icon--floating";
+
+    describe("while a live value changes", () => {
+      it("should place again only the icon of the symbol whose readout grew", async () => {
+        const [rate, a, b] = [
+          await createChannel(),
+          await createChannel(),
+          await createChannel(),
+        ];
+        const control = createControl();
+        await renderSchematic(
+          [
+            {
+              name: "Main pump",
+              ...pump("a", { x: 300, y: 200 }, a, {
+                states: [
+                  { key: "rate", source: { type: "channel", key: rate } },
+                  { key: "active", source: { type: "channel", command: a } },
+                ],
+                places: {
+                  items: [
+                    { item: "label", side: "bottom", nudge: xy.ZERO },
+                    { item: "readout", side: "bottom", nudge: xy.ZERO },
+                  ],
+                  sides: [{ side: "bottom", direction: "x", align: "center" }],
+                },
+              }),
+            },
+            pump("b", { x: 400, y: 213 }, b),
+          ],
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+        await expect
+          .poll(() => box.left(boxIn("a", FLOATING)))
+          .toBeGreaterThan(box.right(boxIn("a", ".pluto-symbol__readout")));
+        await settle();
+        const still = boxIn("b", FLOATING);
+        const before = boxIn("a", FLOATING);
+        const label = boxIn("a", ".pluto-symbol__label");
+        await widen("a", 240);
+        expect(boxIn("a", ".pluto-symbol__label")).not.toEqual(label);
+        const readout = boxIn("a", ".pluto-symbol__readout");
+        expect(box.right(readout)).toBeGreaterThan(box.right(still));
+        expect(boxIn("b", FLOATING)).toEqual(still);
+        const after = boxIn("a", FLOATING);
+        expect(after).not.toEqual(before);
+        expect(box.areaIsZero(box.intersection(after, readout))).toBe(true);
+        expect(box.areaIsZero(box.intersection(after, still))).toBe(true);
+      });
+
+      // The readout symbol r is beside the icon of a.
+      const setupBeside = async (): Promise<{
+        key: string;
+        readout: () => box.Box;
+      }> => {
+        const [rate, command] = [await createChannel(), await createChannel()];
+        const control = createControl();
+        const { key } = await renderSchematic(
+          [
+            pump("a", { x: 400, y: 355 }, command),
+            {
+              key: "r",
+              position: { x: 340, y: 405 },
+              config: { variant: "readout", channel: rate },
+            },
+          ],
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: command, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        const readout = (): box.Box =>
+          box.construct(query('.react-flow__node[data-id="r"]'));
+        return { key, readout };
+      };
+
+      it("should hold an icon still when a readout symbol beside it grows", async () => {
+        const { readout } = await setupBeside();
+        const still = boxIn("a", FLOATING);
+        await widen("r", 110);
+        expect(box.areaIsZero(box.intersection(readout(), still))).toBe(false);
+        expect(boxIn("a", FLOATING)).toEqual(still);
+      });
+
+      it("should move an icon out of the way of a symbol that a person widens", async () => {
+        const { key, readout } = await setupBeside();
+        const before = boxIn("a", FLOATING);
+        await act(async () => {
+          await client.schematics.dispatch(
+            key,
+            schematic.set({ path: ["nodes", "r", "config", "inlineSize"], value: 110 }),
+          );
+        });
+        await waitFor(() =>
+          expect(box.areaIsZero(box.intersection(readout(), before))).toBe(false),
+        );
+        await settle();
+        expect(box.areaIsZero(box.intersection(readout(), boxIn("a", FLOATING)))).toBe(
+          true,
+        );
+      });
+    });
+
+    describe("beside an icon that a person placed", () => {
+      // The clear spot beside the readout of a is also the spot below b.
+      const setup = async (
+        order: ["a", "b"] | ["b", "a"],
+        side: location.Outer,
+      ): Promise<{ control: TestControl; a: channel.Key }> => {
+        const [rate, a, b] = [
+          await createChannel(),
+          await createChannel(),
+          await createChannel(),
+        ];
+        const control = createControl();
+        const nodes = {
+          a: pump("a", { x: 300, y: 200 }, a, {
+            states: [
+              { key: "rate", source: { type: "channel", key: rate } },
+              { key: "active", source: { type: "channel", command: a } },
+            ],
+          }),
+          b: pump("b", { x: 368, y: 214 }, b, {
+            places: { items: [{ item: "control", side, nudge: xy.ZERO }], sides: [] },
+          }),
+        };
+        await renderSchematic(
+          order.map((key) => nodes[key]),
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        return { control, a };
+      };
+
+      it("should take the spot that the placed icon left free", async () => {
+        await setup(["b", "a"], "top");
+        expect(box.left(boxIn("a", FLOATING))).toBeGreaterThan(
+          box.right(boxIn("a", ".pluto-symbol__readout")),
+        );
+      });
+
+      it("should keep clear of the placed icon", async () => {
+        const { control, a } = await setup(["a", "b"], "bottom");
+        const placed = boxIn("b", ".pluto-control-icon");
+        const icon = boxIn("a", FLOATING);
+        expect(box.areaIsZero(box.intersection(icon, placed))).toBe(true);
+        // The place of an icon stays when nobody has control of its symbol.
+        await control.hold({ channel: a, key: "purge" });
+        await waitFor(() =>
+          expect(
+            document.querySelector('[data-id="b"] .pluto-control-icon'),
+          ).toBeNull(),
+        );
+        await settle();
+        expect(boxIn("a", FLOATING)).toEqual(icon);
+      });
+    });
+
     it("should keep clear of a symbol that comes to its spot", async () => {
       const command = await client.channels.create({
         name: `command_${uuid.create()}`,

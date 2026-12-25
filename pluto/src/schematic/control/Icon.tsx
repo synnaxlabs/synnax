@@ -169,7 +169,9 @@ export const Icon = ({ concealed, ...rest }: IconProps): ReactElement | null => 
   );
   if (concealed || all || movable || holder != null) return shown;
   // An icon in a slot keeps its room, so the items beside it hold still.
-  return floating ? null : <div className={CSS.BE("control-icon", "room")} />;
+  return floating ? null : (
+    <div className={CSS.BE("control-icon", "room")} style={rest.style} />
+  );
 };
 
 /** Focus keeps only the parts of the legend line under the pointer bright. */

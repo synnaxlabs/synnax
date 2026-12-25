@@ -309,6 +309,7 @@ const DRAFT_TARGET = "pluto-lines-draft-target";
 const useControlPlacement = (
   lines: Edge.Lines.Store,
   keepouts: Keepout.Store,
+  edgesRef: RefObject<schematic.Edge[]>,
   configsRef: RefObject<ReadonlyMap<string, unknown>>,
 ): void => {
   const { nodesStore } = useReactFlowStoreApi();
@@ -326,6 +327,8 @@ const useControlPlacement = (
           box: box.construct(xy.ZERO, box.dims(Base.internalNodeBox(node))),
           through: Node.routingOf(config) === "through",
           readout: keepouts.readouts().get(node.id),
+          side: Node.iconSideOf(config),
+          icon: keepouts.icons().get(node.id),
           texts: parts.filter((p) => !p.drawing).map((p) => p.box),
           drawing: parts.find((p) => p.drawing)?.box,
         });
@@ -333,6 +336,7 @@ const useControlPlacement = (
       const drawn = lines.get();
       return {
         bodies,
+        drawing: [edgesRef.current, configsRef.current],
         lines: {
           texts: drawn.flatMap(({ labels }) => labels.map(Edge.Lines.areaOf)),
           shapes: drawn.flatMap(({ points, width }) => rect.ofLine(points, width)),
@@ -373,7 +377,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const snapRef = useSyncedRef(useSnapContext());
   usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef, snapRef);
-  useControlPlacement(lines, keepouts, nodeConfigsRef);
+  useControlPlacement(lines, keepouts, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();

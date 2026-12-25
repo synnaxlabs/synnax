@@ -330,6 +330,16 @@ export const moveLabel = (
 ): schematic.Places =>
   Places.move(config.places, Places.frameOf(config), "label", side, labelStart(config));
 
+/**
+ * @returns the side of the screen that a person placed the control icon of the node on,
+ * or undefined while the icon floats.
+ */
+export const iconSideOf = (config: Config): location.Outer | undefined => {
+  if (!("places" in config)) return undefined;
+  const side = Places.sideOf(config, "control", "center");
+  return side === "center" ? undefined : side;
+};
+
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
   config.variant === SYMBOL_VARIANT &&
