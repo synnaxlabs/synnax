@@ -140,11 +140,13 @@
   above and below. A 1 px line with no space was too heavy.
 - In relative time, each range name sits above its channels. The range name is weight
   500 in gray l10, and a channel is weight 400 in gray l9. Only the range has a swatch.
-  When the lines use more than one axis, each channel starts with its axis ("Y1") under
-  the swatch, in the style of the axis names of the absolute legend and the Data tab:
-  weight 500 in gray l9. With one axis, the label adds nothing. Rejected: a swatch on
-  each channel (one color again and again), a guide or bar in the range color, an axis
-  at the end of the channel, and an axis icon (a small box at text size).
+  With one range that has a zero, each channel has its line's swatch and the range name
+  has none (`foundations.md`, "Series colors"). When the lines use more than one axis,
+  each channel starts with its axis ("Y1") under or after the swatch, in the style of
+  the axis names of the absolute legend and the Data tab: weight 500 in gray l9. With
+  one axis, the label adds nothing. Rejected: a swatch on each channel (one color again
+  and again), a guide or bar in the range color, an axis at the end of the channel, and
+  an axis icon (a small box at text size).
 - A range name wraps to a second line, then is cut. A channel name stays on one line and
   fades. Each name is at most 40rem wide. The swatch, the T0 badge, and the eye stay on
   the first line, 3 px or more after the name. A wrapped name keeps the full width of

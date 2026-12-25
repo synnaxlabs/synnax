@@ -71,6 +71,30 @@ describe("Legend.Grouped", () => {
     expect(label.left).toBeCloseTo(name.left, 0);
   });
 
+  it("should line up the swatches of nested entries with a name with no swatch", async () => {
+    const { container } = await renderThemed(
+      <div style={{ position: "relative", width: 400, height: 400 }}>
+        <Legend.Grouped
+          nested
+          data={[
+            {
+              key: "r",
+              name: "Range",
+              data: [{ key: "a", label: "a", color: "#ff0000" }],
+            },
+          ]}
+        />
+      </div>,
+    );
+    const swatch = container.querySelector(".lyra-color-swatch");
+    if (swatch == null) throw new Error("no swatch");
+    const { left, right } = swatch.getBoundingClientRect();
+    const name = screen.getByText("Range").getBoundingClientRect();
+    const label = screen.getByText("a").getBoundingClientRect();
+    expect(left).toBeCloseTo(name.left, 0);
+    expect(label.left - right).toBeLessThan(right - left);
+  });
+
   it("should put the badge of a nested group at the right edge", async () => {
     await renderThemed(
       <div style={{ position: "relative", width: 400, height: 400 }}>

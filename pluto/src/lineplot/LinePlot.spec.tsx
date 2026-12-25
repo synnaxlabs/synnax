@@ -80,11 +80,13 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 
+const LINE_COLORS = [color.construct("#00aaff"), color.construct("#ffaa00")];
+
 const LINE: lineplotClient.Line = {
   key: "line",
   yAxis: "y1",
   yChannel: 1,
-  color: { type: "fixed", value: color.construct("#00aaff") },
+  color: { type: "fixed", value: LINE_COLORS[0] },
   strokeWidth: 2,
   aggregation: "min_max",
   detail: "medium",
@@ -440,7 +442,13 @@ describe("LinePlot", () => {
       const lines = await Promise.all(
         labels.map(async (label, i) => {
           const data = await newStoredChannel(client, DataType.FLOAT32);
-          return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
+          return {
+            ...LINE,
+            key: `${LINE.key}${i || ""}`,
+            yChannel: data.key,
+            label,
+            color: { type: "fixed" as const, value: LINE_COLORS[i] },
+          };
         }),
       );
       const key = await createPlot(relative || xChannel ? [] : lines);
@@ -480,6 +488,80 @@ describe("LinePlot", () => {
       await waitFor(() => expect([...traces().keys()]).toEqual(["line/r1", "line/r2"]));
       expect(trace("line/r1").state.zero).toEqual(ZERO);
       expect(trace("line/r1").state.color).toEqual(RED);
+    });
+
+    describe("colors", () => {
+      const BLUE = LINE_COLORS[0];
+      const ORANGE = LINE_COLORS[1];
+      const GREEN = color.construct("#00ff00");
+      const [RANGE_1, RANGE_2, ROLLING] = RANGES;
+      const LABELS = { labels: ["pressure", "flow"] };
+
+      const expectColors = async (
+        expected: Record<string, color.Color>,
+      ): Promise<void> =>
+        await waitFor(() =>
+          expect(
+            Object.fromEntries([...traces()].map(([k, t]) => [k, t.state.color])),
+          ).toEqual(expected),
+        );
+
+      const BY_CHANNEL = { "line/r1": BLUE, "line1/r1": ORANGE };
+      const BY_RANGE = {
+        "line/r1": RED,
+        "line/r2": GREEN,
+        "line1/r1": RED,
+        "line1/r2": GREEN,
+      };
+
+      it.each([
+        { name: "one range", ranges: [RANGE_1] },
+        { name: "one range next to a live span", ranges: [RANGE_1, ROLLING] },
+      ])("should color each line by its channel with $name", async ({ ranges }) => {
+        await renderTraces({ ranges }, LABELS);
+        await expectColors(BY_CHANNEL);
+      });
+
+      it.each([
+        { name: "two ranges", hiddenRanges: undefined },
+        { name: "a hidden second range", hiddenRanges: new Set(["r2"]) },
+      ])("should color each line by its range with $name", async ({ hiddenRanges }) => {
+        await renderTraces({ ranges: [RANGE_1, RANGE_2], hiddenRanges }, LABELS);
+        await expectColors(BY_RANGE);
+      });
+
+      it("should change the colors when a second range joins and leaves", async () => {
+        const { update } = await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        await expectColors(BY_CHANNEL);
+        update({ ranges: [RANGE_1, RANGE_2] });
+        await expectColors(BY_RANGE);
+        update({ ranges: [RANGE_1] });
+        await expectColors(BY_CHANNEL);
+      });
+
+      it("should set the color of the stored line from the legend", async () => {
+        const onRangeColorChange = vi.fn();
+        const { key } = await renderTraces(
+          { ranges: [RANGE_1], onRangeColorChange },
+          LABELS,
+        );
+        const entry = (await screen.findByText("flow")).closest(".pluto-legend-entry");
+        const swatch = entry?.querySelector(".lyra-color-swatch");
+        if (swatch == null) throw new Error("the line has no swatch");
+        fireEvent.click(swatch);
+        fireEvent.change(await screen.findByLabelText("Hex"), {
+          target: { value: "00ff00" },
+        });
+        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+        await waitFor(async () => {
+          const { lines } = await client.lineplots.retrieve({ key });
+          expect(lines.map((l) => l.color)).toEqual([
+            { type: "fixed", value: BLUE },
+            { type: "fixed", value: GREEN },
+          ]);
+        });
+        expect(onRangeColorChange).not.toHaveBeenCalled();
+      });
     });
 
     it("should draw a line with no x channel against the time of its y", async () => {

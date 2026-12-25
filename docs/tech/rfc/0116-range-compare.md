@@ -48,8 +48,9 @@ not draw in relative mode.
 - **Versions**: The line plot moves to v11, and the range schema gets a new version (RFC
   0053). The migration copies each reference and drops a repeat of a range or window.
 
-Stored lines keep the style of their channel across ranges (#4114). In relative mode the
-range color replaces the line color. The line width still applies.
+Stored lines keep the style of their channel across ranges (#4114). In relative mode
+with two or more ranges, the range color replaces the line color (§2.3). The line width
+still applies.
 
 ### 2.2 Drawing
 
@@ -65,21 +66,26 @@ The x axis gets a tick type for time from zero, with T- below zero and T+ above 
 
 ### 2.3 Color
 
-In relative mode each range draws all its channels in one color. The plot picks the
-color once and saves it in the reference's `color`: the range's own color when it is
-clearly apart from every color on the plot, else the first unused series color
-(`docs/agents/ux/foundations.md`, "Series colors"). Clearly apart is an OKLab distance
-of 0.05 or more in normal vision and in three simulations of color blindness, the check
-that enumerations use (`pluto/src/enumeration/check.ts:17`). The swatch on a range
-heading in the legend changes the plot's color for that range, never the range's own
-color. Absolute mode keeps the color by channel.
+In relative mode with two or more ranges, each range draws all its channels in one
+color. With one range there is nothing to compare, so each channel keeps its line color,
+as in absolute mode. The count is the ranges of the plot that have a zero. A live window
+does not count, and a hidden range does, so the eye never recolors a line. The range
+color stays saved, and applies again when a second range joins.
+
+The plot picks the color once and saves it in the reference's `color`: the range's own
+color when it is clearly apart from every color on the plot, else the first unused
+series color (`docs/agents/ux/foundations.md`, "Series colors"). Clearly apart is an
+OKLab distance of 0.05 or more in normal vision and in three simulations of color
+blindness, the check that enumerations use (`pluto/src/enumeration/check.ts:17`). The
+swatch on a range heading in the legend changes the plot's color for that range, never
+the range's own color. Absolute mode keeps the color by channel.
 
 ### 2.4 Identifying lines and filtering
 
 - **Legend**: Each range name sits above its channels, in heavier text. Only the range
-  has a swatch, and each channel starts with its axis, such as "Y1". A range with a
-  custom T0 shows a "T0" badge. Its tooltip gives the time and the offset from the
-  start.
+  has a swatch, or with one range, only its channels (§2.3). Each channel starts with
+  its axis, such as "Y1". A range with a custom T0 shows a "T0" badge. Its tooltip gives
+  the time and the offset from the start.
 - **Hover**: Hovering a channel in the legend draws its line wider and on top, and draws
   the lines of the other ranges at 25 percent over the background until the pointer
   leaves. Hovering a range heading does the same for each channel of the range. A line
@@ -167,7 +173,8 @@ Desktop. A later PR removes the flag after a stable Desktop release.
 3. **Color by range in relative mode**: Rejected: color by channel with a shade for each
    range, because shades of one color are hard to tell apart. Rejected: always the
    range's own color (collisions, and ranges with no color) and always the series colors
-   (they ignore colors that the user set).
+   (they ignore colors that the user set). With one range, the color is by channel,
+   because one color for every line makes the channels look alike.
 4. **Hover dims only while the pointer is on a legend entry**: Rejected: a dim from a
    line on the plot, which flickers as the pointer crosses lines to read values; a dim
    that stays, labels at the end of each line (they overlap), and markers (lines have

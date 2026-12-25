@@ -44,12 +44,16 @@ contrast check, so lines past the eighth can look alike to a color-blind user.
 A palette lists its colors in the order that a user sets by drag, as Figma lists styles.
 A new line takes the first series color in that order that no other line uses.
 
-On a plot in relative time, a range takes its own color when it is clearly apart from
-the other colors of the plot: an OKLab distance of 0.05 or more in normal vision and in
-three simulations of color blindness. Else it takes the series color that the fewest
-colors of the plot are close to. The Core picks the color when the range joins the plot
-and saves it on the plot. Rejected: an exact match only, which lets a range's red sit
-next to the series red.
+A plot in relative time draws each range in one color, to compare the ranges. With only
+one range that has a zero, there is nothing to compare, so each channel keeps its line
+color, as in absolute time. A hidden range counts, so the eye never recolors a line.
+
+A range takes its own color on the plot when it is clearly apart from the other colors
+of the plot: an OKLab distance of 0.05 or more in normal vision and in three simulations
+of color blindness. Else it takes the series color that the fewest colors of the plot
+are close to. The Core picks the color when the range joins the plot and saves it on the
+plot. Rejected: an exact match only, which lets a range's red sit next to the series
+red.
 
 A user adds a series color in the Library, where they set its value. The Series palette
 in a color picker has no "+".
