@@ -6472,8 +6472,8 @@ describe("Schematic editing", () => {
         for (let i = 0; i < 8; i++) await frame();
       });
 
-    // The canvas of a spec draws no number, so this gives the box of a readout the width
-    // that a longer number asks for.
+    // The canvas of a spec draws no number, so this gives the box of a readout the
+    // width that a longer number asks for.
     const widen = async (node: string, width: number): Promise<void> => {
       const el = query(
         `.react-flow__node[data-id="${node}"] .pluto-readout__reading`,

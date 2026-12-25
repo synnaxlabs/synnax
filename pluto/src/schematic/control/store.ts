@@ -201,7 +201,7 @@ export class Store {
     this.shared = new Set(channels);
   }
 
-  /** Marks every part as given up, so none that still shows as mine counts as a loss. */
+  /** Marks every part as given up, so one that still shows as mine is not a loss. */
   expectReturn(): void {
     for (const key of this.parts.keys())
       if (this.get(key).holder?.mine === true) this.returned.add(key);

@@ -75,7 +75,7 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     /** Sends a command to the symbol, and returns whether it went out. */
     send: () => boolean;
     actions: () => UseActionsReturn;
-    /** lost holds whether another took the valve, and the bypass, from the schematic. */
+    /** lost holds whether another took the valve and the bypass from the schematic. */
     lost: () => boolean[];
   }
 

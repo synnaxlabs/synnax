@@ -351,9 +351,9 @@ const useEnumerations = (
   return new Map((res.variant === "success" ? res.data : []).map((e) => [e.key, e]));
 };
 
-// useMatchedEntries returns the entry that each state with a value in value and a loaded
-// enumeration finds after its match, or undefined for a state that finds none. It is
-// empty while the enumerations load.
+// useMatchedEntries returns the entry of its enumeration that the value of each state
+// matches, or undefined for a state that matches none. It leaves out a state with no
+// value, and returns nothing while the enumerations load.
 const useMatchedEntries = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   value: StateValues,
