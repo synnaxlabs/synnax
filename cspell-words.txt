@@ -153,6 +153,7 @@ cppjson
 cppnaming
 cppprimitives
 cpptypes
+crand
 crashable
 crdt
 crio
@@ -662,6 +663,7 @@ symbolv
 syncdir
 syncer
 synchron
+synctest
 synnax
 synnax's
 synnaxlabs
