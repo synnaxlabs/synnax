@@ -83,16 +83,19 @@ func TestMain(m *testing.M) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // launchCore launches a Core with in-memory storage and the given extra flags. It
-// returns the Core's session and the writing end of its stdin.
+// returns the Core's session and the writing end of its stdin. The Core reads an empty
+// config file, so the config of a Core installed on the computer changes no spec.
 func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 	GinkgoHelper()
 	dir := GinkgoT().TempDir()
+	config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+	Expect(os.WriteFile(config, nil, 0o600)).To(Succeed())
 	cmd := exec.Command(
 		MustSucceed(os.Executable()),
 		append([]string{
 			"start", "--mem", "--insecure", "--no-driver",
 			"--password", "test-password",
-			"--listen", "127.0.0.1:0", "--data", dir,
+			"--listen", "127.0.0.1:0", "--data", dir, "--config", config,
 		}, flags...)...,
 	)
 	cmd.Dir = dir
