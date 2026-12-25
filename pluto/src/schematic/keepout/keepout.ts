@@ -40,8 +40,11 @@ export interface Store {
    * queued node in one pass on the next frame, then notifies once if any box changed.
    */
   report: (node: string, el: HTMLElement) => void;
-  /** refit reports a node whose readout takes a size that no live value gave it. */
-  refit: (node: string, el: HTMLElement) => void;
+  /**
+   * refit queues a read of a node that draws at a size that no live value gave it. It
+   * does nothing before the first report of the node.
+   */
+  refit: (node: string) => void;
   delete: (node: string) => void;
 }
 
@@ -126,6 +129,7 @@ export const createStore = (
   const icons = new Map<string, box.Box>();
   const listeners = new observe.Observer<void>();
   const itemListeners = new observe.Observer<void>();
+  const elements = new Map<string, HTMLElement>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
   let refits = 0;
@@ -166,6 +170,7 @@ export const createStore = (
     if (itemChanged) itemListeners.notify();
   };
   const report = (node: string, el: HTMLElement): void => {
+    elements.set(node, el);
     queued.set(node, el);
     if (scheduled) return;
     scheduled = true;
@@ -179,11 +184,14 @@ export const createStore = (
     icons: () => icons,
     refits: () => refits,
     report,
-    refit: (node, el) => {
+    refit: (node) => {
+      const el = elements.get(node);
+      if (el == null) return;
       refitted = true;
       report(node, el);
     },
     delete: (node) => {
+      elements.delete(node);
       queued.delete(node);
       const [hadReadout, hadIcon] = [readouts.delete(node), icons.delete(node)];
       if (hadReadout || hadIcon) itemListeners.notify();
@@ -242,16 +250,13 @@ export const useRemeasure = (inner: RefObject<Element | null>, key: unknown): vo
 };
 
 /**
- * useRefit reports that the readout of the node that holds inner takes a new size that
- * no live value gave it. key is what sizes the readout, such as the names that it can
- * show, and is null until that loads. The control icons then find their spots again.
+ * useRefit places the control icons again when key changes. key is what sizes the
+ * readout of the node or shows its icon, such as the names that a readout can show. It
+ * is null until that loads, and it never comes from a live value.
  */
-export const useRefit = (inner: RefObject<Element | null>, key: unknown): void => {
+export const useRefit = (node: string, key: unknown): void => {
   const store = use(Context);
   useLayoutEffect(() => {
-    const el = nodeOf(inner);
-    const node = el?.dataset.id;
-    if (store == null || el == null || node == null || key == null) return;
-    store.refit(node, el);
-  }, [store, inner, key]);
+    if (key != null) store?.refit(node);
+  }, [store, node, key]);
 };

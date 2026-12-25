@@ -80,7 +80,7 @@ export const Frame = ({
 }: FrameProps): ReactElement => {
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
-  Keepout.useRefit(reading, minWidth == null ? null : (names ?? []).join("\n"));
+  Keepout.useRefit(nodeKey, minWidth == null ? null : (names ?? []).join("\n"));
   // The content can widen the box past inlineSize, so a drag starts from what it draws.
   const resize = Grid.useInlineResize(
     inlineSize ?? Primitive.DEFAULT_WIDTH,

@@ -36,7 +36,6 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
-  type RefObject,
   use,
   useLayoutEffect,
   useRef,
@@ -246,15 +245,12 @@ export interface SlotValue {
   layout: string;
   /** floating is true for an item that is on no side, which places itself. */
   floating: boolean;
-  /** body holds the element of the body, which stays while items come and go. */
-  body: RefObject<HTMLElement | null>;
 }
 
 const SlotContext = createContext<SlotValue>({
   side: "bottom",
   layout: "",
   floating: false,
-  body: { current: null },
 });
 SlotContext.displayName = "Grid.SlotContext";
 
@@ -265,8 +261,9 @@ type Side = Places.Side<ItemProps>;
 
 type StartDrag = (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 
-interface SlotProps extends Pick<SlotValue, "layout" | "body"> {
+interface SlotProps {
   side: Side;
+  layout: string;
   /** onDrag starts a drag of an item. Undefined while the items stay in place. */
   onDrag?: StartDrag;
   /** held is the key of the item that a person drags. */
@@ -330,14 +327,13 @@ const PlacedItem = ({
 const Slot = ({
   side,
   layout,
-  body,
   onDrag,
   held,
   style,
 }: SlotProps): ReactElement | null => {
   if (side.items.length === 0) return null;
   return (
-    <SlotContext value={{ side: side.side, layout, floating: false, body }}>
+    <SlotContext value={{ side: side.side, layout, floating: false }}>
       <Flex.Box
         direction={side.direction}
         className={CSS.cls(
@@ -368,24 +364,17 @@ const Slot = ({
   );
 };
 
-interface FloatProps extends Pick<SlotProps, "layout" | "body" | "onDrag" | "held"> {
+interface FloatProps extends Pick<SlotProps, "layout" | "onDrag" | "held"> {
   item: ItemProps;
   offset: xy.XY;
 }
 
-const Float = ({
-  item,
-  layout,
-  body,
-  onDrag,
-  held,
-  offset,
-}: FloatProps): ReactElement => {
+const Float = ({ item, layout, onDrag, held, offset }: FloatProps): ReactElement => {
   const { itemKey, location: side, children } = item;
   const isHeld = held === itemKey;
   const { x, y } = isHeld ? offset : xy.ZERO;
   return (
-    <SlotContext value={{ side, layout, floating: true, body }}>
+    <SlotContext value={{ side, layout, floating: true }}>
       <PlacedItem itemKey={itemKey} x={x} y={y} held={isHeld} onDrag={onDrag}>
         {children}
       </PlacedItem>
@@ -687,7 +676,6 @@ export const Grid: FC<GridProps> = ({
           key={side}
           side={sides[side]}
           layout={slots}
-          body={bodyRef}
           onDrag={onDrag}
           held={held}
           style={style}
@@ -698,7 +686,6 @@ export const Grid: FC<GridProps> = ({
           key={item.itemKey}
           item={item}
           layout={slots}
-          body={bodyRef}
           onDrag={onDrag}
           held={held}
           offset={offset}

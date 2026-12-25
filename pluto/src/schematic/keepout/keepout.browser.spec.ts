@@ -203,7 +203,7 @@ describe("Keepout.createStore", () => {
       expect(store.refits()).toBe(0);
       const onItems = vi.fn();
       store.subscribeItems(onItems);
-      store.refit("a", el);
+      store.refit("a");
       expect(store.refits()).toBe(0);
       frames.run();
       expect(store.refits()).toBe(1);
@@ -217,11 +217,24 @@ describe("Keepout.createStore", () => {
     it("should count the refits of many nodes in one frame once", () => {
       const frames = createFrames();
       const store = Keepout.createStore(frames.frame);
-      store.refit("a", createNode().el);
-      store.refit("b", createNode().el);
+      store.report("a", createNode().el);
+      store.report("b", createNode().el);
+      store.refit("a");
+      store.refit("b");
       expect(frames.count()).toBe(1);
       frames.run();
       expect(store.refits()).toBe(1);
+    });
+
+    it("should skip a node that nobody reported, or that is gone", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      store.refit("a");
+      store.report("b", createNode().el);
+      store.delete("b");
+      store.refit("b");
+      frames.run();
+      expect(store.refits()).toBe(0);
     });
   });
 

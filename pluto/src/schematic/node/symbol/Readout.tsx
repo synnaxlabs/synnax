@@ -68,7 +68,7 @@ const Number = ({
     (s) => s.nodeLookup.get(nodeKey)?.internals.positionAbsolute.y ?? 0,
   );
   // The box is empty until the first measure, and a value draws nothing in it then.
-  const { layout: slot, body } = Grid.useSlot();
+  const { layout: slot } = Grid.useSlot();
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
     { x, y },
     `${layout} ${slot}`,
@@ -89,7 +89,7 @@ const Number = ({
     placeholder: Primitive.PLACEHOLDER,
   });
   // The canvas measures the default width after the box mounts.
-  Keepout.useRefit(body, groupWidth == null ? null : true);
+  Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
   return (
     <Primitive.Box
       {...rest}
@@ -104,7 +104,7 @@ const Number = ({
 };
 
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
-  Keepout.useRefit(Grid.useSlot().body, rest.names?.join("\n"));
+  Keepout.useRefit(rest.nodeKey, rest.names?.join("\n"));
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
   const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
