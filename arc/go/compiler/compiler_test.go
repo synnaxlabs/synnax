@@ -189,8 +189,8 @@ var numericTypeNames = []string{
 }
 
 // castGridEntries crosses every numeric operand type with every cast target.
-func castGridEntries() []any {
-	entries := make([]any, 0, len(numericTypeNames)*len(numericTypeNames))
+func castGridEntries() []TableEntry {
+	entries := make([]TableEntry, 0, len(numericTypeNames)*len(numericTypeNames))
 	for _, operand := range numericTypeNames {
 		for _, target := range numericTypeNames {
 			entries = append(entries, Entry(operand+" to "+target, operand, target))
@@ -3239,7 +3239,8 @@ var _ = Describe("Compiler", func() {
 		}
 
 		DescribeTable("should cast a literal-first expression from every operand type",
-			append([]any{castLiteralFirst}, castGridEntries()...)...,
+			castLiteralFirst,
+			castGridEntries(),
 		)
 
 		DescribeTable("should keep the operand's arithmetic inside the cast",

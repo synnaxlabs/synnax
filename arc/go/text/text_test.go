@@ -11400,6 +11400,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		ctx SpecContext,
 	) {
 		lower := func(name string) ir.IR {
+			GinkgoHelper()
 			parsed := MustSucceed(text.Parse(text.Text{Raw: declaration + `
 				stage watch(run sequence) {
 					r := run

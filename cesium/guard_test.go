@@ -86,6 +86,7 @@ var _ = Describe("Skip guard", func() {
 	) {
 		mustWrite(ctx, w, fr)
 		skip := func(cesium.ChannelKey) bool {
+			GinkgoHelper()
 			MustSucceed(db.Keys())
 			return false
 		}
@@ -207,6 +208,7 @@ var _ = Describe("Skip guard", func() {
 		"Should let another goroutine call into Cesium while a skip runs",
 		func(ctx SpecContext) {
 			skip := func(cesium.ChannelKey) bool {
+				GinkgoHelper()
 				retrieved := make(chan []cesium.StoredKey, 1)
 				go func() {
 					defer GinkgoRecover()

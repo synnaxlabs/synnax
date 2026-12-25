@@ -1458,6 +1458,7 @@ var _ = Describe("Pause moves", func() {
 			// Size switches of the log already passed the head names that switchTwice
 			// waits for.
 			lastHead := func() string {
+				GinkgoHelper()
 				var last string
 				for _, info := range MustSucceed(disk.List("")) {
 					if path.Ext(info.Name()) == ".head" && info.Name() > last {
@@ -1570,7 +1571,10 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			synced1, synced2 := all(ctx, d1), all(ctx, d2)
 			var image *fault.FS
-			crash := func() { image = MustSucceed(disk.Crash(fault.CrashConfig{})) }
+			crash := func() {
+				GinkgoHelper()
+				image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+			}
 			hook.Store(&crash)
 			moved := firstLeased + 1
 			fr := step(ctx, w, d1, d2)

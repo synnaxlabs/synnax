@@ -184,6 +184,7 @@ var _ = Describe("Join", func() {
 				Whole:   true,
 			}))
 			push := func(first float64) {
+				GinkgoHelper()
 				for i, clock := range []uint32{7, 5} {
 					at := stamps(
 						telem.NewAlignment(uint32(i+3), uint32(first)),

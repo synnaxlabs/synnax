@@ -344,7 +344,8 @@ failure elsewhere, and deleting the last consumer silently drops the coverage.
 Any function or closure outside a spec body that runs an assertion — `Expect`,
 `Eventually`, `MustSucceed`, `MustOpen`, and friends — opens with `GinkgoHelper()`.
 Without it a failure reports the line inside the helper, which is the same line for
-every caller; with it the report points at the spec that called the helper.
+every caller; with it the report points at the spec that called the helper. The
+`ginkgohelper` linter enforces it.
 
 ```go
 importAndRetrieve := func(ctx SpecContext, path string) lineplot.LinePlot {

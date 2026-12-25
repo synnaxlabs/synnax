@@ -288,6 +288,7 @@ var _ = Describe("Chunks of a variable type", func() {
 				}
 				samples := 0
 				emit := func(fr cesium.Frame) error {
+					GinkgoHelper()
 					var size telem.Size
 					for _, series := range fr.Get(text).Series {
 						samples += int(series.Len())

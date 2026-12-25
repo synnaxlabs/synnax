@@ -255,6 +255,7 @@ var _ = Describe("Finish", func() {
 		return func() (string, error) { return password, nil }
 	}
 	never := func() (string, error) {
+		GinkgoHelper()
 		defer GinkgoRecover()
 		Fail("Finish asked for a password")
 		return "", nil

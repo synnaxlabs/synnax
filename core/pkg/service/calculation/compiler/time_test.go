@@ -102,6 +102,7 @@ var _ = Describe("time.of", func() {
 		)
 	}
 	body := func(mod compiler.Module) string {
+		GinkgoHelper()
 		fn := MustBeOK(mod.Functions.Find("calculation"))
 		return fn.Body.Raw
 	}

@@ -505,6 +505,7 @@ var _ = Describe("Service", func() {
 			// reads returns an entry that reads reading and status, and sends each
 			// of requests.
 			reads := func(requests ...any) map[string]any {
+				GinkgoHelper()
 				e := entry(requests...)
 				messages, ok := e["messages"].([]any)
 				Expect(ok).To(BeTrue())

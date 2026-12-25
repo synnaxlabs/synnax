@@ -110,6 +110,7 @@ var _ = Describe("Upgrade repair", func() {
 	}
 	// save saves the stored config of key again, as a new config.
 	save := func(ctx SpecContext, key uuid.UUID) error {
+		GinkgoHelper()
 		_, err := svc.Write.Prepare(
 			ctx, db, key, "Valve", MustSucceed(svc.Write.Read(ctx, db, key)),
 		)
