@@ -556,10 +556,11 @@ var _ = Describe("Host", func() {
 					release := testutil.Hold(stuck)
 					// The spec does not wait as long as an open tool can need.
 					uninstallCtx, cancel := context.WithCancel(ctx)
+					installed := filepath.Join(tool.Dir, bundle)
 					go func() {
 						defer GinkgoRecover()
 						defer cancel()
-						Eventually(filepath.Join(tool.Dir, bundle)).WithContext(ctx).
+						Eventually(installed).WithContext(ctx).
 							ShouldNot(BeADirectory())
 					}()
 					return release, uninstallCtx
