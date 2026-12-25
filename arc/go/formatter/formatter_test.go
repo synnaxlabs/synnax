@@ -471,6 +471,16 @@ var _ = Describe("Formatter", func() {
 			"import (\n    time\n)\n\nauthority 255\n\nfunc cat() {\n    time.now()\n}\n",
 			"import time\n\nauthority 255\n\nfunc cat() {\n    time.now()\n}\n",
 		),
+		Entry(
+			"single module keeps a space before code on its line",
+			"import (time) clock -> out",
+			"import time clock -> out\n",
+		),
+		Entry(
+			"multiple modules keep a space before code on their line",
+			"import (time math) clock -> out",
+			"import (\n    time\n    math\n) clock -> out\n",
+		),
 		Entry("empty is removed", "import ()", ""),
 		Entry("empty is removed and following declarations are preserved",
 			"import ()\n\nauthority 255\n",

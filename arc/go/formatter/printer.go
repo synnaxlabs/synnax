@@ -797,25 +797,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 	depth := len(p.parenContextStack) + 1
 
 	if ctx == parenContextImport {
-		if p.importCollapseDepths.Contains(depth) {
-			p.importCollapseDepths.Remove(depth)
-			return
-		}
-		if p.multilineParens.Contains(depth) {
-			p.multilineParens.Remove(depth)
-			p.flushPendingTrailingComment()
-			p.indentLevel--
-			if p.indentLevel < 0 {
-				p.indentLevel = 0
-			}
-			if !p.atLineStart {
-				p.writeNewline()
-			}
-			p.writeIndent()
-			p.emitChar(")")
-			return
-		}
-		p.emitChar(")")
+		p.closeImportParen(depth)
+		// An item after the block on its line needs a space.
+		p.needsSpace = true
 		return
 	}
 
@@ -835,6 +819,26 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 			}
 			p.writeIndent()
 		}
+	}
+	p.emitChar(")")
+}
+
+func (p *printer) closeImportParen(depth int) {
+	if p.importCollapseDepths.Contains(depth) {
+		p.importCollapseDepths.Remove(depth)
+		return
+	}
+	if p.multilineParens.Contains(depth) {
+		p.multilineParens.Remove(depth)
+		p.flushPendingTrailingComment()
+		p.indentLevel--
+		if p.indentLevel < 0 {
+			p.indentLevel = 0
+		}
+		if !p.atLineStart {
+			p.writeNewline()
+		}
+		p.writeIndent()
 	}
 	p.emitChar(")")
 }
