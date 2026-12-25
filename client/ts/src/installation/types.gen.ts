@@ -59,6 +59,13 @@ type LogLevelZSchema = typeof logLevelZSchema;
 export interface LogLevelZ extends LogLevelZSchema {}
 export const logLevelZ: LogLevelZ = logLevelZSchema;
 export type LogLevel = z.infer<typeof logLevelZ>;
+
+export const UPDATE_BLOCKS = ["no_service", "setting_off", "not_encrypted"] as const;
+const updateBlockZSchema = z.enum(UPDATE_BLOCKS);
+type UpdateBlockZSchema = typeof updateBlockZSchema;
+export interface UpdateBlockZ extends UpdateBlockZSchema {}
+export const updateBlockZ: UpdateBlockZ = updateBlockZSchema;
+export type UpdateBlock = z.infer<typeof updateBlockZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -451,6 +458,11 @@ const stateZSchema = z.object({
    * still logs in.
    */
   setup: setupZ.optional(),
+  /**
+   * consoleUpdates is whether the Core lets an administrator update it from the
+   * Console. The setting in the config file decides, and this only shows it.
+   */
+  consoleUpdates: z.boolean().default(false),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
@@ -467,6 +479,16 @@ const infoZSchema = z.object({
    * Core that keeps its data in memory.
    */
   freeSpace: telem.sizeZ.optional(),
+  /**
+   * update is the update that waits or goes on, or that failed. It is absent once the
+   * Core has the version of the update.
+   */
+  update: updateZ.optional(),
+  /**
+   * updateBlocks are the reasons why this Console cannot update the Core now. It is
+   * empty when it can.
+   */
+  updateBlocks: updateBlockZ.array().default(() => []),
 });
 type InfoZSchema = typeof infoZSchema;
 export interface InfoZ extends InfoZSchema {}

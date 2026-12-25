@@ -186,62 +186,68 @@ Setup struct {
 }
 
 State struct {
-    version    string          {
+    version         string          {
         @doc value "is the version of the Core."
     }
-    data       string          {
+    data            string          {
         @doc value """
             is the absolute path of the folder that holds the data of the Core. It is
             empty for a Core that keeps its data in memory, or that could not read its
             config file.
         """
     }
-    phase      Phase           {
+    phase           Phase           {
         @doc value "is where the Core is between its start and its stop."
     }
-    step       Step            {
+    step            Step            {
         @doc value "is the last step of the start that the Core reached."
     }
-    process    uint32          {
+    process         uint32          {
         @doc value "is the ID of the process of the Core."
     }
-    started    telem.TimeStamp {
+    started         telem.TimeStamp {
         @doc value "is when that process started."
     }
-    updated    telem.TimeStamp {
+    updated         telem.TimeStamp {
         @doc value "is when the Core last wrote this state."
     }
-    addresses  Address[]       {
+    addresses       Address[]       {
         @doc value "are the addresses that the Core serves."
     }
-    activities Activity[]      {
+    activities      Activity[]      {
         @doc value "are the things that a stop of the Core interrupts now."
     }
-    disk_full  bool = false {
+    disk_full       bool = false {
         @doc value """
             is whether the disk of the data folder is full, so that the Core saves
             nothing.
         """
     }
-    cause      Cause?          {
+    cause           Cause?          {
         @doc value """
             is why the last start failed or the Core stopped. A Core that starts again
             keeps it until it serves.
         """
     }
-    go_back    GoBack?         {
+    go_back         GoBack?         {
         @doc value "is the undo of the last update, when this computer can do it."
     }
-    ca         Authority?      {
+    ca              Authority?      {
         @doc value """
             is the certificate authority of the Core, when the Core serves TLS and can
             read it.
         """
     }
-    setup      Setup?          {
+    setup           Setup?          {
         @doc value """
             is the first setup, while the password that the Core made at its first start
             still logs in.
+        """
+    }
+    console_updates bool = false {
+        @doc value """
+            is whether the Core lets an administrator update it from the Console. The
+            setting in the config file decides, and this only shows it.
         """
     }
 
@@ -381,17 +387,41 @@ Backup struct {
     @doc value "is a backup that a Core made of its data before an update."
 }
 
+UpdateBlock enum {
+    no_service    = "no_service"
+    setting_off   = "setting_off"
+    not_encrypted = "not_encrypted"
+
+    @doc value """
+        is a reason why the Console cannot update a Core: the Core is not a service of
+        Windows or macOS, an administrator of its computer did not allow it, or the
+        Console connects without TLS that ends at the Core.
+    """
+}
+
 Info struct {
-    state       State       {
+    state         State         {
         @doc value "is what the Core reports about itself."
     }
-    last_backup Backup?     {
+    last_backup   Backup?       {
         @doc value "is the newest backup. It is absent when there is none."
     }
-    free_space  telem.Size? {
+    free_space    telem.Size?   {
         @doc value """
             is the free space on the disk that holds the data. It is absent for a Core
             that keeps its data in memory.
+        """
+    }
+    update        Update?       {
+        @doc value """
+            is the update that waits or goes on, or that failed. It is absent once the
+            Core has the version of the update.
+        """
+    }
+    update_blocks UpdateBlock[] {
+        @doc value """
+            are the reasons why this Console cannot update the Core now. It is empty
+            when it can.
         """
     }
 

@@ -643,6 +643,9 @@ type State struct {
 	// Setup is the first setup, while the password that the Core made at its first
 	// start still logs in.
 	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
+	// ConsoleUpdates is whether the Core lets an administrator update it from the
+	// Console. The setting in the config file decides, and this only shows it.
+	ConsoleUpdates bool `json:"console_updates" msgpack:"console_updates"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -833,6 +836,28 @@ type Backup struct {
 	Version string `json:"version" msgpack:"version"`
 }
 
+// UpdateBlock is a reason why the Console cannot update a Core: the Core is not a
+// service of Windows or macOS, an administrator of its computer did not allow it, or
+// the Console connects without TLS that ends at the Core.
+type UpdateBlock string
+
+const (
+	UpdateBlockNoService    UpdateBlock = "no_service"
+	UpdateBlockSettingOff   UpdateBlock = "setting_off"
+	UpdateBlockNotEncrypted UpdateBlock = "not_encrypted"
+)
+
+// IsValid reports whether u is one of the defined UpdateBlock
+// values.
+func (u UpdateBlock) IsValid() bool {
+	switch u {
+	case UpdateBlockNoService, UpdateBlockSettingOff, UpdateBlockNotEncrypted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Info is what an administrator of a Core sees about its service.
 type Info struct {
 	// State is what the Core reports about itself.
@@ -842,6 +867,12 @@ type Info struct {
 	// FreeSpace is the free space on the disk that holds the data. It is absent for a
 	// Core that keeps its data in memory.
 	FreeSpace *telem.Size `json:"free_space,omitzero" msgpack:"free_space,omitempty"`
+	// Update is the update that waits or goes on, or that failed. It is absent once the
+	// Core has the version of the update.
+	Update *Update `json:"update,omitzero" msgpack:"update,omitempty"`
+	// UpdateBlocks are the reasons why this Console cannot update the Core now. It is
+	// empty when it can.
+	UpdateBlocks []UpdateBlock `json:"update_blocks" msgpack:"update_blocks"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -849,5 +880,8 @@ type Info struct {
 func (i Info) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(i.State.Validate(), "state") })
+	if i.Update != nil {
+		v.Exec(func() error { return validate.PathedError(i.Update.Validate(), "update") })
+	}
 	return v.Error()
 }
