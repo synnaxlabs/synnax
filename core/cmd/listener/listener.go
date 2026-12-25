@@ -46,6 +46,8 @@ type Config struct {
 	// Loopback binds the listener to the loopback interface only, so no other machine
 	// can reach it.
 	Loopback bool
+	// PlainLoopback also serves a client on this computer without TLS.
+	PlainLoopback bool
 }
 
 // isLoopbackHost reports whether a Loopback listener accepts the host.
@@ -236,10 +238,11 @@ func (cs Configs) Resolve(
 			}
 		}
 		out[i] = Listener{
-			Address:  c.Address,
-			TLS:      p.TLSConfigFor(src),
-			Loopback: c.Loopback,
-			Source:   src,
+			Address:       c.Address,
+			TLS:           p.TLSConfigFor(src),
+			Loopback:      c.Loopback,
+			PlainLoopback: c.PlainLoopback,
+			Source:        src,
 		}
 	}
 	return out, nil
@@ -296,9 +299,10 @@ func parseList(v *viper.Viper, items []any) (Configs, error) {
 				Cert:   asString(c, "cert"),
 				Key:    asString(c, "key"),
 			},
-			Advertise: asBool(m, "advertise"),
-			Name:      asString(m, "name"),
-			Loopback:  asBool(m, "loopback"),
+			Advertise:     asBool(m, "advertise"),
+			Name:          asString(m, "name"),
+			Loopback:      asBool(m, "loopback"),
+			PlainLoopback: asBool(m, "plain-loopback"),
 		}
 	}
 	return configs, nil

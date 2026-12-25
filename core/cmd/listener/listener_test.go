@@ -116,16 +116,32 @@ var _ = Describe("Listener", func() {
 			Expect(configs[1].Advertise).To(BeFalse())
 		})
 
-		It("Should parse the loopback field, false when absent", func() {
-			loopback := listenerObj("localhost:9090", "file")
-			loopback["loopback"] = true
-			viper.Set(listener.FlagListen, []any{
-				loopback,
-				listenerObj("node01:9091", "file"),
-			})
-			configs := MustSucceed(listener.Parse(viper.GetViper()))
-			Expect(configs[0].Loopback).To(BeTrue())
-			Expect(configs[1].Loopback).To(BeFalse())
+		DescribeTable("Should parse a boolean field, false when absent",
+			func(key string, field func(listener.Config) bool) {
+				set := listenerObj("localhost:9090", "file")
+				set[key] = true
+				viper.Set(listener.FlagListen, []any{
+					set,
+					listenerObj("node01:9091", "file"),
+				})
+				configs := MustSucceed(listener.Parse(viper.GetViper()))
+				Expect(field(configs[0])).To(BeTrue())
+				Expect(field(configs[1])).To(BeFalse())
+			},
+			Entry("loopback", "loopback",
+				func(c listener.Config) bool { return c.Loopback }),
+			Entry("plain-loopback", "plain-loopback",
+				func(c listener.Config) bool { return c.PlainLoopback }),
+		)
+
+		It("Should ignore a key of a newer Core", func() {
+			known := listenerObj("localhost:9090", "auto")
+			viper.Set(listener.FlagListen, []any{known})
+			want := MustSucceed(listener.Parse(viper.GetViper()))
+			newer := listenerObj("localhost:9090", "auto")
+			newer["key-of-a-newer-core"] = true
+			viper.Set(listener.FlagListen, []any{newer})
+			Expect(listener.Parse(viper.GetViper())).To(Equal(want))
 		})
 
 		It("Should reject a list combined with --auto-cert", func() {
@@ -412,6 +428,23 @@ var _ = Describe("Listener", func() {
 				FS:      foreignFS,
 				KeySize: testutil.SmallKeySize,
 			}
+		})
+
+		It("Should carry the plain loopback field to a secure server listener", func() {
+			configs := listener.Configs{
+				{
+					Address:       addr("localhost", 9090),
+					Cert:          listener.CertConfig{Source: auto.SourceType},
+					PlainLoopback: true,
+				},
+				{
+					Address: addr("localhost", 9091),
+					Cert:    listener.CertConfig{Source: auto.SourceType},
+				},
+			}
+			listeners := MustSucceed(configs.Resolve(prov, coreFC, false, false))
+			Expect(listeners[0].PlainLoopback).To(BeTrue())
+			Expect(listeners[1].PlainLoopback).To(BeFalse())
 		})
 
 		DescribeTable("Should carry the loopback field to the server listener",
