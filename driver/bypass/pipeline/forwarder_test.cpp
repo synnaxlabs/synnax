@@ -8170,7 +8170,8 @@ TEST_F(ForwarderSpoolTest, SendsTheUnstoredFramesOfALostCommitThatTheCoreLacks) 
     ASSERT_EQ(server->written_values(), first_values(SPILL_FRAMES - 1));
     server->restore();
     server->allow_all();
-    ASSERT_AWAITED_SAME(server->written_values().size(), SPILL_FRAMES);
+    // A refused commit takes its frames out of written_values() again.
+    ASSERT_AWAITED_SAME(server->committed.load(), SPILL_FRAMES);
     ASSERT_NIL(forwarder->close());
     ASSERT_EQ(server->written_values(), first_values(SPILL_FRAMES));
     ASSERT_EQ(server->persisted_values(), std::vector{SPILL_FRAMES - 1.0F});

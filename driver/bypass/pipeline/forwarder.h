@@ -2988,7 +2988,7 @@ class Forwarder {
                 this->count_uncontrolled(sent.size());
                 err = x::errors::NIL;
             } else if (err)
-                this->unconfirm(sent);
+                this->keep_sent(sent);
             sent.clear();
             return err;
         };
@@ -2997,7 +2997,7 @@ class Forwarder {
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
                 if (const auto w_err = writer.write(kept.frame)) {
-                    this->unconfirm(sent);
+                    this->keep_sent(sent);
                     return w_err;
                 }
                 sent.push_back(std::move(kept));
@@ -3032,7 +3032,7 @@ class Forwarder {
 
     /// @brief adds frames, which the live writer sent since its last commit, to
     /// unconfirmed.
-    void unconfirm(std::deque<Kept> &frames) {
+    void keep_sent(std::deque<Kept> &frames) {
         for (auto &[frame, dropped]: frames) {
             const auto bytes = frame_bytes(frame);
             std::optional<x::telem::Frame> held;
