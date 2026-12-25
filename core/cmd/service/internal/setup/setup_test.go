@@ -30,7 +30,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/types"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
@@ -48,8 +48,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 )
 
 // matchInvalid matches an error with the mark of validate.ErrValidation.
@@ -244,13 +242,7 @@ var _ = Describe("Finish", func() {
 		}
 		file = filepath.Join(cfg.DataDir, start.RootPasswordFilename)
 		out = gbytes.NewBuffer()
-		ins := alamos.New("setup", alamos.WithLogger(MustSucceed(
-			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(zapcore.NewCore(
-				zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()),
-				zapcore.AddSync(out),
-				zap.DebugLevel,
-			))}),
-		)))
+		ins := JSONInstrumentation(out)
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		// A new Core has no license.

@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
@@ -241,7 +242,7 @@ var _ = Describe("Root password", func() {
 			Restart:    func() error { return nil },
 		}))
 		core := newCore(start.CoreConfig{
-			Instrumentation: logTo(log),
+			Instrumentation: JSONInstrumentation(log),
 			Reporter:        reporter,
 			Installation:    service,
 		})
