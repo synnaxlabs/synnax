@@ -93,8 +93,7 @@
     "console/src/platform/shell/Shell.css": [
       "lyra--square",
       "lyra-header",
-      "lyra-list__item",
-      "lyra-orbital__stage"
+      "lyra-list__item"
     ],
     "console/src/platform/task/views/Panes.css": ["lyra-divider", "lyra-header"],
     "console/src/platform/task/views/Tree.css": [

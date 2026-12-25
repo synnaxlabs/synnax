@@ -44,7 +44,8 @@ const MIN_LEGIBLE_CONTRAST = 1.5;
 // The most space between the room of a text at the top or bottom and the edge there.
 const MAX_TEXT_INSET = 5;
 
-const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
+/** The least space between a number and the footer under it, in pixels. */
+export const FOOTER_GAP = 2;
 
 const missingZ = z.enum(["samples", "numbers"]);
 
@@ -57,7 +58,6 @@ const valueState = staleness.stateZ.extend({
   stalenessColor: color.colorZ.optional(),
   box: box.box,
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  backgroundTelem: telem.colorSourceSpecZ.default(telem.noopColorSourceSpec),
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
   precision: z.number().default(2),
@@ -69,8 +69,12 @@ const valueState = staleness.stateZ.extend({
   // host can't grow to fit the natural text width (e.g. a table cell);
   // overflow gets truncated at the cell edge instead of bleeding past.
   clip: z.boolean().default(false),
-  // borderRadius rounds the clip region and the background, in px. Set it when the
-  // host has rounded corners, so the background fill does not square them off.
+  // footer is the height at the bottom of the box that the host draws in, in px. A
+  // number in the middle or at the top is level with the number of a box with no footer
+  // while it clears the footer.
+  footer: z.number().default(0),
+  // borderRadius rounds the clip region, in px. Set it when the host has rounded
+  // corners, so a sparkline does not square them off.
   borderRadius: border.crudeRadiusZ.optional(),
   // placeholder shows in the theme's rest gray while the value is empty. It draws from
   // the number atlas, so it holds only the characters that a number can.
@@ -158,11 +162,6 @@ interface Layout extends render.BoxedLayout {
   position: xy.XY;
   fontHeight: number;
   color: color.Color;
-  background: {
-    region: box.Box;
-    color: color.Color;
-    radius?: border.CrudeRadius;
-  } | null;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
   sparkline: sparkline.Layout | null;
   /** The width that the value asks main for after this frame. */
@@ -198,8 +197,6 @@ interface InternalState {
   renderCtx: render.Context;
   telem: telem.StringSource;
   stopListening?: () => void;
-  backgroundTelem: telem.ColorSource;
-  stopListeningBackground?: () => void;
   requestRender: render.Requestor;
   textColor: color.Color;
   fontString: string;
@@ -256,15 +253,6 @@ export class Value
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
-    i.backgroundTelem = telem.useSource(
-      ctx,
-      this.state.backgroundTelem,
-      i.backgroundTelem,
-    );
-    i.stopListeningBackground?.();
-    i.stopListeningBackground = i.backgroundTelem.onChange(() =>
-      i.requestRender("data"),
-    );
     if (this.state.sparkline == null) {
       i.sparkline?.cleanup();
       i.sparkline = undefined;
@@ -279,11 +267,9 @@ export class Value
     const { internal: i } = this;
     clearTimeout(i.release);
     i.stopListening?.();
-    i.stopListeningBackground?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
     i.sample.cleanup?.();
-    i.backgroundTelem.cleanup?.();
     i.sparkline?.cleanup();
     i.requestRender("layout");
   }
@@ -409,8 +395,8 @@ export class Value
 
   layout({ viewportScale }: LayoutContext): Layout | null {
     this.internal.fade.step();
-    const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
-    const { location, box: b, group: groupState } = this.state;
+    const { renderCtx, telem, fontString, theme } = this.internal;
+    const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
     let text = telem.value().data;
@@ -437,28 +423,25 @@ export class Value
     else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     else offset.x = box.width(b) - dims.width - side;
-    const height = box.height(b);
+    const height = box.height(b) - footer;
     // The room of the text above and below its digits. A box with less centers it.
     const room = fontHeight + theme.sizes.base * 2;
-    const middle = Math.min(MAX_TEXT_INSET, (height - room) / 2) + room / 2;
-    if (location.y === "top") offset.y = middle;
-    else if (location.y === "bottom") offset.y = height - middle;
-    else offset.y = height / 2;
+    const inset = (within: number): number =>
+      Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
+    if (location.y === "bottom") offset.y = height - inset(height);
+    else {
+      const full = box.height(b);
+      const level = location.y === "top" ? inset(full) : full / 2;
+      const lowest = height - (footer > 0 ? FOOTER_GAP : 0) - dims.height / 2;
+      offset.y = Math.min(level, Math.max(lowest, dims.height / 2));
+    }
     offset.y += dims.height / 2;
-    const background: Layout["background"] =
-      this.state.backgroundTelem.type === NOOP_COLOR_SOURCE_TYPE
-        ? null
-        : {
-            region: b,
-            color: backgroundTelem.value().data,
-            radius: this.state.borderRadius,
-          };
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
     const plot = this.internal.sparkline?.layout({
-      box: b,
+      box: box.construct(topLeft, box.width(b), height),
       number: { width, height: room },
       location,
       precision: this.state.precision,
@@ -467,9 +450,7 @@ export class Value
     });
     return {
       box: viewportScale.box(
-        plot != null
-          ? b
-          : this.drawnBox(text, negative, position, fontHeight, background, clip),
+        plot != null ? b : this.drawnBox(text, negative, position, fontHeight, clip),
       ),
       transform: viewportScale,
       text,
@@ -477,7 +458,6 @@ export class Value
       position,
       fontHeight,
       color: empty ? theme.colors.gray.l9 : this.getTextColor(),
-      background,
       clip,
       sparkline: plot ?? null,
       width,
@@ -493,7 +473,6 @@ export class Value
     negative: boolean,
     position: xy.XY,
     fontHeight: number,
-    background: Layout["background"],
     clip: Layout["clip"],
   ): box.Box {
     const { renderCtx, fontString } = this.internal;
@@ -504,7 +483,6 @@ export class Value
       parts.push(
         textBox("-", xy.translateX(position, -fontHeight * NEGATIVE_SIGN_OFFSET)),
       );
-    if (background != null) parts.push(background.region);
     const drawn = box.bound(parts);
     return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
@@ -521,7 +499,7 @@ export class Value
 
   draw(layout: Layout | null): void {
     if (layout == null) return;
-    const { position, fontHeight, background, clip } = layout;
+    const { position, fontHeight, clip } = layout;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
     canvas.globalAlpha = this.internal.fade.opacity;
@@ -529,22 +507,10 @@ export class Value
     canvas.font = this.internal.fontString;
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";
-    if (background != null) {
-      const { region, radius } = background;
-      const release = radius == null ? null : canvas.scissor(region, xy.ZERO, radius);
-      canvas.fillStyle = color.hex(fade.ink(background.color, this.state.faded));
-      canvas.fillRect(
-        ...xy.couple(box.topLeft(region)),
-        box.width(region),
-        box.height(region),
-      );
-      release?.();
-    }
     if (layout.sparkline != null)
       this.internal.sparkline?.draw(
         canvas,
         layout.sparkline,
-        this.state.box,
         this.internal.fade.opacity,
         this.state.stale,
       );

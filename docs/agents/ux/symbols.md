@@ -313,6 +313,18 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. The cell keeps its height, and the number stays level with the number of a cell
+  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
+  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
+  number is hard to read on it, and the strip of a readout, because many of them in one
+  table hide the values past a limit.
+- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
+  stale value fades it to 40%. The name and the units stay level with a number until
+  they would touch the bar. A visible sparkline hides the units, because the number then
+  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
+  entry shows as its number.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.

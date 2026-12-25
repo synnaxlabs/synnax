@@ -32,6 +32,7 @@ import type { z } from "zod";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
+import { Enumeration } from "@/platform/enumeration";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
 import type { Panel } from "@/platform/panel";
@@ -133,7 +134,9 @@ export const Toolbar: Panel.Toolbar = () => {
   const { key } = PPanel.useTabResource();
   return (
     <Table.Suspended tableKey={key}>
-      <Internal />
+      <Enumeration.CreatePromptProvider>
+        <Internal />
+      </Enumeration.CreatePromptProvider>
     </Table.Suspended>
   );
 };

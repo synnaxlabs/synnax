@@ -147,8 +147,8 @@ type logWriter struct {
 	excluded []ChannelKey
 	sealed   []keyedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
-	// that skip keeps out of it, records its records, and commits the copies of the
-	// records that the state commits and the entry logs.
+	// that skip or a split keeps out of it, records its records, and commits the copies
+	// of the records that the state commits and the entry logs.
 	batch    []*logKey
 	withheld []ChannelKey
 	records  []logRecord
@@ -180,7 +180,8 @@ type logFrame struct {
 	// smallest time between two of its stamps, or zero for one stamp.
 	first, last telem.TimeStamp
 	step        telem.TimeSpan
-	// times is the series of times of a writer with a source.
+	// times is the series of the clock, or of the times of a writer with a source, that
+	// the frame holds.
 	times telem.Series
 	// taking is true when the writer takes its clock, and held is true when skip holds
 	// the clock.
@@ -216,8 +217,9 @@ type logKey struct {
 	// frame is the last frame that held a series of the key.
 	frame int
 	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
-	// can be open.
+	// can be open. When split is not zero, the ones from it on go to the next segment.
 	ranges []keyRange
+	split  int
 }
 
 // keyRange is a range of uncommitted samples of one key with consecutive alignments.
@@ -671,7 +673,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 			continue
 		}
 		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
-		if !w.e.bounds.Reached(seg, start) {
+		if !w.e.sealBounds(lk.ch.DataType).Reached(seg, start) {
 			failed, err := w.resume(rd, &checks, lk, seg)
 			if err == nil {
 				continue
@@ -785,6 +787,7 @@ func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
 		ID:       id,
 		DataType: uint8(lk.code),
 		Clock:    w.clock,
+		Version:  segment.VersionOf(uint8(lk.code)),
 		Variable: lk.ch.DataType.IsVariable(),
 	}
 }
@@ -806,7 +809,7 @@ func (w *logWriter) check(fr Frame) error {
 	if err != nil {
 		return err
 	}
-	in.n = n
+	in.n, in.times = n, clock
 	in.taking = n > 0 && w.clockKey != nil && w.clockKey.frame == w.frames
 	if n > 0 && (w.stamps == nil || in.taking) {
 		if in.skip != nil && in.skip(w.clock) {
@@ -814,9 +817,6 @@ func (w *logWriter) check(fr Frame) error {
 		} else if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
 			return err
 		}
-	}
-	if w.stamps != nil && w.stamps.source != 0 {
-		in.times = clock
 	}
 	w.in = in
 	return nil
@@ -940,13 +940,15 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 				return fr, false, err
 			}
 		}
-		w.track(lk, alignment, uint32(n), first, last)
 		s := fr.RawSeriesAt(i)
-		if !w.unstored {
-			if err := w.append(ctx, lk, s.Data); err != nil {
-				w.putBack()
-				return fr, false, err
-			}
+		if err := w.store(ctx, lk, keyRange{
+			alignment: alignment,
+			samples:   uint32(n),
+			first:     first,
+			last:      last,
+		}, w.in.times, s.Data); err != nil {
+			w.putBack()
+			return fr, false, err
 		}
 		s.Alignment, s.TimeRange = alignment, tr
 		fr.SetRawSeriesAt(i, s)
@@ -1241,6 +1243,80 @@ func (w *logWriter) checkOrder(
 	return first, prev, step, nil
 }
 
+// store writes the samples of r, a range with no slot, for lk. p holds their bytes, and
+// times the stamp of each. At the first keyframe after a commit takes the segment of lk
+// to a bound, it starts the next segment: at once when lk has no uncommitted sample,
+// and otherwise in the next commit, which splits there.
+func (w *logWriter) store(
+	ctx context.Context,
+	lk *logKey,
+	r keyRange,
+	times telem.Series,
+	p []byte,
+) error {
+	n, at, starts := w.nextStart(lk, r.samples, p)
+	if !starts {
+		return w.extend(ctx, lk, r, p)
+	}
+	if n > 0 {
+		before := r
+		before.samples, before.last = uint32(n), times.ValueAt[telem.TimeStamp](n-1)
+		if err := w.extend(ctx, lk, before, p[:at]); err != nil {
+			return err
+		}
+		r.alignment = r.alignment.AddSamples(uint32(n))
+		r.samples -= uint32(n)
+		r.first, p = times.ValueAt[telem.TimeStamp](n), p[at:]
+	}
+	if len(lk.ranges) == 0 {
+		if err := w.seal(lk); err != nil {
+			return err
+		}
+		w.signalDue()
+		return w.extend(ctx, lk, r, p)
+	}
+	lk.closeRange()
+	lk.w.Split()
+	lk.split = len(lk.ranges)
+	return w.extend(ctx, lk, r, p)
+}
+
+// extend tracks the samples of r, a range with no slot, for lk, and appends their bytes
+// p unless w stores nothing.
+func (w *logWriter) extend(
+	ctx context.Context,
+	lk *logKey,
+	r keyRange,
+	p []byte,
+) error {
+	w.track(lk, r.alignment, r.samples, r.first, r.last)
+	if w.unstored {
+		return nil
+	}
+	return w.append(ctx, lk, p)
+}
+
+// nextStart returns the index and the byte offset of the first keyframe of p, which
+// holds samples of lk, and true, when the next segment of lk starts there: a commit
+// took its open segment to a bound, and no uncommitted sample starts the next one yet.
+func (w *logWriter) nextStart(
+	lk *logKey,
+	samples uint32,
+	p []byte,
+) (n, at int, ok bool) {
+	if !lk.ch.DataType.HasKeyframes() || lk.split > 0 || !w.reached(lk, w.e.bounds) {
+		return 0, 0, false
+	}
+	for ; n < int(samples); n++ {
+		sample, size := telem.UnmarshalVariableSample(p[at:])
+		if telem.IsKeyframe(lk.ch.DataType, sample) {
+			return n, at, true
+		}
+		at += size
+	}
+	return 0, 0, false
+}
+
 // append appends p to the open segment of lk, which it creates first when lk has none.
 func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 	if !w.waited {
@@ -1266,7 +1342,8 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		sw, err := segment.NewWriter(h, w.segmentConfig(lk, id))
+		cfg := w.segmentConfig(lk, id)
+		sw, err := segment.NewWriter(h, cfg)
 		if err != nil {
 			return errors.Join(err, h.Close())
 		}
@@ -1275,7 +1352,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			Segment:  id,
 			Key:      lk.ch.Key,
 			Clock:    w.clock,
-			Version:  segmentVersion,
+			Version:  cfg.Version,
 			DataType: uint8(lk.code),
 		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
@@ -1329,13 +1406,22 @@ func (lk *logKey) closeRange() {
 	}
 }
 
+// ready returns the ranges of lk that the next commit of its segment takes: the ones
+// before a split, or else all of them.
+func (lk *logKey) ready() []keyRange {
+	if lk.split > 0 {
+		return lk.ranges[:lk.split]
+	}
+	return lk.ranges
+}
+
 // putBack puts every segment back to its last commit, and ends the stretch.
 func (w *logWriter) putBack() {
 	for _, lk := range w.keys {
 		if lk.w != nil {
 			lk.w.PutBack()
 		}
-		lk.ranges = lk.ranges[:0]
+		lk.ranges, lk.split = lk.ranges[:0], 0
 	}
 	w.samples = 0
 	w.resetStretch()
@@ -1352,11 +1438,11 @@ func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	held, err := w.commitVisible(ctx, skip)
+	held, committed, err := w.commitVisible(ctx, skip)
 	if err != nil {
 		return 0, false, err
 	}
-	if len(w.batch) == 0 {
+	if !committed {
 		return w.lastCommit, held, nil
 	}
 	rolled, err := w.roll(ctx)
@@ -1387,25 +1473,49 @@ func (w *logWriter) signalDue() {
 	}
 }
 
-// commitVisible commits as commit does, and neither seals nor syncs. It leaves batch
-// empty when it commits nothing.
+// commitVisible commits as commit does, and does not sync. It seals only the segments
+// that a split ends: it commits the samples before the split, carries the ones from it
+// on to a new segment, then commits those. It returns whether skip holds a key with
+// samples, and whether it committed any.
 func (w *logWriter) commitVisible(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
-) (bool, error) {
-	w.batch = w.batch[:0]
+) (held, committed bool, err error) {
 	// clock is nil for a writer that does not write its clock.
 	var clock *logKey
 	if w.stamps == nil {
 		clock = w.keys[0]
 	}
 	if clock != nil && skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
-		return true, nil
+		return true, false, nil
 	}
-	held := w.fillBatch(clock, skip)
-	if len(w.batch) == 0 {
-		return held, nil
+	held = w.fillBatch(clock, skip)
+	skipped := len(w.withheld)
+	for len(w.batch) > 0 {
+		for _, lk := range w.batch {
+			if lk.split > 0 {
+				w.withheld = append(w.withheld, lk.ch.Key)
+			}
+		}
+		if err = w.commitBatch(ctx); err != nil {
+			return false, false, err
+		}
+		committed, w.withheld = true, w.withheld[:skipped]
+		w.batch = slices.DeleteFunc(w.batch, func(lk *logKey) bool {
+			return len(lk.ranges) == 0
+		})
+		for _, lk := range w.batch {
+			if err = w.carry(ctx, lk); err != nil {
+				return false, false, err
+			}
+			w.signalDue()
+		}
 	}
+	return held, committed, nil
+}
+
+// commitBatch commits the ready ranges of the keys of batch.
+func (w *logWriter) commitBatch(ctx context.Context) error {
 	var err error
 	if w.stamps != nil {
 		err = w.checkStamps()
@@ -1415,14 +1525,18 @@ func (w *logWriter) commitVisible(
 	}
 	if err != nil {
 		w.putBack()
-		return false, err
+		return err
 	}
 	for _, lk := range w.batch {
 		if lk.w != nil {
 			length, _ := lk.w.Commit()
 			lk.committed = int64(length)
 		}
-		lk.ranges = lk.ranges[:0]
+		if lk.split > 0 {
+			lk.ranges, lk.split = slices.Delete(lk.ranges, 0, lk.split), 0
+		} else {
+			lk.ranges = lk.ranges[:0]
+		}
 	}
 	// A commit leaves out of samples the keys that skip held, so a later commit of such
 	// a key can raise the end of a writer of data with no write since.
@@ -1433,7 +1547,7 @@ func (w *logWriter) commitVisible(
 		}
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
-	return held, nil
+	return nil
 }
 
 // fillBatch sets batch to the keys with samples that skip does not hold, and closes the
@@ -1466,8 +1580,9 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		// The keys of a write share its ranges, so the record of a range mostly follows
 		// that of the range before it.
 		at, shared := 0, len(w.records)
-		for i := range lk.ranges {
-			r := &lk.ranges[i]
+		ready := lk.ready()
+		for i := range ready {
+			r := &ready[i]
 			at = w.record(r, at, shared)
 			rec := &w.records[at]
 			rec.commit.Slots = append(rec.commit.Slots, r.slot)
@@ -1590,7 +1705,7 @@ func (w *logWriter) record(r *keyRange, at, shared int) int {
 	return len(w.records) - 1
 }
 
-// roll seals each segment that its last commit took to a bound, and carries the
+// roll seals each segment that its last commit took to its sealBounds, and carries the
 // uncommitted samples of its key to a new segment, as carry does. A key with none gets
 // its new segment at its next write. The next sync logs the Seals, and a take back
 // after a failed sync takes the segments back to their durable length. It returns true
@@ -1598,7 +1713,7 @@ func (w *logWriter) record(r *keyRange, at, shared int) int {
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
 	for lk := range w.segments() {
-		if !w.full(lk) {
+		if !w.reached(lk, w.e.sealBounds(lk.ch.DataType)) {
 			continue
 		}
 		if err := w.carry(ctx, lk); err != nil {
@@ -1682,17 +1797,27 @@ func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 	return nil
 }
 
-// full returns true when the segment of lk is at a bound at its last stamp.
-func (w *logWriter) full(lk *logKey) bool {
+// sealBounds returns the bounds at which a commit or an open seals a segment of dt. The
+// next segment of a type with keyframes starts at the first one past the bounds of e,
+// so that a read of a segment needs no sample of the segment before it.
+func (e *engine) sealBounds(dt telem.DataType) state.Bounds {
+	if dt.HasKeyframes() {
+		return e.lateBounds
+	}
+	return e.bounds
+}
+
+// reached returns true when the segment of lk is at a bound of b at its last stamp.
+func (w *logWriter) reached(lk *logKey, b state.Bounds) bool {
 	seg, ok := w.openSegment(lk)
 	if !ok {
 		return false
 	}
 	last, ok := seg.Pointers.Last()
 	if !ok {
-		return w.e.bounds.Reached(seg, 0)
+		return b.Reached(seg, 0)
 	}
-	return w.e.bounds.Reached(seg, last.Last)
+	return b.Reached(seg, last.Last)
 }
 
 // openSegment returns the open segment that w holds for lk, or false when it holds
@@ -1715,7 +1840,7 @@ func (w *logWriter) seal(lk *logKey) error {
 	}
 	w.entry.Add(&seal)
 	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
-	lk.h, lk.w = nil, nil
+	lk.h, lk.w, lk.split = nil, nil, 0
 	return nil
 }
 

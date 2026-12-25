@@ -1,0 +1,183 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { installation } from "@synnaxlabs/client";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+
+import { Core } from "@/core";
+import type { Bridge } from "@/native/bridge";
+
+const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
+
+const RECORDINGS: installation.Activity[] = [
+  {
+    type: "task",
+    name: "Tank pressures",
+    started: ago(TimeSpan.minutes(102)),
+    autoStart: true,
+  },
+  {
+    type: "task",
+    name: "Load cells",
+    started: ago(TimeSpan.minutes(102)),
+    autoStart: false,
+  },
+  { type: "writer", name: "Valve control", started: ago(TimeSpan.seconds(751)) },
+];
+
+const PORT_IN_USE: installation.State["cause"] = {
+  type: "port_in_use",
+  message: "listen tcp :9090: bind: address already in use",
+  port: 9090,
+  program: "nginx",
+};
+
+// Where the state of each condition differs from the state of a Core that records.
+const STATES: Record<Core.Condition, Partial<installation.State>> = {
+  running: {},
+  starting: { phase: "starting", step: "services", addresses: [], activities: [] },
+  stopping: { phase: "stopping", activities: [] },
+  held: { phase: "stopped", addresses: [], activities: [] },
+  stopped: { phase: "stopped", addresses: [], activities: [] },
+  crashed: { activities: [], updated: ago(TimeSpan.minutes(18)) },
+  failed: {
+    phase: "failed",
+    step: "port",
+    addresses: [],
+    activities: [],
+    cause: PORT_IN_USE,
+  },
+  unknown: {},
+};
+
+export interface PretendOptions {
+  /** What differs from the state that the condition usually has. */
+  state?: Partial<installation.State>;
+  /** What differs from the rest of the snapshot. */
+  snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
+}
+
+/** @returns what the tool knows about a Core in the given condition. */
+export const pretendSnapshot = (
+  condition: Core.Condition = "running",
+  { state, snapshot }: PretendOptions = {},
+): Core.Snapshot => ({
+  host: "test-cell-2",
+  condition,
+  iconHidden: false,
+  fileVault: false,
+  hold:
+    condition === "held"
+      ? { user: "ana", created: ago(TimeSpan.minutes(47)), startType: "automatic" }
+      : undefined,
+  state: {
+    version: "0.63.0",
+    phase: "running",
+    step: "driver",
+    process: 412,
+    started: ago(TimeSpan.hours(27)),
+    updated: TimeStamp.now(),
+    addresses: [{ host: "test-cell-2", port: 9090, secure: false }],
+    activities: RECORDINGS,
+    data: "/Library/Application Support/synnax-core/data",
+    ...STATES[condition],
+    ...state,
+  },
+  ...snapshot,
+});
+
+/** @returns a native side that always shows the snapshot, changed by overrides. */
+export const pretend = (
+  snapshot: Core.Snapshot,
+  overrides: Partial<Bridge> = {},
+): Bridge => ({
+  platform: "macos",
+  watchCore: (onChange) => {
+    onChange(snapshot);
+    return () => {};
+  },
+  watchQuestion: () => () => {},
+  change: () => {},
+  check: () => {},
+  openConsole: () => {},
+  openWindow: () => {},
+  closeWindow: () => {},
+  minimizeWindow: () => {},
+  closePanel: () => {},
+  resizePanel: () => {},
+  showIcon: () => {},
+  hideIcon: () => {},
+  ...overrides,
+});
+
+const LONG_ERROR =
+  "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
+
+const SCENES: Record<string, () => Core.Snapshot> = {
+  idle: () => pretendSnapshot("running", { state: { activities: [] } }),
+  busy: () =>
+    pretendSnapshot("running", {
+      state: {
+        activities: Array.from({ length: 24 }, (_, i) => ({
+          type: "task",
+          name: `Thermocouple rack ${i + 1}`,
+          started: ago(TimeSpan.minutes(i + 1)),
+          autoStart: i % 3 !== 0,
+        })),
+      },
+    }),
+  other: () =>
+    pretendSnapshot("failed", {
+      state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
+    }),
+  no_details: () => ({ ...pretendSnapshot(), state: undefined }),
+  waiting: () =>
+    pretendSnapshot("held", { snapshot: { request: { change: { type: "start" } } } }),
+  declined: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        request: {
+          change: { type: "stop" },
+          error: "the service did not stop in time",
+        },
+        iconHidden: true,
+        fileVault: true,
+      },
+    }),
+};
+
+/** @returns the snapshot with the paths and the names of programs that Windows has. */
+const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
+  if (state == null) return rest;
+  const cause =
+    state.cause?.type === "port_in_use"
+      ? { ...state.cause, program: "nginx.exe" }
+      : state.cause;
+  const data = "C:\\ProgramData\\Synnax\\data";
+  return { ...rest, state: { ...state, data, cause } };
+};
+
+/**
+ * @returns the native side of a page in a browser, which has no Core. The address picks
+ * what to show: `scene` or `condition`, `question`, and `platform`.
+ */
+export const pretendPage = (params: URLSearchParams): Bridge => {
+  const scene = SCENES[params.get("scene") ?? ""];
+  const { data: condition } = Core.conditionZ.safeParse(params.get("condition"));
+  const { data: question } = Core.questionZ.safeParse(params.get("question"));
+  const snapshot = scene?.() ?? pretendSnapshot(condition);
+  const windows = params.get("platform") === "windows";
+  return pretend(windows ? toWindows(snapshot) : snapshot, {
+    platform: windows ? "windows" : "macos",
+    watchQuestion: (onAsk) => {
+      if (question != null) onAsk(question);
+      return () => {};
+    },
+  });
+};

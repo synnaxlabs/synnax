@@ -1,0 +1,33 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Each surface sets its own padding. */
+:where(.manager-activity) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.manager-activity__item {
+    flex-shrink: 0;
+    height: 4rem;
+}
+
+@keyframes manager-activity-pulse {
+    50% {
+        opacity: 0.4;
+    }
+}
+
+.manager-activity__icon {
+    color: var(--pluto-primary-z);
+    animation: manager-activity-pulse 2s ease-in-out infinite;
+}

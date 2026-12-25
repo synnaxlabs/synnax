@@ -16,7 +16,7 @@ import { bounds, color } from "@synnaxlabs/x";
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
-import { Options } from "@/schematic/node/common/options";
+import { Options } from "@/vis/options";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {

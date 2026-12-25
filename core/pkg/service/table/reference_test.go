@@ -31,7 +31,7 @@ var _ = Describe("Color references", func() {
 				FillColor: colortestutil.Ref(gone),
 				TextColor: colortestutil.Ref(kept),
 			}})
-			value := defaults.Fill(table.CellConfig{Variant: table.ValueCellConfig{
+			value := defaults.Fill(table.CellConfig{Variant: table.ReadoutCellConfig{
 				StalenessColor: colortestutil.Ref(gone),
 			}})
 			t := table.Table{
@@ -70,7 +70,7 @@ var _ = Describe("Color references", func() {
 			Expect(
 				asText(configOf(res, "a")).TextColor,
 			).To(Equal(colortestutil.Ref(kept)))
-			v, ok := configOf(res, "b").Variant.(table.ValueCellConfig)
+			v, ok := configOf(res, "b").Variant.(table.ReadoutCellConfig)
 			Expect(MustBeOK(v, ok).StalenessColor).To(Equal(fixed))
 			seen := rec.Snapshot()
 			Expect(seen).To(HaveLen(1))

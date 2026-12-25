@@ -82,6 +82,7 @@ export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
 export { impact } from "@/impact";
+export { installation } from "@/installation";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";
@@ -114,6 +115,7 @@ export { udp } from "@/udp";
 export { user } from "@/user";
 export { video } from "@/video";
 export { view } from "@/view";
+export { vis } from "@/vis";
 export { websocket } from "@/websocket";
 export {
   type CertificateProblem,

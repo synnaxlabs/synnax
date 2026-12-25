@@ -12,8 +12,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { FC } from "react";
 import type { z } from "zod";
 
-import { type CellProps, Text, Value } from "@/table/cells/Cells";
-import { type FormProps, TextForm, ValueForm } from "@/table/cells/Forms";
+import { type CellProps, Text } from "@/table/cells/Cells";
+import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
+import { Readout } from "@/table/cells/Readout";
 
 export const variantZ = table.cellConfigTypeZ;
 export type Variant = table.CellConfigType;
@@ -31,13 +32,13 @@ export interface Spec<V extends Variant = Variant> {
   schema: z.ZodType<ConfigOf<V>>;
 }
 
-const value: Spec<"value"> = {
-  key: "value",
-  name: "Value",
+const readout: Spec<"readout"> = {
+  key: "readout",
+  name: "Readout",
   Icon: Icon.Channel,
-  Form: ValueForm,
-  Cell: Value,
-  schema: table.CELL_CONFIG_SCHEMAS.value,
+  Form: ReadoutForm,
+  Cell: Readout,
+  schema: table.CELL_CONFIG_SCHEMAS.readout,
 };
 
 const text: Spec<"text"> = {
@@ -49,7 +50,7 @@ const text: Spec<"text"> = {
   schema: table.CELL_CONFIG_SCHEMAS.text,
 };
 
-export const REGISTRY = { text, value } as const satisfies {
+export const REGISTRY = { text, readout } as const satisfies {
   [V in Variant]: Spec<V>;
 };
 

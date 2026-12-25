@@ -48,7 +48,7 @@ const makeClipboardEvent = (
 const MIME = "web application/synnax-table+json";
 
 const valueCfg = (units: string): table.CellConfig =>
-  table.cellConfigZ.parse({ variant: "value", units });
+  table.cellConfigZ.parse({ variant: "readout", units });
 const textCfg = (value: string): table.CellConfig =>
   table.cellConfigZ.parse({ variant: "text", value });
 
@@ -141,8 +141,8 @@ describe("table clipboard", () => {
       );
       expect(positions.get("0,0")).toEqual("text");
       expect(positions.get("0,1")).toEqual("text");
-      expect(positions.get("1,0")).toEqual("value");
-      expect(positions.get("1,1")).toEqual("value");
+      expect(positions.get("1,0")).toEqual("readout");
+      expect(positions.get("1,1")).toEqual("readout");
     });
 
     it("writes a human-readable text/plain summary", async () => {
