@@ -44,6 +44,15 @@ namespace arc::stl::time {
 /// @brief drops every warning, for tests that do not check them.
 const Reporter discard = [](const std::string &, const std::string &) {};
 
+/// @brief returns a module on new state that drops every warning.
+std::shared_ptr<Module> new_module() {
+    return std::make_shared<Module>(
+        std::make_shared<strings::State>(),
+        std::make_shared<channels::State>(),
+        discard
+    );
+}
+
 using testutil::make_context;
 
 struct TickResult {
@@ -177,19 +186,23 @@ TEST(WaitInputsTest, ReturnsErrorForZeroDuration) {
     ASSERT_OCCURRED_AS_P(WaitInputs::create(params), x::errors::VALIDATION);
 }
 
+/// @brief expects factory to create the node of setup.
+void expect_creates(runtime::node::Factory &factory, const TestSetup &setup) {
+    const auto node = ASSERT_NIL_P(factory.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
 /// @brief Test that module returns NOT_FOUND for non-time node types.
 TEST(TimeModuleTest, ReturnsNotFoundForWrongType) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     auto ir_node = setup.ir.nodes[0];
     ir_node.type = "not_a_time_node";
 
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
+    const auto factory = new_module();
     ASSERT_OCCURRED_AS_P(
-        factory.create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
+        factory->create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
         x::errors::NOT_FOUND
     );
 }
@@ -197,88 +210,44 @@ TEST(TimeModuleTest, ReturnsNotFoundForWrongType) {
 /// @brief Test that module creates an Interval node from valid configuration.
 TEST(TimeModuleTest, CreatesIntervalNode) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    const auto node = ASSERT_NIL_P(factory.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    expect_creates(*new_module(), setup);
 }
 
 /// @brief Test that MultiFactory strips prefix for qualified time.interval type.
 TEST(TimeModuleTest, CreatesIntervalNodeQualifiedViaMultiFactory) {
     TestSetup setup("time.interval", "period", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief it should create the deprecated bare interval through a MultiFactory.
 TEST(TimeModuleTest, CreatesIntervalNodeBareViaMultiFactory) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief Test that module creates a Wait node from valid configuration.
 TEST(TimeModuleTest, CreatesWaitNode) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    const auto node = ASSERT_NIL_P(factory.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    expect_creates(*new_module(), setup);
 }
 
 /// @brief Test that MultiFactory strips prefix for qualified time.wait type.
 TEST(TimeModuleTest, CreatesWaitNodeQualifiedViaMultiFactory) {
     TestSetup setup("time.wait", "duration", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief Test that shortest_span is set to the first interval when uninitialized.
 TEST(TimeModuleTest, ShortestSpanSetToFirstInterval) {
     TestSetup setup("interval", "period", (500 * x::telem::MILLISECOND).nanoseconds());
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), 500 * x::telem::MILLISECOND);
+    EXPECT_EQ(factory->shortest_span(), 500 * x::telem::MILLISECOND);
 }
 
 /// @brief Test that a zero var-bound period does not fold into the shortest span.
@@ -289,15 +258,11 @@ TEST(TimeModuleTest, ShortestSpanUnsetForZeroVarBoundPeriod) {
         .kind = types::Kind::VarRef,
         .elem = x::mem::indirect<types::Type>(types::Type{.kind = types::Kind::I64})
     };
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
+    const auto factory = new_module();
     ASSERT_NIL_P(
-        factory.create(runtime::node::Config(setup.ir, ir_node, setup.make_node()))
+        factory->create(runtime::node::Config(setup.ir, ir_node, setup.make_node()))
     );
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief Test that shortest_span is the shortest span across nodes.
@@ -305,29 +270,21 @@ TEST(TimeModuleTest, ShortestSpanIsTheMinimumAcrossNodes) {
     TestSetup setup1("interval", "period", (600 * x::telem::MILLISECOND).nanoseconds());
     TestSetup setup2("wait", "duration", (400 * x::telem::MILLISECOND).nanoseconds());
 
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup1.ir, setup1.ir.nodes[0], setup1.make_node())
     ));
-    ASSERT_NIL_P(factory.create(
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup2.ir, setup2.ir.nodes[0], setup2.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), 400 * x::telem::MILLISECOND);
+    EXPECT_EQ(factory->shortest_span(), 400 * x::telem::MILLISECOND);
 }
 
 /// @brief Test that the module rejects a non-positive literal span.
 TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
     TestSetup wait("wait", "duration", 0);
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    const auto result = factory.create(
+    const auto factory = new_module();
+    const auto result = factory->create(
         runtime::node::Config(wait.ir, wait.ir.nodes[0], wait.make_node())
     );
     EXPECT_TRUE(result.second.matches(x::errors::VALIDATION));
@@ -335,7 +292,7 @@ TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
         result.second.data(),
         "The duration parameter must be positive, not 0ns."
     );
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief Test that Interval fires when the interval is reached.
@@ -1153,15 +1110,11 @@ TEST(NowTest, IsOutputTruthyFalseForUnknownParam) {
 /// @brief Now node does not affect shortest_span.
 TEST(TimeModuleTest, NowDoesNotAffectShortestSpan) {
     NowTestSetup setup;
-    Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief builds a config whose span input is var-bound: value holds the declared
@@ -1172,11 +1125,7 @@ class VarConfig {
     std::shared_ptr<runtime::state::State> state;
 
 public:
-    Module factory{
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    };
+    const std::shared_ptr<Module> factory = new_module();
     std::unique_ptr<runtime::node::Node> node;
 
     VarConfig(
@@ -1191,7 +1140,7 @@ public:
                 runtime::errors::noop_handler
             )
         )) {
-        this->node = ASSERT_NIL_P(this->factory.create(
+        this->node = ASSERT_NIL_P(this->factory->create(
             runtime::node::Config(
                 this->prog,
                 this->prog.nodes[1],
@@ -1303,10 +1252,10 @@ TEST(IntervalVarTest, FiresImmediatelyAfterResetUsingTheLivePeriod) {
 
 TEST(IntervalVarTest, TakesTheShortestSpanFromTheDeclaredValueOnly) {
     VarConfig t("interval", "period", 100 * x::telem::MILLISECOND);
-    EXPECT_EQ(t.factory.shortest_span(), 100 * x::telem::MILLISECOND);
+    EXPECT_EQ(t.factory->shortest_span(), 100 * x::telem::MILLISECOND);
     t.set(x::telem::MILLISECOND);
     EXPECT_TRUE(tick(*t.node, x::telem::TimeSpan(0)).fired);
-    EXPECT_EQ(t.factory.shortest_span(), 100 * x::telem::MILLISECOND);
+    EXPECT_EQ(t.factory->shortest_span(), 100 * x::telem::MILLISECOND);
 }
 
 TEST(WaitVarTest, HonorsTheDeclaredInitialBeforeAnyWrite) {
@@ -1407,11 +1356,7 @@ compile_shortest(const synnax::Synnax &client, const std::string &source) {
             b.name
         )
     );
-    auto factory = std::make_shared<Module>(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
+    const auto factory = new_module();
     const auto s = ASSERT_NIL_P(
         runtime::state::State::open(
             runtime::state::Config{
@@ -2496,13 +2441,9 @@ private:
 
 /// @brief it should create an of node only under its module, and not as a bare type.
 TEST(TimeModuleTest, HandlesOfOnlyUnderItsModule) {
-    const Module factory(
-        std::make_shared<strings::State>(),
-        std::make_shared<channels::State>(),
-        discard
-    );
-    EXPECT_TRUE(factory.handles("of"));
-    EXPECT_FALSE(factory.handles_bare("of"));
+    const auto factory = new_module();
+    EXPECT_TRUE(factory->handles("of"));
+    EXPECT_FALSE(factory->handles_bare("of"));
 }
 
 /// @brief it should give the value of a read and the stamp of the same sample in one

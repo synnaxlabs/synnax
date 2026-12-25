@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Installs, updates, and uninstalls the Core with its Windows installer on a hosted
-# runner, which GitHub deletes after the job. The Core has no Driver and no Console.
+# runner, which GitHub deletes after the job. The Core has the management tool, but no
+# Driver and no Console.
 name: Test - Windows installer
 
 on:
@@ -22,10 +23,20 @@ env:
   # are far above each version that it compares with.
   OLD: 0.900.0
   NEW: 0.901.0
+  # The last stable release without the management tool. An undo to it removes the tool.
+  STABLE: 0.62.1
 
 jobs:
+  tool:
+    name: Build the management tool
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: windows
+      version: 0.900.0
+
   build:
     name: Build two versions of the Core
+    needs: tool
     runs-on: ubuntu-latest
     outputs:
       artifact: ${{ steps.key.outputs.artifact }}
@@ -68,7 +79,14 @@ jobs:
             ${{ steps.key.outputs.sum }}
             go-cross-windows-core-
 
-      # Only the linker reads the version, so the second build compiles nothing.
+      - name: Download the management tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-windows
+          path: ${{ runner.temp }}/tool
+
+      # The linker and the file with the version of the tool hold the version, so the
+      # second build compiles little.
       - name: Build the Cores
         working-directory: core
         env:
@@ -76,9 +94,14 @@ jobs:
           GOARCH: amd64
           GOOS: windows
           OUT: ${{ runner.temp }}/cores
+          TOOL: ${{ runner.temp }}/tool
         run: |
           package=github.com/synnaxlabs/synnax/pkg/version
+          mkdir "$TOOL/files"
+          tar -xzf "$TOOL/manager.tar.gz" -C "$TOOL/files"
           for version in "$OLD" "$NEW"; do
+            printf '%s' "$version" > "$TOOL/files/version"
+            tar -czf pkg/manager/assets/manager.tar.gz -C "$TOOL/files" .
             ./go.sh build -ldflags="-w -s -X $package.version=$version" \
               -o "$OUT/synnax-v$version.exe" .
           done
@@ -118,8 +141,16 @@ jobs:
               -Core "$env:RUNNER_TEMP\cores\synnax-v$version.exe"
           }
 
+      - name: Download the installer of the last stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release download "core/v$env:STABLE" --pattern
+          "synnax-setup-v$env:STABLE.exe" --dir .github/scripts
+
       - name: Test the installers
         run: >-
           .github/scripts/test_windows_installer.ps1 -Old
           ".github/scripts/synnax-setup-v$env:OLD.exe" -New
-          ".github/scripts/synnax-setup-v$env:NEW.exe"
+          ".github/scripts/synnax-setup-v$env:NEW.exe" -Stable
+          ".github/scripts/synnax-setup-v$env:STABLE.exe"

@@ -153,7 +153,7 @@ func (r Resolver) Hash(
 	}
 	for _, rd := range reads {
 		if rd.Framed {
-			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
 				return err
 			}
 		}
@@ -209,7 +209,7 @@ func (r Resolver) Check(
 	}
 	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return err
 		}
 		if _, held := c.icds[rd.ICD]; rd.Framed && held {
@@ -442,11 +442,8 @@ func (c Checker) message(
 			return icd.Message{}, false, err
 		}
 		for j, b := range rm.Bindings {
-			if _, ok = c.channels[b.Channel]; !ok {
-				continue
-			}
 			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+			if err := c.claimKnown(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 		}
@@ -469,10 +466,7 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			if _, ok = c.channels[b.Channel]; !ok {
-				continue
-			}
-			if err := c.claimBinding(b, bindingPath, keep); err != nil {
+			if err := c.claimKnown(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
@@ -482,6 +476,18 @@ func (c Checker) message(
 		}
 	}
 	return msg, true, nil
+}
+
+// claimKnown claims the channel of b, at path, when the channel exists.
+func (c Checker) claimKnown(
+	b icd.ReadBinding,
+	path []string,
+	keep func(error) bool,
+) error {
+	if _, ok := c.channels[b.Channel]; !ok {
+		return nil
+	}
+	return c.claimBinding(b, path, keep)
 }
 
 // claimBinding claims the channel of b, the binding at path, and returns the claim

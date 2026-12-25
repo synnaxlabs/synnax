@@ -431,14 +431,16 @@ describe("Store", () => {
   });
 
   describe("clock", () => {
-    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
-      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+    const DATA = new channel.Channel({
+      key: 1,
+      name: "data",
+      dataType: DataType.FLOAT32,
+    }).payload;
 
-    it("should return the clock of the channel's series, not the index it names", () => {
+    it("should return the clock of the channel's series, once it has one", () => {
       const store = new cacheStore.Store();
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       expect(store.clock(1)).toBeUndefined();
-      expect(store.clock(7)).toBeUndefined();
       const block = store.raw(1, 100);
       block.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
       store.set(cacheBlock.rawKey(1, 100), block);
@@ -447,7 +449,7 @@ describe("Store", () => {
 
     it("should return the clock of the samples the stream writes", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       store.append(store.raw(1, 100), createPiece(0, [1], 9));
       expect(store.clock(1)).toBe(9);
     });
@@ -750,7 +752,6 @@ describe("Store", () => {
       key: channel.MIN_KEY + 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const calc = new channel.Channel({
       key: channel.MIN_KEY + 2,
@@ -864,7 +865,6 @@ describe("Store", () => {
         key: channel.MIN_KEY + 900,
         name: "data",
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       store.setChannel(data);
       const keys = [index.key, calc.key, data.key];
@@ -894,7 +894,6 @@ describe("Store", () => {
         key: channel.MIN_KEY + 900,
         name: "data",
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       store.setChannel(data);
       expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
@@ -959,18 +958,20 @@ describe("Store", () => {
       key: 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const data = new channel.Channel({
       key: 2,
       name: "data",
       dataType: DataType.FLOAT32,
-      index: 1,
     }).payload;
 
-    // Streams the count samples into raw block 100 of the index and data channels, in
+    // Streams the count samples into raw block 100 of the channels with the keys, in
     // pieces of four samples one millisecond apart.
-    const stream = (store: cacheStore.Store, count: number): void => {
+    const stream = (
+      store: cacheStore.Store,
+      count: number,
+      keys: channel.Key[] = [index.key, data.key],
+    ): void => {
       for (let offset = 0; offset < count; offset += 4) {
         const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
         const piece = new Series({
@@ -979,8 +980,7 @@ describe("Store", () => {
           alignment: alignmentOf(100, offset),
           timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
         });
-        store.append(store.raw(index.key, 100), piece);
-        store.append(store.raw(data.key, 100), piece);
+        for (const key of keys) store.append(store.raw(key, 100), piece);
       }
     };
 
@@ -992,14 +992,16 @@ describe("Store", () => {
           .map((s) => s.length),
       );
 
-    const createStore = (now: TimeStamp): cacheStore.Store => {
+    const createStore = (
+      now: TimeStamp,
+      channels: channel.Payload[] = [index, data],
+    ): cacheStore.Store => {
       const store = new cacheStore.Store({
         liveSamples: 64,
         dynamicBufferSize: 8,
         now: () => now,
       });
-      store.setChannel(index);
-      store.setChannel(data);
+      for (const ch of channels) store.setChannel(ch);
       return store;
     };
 
@@ -1026,24 +1028,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor to a data channel read after the index trims", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
@@ -1068,24 +1054,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor of a clock to the series of that clock only", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);

@@ -171,7 +171,7 @@ describe("Feed", () => {
     }
   });
 
-  it("should hold each value once at its own time when another writer stamps the values later", async () => {
+  it("should hold each value of a timeOf writer once at its own time", async () => {
     const source = await newStoredChannel(client);
     const data = await newStoredChannel(client);
     const probe = await newStoredChannel(client);
@@ -192,23 +192,18 @@ describe("Feed", () => {
           return valuesOf(ready, probe.key).length > 0;
         }, POLL)
         .toBe(true);
-      const sourceWriter = await client.openWriter({
-        start: base,
-        channels: [source.key],
-      });
-      await sourceWriter.write({ time: [base], [source.key]: [0] });
-      await sourceWriter.commit();
+      await client.write(base, { time: stamps, [source.key]: [0, 0, 0, 0, 0] });
       const dataWriter = await client.openWriter({
         start: base,
         channels: [data.key],
         timeOf: source.key,
       });
-      await dataWriter.write(data.key, new Float32Array([0, 1, 2, 3, 4]));
-      await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0, 0, 0] });
-      await sourceWriter.commit();
+      await dataWriter.write({
+        time: stamps,
+        [data.key]: new Float32Array([0, 1, 2, 3, 4]),
+      });
       await dataWriter.commit();
       await dataWriter.close();
-      await sourceWriter.close();
       await expect
         .poll(() => {
           const snap = sub.value(data.key);
@@ -549,6 +544,137 @@ describe("Feed", () => {
     }
   });
 
+  describe("calculation change", () => {
+    const remote = createTestClient();
+    const start = TimeStamp.seconds(1000);
+    const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
+
+    const newInput = async (): Promise<channel.Channel> => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      await client.write(start, {
+        time: [0, 1, 2].map((i) => start.add(TimeSpan.seconds(i))),
+        [data.key]: [1, 2, 3],
+      });
+      return data;
+    };
+
+    const setExpression = async (
+      output: channel.Key,
+      expression: string,
+    ): Promise<void> => {
+      const [{ key }] = await remote.calculations.retrieve({ output });
+      await remote.calculations.setExpression(key, expression);
+    };
+
+    /** Waits until the feed streams history changes, so a write into the past shows. */
+    const historyStreamed = async (): Promise<void> => {
+      const data = await newInput();
+      const sub = feed.subscribe(
+        raw([data.key], staticWindow(new TimeRange(TimeStamp.ZERO, start))),
+      );
+      let next = start;
+      try {
+        await loaded(sub, data.key);
+        await expect
+          .poll(async () => {
+            next = next.sub(TimeSpan.SECOND);
+            await client.write(next, { time: [next], [data.key]: [0] });
+            return valuesOf(sub, data.key).length;
+          }, POLL)
+          .toBeGreaterThan(0);
+      } finally {
+        sub.close();
+      }
+    };
+
+    it.each<[string, framer.SubscribeRequest["limit"]]>([
+      ["plot", { variant: "plot", count: EXACT, aggregation: "min_max" }],
+      ["points", { variant: "points", count: 1000, aggregation: "min_max" }],
+      ["latest", { variant: "latest", count: 3 }],
+    ])("should give an open %s subscription the new values", async (_, limit) => {
+      await historyStreamed();
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const sub = feed.subscribe({
+        keys: [calc.key],
+        window,
+        limit,
+      } as framer.SubscribeRequest);
+      try {
+        // A point of min_max gives its one sample twice.
+        const distinct = (): number[] => [...new Set(valuesOf(sub, calc.key))];
+        await expect.poll(distinct, POLL).toEqual([2, 4, 6]);
+        await setExpression(calc.key, `return ${data.name} + 1000`);
+        await expect.poll(distinct, POLL).toEqual([1001, 1002, 1003]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should give a calculation that reads the changed one its new values, and keep the others", async () => {
+      await historyStreamed();
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+      const other = await newCalculatedChannel(client, `return ${data.name} * 5`);
+      const sub = feed.subscribe(raw([reader.key, other.key], window));
+      try {
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([3, 5, 7]);
+        await expect.poll(() => valuesOf(sub, other.key), POLL).toEqual([5, 10, 15]);
+        const { series } = sub.value(other.key).series;
+        await setExpression(calc.key, `return ${data.name} * 10`);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([11, 21, 31]);
+        expect(sub.value(other.key).series.series[0]).toBe(series[0]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should report a failed read once a calculation is deleted", async () => {
+      await historyStreamed();
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const sub = feed.subscribe(raw([calc.key], window));
+      try {
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([2, 4, 6]);
+        const [{ key }] = await remote.calculations.retrieve({ output: calc.key });
+        await remote.calculations.delete(key);
+        await expect.poll(() => sub.value(calc.key).status.variant, POLL).toBe("error");
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should stream the new values after the old history", async () => {
+      await historyStreamed();
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.minutes(1))));
+      const next = createClock();
+      const writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: data.key,
+      });
+      const write = async (): Promise<number[]> => {
+        await writer.write({ time: [next()], [data.key]: [1] });
+        return valuesOf(sub, calc.key);
+      };
+      try {
+        await expect.poll(write, POLL).toContain(2);
+        await setExpression(calc.key, `return ${data.name} + 1000`);
+        await expect
+          .poll(async () => {
+            const values = await write();
+            return values.length > 0 && values.every((v) => v === 1001);
+          }, POLL)
+          .toBe(true);
+      } finally {
+        await writer.close();
+        sub.close();
+      }
+    });
+  });
+
   describe("firstTime", () => {
     it("should return the oldest first time of the channels", async () => {
       const [a, b] = await Promise.all([
@@ -576,7 +702,7 @@ describe("Feed", () => {
         channels: data.key,
         timeOf: source.key,
       });
-      await writer.write(data.key, [1, 2]);
+      await writer.write({ time: stamps.slice(2), [data.key]: [1, 2] });
       await writer.commit();
       expect((await feed.firstTime([data.key]))?.valueOf()).toBe(stamps[2].valueOf());
     });

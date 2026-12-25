@@ -165,7 +165,7 @@ var _ = Describe("Filter definitions", func() {
 			).To(Equal(resolution.TypeRef{Name: "test.Thing"}))
 			line := func(name string) resolution.Field {
 				GinkgoHelper()
-				return MustBeOk(lo.Find(
+				return MustBeOK(lo.Find(
 					where.Filter.Lines,
 					func(l resolution.Field) bool { return l.Name == name },
 				))
@@ -185,7 +185,7 @@ var _ = Describe("Filter definitions", func() {
 			Expect(ok).To(BeTrue())
 			doc := func(name string) string {
 				GinkgoHelper()
-				f := MustBeOk(form.Field(name))
+				f := MustBeOK(form.Field(name))
 				return f.Domains["doc"].Expressions[0].Values[0].StringValue
 			}
 			Expect(doc("overlaps")).To(Equal(
@@ -526,10 +526,9 @@ var _ = Describe("Filter definitions", func() {
 			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			option, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+			option := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
 				return f.Name == "strict"
-			})
-			Expect(found).To(BeTrue())
+			}))
 			Expect(option.Type.Name).To(Equal("bool"))
 			Expect(option.Default).ToNot(BeNil())
 			Expect(option.Default.Kind).To(Equal(resolution.ValueKindBool))
@@ -580,10 +579,9 @@ var _ = Describe("Filter definitions", func() {
 			Expect(diag).To(HaveNoDiagnostics())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			flag, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+			flag := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
 				return f.Name == "include_labels"
-			})
-			Expect(found).To(BeTrue())
+			}))
 			Expect(omit.IsField(flag, "cpp")).To(BeTrue())
 			Expect(omit.IsField(flag, "go")).To(BeFalse())
 		})
@@ -746,7 +744,7 @@ var _ = Describe("Filter definitions", func() {
 			`, "test", loader)
 				Expect(diag).To(HaveNoDiagnostics())
 				typ := table.MustGet("test." + name)
-				MustBeOk(typ.Domains["cpp"].Expressions.Find("omit"))
+				MustBeOK(typ.Domains["cpp"].Expressions.Find("omit"))
 				_, omitted := typ.Domains["go"].Expressions.Find("omit")
 				Expect(omitted).To(BeFalse())
 			},
@@ -979,10 +977,10 @@ var _ = Describe("Filter definitions", func() {
 					TypeArgs: []resolution.TypeRef{{Name: "test.Wire"}},
 				},
 			))
-			output := MustBeOk(res.Domains["go"].Expressions.Find("output"))
+			output := MustBeOK(res.Domains["go"].Expressions.Find("output"))
 			Expect(output.Values[0].StringValue).To(Equal("api"))
 			req := table.MustGet("test.RetrieveRequest")
-			output = MustBeOk(req.Domains["go"].Expressions.Find("output"))
+			output = MustBeOK(req.Domains["go"].Expressions.Find("output"))
 			Expect(output.Values[0].StringValue).To(Equal("service"))
 		})
 
@@ -1098,7 +1096,7 @@ var _ = Describe("Filter definitions", func() {
 			goOutput := func(name string) string {
 				GinkgoHelper()
 				typ := table.MustGet("test." + name)
-				expr := MustBeOk(typ.Domains["go"].Expressions.Find("output"))
+				expr := MustBeOK(typ.Domains["go"].Expressions.Find("output"))
 				return expr.Values[0].StringValue
 			}
 			Expect(goOutput("RetrieveRequest")).To(Equal("api"))
@@ -1281,7 +1279,7 @@ Where filter Thing {
 }
 `, "schemas/synnax/versions/thing/v0.oracle", "v0", loader, table)
 			Expect(diag).To(HaveNoDiagnostics())
-			MustBeOk(table.Get("v0.Where"))
+			MustBeOK(table.Get("v0.Where"))
 			_, ok := table.Get("v0.RetrieveRequest")
 			Expect(ok).To(BeFalse())
 		})

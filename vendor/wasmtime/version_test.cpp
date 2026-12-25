@@ -13,12 +13,12 @@
 
 #include "wasmtime.h"
 
-/// @brief it should link a wasmtime release that has the fixes of 51.0.1 or later.
-TEST(VersionTest, AtLeast51_0_1) {
+/// @brief it should link a wasmtime release that has the fixes of 51.0.2 or later.
+TEST(VersionTest, AtLeast51_0_2) {
     const auto version = std::make_tuple(
         WASMTIME_VERSION_MAJOR,
         WASMTIME_VERSION_MINOR,
         WASMTIME_VERSION_PATCH
     );
-    EXPECT_GE(version, std::make_tuple(51, 0, 1)) << WASMTIME_VERSION;
+    EXPECT_GE(version, std::make_tuple(51, 0, 2)) << WASMTIME_VERSION;
 }

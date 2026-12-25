@@ -15,6 +15,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -59,7 +60,7 @@ protected:
             .cluster = cluster,
             .channels = {this->data.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "drainer_test", .name = "drainer_test"},
+            .subject = {.name = "drainer_test"},
             .time_groups = {{this->data.key}},
         };
     }
@@ -84,6 +85,20 @@ protected:
 
     void write_segment(const std::vector<x::telem::Timestamp> &times) const {
         this->write_segment(times, this->cluster);
+    }
+
+    /// @brief changes one byte of the last frame of the only segment, which is closed.
+    void damage_last_frame() const {
+        const auto key = this->spool->segments().at(0);
+        std::fstream file(
+            this->dir / (std::to_string(key) + ".seg"),
+            std::ios::in | std::ios::out | std::ios::binary
+        );
+        file.seekg(-20, std::ios::end);
+        const auto byte = file.get();
+        file.seekp(-20, std::ios::end);
+        file.put(static_cast<char>(byte ^ 0xFF));
+        ASSERT_TRUE(file.good());
     }
 
     /// @brief a channel key that the Core does not have, as after a delete.
@@ -184,12 +199,14 @@ protected:
         ASSERT_NIL(writer.close());
     }
 
-    /// @returns the values of the float channel ch that the Core stored in bounds.
-    [[nodiscard]] std::vector<float> stored(
+    /// @returns the values of ch, whose samples are a T, that the Core stored in
+    /// bounds.
+    template<typename T = float>
+    [[nodiscard]] std::vector<T> stored(
         const synnax::channel::Channel &ch,
         const x::telem::TimeRange &bounds
     ) const {
-        std::vector<float> values;
+        std::vector<T> values;
         auto iter = ASSERT_NIL_P(
             this->client->telem.open_iterator({.channels = {ch.key}, .bounds = bounds})
         );
@@ -200,7 +217,7 @@ protected:
                 if (iter.value.channels->at(i) != ch.key) continue;
                 const auto &series = iter.value.series->at(i);
                 for (std::size_t j = 0; j < series.size(); j++)
-                    values.push_back(series.at<float>(static_cast<int>(j)));
+                    values.push_back(series.at<T>(static_cast<int>(j)));
             }
         }
         EXPECT_NIL(iter.close());
@@ -308,8 +325,42 @@ protected:
         return times;
     }
 
-    /// @returns a drainer that reaches the Core through pipe and commits each frame.
-    [[nodiscard]] std::unique_ptr<Drainer> drainer_through(const CorePipe &pipe) const {
+    /// @brief writes a closed segment with one frame at each of times. The Core refuses
+    /// the frames at the positions in bad, whose samples are more than their times, for
+    /// a reason other than an overlap.
+    void write_refused_segment(
+        const std::vector<x::telem::Timestamp> &times,
+        const std::set<std::size_t> &bad
+    ) const {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        for (std::size_t i = 0; i < times.size(); i++) {
+            x::telem::Frame fr;
+            const auto value = static_cast<float>(i);
+            fr.emplace(
+                this->data.key,
+                x::telem::Series(std::vector<float>(bad.contains(i) ? 2 : 1, value))
+            );
+            fr.emplace_time(0, x::telem::Series(times[i]));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    }
+
+    /// @returns the values of a segment of write_refused_segment that the Core stores.
+    static std::vector<float>
+    kept_values(const std::size_t frames, const std::set<std::size_t> &bad) {
+        std::vector<float> values;
+        for (std::size_t i = 0; i < frames; i++)
+            if (!bad.contains(i)) values.push_back(static_cast<float>(i));
+        return values;
+    }
+
+    /// @returns a drainer that reaches the Core through pipe and commits each
+    /// commit_bytes of frames, by default each frame.
+    [[nodiscard]] std::unique_ptr<Drainer>
+    drainer_through(const CorePipe &pipe, const std::uint64_t commit_bytes = 1) const {
         auto cfg = test_client_config();
         cfg.host = "127.0.0.1";
         cfg.port = pipe.port;
@@ -317,7 +368,7 @@ protected:
             .spool = this->spool,
             .client = std::make_shared<synnax::Synnax>(cfg),
             .cluster = this->cluster,
-            .commit_bytes = 1,
+            .commit_bytes = commit_bytes,
             .poll_interval = x::telem::MILLISECOND * 5,
             .retry = {.base_interval = x::telem::MILLISECOND * 5},
         });
@@ -626,7 +677,7 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const std::vector times{start, start + x::telem::SECOND};
     this->write_segment(times);
@@ -651,7 +702,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
         .channels = {this->data.key},
         .start = start,
         .authorities = {x::control::AUTHORITY_ABSOLUTE},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     this->write_segment({start});
     const auto other = create_stored_channel(*this->client);
@@ -660,7 +711,7 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
             .cluster = this->cluster,
             .channels = {other.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "other", .name = "other"},
+            .subject = {.name = "other"},
             .time_groups = {{other.key}},
         }));
         ASSERT_NIL(writer->write(frame_at(other, start, 1.5f)));
@@ -707,7 +758,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
             .cluster = this->cluster,
             .channels = {this->data.key, own.key},
             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-            .subject = {.key = own.name, .name = own.name},
+            .subject = {.name = own.name},
             .time_groups = {{this->data.key, own.key}},
         }));
         for (const auto &t: times) {
@@ -723,7 +774,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
         .channels = {second_only.key},
         .start = at(2),
         .authorities = {1},
-        .subject = {.key = "holder", .name = "holder"},
+        .subject = {.name = "holder"},
     }));
     const auto drainer = this->drainer();
     const auto other = this->spool->order().owner();
@@ -766,7 +817,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->data.key},
         .start = at(0),
-        .subject = {.key = "forwarder", .name = "forwarder"},
+        .subject = {.name = "forwarder"},
         .enable_auto_commit = false,
         .time_groups = {{this->data.key}},
     }));
@@ -985,7 +1036,8 @@ TEST_F(DrainerTest, ReportsTheSamplesOfADeletedChannel) {
 }
 
 /// @brief it should count the deleted samples of a refused commit once, as it sends
-/// its frames one at a time, and not count them for the frame that the Core refuses.
+/// its frames again in smaller groups, and not count them for the frame that the Core
+/// refuses.
 TEST_F(DrainerTest, CountsTheDeletedSamplesOfARefusedCommitOnce) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     this->store_around(start + x::telem::SECOND);
@@ -1130,16 +1182,63 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     ASSERT_EQ(drainer->lost().frames, 1);
 }
 
+/// @brief it should lose only the frames that the Core refuses of a group, and send
+/// the others with few writers and commits.
+TEST_F(DrainerTest, SendsTheFramesAroundARefusedFrameInGroups) {
+    const auto times = outage_times();
+    const std::set<std::size_t> bad{20};
+    this->write_refused_segment(times, bad);
+    const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
+    this->count_syncs(syncs);
+    const CorePipe pipe(test_client_config().port);
+    const auto drainer = this->drainer_through(pipe, DEFAULT_COMMIT_BYTES);
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
+        kept_values(times.size(), bad)
+    );
+    // A writer for each frame would take 50 commits and 100 calls, as each open also
+    // reads the channels. The calls include the login and the checks of the client.
+    ASSERT_LE(pipe.calls(), 45);
+    ASSERT_LE(syncs->load(), 15);
+}
+
+/// @brief it should send no more than a few writers past one for each frame when the
+/// Core refuses every frame.
+TEST_F(DrainerTest, SendsFewExtraWritersWhenTheCoreRefusesEachFrame) {
+    const auto times = outage_times();
+    std::set<std::size_t> bad;
+    for (std::size_t i = 0; i < times.size(); i++)
+        bad.insert(i);
+    this->write_refused_segment(times, bad);
+    const CorePipe pipe(test_client_config().port);
+    const auto drainer = this->drainer_through(pipe, DEFAULT_COMMIT_BYTES);
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = times.size()}));
+    // Each open takes two calls.
+    ASSERT_LE(pipe.calls(), 2 * (times.size() + 15));
+}
+
+/// @brief it should lose only the refused frames when the Core refuses several of a
+/// group, next to each other and at both ends.
+TEST_F(DrainerTest, KeepsTheFramesBetweenRefusedFrames) {
+    const auto times = outage_times();
+    const std::set<std::size_t> bad{0, 7, 8, 9, 31, 33, 49};
+    this->write_refused_segment(times, bad);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = bad.size()}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
+        kept_values(times.size(), bad)
+    );
+}
+
 /// @brief it should set aside a segment that fails its checks.
 TEST_F(DrainerTest, SetsAsideABadSegment) {
     this->write_segment({x::telem::Timestamp::now() - x::telem::HOUR});
-    const auto key = this->spool->segments().at(0);
-    const auto path = this->dir / (std::to_string(key) + ".seg");
-    {
-        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     auto reported = std::make_shared<std::atomic<std::size_t>>(0);
     const Drainer drainer({
         .spool = this->spool,
@@ -1221,6 +1320,34 @@ TEST_F(DrainerTest, CountsAFrameWithNoTimestamp) {
     ASSERT_EQ(drainer->lost().frames, 1);
 }
 
+/// @brief it should count only the frame with no timestamp, and send the frames after
+/// it through one writer.
+TEST_F(DrainerTest, SendsTheFramesAfterAFrameWithNoTimestampInOneGroup) {
+    const auto times = outage_times();
+    {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        x::telem::Frame fr;
+        fr.emplace(this->data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer->write(fr));
+        for (const auto &t: times)
+            ASSERT_NIL(writer->write(frame_at(this->data, t, 1.5f)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
+    this->count_syncs(syncs);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND})
+            .size(),
+        times.size()
+    );
+    ASSERT_LE(syncs->load(), 5);
+}
+
 /// @brief it should deliver the good frames of a segment before it sets aside the
 /// damage after them.
 TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
@@ -1231,15 +1358,7 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
         start + 2 * x::telem::SECOND
     };
     this->write_segment(times);
-    const auto key = this->spool->segments().at(0);
-    {
-        std::fstream file(
-            this->dir / (std::to_string(key) + ".seg"),
-            std::ios::in | std::ios::out | std::ios::binary
-        );
-        file.seekp(-20, std::ios::end);
-        file.put('\xff');
-    }
+    this->damage_last_frame();
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
@@ -1306,11 +1425,11 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
 
 /// @brief it should prune a deleted channel from three time groups, move the time of
 /// each group that is left to its new position, and keep those positions when it
-/// sends the frames of a refused commit again one at a time.
+/// sends only one group of a frame after a refused commit.
 TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto other = create_stored_channel(*this->client);
-    // The Core refuses the second frame, as it stores data at that time.
+    // The Core holds the first group of the second frame.
     {
         auto live = ASSERT_NIL_P(this->client->telem.open_writer(
             timed_writer_config({this->data.key}, start + x::telem::SECOND)
@@ -1338,11 +1457,10 @@ TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
     this->write_spooled(header, frames);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost().frames, 1);
-    ASSERT_EQ(drainer->lost().deleted_samples, 4);
+    ASSERT_EQ(drainer->lost(), (Losses{.deleted_samples = 6}));
     const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
     ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2}));
-    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 12}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 11, 12}));
 }
 
 /// @brief it should drain time groups behind a live writer that stored later samples of
@@ -1382,7 +1500,8 @@ TEST_F(DrainerTest, DrainsTimeGroupsOlderThanTheStoredSamples) {
 }
 
 /// @brief it should skip a frame when the Core stores each of its time groups, send the
-/// frames around it, and not skip a frame when the Core stores only one of its groups.
+/// frames around it, and send the group that the Core lacks of a frame of which it
+/// stores only the other one.
 TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto other = create_stored_channel(*this->client);
@@ -1419,10 +1538,10 @@ TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     this->write_spooled(header, frames);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(drainer->lost(), Losses{});
     const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
     ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2, 39}));
-    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 19, 12}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 19, 12, 13}));
 }
 
 /// @brief it should skip a frame that the Core stores at the time of each group, send
@@ -1453,9 +1572,143 @@ TEST_F(DrainerTest, CountsAFrameBetweenTheSamplesThatTheCoreStores) {
         ASSERT_EQ(this->stored(ch, bounds), (std::vector<float>{0, 9, 9, 3, 19, 19}));
 }
 
-/// @brief it should count as refused a frame when the Core stores its time on only one
-/// channel of its group.
-TEST_F(DrainerTest, CountsAFrameThatTheCoreStoresInPart) {
+/// @brief it should store once each group of a segment that the Core lacks, and count
+/// no loss, when the Core holds another group of the same frames, as after a kill
+/// between the syncs of two groups.
+TEST_F(DrainerTest, SendsTheGroupThatTheCoreLacksOfFramesThatItStoresInPart) {
+    const auto times = outage_times();
+    const auto a = create_stored_channel(*this->client);
+    const auto b = create_stored_channel(*this->client);
+    // The Core holds a for the first 40 frames, and b for the first 10.
+    this->store_timed({a.key}, {times.begin(), times.begin() + 40}, 9);
+    this->store_timed({b.key}, {times.begin(), times.begin() + 10}, 9);
+    const std::vector<std::vector<std::uint32_t>> groups{{a.key}, {b.key}};
+    std::vector<Spooled> frames;
+    frames.reserve(times.size());
+    for (const auto t: times)
+        frames.push_back(timed_frame(groups, t, 1));
+    this->write_spooled(this->timed_header(groups), frames);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{times.front(), times.front() + x::telem::HOUR};
+    std::vector<float> of_a(50, 1);
+    std::fill_n(of_a.begin(), 40, 9.0f);
+    std::vector<float> of_b(50, 1);
+    std::fill_n(of_b.begin(), 10, 9.0f);
+    ASSERT_EQ(this->stored(a, bounds), of_a);
+    ASSERT_EQ(this->stored(b, bounds), of_b);
+}
+
+/// @brief it should send once each frame of a group that the Core lacks when the frames
+/// of the groups come apart at their own times, and the Core holds the times of the
+/// other group.
+TEST_F(DrainerTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto counter = create_stored_channel(*this->client);
+    const auto copy = create_stored_channel(*this->client);
+    std::vector<x::telem::Timestamp> counted;
+    std::vector<x::telem::Timestamp> copied;
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 200; i++) {
+        counted.push_back(start + i * (10 * x::telem::MILLISECOND));
+        copied.push_back(counted.back() + 1500 * x::telem::MICROSECOND);
+        x::telem::Frame count;
+        count.emplace(counter.key, x::telem::Series(1.0f));
+        count.emplace_time(0, x::telem::Series(counted.back()));
+        frames.emplace_back(std::move(count), std::vector<std::uint32_t>{});
+        if (i % 4 != 3) continue;
+        x::telem::Frame read;
+        read.emplace(copy.key, x::telem::Series(std::vector<float>(4, 1)));
+        read.emplace_time(
+            1,
+            x::telem::Series(std::vector(copied.end() - 4, copied.end()))
+        );
+        frames.emplace_back(std::move(read), std::vector<std::uint32_t>{});
+    }
+    this->store_timed({counter.key}, {counted.begin(), counted.begin() + 100}, 9);
+    this->store_timed({copy.key}, {copied.begin(), copied.begin() + 4}, 9);
+    this->write_spooled(this->timed_header({{counter.key}, {copy.key}}), frames);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR / 2};
+    std::vector<float> counts(200, 1);
+    std::fill_n(counts.begin(), 100, 9.0f);
+    std::vector<float> copies(200, 1);
+    std::fill_n(copies.begin(), 4, 9.0f);
+    ASSERT_EQ(this->stored(counter, bounds), counts);
+    ASSERT_EQ(this->stored(copy, bounds), copies);
+}
+
+/// @brief it should count one lost frame when the Core stores one group of the frame,
+/// and other data at the time of the other group.
+TEST_F(DrainerTest, CountsAFrameWithAGroupInsideOtherStoredData) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto a = create_stored_channel(*this->client);
+    const auto b = create_stored_channel(*this->client);
+    this->store_timed({a.key}, {start}, 9);
+    this->store_timed(
+        {b.key},
+        {start - x::telem::MILLISECOND, start + x::telem::MILLISECOND},
+        9
+    );
+    const std::vector<std::vector<std::uint32_t>> groups{{a.key}, {b.key}};
+    this->write_spooled(this->timed_header(groups), {timed_frame(groups, start, 1)});
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+}
+
+/// @brief it should count a refused frame as lost when it has a start and no times, as
+/// they cannot tell which samples the Core lacks.
+TEST_F(DrainerTest, CountsARefusedFrameWithNoTimes) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    this->store({start});
+    x::telem::Series values(std::vector<float>{1});
+    values.time_range = {start, start + x::telem::TimeSpan(1)};
+    x::telem::Frame fr;
+    fr.emplace(this->data.key, std::move(values));
+    this->write_spooled(this->header(this->cluster), {Spooled(std::move(fr), {})});
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+}
+
+/// @brief it should send the samples of a frame that are after the stored domain that
+/// holds its start, and count no loss.
+TEST_F(DrainerTest, SplitsAFrameAtTheEndOfTheStoredData) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [&](const int i) { return start + i * x::telem::MILLISECOND; };
+    const auto name = create_stored_channel(*this->client, x::telem::STRING_T);
+    this->store({at(0), at(1)});
+    auto header = this->header(this->cluster);
+    header.channels.push_back(name.key);
+    header.data_types.push_back(x::telem::STRING_T);
+    header.time_groups = {{this->data.key, name.key}};
+    x::telem::Frame fr;
+    const std::vector times{at(0), at(1), at(2), at(3)};
+    fr.emplace(this->data.key, x::telem::Series(std::vector<float>{0, 1, 2, 3}));
+    fr.emplace(
+        name.key,
+        x::telem::Series(std::vector<std::string>{"a", "b", "c", "d"})
+    );
+    fr.emplace_time(0, x::telem::Series(times));
+    this->write_spooled(header, {Spooled(std::move(fr), {})});
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{1.5, 1.5, 2, 3}));
+    ASSERT_EQ(
+        this->stored<std::string>(name, bounds),
+        (std::vector<std::string>{"a", "b", "c", "d"})
+    );
+}
+
+/// @brief it should send a channel that the Core lacks when the Core stores the time of
+/// the frame on another channel of its group.
+TEST_F(DrainerTest, SendsAChannelThatTheCoreLacksOfAStoredGroup) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto a = create_stored_channel(*this->client);
     const auto b = create_stored_channel(*this->client);
@@ -1466,15 +1719,15 @@ TEST_F(DrainerTest, CountsAFrameThatTheCoreStoresInPart) {
     );
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(drainer->lost(), Losses{});
     const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
     ASSERT_EQ(this->stored(a, bounds), (std::vector<float>{9}));
-    ASSERT_TRUE(this->stored(b, bounds).empty());
+    ASSERT_EQ(this->stored(b, bounds), (std::vector<float>{1}));
 }
 
 /// @brief it should skip a frame that the Core holds on each channel that the frame
-/// has, and count it as refused when the Core misses it on one of them, for groups that
-/// the authority filter dropped in whole or in part and for groups with no samples.
+/// has, and send the channel that the Core misses, for groups that the authority filter
+/// dropped in whole or in part and for groups with no samples.
 TEST_F(DrainerTest, ChecksOnlyTheChannelsOfAFrameWithMissingChannels) {
     struct Case {
         std::string name;
@@ -1492,7 +1745,6 @@ TEST_F(DrainerTest, ChecksOnlyTheChannelsOfAFrameWithMissingChannels) {
     };
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto drainer = this->drainer();
-    std::uint64_t lost = 0;
     for (const auto &c: cases)
         for (const bool held: {true, false}) {
             SCOPED_TRACE(c.name + (held ? ", held" : ", held in part"));
@@ -1526,8 +1778,17 @@ TEST_F(DrainerTest, ChecksOnlyTheChannelsOfAFrameWithMissingChannels) {
                 {Spooled(std::move(fr), dropped)}
             );
             ASSERT_TRUE(this->drained(drainer.get()));
-            if (!held) lost++;
-            ASSERT_EQ(drainer->lost(), (Losses{.frames = lost}));
+            ASSERT_EQ(drainer->lost(), Losses{});
+            const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+            for (int i = 0; i < 2; i++) {
+                const auto ch = ASSERT_NIL_P(
+                    this->client->channels.retrieve(channels[i])
+                );
+                ASSERT_EQ(
+                    this->stored(ch, bounds),
+                    (std::vector<float>{i == 0 || held ? 9.0f : 1.0f})
+                );
+            }
         }
 }
 

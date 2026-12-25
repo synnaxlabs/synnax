@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { OS, Schematic } from "@synnaxlabs/pluto";
+import { Channel, OS, Schematic } from "@synnaxlabs/pluto";
 import {
   bounds,
   box,
@@ -45,6 +45,7 @@ import {
 import { CSS } from "@/platform/css";
 
 type Labeled = Schematic.Node.LabeledNodeConfig;
+type Items = Schematic.Node.Places.Placeable[];
 type Side = Schematic.Node.Places.Side;
 type Sides = Schematic.Node.Places.Sides;
 type Spot = Schematic.Node.Places.Spot;
@@ -75,7 +76,7 @@ const clampNudge = ({ x, y }: xy.XY): xy.XY => ({
   y: bounds.clamp(NUDGE_BOUNDS, y),
 });
 
-const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
+const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
   const located = new Map<string, box.Box>();
   Object.values(sides).forEach((side) => {
     const boxes = Schematic.Node.Places.locate(side, { box: body }, SIZES, SPACING);
@@ -87,6 +88,30 @@ const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
   return located;
 };
 
+// An item that nobody placed is on no side. It draws beside the readout, or under the
+// body, as the schematic does when nothing is in the way.
+const locateAll = (items: Items, sides: Sides, body: box.Box): Map<string, box.Box> => {
+  const next = locatePlaced(sides, body);
+  items.forEach(({ itemKey, floating }) => {
+    const size = SIZES.get(itemKey);
+    if (floating !== true || size == null || next.has(itemKey)) return;
+    const readout = next.get("readout");
+    const by = readout ?? body;
+    const center = box.center(by);
+    let left = center.x - size.width / 2;
+    let top = box.bottom(by) + SPACING.offset;
+    if (readout != null) {
+      top = center.y - size.height / 2;
+      left =
+        box.right(readout) <= box.left(body)
+          ? box.left(readout) - SPACING.gap - size.width
+          : box.right(readout) + SPACING.gap;
+    }
+    next.set(itemKey, box.construct({ x: left, y: top }, size));
+  });
+  return next;
+};
+
 const fitOf = ({ width, height }: dimensions.Dimensions): number =>
   width === 0 || height === 0 ? 0 : Math.min(MAX_BODY / width, MAX_BODY / height);
 
@@ -94,7 +119,11 @@ const fitOf = ({ width, height }: dimensions.Dimensions): number =>
 const ROOM: dimensions.Dimensions = { width: 60, height: 23 };
 
 // The body and its items sit in the middle of the picture together.
-const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
+const placeBody = (
+  items: Items,
+  sides: Sides,
+  drawing: dimensions.Dimensions,
+): box.Box => {
   const fit = fitOf(drawing);
   const size = {
     width: Math.max(MIN_BODY, drawing.width * fit),
@@ -105,7 +134,7 @@ const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
     { x: -ROOM.width, y: -ROOM.height },
     { width: size.width + 2 * ROOM.width, height: size.height + 2 * ROOM.height },
   );
-  const all = [reach, ...locateAll(sides, body).values()];
+  const all = [reach, ...locateAll(items, sides, body).values()];
   const left = Math.min(...all.map((b) => box.left(b)));
   const right = Math.max(...all.map((b) => box.right(b)));
   const top = Math.min(...all.map((b) => box.top(b)));
@@ -164,7 +193,10 @@ interface Drag {
 
 interface PictureProps {
   config: Labeled;
+  items: Items;
   sides: Sides;
+  /** sidesWith returns the sides with an item that nobody placed on one of them. */
+  sidesWith: (itemKey: string) => Sides;
   picked: string;
   onPick: (itemKey: string) => void;
   onDrop: (itemKey: string, to: Side) => void;
@@ -172,7 +204,9 @@ interface PictureProps {
 
 const Picture = ({
   config,
+  items,
   sides,
+  sidesWith,
   picked,
   onPick,
   onDrop,
@@ -183,14 +217,14 @@ const Picture = ({
   const escape = useRef<AbortController | null>(null);
   useEffect(() => () => escape.current?.abort(), []);
 
-  const body = placeBody(sides, size);
-  const boxes = locateAll(sides, body);
+  const body = placeBody(items, sides, size);
+  const boxes = locateAll(items, sides, body);
   const landingOf = ({ itemKey, offset }: Drag): { all: Spot[]; target?: Spot } => {
     const from = boxes.get(itemKey);
     if (from == null) return { all: [] };
     const { holds } = Schematic.Node.insideOf(config);
     const all = Schematic.Node.Places.spots(
-      sides,
+      sidesWith(itemKey),
       itemKey,
       { box: body },
       SIZES,
@@ -315,18 +349,30 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     isLabeled(base) ? [{ key, base }] : [],
   );
   const specOf = useSpecOf(labeled.map(({ base }) => base));
+  const nodes = Schematic.useNodes({ keys: labeled.map(({ key }) => key) });
+  const names = new Map(nodes.map(({ key, name }) => [key, name]));
+  const deleted = Channel.useDeletedKeys(
+    labeled.flatMap(({ base }) => [
+      ...Schematic.Node.channelsOf(base),
+      ...Schematic.Node.commandChannelsOf(base),
+    ]),
+  );
   const symbols = labeled
-    .map(({ key, base }) => ({
-      key,
-      base,
-      items: Schematic.Node.itemsOf(base, specOf),
-    }))
+    .map(({ key, base }) => {
+      const name = names.get(key) ?? "";
+      const items = Schematic.Node.itemsOf(base, { specOf, name, deleted });
+      return { key, base, items };
+    })
     .filter(({ items }) => items.length > 0);
   if (symbols.length === 0) return null;
 
-  const sidesOf = ({ base, items }: (typeof symbols)[number]): Sides =>
+  // An item that nobody placed is on a side only while a person places it.
+  const sidesOf = (
+    { base, items }: (typeof symbols)[number],
+    placing?: string,
+  ): Sides =>
     Schematic.Node.Places.arrange(
-      items,
+      items.map((i) => (i.itemKey === placing ? { ...i, floating: false } : i)),
       base.places,
       Schematic.Node.Places.frameOf(base),
       Schematic.Node.insideOf(base).holds,
@@ -367,11 +413,16 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       const { base } = symbol;
       if (to.side === "center" && !Schematic.Node.insideOf(base).holds) return base;
       const { drop, frameOf, layoutKey } = Schematic.Node.Places;
-      const before = sidesOf(symbol);
-      const places = drop(base.places, frameOf(base), before, itemKey, to);
+      const places = drop(
+        base.places,
+        frameOf(base),
+        sidesOf(symbol, itemKey),
+        itemKey,
+        to,
+      );
       const next = { ...base, places };
       const after = sidesOf({ ...symbol, base: next });
-      return layoutKey(after) === layoutKey(before) ? base : next;
+      return layoutKey(after) === layoutKey(sidesOf(symbol)) ? base : next;
     });
   // Each symbol keeps its items on their sides. Only the side of the picked item
   // changes.
@@ -404,7 +455,9 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       <Form.Column>
         <Picture
           config={shown.base}
+          items={shown.items}
           sides={sides}
+          sidesWith={(itemKey) => sidesOf(shown, itemKey)}
           picked={picked}
           onPick={setChosen}
           onDrop={handleDrop}

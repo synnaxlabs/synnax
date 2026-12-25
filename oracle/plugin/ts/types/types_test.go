@@ -1960,6 +1960,33 @@ var _ = Describe("TS Types Plugin", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should fall back to a number schema for a numeric default of a narrow width",
+			func(width string) {
+				source := `
+				@ts output "out"
+
+				Bounds struct<T extends numeric = ` + width + `> {
+					lower T
+				}
+
+				Box struct<T = ` + width + `> {
+					value T
+				}
+			`
+				resp := MustGenerate(source, "test", loader, typesPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`lower: t ?? z.number()`))
+				Expect(
+					content,
+				).To(ContainSubstring(`T extends z.ZodType = z.ZodNumber`))
+				Expect(content).To(ContainSubstring(`value: t ?? z.number()`))
+				Expect(content).NotTo(ContainSubstring(`z.unknown()`))
+			},
+			Entry("uint12", "uint12"),
+			Entry("uint20", "uint20"),
+		)
+
 		It(
 			"Should generate fallback pattern for type param fields with concrete_types directive",
 			func() {
@@ -3586,6 +3613,71 @@ var _ = Describe("TS Types Plugin", func() {
 					"group: zod.nullToUndefined(z.string()),",
 				)
 			})
+
+			It("Should parse null as absent in a @patch field that documents inherit",
+				func() {
+					resp := MustGenerate(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							group string? {
+								@patch
+							}
+						}
+
+						Doc struct extends Base {
+							name string
+
+							action Set = patch.Set
+						}
+
+						Other struct extends Base {
+							title string
+
+							action Set = patch.Set
+						}
+					`, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+						"name: z.string(),",
+						"title: z.string(),",
+					)
+				},
+			)
+
+			DescribeTable(
+				"Should parse null as absent in an inherited field that a document restates",
+				func(base, restated string) {
+					resp := MustGenerate(fmt.Sprintf(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							name string
+							%s
+						}
+
+						Doc struct extends Base {
+							%s
+
+							action Set = patch.Set
+						}
+					`, base, restated), "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						".omit({ group: true })",
+						"group: zod.nullToUndefined(z.string()),",
+					).ToNotContain(".partial(")
+				},
+				Entry("with @patch on the restated field",
+					"group string?", "group string? {\n@patch\n}"),
+				Entry("with @patch on a restated field that becomes optional",
+					"group string", "group string? {\n@patch\n}"),
+				Entry("that becomes optional and has @patch in the parent",
+					"group string {\n@patch\n}", "group string?"),
+			)
 
 			It("Should parse null as absent in a struct with @patch on the type",
 				func() {

@@ -84,6 +84,29 @@ auth = opcua.server.UsernameAuth(username="operator", password=password.key)
 
 Then pass `auth=auth` to `opcua.server.Connection`.
 
+When a script supplies a password, supply the [server certificate](#server-certificate)
+too. The Driver then connects only to the server that has that certificate. Get the
+certificate from the server as a PEM file, save it in Synnax, and trust it:
+
+```python
+from pathlib import Path
+
+from synnax import certificate
+
+server_certificate = client.certificates.create(
+    certificate.NewStored(
+        name="Line 1 PLC server certificate",
+        pem=Path("line-1-plc.pem").read_text(),
+    )
+)
+security = opcua.server.SignAndEncryptSecurity(
+    policy="Basic256Sha256",
+    server_trust=opcua.server.PinnedTrust(certificate=server_certificate.key),
+)
+```
+
+Then pass `security=security` to `opcua.server.Connection`.
+
   </Fragment>
   <Fragment slot="typescript">
 
@@ -114,6 +137,27 @@ await client.opcua.servers.create({
   },
 });
 ```
+
+When a script supplies a password, supply the [server certificate](#server-certificate)
+too. The Driver then connects only to the server that has that certificate. Get the
+certificate from the server as a PEM file, save it in Synnax, and trust it:
+
+```typescript
+import { readFile } from "node:fs/promises";
+
+const serverCertificate = await client.certificates.create({
+  name: "Line 1 PLC server certificate",
+  source: "stored",
+  pem: await readFile("line-1-plc.pem", "utf8"),
+});
+const security = {
+  mode: "sign_and_encrypt",
+  policy: "Basic256Sha256",
+  serverTrust: { type: "pinned", certificate: serverCertificate.key },
+} as const;
+```
+
+Then add `security` to `connection`.
 
   </Fragment>
 </Client.Tabs>
@@ -206,6 +250,10 @@ connects only to a server that sends the trusted certificate.
   run. Until then, the tasks of the device wait. A read task shows a warning that says
   "Waiting for the server certificate to be trusted". A write task drops each command
   and shows the same text in its warning.
+- To check a certificate that the Driver trusted automatically, right-click the device
+  in the devices toolbar and select **Edit connection**. **Trust** is **Pinned
+  certificate**, and the dialog shows the thumbprint under **Server certificate**. Make
+  sure that it is the same as the one the server shows.
 - When the server gets a new certificate, the device shows "Server certificate not
   trusted". Right-click the device in the devices toolbar, select **Edit connection**,
   and click **Connect**. Compare the new thumbprint, then click **Trust and connect**.
