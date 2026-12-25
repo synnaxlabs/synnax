@@ -87,10 +87,11 @@ jobs:
       - name: Start Merge - Auto
         if:
           github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'synnax-claude-code[bot]' &&
-          github.event.review.user.type == 'User' && (github.event.action == 'dismissed'
-          || (github.event.action == 'submitted' && (github.event.review.state ==
-          'approved' || github.event.review.state == 'changes_requested')))
+          contains(fromJSON('["synnax-claude-code[bot]", "dependabot[bot]"]'),
+          github.event.pull_request.user.login) && github.event.review.user.type ==
+          'User' && (github.event.action == 'dismissed' || (github.event.action ==
+          'submitted' && (github.event.review.state == 'approved' ||
+          github.event.review.state == 'changes_requested')))
         env:
           BODY: ${{ github.event.review.body }}
           GH_REPO: ${{ github.repository }}
@@ -170,8 +171,8 @@ jobs:
           KIND: ${{ github.event.review.user.type }}
           MERGE:
             ${{ github.event.action == 'submitted' && github.event.review.state ==
-            'approved' && github.event.pull_request.user.login ==
-            'synnax-claude-code[bot]' }}
+            'approved' && contains(fromJSON('["synnax-claude-code[bot]",
+            "dependabot[bot]"]'), github.event.pull_request.user.login) }}
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
           REVIEWER: ${{ github.event.review.user.login }}

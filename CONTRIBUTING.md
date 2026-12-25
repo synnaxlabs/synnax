@@ -128,31 +128,32 @@ evidence in a PR comment that mentions `@sedosaur`. A comment starts no review: 
 review of the next push, or of a `repeat=true` dispatch, weighs it. Sedosaur answers any
 other reply of a writer or an agent, such as "Fixed in <commit>", with how to dismiss.
 The gate does not wait for a human approval on either tier, except on a fork. Auto-merge
-of a bot `review/human` PR waits for a maintainer's approval of its head. A change
-request blocks the merge until its reviewer approves. When a person who wrote the PR
-asks that reviewer for a new review, `Dismiss - Review` dismisses the change request at
-once. The PR can then merge before the reviewer looks again, so ask only when the fix is
-in. An agent's request dismisses nothing. A pull request Dependabot opened and wrote
-every commit of passes the gate without a review. `OK` is the CI workflow's last job: it
-fails when any check the PR's paths select failed. A merge into `main` goes through a
-merge queue, which reruns CI with the integration suite added before the branch moves. A
-queue entry's CI builds `main` with the entries ahead of it and the entry itself, and
-selects checks from the entry's own change. An entry skips the integration suite when
-its own change touches only unit tests. The queue merges an entry only after it and
-every entry ahead of it pass. GitHub refuses a queue on a wildcard branch pattern, so a
-`release/**` merge goes in directly, and CI runs again on the pushed commit. A pull
-request into a `release/**` branch must be up to date with that branch before it merges.
-Auto-merge does not update a branch, so a bot updates each behind release pull request
-that has auto-merge on. A person updates the others. The queue also runs the gate again
-on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
-bot removes it from the queue and turns its auto-merge off. A merge group that passes
-before the bot acts can still merge. When a person removes an entry from the queue by
-hand, a bot adds the label, except for a pull request from a fork. Remove the label to
-let it merge. A release runs the integration suite itself. Nobody bypasses the rules on
-`main`: when Sedosaur is down, pull requests wait for it. The gate script is
-`.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
-`.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
-`Check - Rulesets` workflow fails each day until GitHub matches the files.
+of a bot or Dependabot `review/human` PR waits for a maintainer's approval of its head.
+A change request blocks the merge until its reviewer approves. When a person who wrote
+the PR asks that reviewer for a new review, `Dismiss - Review` dismisses the change
+request at once. The PR can then merge before the reviewer looks again, so ask only when
+the fix is in. An agent's request dismisses nothing. A pull request Dependabot opened
+and wrote every commit of passes the gate without a review. `OK` is the CI workflow's
+last job: it fails when any check the PR's paths select failed. A merge into `main` goes
+through a merge queue, which reruns CI with the integration suite added before the
+branch moves. A queue entry's CI builds `main` with the entries ahead of it and the
+entry itself, and selects checks from the entry's own change. An entry skips the
+integration suite when its own change touches only unit tests. The queue merges an entry
+only after it and every entry ahead of it pass. GitHub refuses a queue on a wildcard
+branch pattern, so a `release/**` merge goes in directly, and CI runs again on the
+pushed commit. A pull request into a `release/**` branch must be up to date with that
+branch before it merges. Auto-merge does not update a branch, so a bot updates each
+behind release pull request that has auto-merge on. A person updates the others. The
+queue also runs the gate again on each entry. The `hold` label keeps a pull request out:
+the gate stays pending, and a bot removes it from the queue and turns its auto-merge
+off. A merge group that passes before the bot acts can still merge. When a person
+removes an entry from the queue by hand, a bot adds the label, except for a pull request
+from a fork. Remove the label to let it merge. A release runs the integration suite
+itself. Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait
+for it. The gate script is `.github/scripts/check_review.sh`, the rulesets
+`.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin applies a
+changed ruleset file by hand; the `Check - Rulesets` workflow fails each day until
+GitHub matches the files.
 
 After a green CI run of a pull request, a push that changes only `integration/` files
 runs only the checks that those files select.
