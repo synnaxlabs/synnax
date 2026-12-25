@@ -11,6 +11,7 @@ package setup_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"io"
 	"io/fs"
@@ -523,6 +524,39 @@ var _ = Describe("Finish", func() {
 			Expect(reached.Load()).To(BeFalse())
 			Expect(file).To(BeAnExistingFile())
 		})
+
+		DescribeTable("Should tell why it cannot trust the CA of the Core",
+			func(ctx SpecContext, age time.Duration) {
+				fc := cert.FactoryConfig{
+					LoaderConfig: cert.LoaderConfig{FS: xfs.NewMem()},
+					KeySize:      sectestutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				f := MustSucceed(cert.NewFactory(fc))
+				server.Close()
+				server = httptest.NewUnstartedServer(router)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{Certificates: []tls.Certificate{
+					*MustSucceed(f.SignNodeCert([]string{"127.0.0.1"})),
+				}}
+				server.StartTLS()
+				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
+					TrustAnchorsPEM
+				serve(server, "127.0.0.1")
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+					ContainSubstring("so it got no password"),
+					ContainSubstring("Check the date and time of this computer"),
+					ContainSubstring("tls#replace-the-ca"),
+				)))
+				Expect(file).To(BeAnExistingFile())
+			},
+			Entry("while the clock is behind", -365*24*time.Hour),
+			Entry("after it ended", 21*365*24*time.Hour),
+		)
 
 		It("Should not trust the certificates of the operating system", func(
 			ctx SpecContext,

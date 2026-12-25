@@ -230,6 +230,17 @@ func (c client) call(
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
 	answer, err := c.http.Do(r)
+	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok &&
+		invalid.Reason == x509.Expired {
+		return errors.Wrap(
+			err,
+			"A certificate of the program that answers at the port of the Core is not "+
+				"valid at the time of this computer, so it got no password. Check the "+
+				"date and time of this computer. If they are correct, replace the "+
+				"certificate: see https://docs.synnaxlabs.com/reference/enterprise/tls"+
+				"#replace-the-ca",
+		)
+	}
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return errors.Wrap(
 			err,
