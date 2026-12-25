@@ -23,8 +23,8 @@ import (
 // warnWritten warns of each record of effects that keeps an index of retiring as a
 // channel that it writes, such as a schematic with a button. No other channel takes the
 // samples that it writes, so the record shows a deleted channel. It leaves out a
-// device, which lets go of the channel, as a person edits only its task. It does
-// nothing when no
+// device:
+// its binding goes with the channel, and no form edits it. It does nothing when no
 // record writes one.
 func (p *retirePass) warnWritten(
 	ctx context.Context,
