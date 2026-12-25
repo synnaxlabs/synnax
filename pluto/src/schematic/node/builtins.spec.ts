@@ -295,6 +295,9 @@ describe("Schematic.Node.BUILTINS", () => {
       ["rotary_mixer", 1],
       ["turbopump", 1],
       ["axial_fan", 1],
+      ["quick_disconnect", 1],
+      // The room, and the tube that feeds it.
+      ["environmental_chamber", 2],
       ["radiation_shield", 1],
       // The condensing line, and the vapor over the liquid in the still.
       ["dilution_unit", 2],
