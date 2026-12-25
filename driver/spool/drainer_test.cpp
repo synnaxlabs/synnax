@@ -1036,7 +1036,8 @@ TEST_F(DrainerTest, ReportsTheSamplesOfADeletedChannel) {
 }
 
 /// @brief it should count the deleted samples of a refused commit once, as it sends
-/// its frames one at a time, and not count them for the frame that the Core refuses.
+/// its frames again in smaller groups, and not count them for the frame that the Core
+/// refuses.
 TEST_F(DrainerTest, CountsTheDeletedSamplesOfARefusedCommitOnce) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     this->store_around(start + x::telem::SECOND);
