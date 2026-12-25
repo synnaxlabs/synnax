@@ -10,8 +10,8 @@
 /**
  * TINT holds how strongly a medium's color fills the inside of a line or a vessel.
  * rest fills what holds a medium at rest: a line that does not move, the empty part of
- * a vessel, a shut valve, and the inside of a fitting. moving fills a moving liquid
- * line, and level fills the liquid in a tank.
+ * a vessel, a shut valve, a stopped pump, and the inside of a fitting. moving fills a
+ * moving liquid line, and level fills the liquid in a tank.
  */
 export const TINT = { rest: 0.1, moving: 0.4, level: 0.65 } as const;
 

@@ -327,13 +327,22 @@ describe("Schematic.Node.BUILTINS", () => {
       "should tint the casing of %s in the color of its state, as its walls draw",
       (name) => {
         const { parts, looks } = Node.BUILTINS.get(name)!;
-        const filled = looks
-          .filter(({ fill, when }) => fill?.type === "entry" && when == null)
-          .flatMap(({ part }) => parts.find((p) => p.key === part)?.selectors ?? []);
+        const fills = looks
+          .filter(({ fill, when }) => fill != null && when == null)
+          .map(({ fill, part }) => ({
+            type: fill?.type,
+            selectors: parts.find((p) => p.key === part)?.selectors ?? [],
+          }));
         const tinted = [
           ...drawingOf(name).querySelectorAll(`[fill-opacity="${REST}"]`),
         ];
-        expect(tinted.filter((el) => !filled.some((s) => el.matches(s)))).toEqual([]);
+        // The last look that fills a shape wins.
+        const types = tinted.map(
+          (el) =>
+            fills.findLast(({ selectors }) => selectors.some((s) => el.matches(s)))
+              ?.type,
+        );
+        expect(new Set(types)).toEqual(new Set(["entry"]));
       },
     );
 

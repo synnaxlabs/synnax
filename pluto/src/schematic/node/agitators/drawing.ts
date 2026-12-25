@@ -866,9 +866,7 @@ const RUNNING = Custom.whenActive(1);
  */
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts = [part("solid", "Flange", Custom.SOLID)];
-  const looks: schematic.symbol.Look[] = [
-    { key: "solid", part: "solid", fill: Custom.NODE },
-  ];
+  const looks: schematic.symbol.Look[] = [Custom.createSolidLook(Custom.NODE)];
   if (shapes.includes(IMPELLER)) {
     parts.push(part("impeller", "Impeller", IMPELLER));
     looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });

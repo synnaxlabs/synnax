@@ -1116,7 +1116,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   const has = (className: string): boolean => shapes.includes(className);
   if (has(Custom.SOLID)) {
     parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
+    looks.push(Custom.createSolidLook(Custom.NODE));
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));

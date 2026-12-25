@@ -98,21 +98,16 @@ const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
   });
 
 /** tint fills d with the ground, then with the node's color at opacity, as a medium
- * fills what holds it. */
-const tint = (d: string, opacity: number): string =>
+ * fills what holds it. className marks the medium. */
+const tint = (d: string, opacity: number, className: string = Custom.SOLID): string =>
   Sketch.fill(d, Sketch.GROUND) +
-  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
+  Sketch.fill(d, Sketch.COLOR, className, ` fill-opacity="${opacity}"`);
 
 /** casingFill paints the inside d of a casing that is its pipe with the medium, and
  * fills it over that while its machine runs. */
-const casingFill = (d: string): string => {
-  const opacity = ` fill-opacity="${Flow.TINT.rest}"`;
-  const rest = Sketch.fill(d, Sketch.COLOR, `${Custom.SOLID} ${REST}`, opacity);
-  return (
-    `${Sketch.fill(d, Sketch.GROUND)}${rest}<path class="${FILL}" d="${d}" ` +
-    `fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`
-  );
-};
+const casingFill = (d: string): string =>
+  `${tint(d, Flow.TINT.rest, `${Custom.SOLID} ${REST}`)}<path class="${FILL}" ` +
+  `d="${d}" fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`;
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
@@ -1484,10 +1479,10 @@ export type Behavior = "fire" | "machine" | "report" | "position" | "still";
 
 /**
  * looksOf returns the parts and looks of a body whose drawing is shapes, width wide.
- * The medium takes the node's color. A fire shows only while on. A machine's moving
- * parts and heater are lit, and a casing that is its pipe fills, while it runs. A quick
- * disconnect shows the halves of its state, and an actuator's rod moves with its
- * position.
+ * The medium takes the node's color, and in a casing that is its pipe, the color of
+ * the machine's state. A fire shows only while on. A machine's moving parts and heater
+ * are lit, and a casing that is its pipe fills, while it runs. A quick disconnect shows
+ * the halves of its state, and an actuator's rod moves with its position.
  */
 const looksOf = (
   shapes: string,
