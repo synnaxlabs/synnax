@@ -54,6 +54,7 @@ export const SelectField = ({
     <Field
       {...rest}
       dirty={draft.dirty}
+      disabled={disabled}
       className={CSS.cls(CSS.B("command-select"), className)}
     >
       <Flex.Box x pack size={size}>

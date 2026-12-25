@@ -47,7 +47,7 @@ export const NumberField = ({
   const showUnits = units !== "" && !(compact && dirty);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <Field {...rest} dirty={dirty}>
+    <Field {...rest} dirty={dirty} disabled={disabled}>
       <Input.Numeric
         ref={inputRef}
         size={size}

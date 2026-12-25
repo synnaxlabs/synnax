@@ -9,7 +9,7 @@
 
 import "@/table/Table.css";
 
-import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
+import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, TimeSpan } from "@synnaxlabs/x";
@@ -129,12 +129,12 @@ describe("Cell.Switch", () => {
   const SWITCH = { variant: "switch", stateChannel: STATE } as const;
 
   type Setup = Awaited<ReturnType<typeof setup>>;
-  const shown = ({ getByRole }: Setup) => {
-    const { checked, indeterminate } = getByRole<HTMLInputElement>("checkbox");
+  const shown = (cell: Setup) => {
+    const { checked, indeterminate } = cell.getByRole<HTMLInputElement>("checkbox");
     return indeterminate ? "unknown" : checked ? "on" : "off";
   };
-  const choices = ({ queryAllByRole }: Setup) =>
-    queryAllByRole("menuitem").map((el) => el.textContent);
+  const choices = (cell: Setup) =>
+    cell.queryAllByRole("menuitem").map((el) => el.textContent);
 
   it.each([
     [1, "off", 0],

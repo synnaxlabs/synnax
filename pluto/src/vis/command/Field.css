@@ -11,9 +11,9 @@
 
 /* A field pairs an outlined input or select with a filled Set button, and the
    chosen color tints both. Lyra buttons set their color inputs on themselves, so the
-   overrides target the buttons, not the field. */
+   overrides target the buttons, not the field. A disabled field keeps Lyra's look. */
 .pluto-command-field {
-    .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
+    &:not(.pluto--disabled) .pluto-command-field__control {
         background: var(--pluto-gray-l1);
 
         --pluto-border-color: var(--pluto-gray-l6);
@@ -21,28 +21,23 @@
         --pluto-active-border-color: var(--pluto-gray-l6);
     }
 
-    input,
-    .lyra-select__label {
-        font-variant-numeric: tabular-nums;
-    }
-
-    .lyra-btn.lyra-btn--filled {
+    .pluto-command-field__set {
         margin-left: 0;
         border-width: 1px 1px 1px 0;
-
-        &:not(.lyra--disabled) {
-            --pluto-bg: var(--pluto-gray-l3);
-            --pluto-hover-bg: var(--pluto-gray-l4);
-            --pluto-active-bg: var(--pluto-gray-l5);
-            --pluto-border-color: var(--pluto-gray-l6);
-            --pluto-hover-border-color: var(--pluto-gray-l6);
-            --pluto-active-border-color: var(--pluto-gray-l6);
-            --pluto-btn-text-color: var(--pluto-gray-l10);
-        }
     }
 
-    &.pluto--colored {
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
+    &:not(.pluto--disabled) .pluto-command-field__set {
+        --pluto-bg: var(--pluto-gray-l3);
+        --pluto-hover-bg: var(--pluto-gray-l4);
+        --pluto-active-bg: var(--pluto-gray-l5);
+        --pluto-border-color: var(--pluto-gray-l6);
+        --pluto-hover-border-color: var(--pluto-gray-l6);
+        --pluto-active-border-color: var(--pluto-gray-l6);
+        --pluto-btn-text-color: var(--pluto-gray-l10);
+    }
+
+    &.pluto--colored:not(.pluto--disabled) {
+        .pluto-command-field__control {
             background: color-mix(
                 in oklab,
                 var(--pluto-symbol-display) 8%,
@@ -54,7 +49,7 @@
             --pluto-active-border-color: var(--pluto-symbol-display);
         }
 
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled):focus-within {
+        .pluto-command-field__control:focus-within {
             background: color-mix(
                 in oklab,
                 var(--pluto-symbol-display) 16%,
@@ -65,7 +60,7 @@
             --pluto-btn-border-color: var(--pluto-symbol-display);
         }
 
-        .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
+        .pluto-command-field__set {
             --pluto-bg: color-mix(
                 in oklab,
                 var(--pluto-symbol-display) 20%,
@@ -89,7 +84,7 @@
     }
 
     /* An edit not yet sent gives the Set button the emphasis. */
-    &.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
+    &.pluto--dirty:not(.pluto--disabled) .pluto-command-field__set {
         --pluto-bg: var(--pluto-primary-z);
         --pluto-hover-bg: var(--pluto-primary-p1);
         --pluto-active-bg: var(--pluto-primary-p2);
@@ -100,7 +95,7 @@
     }
 
     /* A colored field fills the Set button with its color, like a button symbol. */
-    &.pluto--colored.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
+    &.pluto--colored.pluto--dirty:not(.pluto--disabled) .pluto-command-field__set {
         --pluto-bg: var(--pluto-symbol-display);
         --pluto-hover-bg: oklch(from var(--pluto-symbol-display) l c h / 85%);
         --pluto-active-bg: oklch(from var(--pluto-symbol-display) l c h / 60%);
@@ -115,10 +110,12 @@
     /* The field takes the symbol's inline size, and the Set button keeps its own. */
     .pluto-command-field__control {
         width: var(--pluto-command-field-width);
+        font-variant-numeric: tabular-nums;
     }
 
     .pluto-command-field__control input {
         flex: 1 1 0;
         min-width: 0;
+        font-variant-numeric: inherit;
     }
 }

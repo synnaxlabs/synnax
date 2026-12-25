@@ -340,8 +340,8 @@ const NumberState = ({
 };
 
 /**
- * Setpoint is a cell that sends a number. Its field holds the last commanded number, and
- * the number that the device reports shows beside it.
+ * Setpoint is a cell that sends a number. Its field holds the last commanded number,
+ * and the number that the device reports shows beside it.
  */
 export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactElement => {
   const { cellKey, commandChannel, units, level, onClickDelay } = props;

@@ -21,8 +21,8 @@ export interface SwitchProps extends Omit<BooleanProps, "inputType"> {
   /** Draws the knob in the middle, for a device whose state is not known. */
   indeterminate?: boolean;
   /**
-   * Holds onChange until the switch has been held this long. The knob crosses the switch
-   * meanwhile, and goes back on an early release. A number is milliseconds.
+   * Holds onChange until the switch has been held this long. The knob crosses the
+   * switch meanwhile, and goes back on an early release. A number is milliseconds.
    */
   onClickDelay?: number | TimeSpan;
 }

@@ -60,7 +60,12 @@ export const Input = ({
         right={100}
         bottom={100}
       />
-      <Command.Field dirty={draft.dirty} fillColor={fillColor} width={inlineSize}>
+      <Command.Field
+        dirty={draft.dirty}
+        fillColor={fillColor}
+        width={inlineSize}
+        disabled={disabled}
+      >
         <BaseInput.Text
           value={shown}
           onChange={draft.edit}

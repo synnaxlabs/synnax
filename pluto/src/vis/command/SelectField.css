@@ -21,6 +21,6 @@
 }
 
 /* The select draws its trigger inside a frame, which must not add to the border. */
-.pluto-command-select .lyra-btn.lyra-dialog__trigger {
+.pluto-command-select .pluto-command-field__control {
     border-width: 1px;
 }

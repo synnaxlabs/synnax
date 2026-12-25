@@ -29,6 +29,7 @@ export interface FieldProps extends PropsWithChildren {
   fillColor?: color.Crude;
   /** width is the width of the field in px without its Set button. */
   width?: number;
+  disabled?: boolean;
   className?: string;
 }
 
@@ -40,6 +41,7 @@ export const Field = ({
   dirty,
   fillColor,
   width,
+  disabled = false,
   className,
   children,
 }: FieldProps): ReactElement => {
@@ -59,6 +61,7 @@ export const Field = ({
         CSS.symbolColored,
         tint != null && CSS.M("colored"),
         dirty && CSS.M("dirty"),
+        disabled && CSS.M("disabled"),
         className,
       )}
     >
@@ -77,18 +80,22 @@ export interface SetButtonProps extends Omit<
 /** SetButton sends the value of a {@link Field}. */
 export const SetButton = ({
   onClickDelay = 0,
+  className,
   ...rest
 }: SetButtonProps): ReactElement => (
-  <Button.Button {...rest} variant="filled" onClickDelay={new TimeSpan(onClickDelay)}>
+  <Button.Button
+    {...rest}
+    variant="filled"
+    className={CSS.cls(CSS.BE("command-field", "set"), className)}
+    onClickDelay={new TimeSpan(onClickDelay)}
+  >
     Set
   </Button.Button>
 );
 
 /** What a field that sends a value takes for any kind of value. */
 export interface SendFieldProps<V>
-  extends
-    Omit<FieldProps, "dirty">,
-    Pick<Button.ButtonProps, "size" | "level" | "disabled"> {
+  extends Omit<FieldProps, "dirty">, Pick<Button.ButtonProps, "size" | "level"> {
   /** onSend returns false when the value did not go out, which leaves it an edit. */
   onSend: (value: V) => boolean | void;
   onClickDelay?: CrudeTimeSpan;

@@ -16,8 +16,8 @@ import type { ReactElement } from "react";
 import { Framer } from "@/platform/framer";
 
 /**
- * Takes and returns control of everything in a view that sends commands. Nothing when no
- * part of the view sends a command and the view holds no control.
+ * Takes and returns control of everything in a view that sends commands. Nothing when
+ * no part of the view sends a command and the view holds no control.
  */
 export const ControlToggle = (): ReactElement | null => {
   const { status, acquire, release } = Control.useContext();
