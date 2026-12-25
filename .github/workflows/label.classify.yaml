@@ -106,9 +106,21 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
 
+      - name: List the jobs of the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          .github/scripts/gh_api.sh --paginate \
+            "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq ".jobs[].name" > "$RUNNER_TEMP/results/jobs"
+
       # Picks the merge of the latest attempt. A run whose merge failed has no results,
-      # so the classifier marks each surface as an error. A failed request still fails
-      # the job.
+      # so the classifier marks each surface as an error. A release branch can predate
+      # the merge job, and its runs hold one artifact for each surface instead. A failed
+      # request still fails the job.
       - name: Find the results
         id: find
         env:
@@ -122,6 +134,9 @@ jobs:
           name=$(grep -E '^surfaces-[0-9]+$' <<< "$names" |
             sort -t- -k2 -n | tail -n1 || true)
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          if ! grep -Fxq 'Merge the results' "$RUNNER_TEMP/results/jobs"; then
+            echo "split=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Download the results
         if: steps.find.outputs.name != ''
@@ -134,16 +149,16 @@ jobs:
           # Below the 10 minute job timeout, so a long wait fails with its own error.
           max-wait-seconds: 300
 
-      - name: List the jobs of the run
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          RUN_ID: ${{ inputs.run_id }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/results"
-          .github/scripts/gh_api.sh --paginate \
-            "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
-            --jq ".jobs[].name" > "$RUNNER_TEMP/results/jobs"
+      # Each artifact extracts into a folder with its name, since an older run uploads the
+      # files with no folder.
+      - name: Download the results of a run with no merge job
+        if: steps.find.outputs.split == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: surface-*
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ steps.token.outputs.token }}
+          path: ${{ runner.temp }}/results
 
       - name: Classify
         env:
