@@ -136,11 +136,16 @@ export const fill = (d: string, c: string, className?: string, extra = ""): stri
 export const tint = (d: string): string =>
   fill(d, COLOR, Custom.SOLID, ` fill-opacity="${Flow.TINT.rest}"`);
 
-/** bore paints the inside of a tube along d, w wide: the ground, then the medium. */
-export const bore = (d: string, w: number): string =>
+/** inside paints the inside d of a body: the ground, then the medium. */
+export const inside = (d: string): string => fill(d, GROUND) + tint(d);
+
+/** bore paints the inside of a tube along d, w wide: the ground, then the medium.
+ * className marks the tube's walls, whose color the medium takes. */
+export const bore = (d: string, w: number, className: string): string =>
   stroke(d, GROUND, w, { cap: "butt" }) +
   stroke(d, COLOR, w, {
     cap: "butt",
+    className,
     extra: ` stroke-opacity="${Flow.TINT.rest}"`,
   });
 

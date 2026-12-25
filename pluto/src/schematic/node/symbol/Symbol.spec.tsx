@@ -855,7 +855,7 @@ describe("Symbol node", () => {
   });
 
   it.each(["valve", "normally_open_solenoid_valve"])(
-    "should draw a %s with no source and no default of its own hollow",
+    "should not draw a %s with no source and no default of its own as open",
     async (name) => {
       const { container } = renderNode({
         spec: { type: "builtin", name },

@@ -133,7 +133,7 @@ const opened = (d: string, opacity: number, seated: boolean): string =>
     seated ? ' stroke-linejoin="round" />' : " />"
   }`;
 
-/** Markup builds the shapes of a valve by their role. */
+/** body tints d with the medium, and fills it over that while the valve is open. */
 const body = (d: string, seated = false): string =>
   Sketch.tint(d) + opened(d, OPEN_BODY, seated);
 const actuated = (d: string): string =>
@@ -629,12 +629,11 @@ const looksOf = (
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(Custom.SOLID);
   const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
     ...(actuator ? [ACTUATOR_PART] : []),
-    ...(solid ? [SOLID_PART] : []),
+    SOLID_PART,
     ...(travel ? [OPEN_PART, SHUT_PART] : []),
   ];
   if (family == null)
@@ -642,7 +641,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
+        { key: "solid", part: SOLID_PART.key, fill: Custom.NODE },
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -653,15 +652,7 @@ const looksOf = (
       Custom.STROKE_LOOK,
       Custom.createFillLook(open, BODY_PART.key),
       ...(actuator ? [Custom.createFillLook(1, ACTUATOR_PART.key)] : []),
-      ...(solid
-        ? [
-            {
-              key: "solid",
-              part: SOLID_PART.key,
-              fill: Custom.ENTRY,
-            },
-          ]
-        : []),
+      { key: "solid", part: SOLID_PART.key, fill: Custom.ENTRY },
       ...(travel
         ? open === 1
           ? travelLooks(SHUT_PART.key, OPEN_PART.key)

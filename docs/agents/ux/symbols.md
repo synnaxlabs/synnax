@@ -109,9 +109,9 @@
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
   handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
   a signal or connection line, stops at the part's handle.
-- A part draws in the symbol's color. A closed body, such as a filter, a vent, or a
-  flame arrestor, fills its inside with the ground, so no flow shows in it, then tints
-  it at 10%, as a pipe at rest.
+- A part draws in the symbol's color. A body that covers its pipe, such as a filter, a
+  vent, or a flame arrestor, fills its inside with the ground, so no flow shows in it,
+  then tints it at 10%, as a pipe at rest.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
   them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
   part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.

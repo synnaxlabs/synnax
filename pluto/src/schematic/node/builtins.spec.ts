@@ -295,6 +295,25 @@ describe("Schematic.Node.BUILTINS", () => {
       expect(new Set(tinted).size).toBe(count);
     });
 
+    it("should tint each tube in the color of its walls", () => {
+      const tubes = [...Node.BUILTINS].flatMap(([name, { parts, looks }]) => {
+        const walls = looks
+          .filter(({ stroke }) => stroke?.type === "node")
+          .flatMap(({ part }) => parts.find((p) => p.key === part)?.selectors ?? []);
+        return [...drawingOf(name).querySelectorAll(`[stroke-opacity="${REST}"]`)].map(
+          (el) => ({ name, colored: walls.some((w) => el.matches(w)) }),
+        );
+      });
+      expect(tubes.map(({ name }) => name)).toEqual(
+        expect.arrayContaining([
+          "differential_pressure_transmitter",
+          "flowmeter_coriolis",
+          "flowmeter_orifice",
+        ]),
+      );
+      expect(tubes.filter(({ colored }) => !colored)).toEqual([]);
+    });
+
     it("should leave no fluid in a wire, a flange, or a lamp", () => {
       for (const name of ["flange", "light", "circuit_breaker"])
         expect({ name, tinted: tintedOf(drawingOf(name)) }).toEqual({
