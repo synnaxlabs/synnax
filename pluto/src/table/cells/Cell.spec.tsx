@@ -9,38 +9,69 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { box } from "@synnaxlabs/x";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Cell } from "@/table/cells/Cell";
+import { Cell } from "@/table/cells";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
+import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { value } from "@/vis/value/aether";
 
 const BOX = box.construct({ x: 5, y: 6 }, { width: 120, height: 36 });
 
-const renderCell = (selected: boolean) => {
+const renderCell = async (variant: Cell.Variant, selected: boolean = false) => {
+  const Wrapper = await createAsyncSynnaxWrapper({
+    client: null,
+    additionalRegistry: {
+      ...value.REGISTRY,
+      ...setpoint.REGISTRY,
+      ...button.REGISTRY,
+      ...stateIndicator.REGISTRY,
+    },
+    telemFactories: [],
+    renderContext: canvasTest.record(),
+  });
+  const { Cell: Component, schema } = Cell.resolveSpec(variant);
   const onSelect = vi.fn();
   const { container } = render(
-    <table>
-      <tbody>
-        <tr>
-          <Cell cellKey="a" box={BOX} selected={selected} onSelect={onSelect}>
-            Zone 1
-          </Cell>
-        </tr>
-      </tbody>
-    </table>,
+    <Wrapper>
+      <table>
+        <tbody>
+          <tr>
+            <Component
+              {...schema.parse({ variant })}
+              cellKey="a"
+              box={BOX}
+              selected={selected}
+              editable
+              onSelect={onSelect}
+              onChange={vi.fn()}
+            />
+          </tr>
+        </tbody>
+      </table>
+    </Wrapper>,
   );
-  return { cell: container.querySelector("td") as HTMLElement, onSelect };
+  await act(async () => {});
+  const cell = container.querySelector("td");
+  if (cell == null) throw new Error("expected a cell");
+  return { cell, onSelect };
 };
 
-describe("Cell", () => {
-  it("should take the size of its box", () => {
-    const { cell } = renderCell(false);
+const VARIANTS = Object.values(Cell.REGISTRY).map(({ key }) => key);
+
+describe.each(VARIANTS)("a %s cell", (variant) => {
+  it("should take the size of its box", async () => {
+    const { cell } = await renderCell(variant);
     expect(cell.style.width).toBe("120px");
     expect(cell.style.height).toBe("36px");
   });
 
-  it("should select on a click and on a context menu", () => {
-    const { cell, onSelect } = renderCell(false);
+  it("should select on a click and on a context menu", async () => {
+    const { cell, onSelect } = await renderCell(variant);
     fireEvent.click(cell);
     fireEvent.contextMenu(cell);
     expect(onSelect.mock.calls.map(([key]) => key)).toEqual(["a", "a"]);
@@ -48,8 +79,8 @@ describe("Cell", () => {
 
   it.each([true, false])(
     "should tell the context menu if it is selected: %s",
-    (selected) => {
-      const { cell } = renderCell(selected);
+    async (selected) => {
+      const { cell } = await renderCell(variant, selected);
       expect(cell.classList.contains(Menu.CONTEXT_TARGET)).toBe(true);
       expect(cell.classList.contains(Menu.CONTEXT_SELECTED)).toBe(selected);
     },
