@@ -219,11 +219,7 @@ func (s *Service) DispatchGroup(
 	if err != nil {
 		return err
 	}
-	holders, err := s.checkTexts(ctx, tx, c, pass)
-	if err != nil {
-		return err
-	}
-	_, t, err := mergeTexts(nil, holders, nil)
+	_, t, err := s.mergeTexts(ctx, tx, c, pass, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -320,11 +316,7 @@ func (s *Service) planEdit(
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return impact.Plan{}, texting{}, err
-	}
-	entries, t, err := mergeTexts(nil, holders, &chosen)
+	entries, t, err := s.mergeTexts(ctx, snap, c, pass, nil, &chosen)
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}
