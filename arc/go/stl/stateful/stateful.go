@@ -318,7 +318,7 @@ func bindSeries[W wasmValue](
 		WithFunc(func(_ context.Context, varID, handle, index uint32, value W) uint32 {
 			state, hasState := h.stateSeries[h.currentNodeKey][varID]
 			s, ok := h.series.Get(handle)
-			if ok && !(hasState && sharesData(s, state)) {
+			if ok && (!hasState || !sharesData(s, state)) {
 				s, _ = h.series.Mutable(handle)
 				set(s, series.MustIndex(s, index), value)
 			}
