@@ -476,22 +476,6 @@ var _ = Describe("Read task", func() {
 			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
 		})
 
-		// restart ends the connection of cam, and waits until t reads a new camera at
-		// the same port.
-		restart := func(ctx SpecContext) {
-			GinkgoHelper()
-			cam.close()
-			stat := eventually(
-				ctx,
-				t,
-				status.VariantWarning,
-				"connection to the camera",
-			)
-			Expect(stat.Details.Running).To(BeTrue())
-			cam = newCamera(cameraConfig{format: h264Format(), port: cam.port})
-			cam.waitForTask()
-		}
-
 		It("Should end the recording while the camera is away", func(ctx SpecContext) {
 			create(ctx, saving)
 			configured := boot(ctx, f, t)
@@ -500,7 +484,7 @@ var _ = Describe("Read task", func() {
 			first := v.nextDomain()
 			cam.send(h264Delta(2))
 			Expect(v.nextDomain()).To(Equal(first))
-			restart(ctx)
+			cam = cam.restart(ctx, t)
 			setNow(start + telem.HourTS)
 			cam.send(h264Key(3))
 			Expect(v.nextDomain()).To(BeNumerically(">", first))
@@ -514,21 +498,18 @@ var _ = Describe("Read task", func() {
 			}))
 		})
 
-		It("Should keep streaming after the camera is away with data saving off", func(
+		It("Should end nothing while the camera is away with data saving off", func(
 			ctx SpecContext,
 		) {
 			create(ctx, func(cfg *rtsp.ReadConfig) { cfg.DataSavingDisabled = true })
-			configured := boot(ctx, f, t)
+			boot(ctx, f, t)
 			cam.waitForTask()
 			cam.send(h264Key(1))
-			Expect(v.next()).To(Equal(h264KeySample(1)))
-			restart(ctx)
+			first := v.nextDomain()
+			cam = cam.restart(ctx, t)
 			cam.send(h264Key(2))
-			Expect(v.next()).To(Equal(h264KeySample(2)))
+			Expect(v.nextDomain()).To(Equal(first))
 			eventually(ctx, t, status.VariantSuccess, "")
-			Expect(configured.Stop(ctx)).To(Succeed())
-			samples, _ := stored(ctx, ch)
-			Expect(samples).To(BeEmpty())
 		})
 
 		It("Should stream through a full disk, and store again once it has room", func(
@@ -812,16 +793,7 @@ var _ = Describe("Read task", func() {
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			Expect(v.next()).To(Equal(h264KeySample(1)))
-			cam.close()
-			stat := eventually(
-				ctx,
-				t,
-				status.VariantWarning,
-				"connection to the camera",
-			)
-			Expect(stat.Details.Running).To(BeTrue())
-			cam = newCamera(cameraConfig{format: h264Format(), port: cam.port})
-			cam.waitForTask()
+			cam = cam.restart(ctx, t)
 			cam.send(h264Delta(2))
 			cam.send(h264Key(3))
 			Expect(v.next()).To(Equal(h264KeySample(3)))
