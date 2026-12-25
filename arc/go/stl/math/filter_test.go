@@ -219,13 +219,14 @@ var _ = Describe("Filters", func() {
 			}}}
 			s := MustSucceed(node.New(prog))
 			host := MustSucceed(stlmath.NewHost(ctx, nil))
-			_, err := host.Create(node.Config{
+			Expect(host.Create(node.Config{
 				Node:    prog.Nodes[0],
 				State:   s.Node("math"),
 				Program: program.Program{IR: prog},
-			})
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(message + ": validation error"))
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(message+": validation error"),
+			))
 		},
 		Entry("no cutoff", "low_pass", "low_pass cutoff must be positive and finite"),
 		Entry(
@@ -338,7 +339,7 @@ var _ = Describe("Filters", func() {
 				Expect(reported[0]).To(Equal(node.Warning{
 					Message: "Cutoff is near the Nyquist limit",
 					Description: "The low_pass cutoff of 50 Hz is 0.49 or more times " +
-						"the 100 Hz sample rate, so the filter has almost no effect. " +
+						"the 100 Hz sample rate, so the filter does not work as designed. " +
 						"Lower the cutoff or sample faster.",
 				}))
 				s.n.Reset(node.Context{})

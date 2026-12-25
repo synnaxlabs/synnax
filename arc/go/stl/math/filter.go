@@ -47,8 +47,8 @@ const (
 	// near the Nyquist frequency.
 	nyquistMessage     = "Cutoff is near the Nyquist limit"
 	nyquistDescription = "The %s cutoff of %.6g Hz is 0.49 or more times the %.6g Hz " +
-		"sample rate, so the filter has almost no effect. Lower the cutoff or sample " +
-		"faster."
+		"sample rate, so the filter does not work as designed. Lower the cutoff or " +
+		"sample faster."
 )
 
 // hertz is the type of a cutoff: an f64 in Hz.
