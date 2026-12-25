@@ -135,8 +135,9 @@
   Its room is held from the start, and it loads once the result has been highlighted for
   150 ms. No other type shows live data.
 - The facts of a channel follow in one order: its description, its calculation, its
-  folder, then what writes it and what reads it, one per line with its icon, up to four
-  and "and 3 more". A fact that is empty takes no room.
+  folder, then what writes it and what reads it, one per line with its icon. Up to five
+  show by name. A longer list shows four and "and 3 more". A fact that is empty takes no
+  room.
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel

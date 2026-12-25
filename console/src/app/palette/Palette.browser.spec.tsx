@@ -346,6 +346,23 @@ describe("Palette", () => {
     });
   });
 
+  it("should keep the list as tall in a narrow palette", async () => {
+    await setSize(1400, 900);
+    const { client } = await renderAppPalette();
+    const name = uniqueName("ch");
+    await client.channels.create({ name, dataType: DataType.FLOAT32 });
+    const list = (): HTMLElement =>
+      getBySelector(document.body, ".console-palette__list");
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    await findResult(name);
+    const { height, width } = list().getBoundingClientRect();
+    await setSize(800, 900);
+    await waitFor(() =>
+      expect(list().getBoundingClientRect().width).toBeGreaterThan(width),
+    );
+    expect(list().getBoundingClientRect().height).toBeCloseTo(height, 0);
+  });
+
   it("should be as tall for every command as for results, and fit fewer", async () => {
     await setSize(1400, 900);
     const { client } = await renderAppPalette();

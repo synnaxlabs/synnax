@@ -23,9 +23,10 @@
     /* Every icon takes the same room, so names line up whatever the width of the icon. */
     --console-palette-icon-width: 13px;
 
-    /* The height of a body with a pane, and the space at the sides of the pane and under
-       its facts. */
+    /* The height of a body with a pane, the height of a pane under the list, and the
+       space at the sides of the pane and under its facts. */
     --console-palette-body-height: 81.5rem;
+    --console-palette-pane-height: 265px;
     --console-palette-pane-inset: 3rem;
     --console-palette-pane-foot: 1rem;
 
@@ -157,7 +158,9 @@
     .console-palette__body--paned {
         flex-direction: column;
         height: min(
-            calc(var(--console-palette-body-height) + 220px),
+            calc(
+                var(--console-palette-body-height) + var(--console-palette-pane-height)
+            ),
             var(--console-palette-room)
         );
 
@@ -168,7 +171,7 @@
     }
 
     .console-palette__pane {
-        flex: 0 1 265px;
+        flex: 0 1 var(--console-palette-pane-height);
         min-height: 0;
         border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
         border-left: none;
