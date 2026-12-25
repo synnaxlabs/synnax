@@ -650,9 +650,9 @@ export class StreamMultiChannelLog
         meta.oldest = { time: time.valueOf(), alignment };
       }
       meta.exhausted = !full && !missed && own.length === samples.length;
-      // The next page grows up to largest after a full page the filter dropped. It grows
-      // up to maxEntries after a full page of samples the entries hold, or a page whose
-      // read missed the time of samples.
+      // The next page grows up to largest after a full page the filter dropped. It
+      // grows up to maxEntries after a full page of samples the entries hold, or a page
+      // whose read missed the time of samples.
       if (dropped && full && own.length < samples.length)
         meta.pageSize = Math.max(OLDER_PAGE_SIZE, own.length);
       else if (dropped && full) meta.pageSize = Math.min(meta.pageSize * 2, largest);
