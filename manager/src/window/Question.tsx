@@ -32,6 +32,7 @@ const ICONS: Record<Core.Question, ReactElement> = {
   update_file: <Icon.Download />,
   resume_update: <Icon.Download />,
   go_back: <Icon.Undo />,
+  uninstall: <Icon.Delete />,
 };
 
 const PORTS = { lower: 1, upper: 65536 };
@@ -99,7 +100,8 @@ export interface QuestionProps extends AnswerProps {
   question: Core.Question;
 }
 
-interface AnswersProps extends QuestionProps {
+interface AnswersProps extends AnswerProps {
+  question: Exclude<Core.Question, "port">;
   interrupts: boolean;
 }
 
@@ -108,8 +110,6 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
   const props = { onAsk: close, variant: "filled" } as const;
   const interruptStatus = interrupts ? "error" : undefined;
   switch (question) {
-    case "port":
-      return <Port close={close} />;
     case "stop":
       return (
         <Change.Button {...props} change={{ type: "stop" }} status="error">
@@ -148,6 +148,12 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
       return (
         <Change.Button {...props} change={{ type: "go_back" }} status="error">
           Go back
+        </Change.Button>
+      );
+    case "uninstall":
+      return (
+        <Change.Button {...props} change={{ type: "uninstall" }} status="error">
+          Uninstall
         </Change.Button>
       );
   }

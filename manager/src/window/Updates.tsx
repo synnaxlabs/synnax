@@ -120,10 +120,19 @@ const Check = (): ReactElement | null => {
   );
 };
 
-const MoreMenu = (): ReactElement => {
+/** @returns whether the tool removes the Core. On Windows, the settings do that. */
+const useCanUninstall = (): boolean => {
+  const { platform } = Native.useBridge();
+  const core = Native.useCore();
+  return platform === "macos" && Core.canAsk("uninstall", core);
+};
+
+const MoreMenu = ({ onAsk }: UpdatesProps): ReactElement => {
   const { checkRelease, chooseFile } = Native.useBridge();
   const core = Native.useCore();
   const { close } = Dialog.useContext();
+  const waiting = Core.isWaiting(core);
+  const canUninstall = useCanUninstall();
   return (
     <Menu.Menu
       onChange={{
@@ -135,41 +144,57 @@ const MoreMenu = (): ReactElement => {
           close();
           chooseFile();
         },
+        uninstall: () => {
+          close();
+          onAsk("uninstall");
+        },
       }}
     >
-      <Menu.Item itemKey="check" disabled={core.check === "checking"}>
-        <Icon.Refresh />
-        Check for updates
-      </Menu.Item>
-      <Menu.Item itemKey="file" disabled={Core.isWaiting(core)}>
-        <Icon.File />
-        Update from a file…
-      </Menu.Item>
+      {Core.canUpdate(core) && (
+        <>
+          <Menu.Item itemKey="check" disabled={core.check === "checking"}>
+            <Icon.Refresh />
+            Check for updates
+          </Menu.Item>
+          <Menu.Item itemKey="file" disabled={waiting}>
+            <Icon.File />
+            Update from a file…
+          </Menu.Item>
+        </>
+      )}
+      {canUninstall && Core.canUpdate(core) && <Menu.Divider />}
+      {canUninstall && (
+        <Menu.Item itemKey="uninstall" disabled={waiting}>
+          <Icon.Delete />
+          Uninstall the Core…
+        </Menu.Item>
+      )}
     </Menu.Menu>
   );
 };
 
-const More = (): ReactElement => (
+const More = ({ onAsk }: UpdatesProps): ReactElement => (
   <Dialog.Frame>
     <Dialog.Trigger
       hideCaret
       variant="text"
       size="tiny"
       textColor={8}
-      tooltip="More ways to update"
-      aria-label="More ways to update"
+      tooltip="More"
+      aria-label="More"
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
     <Menu.Dialog>
-      <MoreMenu />
+      <MoreMenu onAsk={onAsk} />
     </Menu.Dialog>
   </Dialog.Frame>
 );
 
-/** The version of the Core, and each way to change it. */
+/** The version of the Core, and each way to change or remove it. */
 export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
   const core = Native.useCore();
+  const canUninstall = useCanUninstall();
   if (Core.isUpdateWaiting(core)) return <Waiting onAsk={onAsk} />;
   return (
     <>
@@ -179,7 +204,7 @@ export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
         </Text.Text>
         <Check />
         <Offer onAsk={onAsk} />
-        {Core.canUpdate(core) && <More />}
+        {(Core.canUpdate(core) || canUninstall) && <More onAsk={onAsk} />}
       </Line>
       {core.check === "failed" && (
         <Text.Text level="small" status="warning" overflow="wrap">

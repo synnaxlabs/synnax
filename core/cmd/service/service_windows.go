@@ -297,31 +297,22 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	// Windows forgets the path of the binary with the service.
 	binary, err := core().Binary()
+	if errors.Is(err, scm.ErrNotInstalled) {
+		// An uninstall that failed can have deleted the service, and Windows forgets
+		// the path of the binary with it. That uninstall was a command of the same
+		// binary.
+		binary, err = os.Executable()
+	}
 	if err != nil {
 		return err
 	}
-	tool, err := tool()
-	if err != nil {
-		return err
-	}
-	if err = core().Uninstall(); err != nil {
-		return err
-	}
-	err = tool.Remove(ctx)
-	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
-		// A record with no service holds nothing.
-		_, writeErr := fmt.Fprintf(
-			out,
-			"Warning: the record of a hold is still there: %v\n",
-			holdErr,
-		)
-		err = errors.Combine(err, writeErr)
-	}
-	return errors.Combine(
-		err,
-		installation.Installation{Binary: binary}.RemoveUpdate(installation.StateDir()),
+	return core().Uninstall(
+		ctx,
+		out,
+		installation.Installation{Binary: binary},
+		installation.StateDir(),
+		manager.System(filepath.Dir(binary)),
 	)
 }
 
@@ -344,7 +335,15 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	); err != nil {
 		return err
 	}
-	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
+	return errors.Combine(
+		errors.Wrapf(
+			tool.Remove(ctx, w),
+			"fix the cause, then delete %s and %s",
+			tool.Dir,
+			tool.Staging,
+		),
+		os.RemoveAll(installation.StateDir()),
+	)
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves.

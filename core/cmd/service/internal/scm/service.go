@@ -14,13 +14,16 @@
 package scm
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unsafe"
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -112,10 +115,69 @@ func (s Service) RestartAfterError() error {
 	})
 }
 
-// Uninstall deletes the service. Windows keeps a service that runs until it stops.
-func (s Service) Uninstall() error {
+// Uninstall removes the service, the management tool, and from the state folder
+// stateDir a hold and the last update of inst. Windows keeps a service that runs until
+// it stops. It writes each warning to out. After a failure, another Uninstall finishes
+// the work, because it also removes a tool whose service is gone. It returns
+// ErrNotInstalled when there is neither.
+func (s Service) Uninstall(
+	ctx context.Context,
+	out io.Writer,
+	inst installation.Installation,
+	stateDir string,
+	tool manager.Tool,
+) error {
+	err := s.uninstall(ctx, out, inst, stateDir, tool)
+	if errors.Is(err, ErrNotInstalled) {
+		return err
+	}
+	return errors.Wrap(
+		err,
+		"the uninstall did not finish. Fix the cause, then uninstall again",
+	)
+}
+
+func (s Service) uninstall(
+	ctx context.Context,
+	out io.Writer,
+	inst installation.Installation,
+	stateDir string,
+	tool manager.Tool,
+) error {
+	// No user can start the Core again without the service.
+	if err := s.delete(); errors.Is(err, ErrNotInstalled) {
+		left, toolErr := tool.Installed()
+		if toolErr != nil {
+			return toolErr
+		}
+		if !left {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := installation.RemoveHold(stateDir); err != nil {
+		// A record with no service holds nothing.
+		if _, err = fmt.Fprintf(
+			out,
+			"Warning: the record of a hold is still there: %v\n",
+			err,
+		); err != nil {
+			return err
+		}
+	}
+	if err := inst.RemoveUpdate(stateDir); err != nil {
+		return err
+	}
+	// The tool goes last, because it tells the next try that something is left.
+	return tool.Remove(ctx, out)
+}
+
+func (s Service) delete() error {
 	return s.open(windows.DELETE, func(service *mgr.Service) error {
-		return errors.Wrapf(service.Delete(), "failed to delete %s", s.Name)
+		// An earlier try can have deleted a service that still runs.
+		err := errors.Skip(service.Delete(), windows.ERROR_SERVICE_MARKED_FOR_DELETE)
+		return errors.Wrapf(err, "failed to delete %s", s.Name)
 	})
 }
 

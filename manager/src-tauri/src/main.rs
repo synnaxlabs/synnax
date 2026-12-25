@@ -162,8 +162,8 @@ fn core(watcher: State<'_, Watcher>) -> Snapshot {
 }
 
 #[tauri::command]
-fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change) {
-    watcher.change(&app, change);
+fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change, password: Option<String>) {
+    watcher.change(&app, change, password);
 }
 
 #[tauri::command]
@@ -220,8 +220,7 @@ fn question(waiting: State<'_, Question>) -> Option<String> {
 
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
-    let url = watcher.console().ok_or("the Core serves no address")?;
-    service::open_url(&url).map_err(|e| e.to_string())
+    watcher.open_console()
 }
 
 // Windows blocks forever when a command that is not async makes a window.

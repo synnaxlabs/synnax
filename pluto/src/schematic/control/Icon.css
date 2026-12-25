@@ -54,3 +54,27 @@
     top: calc(100% + 3px);
     left: calc(50% - 10px);
 }
+
+/* A hidden icon that shows for a moment takes no room on its side, so it moves nothing.
+   It draws past the other items there. */
+.pluto-symbol-control-icon--outside {
+    position: absolute;
+
+    &:not(:only-child) {
+        &.lyra--location-top {
+            bottom: 100%;
+        }
+
+        &.lyra--location-bottom {
+            top: 100%;
+        }
+
+        &.lyra--location-left {
+            right: 100%;
+        }
+
+        &.lyra--location-right {
+            left: 100%;
+        }
+    }
+}

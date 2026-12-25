@@ -44,7 +44,7 @@ func (c *core) testCandidate(s *segEntry) {
 		s.vis.Version != version || s.dur.pointers.Len() > c.pointers {
 		return
 	}
-	n, length := live(s), int64(s.dur.length)
+	n, length := int64(s.dur.pointers.Size()), int64(s.dur.length)
 	cand := candidacy{
 		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
 			n >= 2*c.block,
@@ -61,15 +61,6 @@ func (c *core) padded(n int64) int64 {
 		return n
 	}
 	return (n + c.block - 1) / c.block * c.block
-}
-
-// live returns the live stream bytes of s in the durable view.
-func live(s *segEntry) int64 {
-	var n int64
-	for _, p := range s.dur.pointers.All() {
-		n += int64(p.Length)
-	}
-	return n
 }
 
 // keep marks the segment of r, so that no try encodes it again. It applies r whether or

@@ -271,8 +271,10 @@ such as `next`. For example, `'PT-01'`.
 </Problem.Item>
 
 <Problem.Item message={"there are <n> unclosed writers/iterators accessing it"}>
-  <Problem.Cause>A task or a script has the channel open.</Problem.Cause>
-  <Problem.Fix>Stop the task or the script, then delete the channel.</Problem.Fix>
+  <Problem.Cause>A task or a script writes to the channel.</Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script that writes to the channel, then delete the channel.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

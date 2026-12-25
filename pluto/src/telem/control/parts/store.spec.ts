@@ -170,7 +170,16 @@ describe("telem/control/parts/Store", () => {
 
     it("should not report a part that this schematic returned", () => {
       store.update(CONFIG, [held(1, SELF)]);
-      store.expectReturn(["valve"]);
+      store.update(CONFIG, [{ ...held(1, "purge"), ownAuthority: 0 }]);
+      expect(store.get("valve").lost).toBe(false);
+      store.update(CONFIG, [held(1, SELF)]);
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(store.get("valve").lost).toBe(true);
+    });
+
+    it("should not report a part while the schematic releases every part", () => {
+      store.update(CONFIG, [held(1, SELF)]);
+      store.expectReturn();
       store.update(CONFIG, [held(1, "purge")]);
       expect(store.get("valve").lost).toBe(false);
       store.update(CONFIG, [held(1, SELF)]);
@@ -259,6 +268,19 @@ describe("telem/control/parts/Store", () => {
     const [{ holder, items }] = store.getGroups();
     expect(items).toHaveLength(2);
     expect(holder.authority).toEqual(254);
+  });
+
+  it("should tell the readers of the groups the new name of a part once", async () => {
+    store.update(CONFIG, [held(1, "purge")]);
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    store.register("valve", { name: "XV-3", channels: [1] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(store.getGroups()[0].items).toEqual([{ key: "valve", name: "XV-3" }]);
+    store.register("valve", { name: "XV-3", channels: [1] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onChange).toHaveBeenCalledOnce();
   });
 
   it("should group the parts by holder, with absolute control apart", () => {
