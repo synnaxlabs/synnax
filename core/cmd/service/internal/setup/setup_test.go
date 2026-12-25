@@ -528,7 +528,10 @@ var _ = Describe("Finish", func() {
 				waiting sync.WaitGroup
 			)
 			waiting.Add(2)
-			for _, password := range []string{"first-long-password", "second-long-password"} {
+			for _, password := range []string{
+				"first-long-password",
+				"second-long-password",
+			} {
 				go func() {
 					defer GinkgoRecover()
 					errs <- setup.Finish(ctx, cfg, func() (string, error) {
