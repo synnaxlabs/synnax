@@ -13,9 +13,10 @@ import { act, fireEvent } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { createControl, SELF, TestProvider } from "@/schematic/control/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
+import { createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";

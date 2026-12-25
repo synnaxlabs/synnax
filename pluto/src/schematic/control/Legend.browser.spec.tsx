@@ -14,15 +14,16 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Control } from "@/schematic/control";
+import { TestProvider } from "@/schematic/control/testutil";
+import { Lens } from "@/schematic/lens";
+import { Control as BaseControl } from "@/telem/control";
 import {
   click,
   createControl,
   type Held,
   SELF,
   type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
-import { Lens } from "@/schematic/lens";
+} from "@/telem/control/parts/testutil";
 import { render, type RenderResult } from "@/testutil";
 
 const PURGE: Omit<Held, "channel"> = { key: "purge", name: "Purge sequence" };
@@ -40,7 +41,7 @@ const Part = ({
   name = part.toUpperCase(),
   lost,
 }: PartProps): ReactElement => {
-  Control.usePart(part, name, [channel]);
+  BaseControl.Parts.usePart(part, name, [channel]);
   Lens.useReport(part, { control: true, lost });
   return (
     <div data-testid={part} data-faded={Lens.useFaded(part)}>

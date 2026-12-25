@@ -266,7 +266,26 @@
   the color picker.
 - The context menu of a symbol holds Take control, Take absolute control, and Return
   control. The control button of the schematic takes everything. While the schematic has
-  control of any symbol, the button shows that, and a click releases all of them.
+  control of any symbol, the button shows that, and a click releases all of them. The
+  button hides while no symbol sends commands and the schematic has no control.
+- A control cell of a table follows these rules. Its icon keeps its room beside the
+  control, and the same room on the other side, so the control stays still in the middle
+  of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Control cells of a table
+
+- Four cells send commands: Button, Switch, Setpoint, and Select.
+- A setpoint and a select show the last command in the field, and the state that the
+  device reports beside it. A command never shows as the state.
+- A cell too narrow for the state or the units leaves them out, because a cut number can
+  read as another number. A change of type widens a column that is too narrow.
+- Units step aside while a person types, so the number has the room.
+- Set shows only while an edit waits, also an edit that repeats the last command, so a
+  person can send it again. It sends the number that the person typed or saw at the
+  press, and nothing when the text is not a number.
+- A switch rests its knob in the middle while its state is not known, and a click asks
+  for Off or On. During a hold, the knob moves across, and a release before the end
+  moves it back.
 
 ## Readouts
 

@@ -10,10 +10,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Command } from "@/vis/command";
 
 const setup = (target: number | null) =>
-  renderHook(({ target }) => Primitive.useDraft(target), {
+  renderHook(({ target }) => Command.useDraft(target), {
     initialProps: { target },
   });
 
@@ -24,7 +24,7 @@ const sendFive = (target: number | null) => {
   return h;
 };
 
-describe("Primitive.useDraft", () => {
+describe("Command.useDraft", () => {
   it("should follow the target without an edit or a send", () => {
     const { result, rerender } = setup(3);
     expect(result.current).toMatchObject({ value: 3, dirty: false });
@@ -96,6 +96,41 @@ describe("Primitive.useDraft", () => {
     const { result } = setup(3);
     act(() => result.current.send());
     expect(result.current).toMatchObject({ value: 3, dirty: false });
+  });
+
+  it("should stage an edit until it is sent", () => {
+    const { result } = setup(3);
+    expect(result.current.staged).toBe(false);
+    act(() => result.current.edit(5));
+    expect(result.current.staged).toBe(true);
+    act(() => result.current.send());
+    expect(result.current).toMatchObject({ dirty: true, staged: false });
+  });
+
+  it("should stage the value that the target already holds", () => {
+    const { result } = setup(3);
+    act(() => result.current.edit(3));
+    expect(result.current).toMatchObject({ value: 3, dirty: false, staged: true });
+    act(() => result.current.send());
+    expect(result.current).toMatchObject({ value: 3, dirty: false, staged: false });
+  });
+
+  it("should drop a staged repeat when it is discarded or the target changes", () => {
+    const { result, rerender } = setup(3);
+    act(() => result.current.edit(3));
+    act(() => result.current.edit(null));
+    expect(result.current.staged).toBe(false);
+    act(() => result.current.edit(3));
+    rerender({ target: 4 });
+    expect(result.current).toMatchObject({ value: 4, dirty: false, staged: false });
+    rerender({ target: 3 });
+    expect(result.current.staged).toBe(false);
+  });
+
+  it("should stage an edit back to the target over a pending send", () => {
+    const { result } = sendFive(3);
+    act(() => result.current.edit(3));
+    expect(result.current).toMatchObject({ value: 3, dirty: false, staged: true });
   });
 
   it("should hold nothing when it sends with no value known", () => {

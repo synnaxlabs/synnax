@@ -89,6 +89,26 @@ CellConfig union on variant {
 
         @doc value "is the configuration for a cell that shows the value of a channel."
     }
+    button extends vis.ButtonConfig {
+        label string = "" {
+            @doc value "is the text on the button."
+        }
+
+        @doc value "is the configuration for a cell that sends a command on a press."
+    }
+    switch extends vis.SettableConfig {
+        @doc value "is the configuration for a cell that turns a device on and off."
+    }
+    setpoint extends vis.SetpointConfig {
+        level text.Level = text.LevelH5 {
+            @doc value "is the typography level of the value."
+        }
+
+        @doc value "is the configuration for a cell that sends a number."
+    }
+    select extends vis.SelectConfig {
+        @doc value "is the configuration for a cell that sends one of several states."
+    }
 
     @doc value  """
         is the configuration of one cell. The variant selects which Pluto cell component

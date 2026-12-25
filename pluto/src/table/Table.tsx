@@ -88,7 +88,7 @@ const displacedCells = (
   rows.forEach((row, y) =>
     row.cells.forEach((cellKey, x) => {
       if ((rowShifts?.[y] ?? 0) !== 0 || (colShifts?.[x] ?? 0) !== 0)
-        keys.push(cellKey, Cell.redlineKey(cellKey));
+        keys.push(cellKey, Cell.redlineKey(cellKey), Cell.stateKey(cellKey));
     }),
   );
   return keys;
@@ -137,6 +137,8 @@ export interface TableProps
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the context menu. */
   onCenteredChange?: (next: boolean) => void;
+  /** Whether the user may command hardware. When false, the menu offers no control. */
+  canCommand?: boolean;
   // extraMenuItems is appended to the default context menu items so consumers can add
   // app-specific entries (e.g. "Reload Console").
   extraMenuItems?: ReactNode;
@@ -151,6 +153,7 @@ export const Table = ({
   onShowIndicatorsChange,
   centered = false,
   onCenteredChange,
+  canCommand,
   extraMenuItems,
   visible,
   className,
@@ -239,6 +242,7 @@ export const Table = ({
       onShowIndicatorsChange={onShowIndicatorsChange}
       centered={centered}
       onCenteredChange={onCenteredChange}
+      canCommand={canCommand}
       onAddRow={addRow}
       onAddCol={addCol}
       onRemoveRow={removeRow}

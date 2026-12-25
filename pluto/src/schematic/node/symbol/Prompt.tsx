@@ -16,6 +16,7 @@ import { type ReactElement, useState } from "react";
 
 import { Enumeration } from "@/enumeration";
 import type { bind } from "@/schematic/node/symbol/bind";
+import { Command } from "@/vis/command";
 
 /** Sendable is a command with the value that it writes and where it writes it. */
 export interface Sendable {
@@ -44,9 +45,9 @@ export interface PromptProps {
 export const Prompt = ({ request, onSend }: PromptProps): ReactElement => {
   if (request.type === "choose")
     return (
-      <Options
+      <Command.ChoiceMenu
         aria-label="Commands"
-        options={request.options.map((o) => ({
+        choices={request.options.map((o) => ({
           key: o.command.key,
           name: o.command.name,
           onSelect: () => onSend(o),
@@ -67,29 +68,6 @@ export const Prompt = ({ request, onSend }: PromptProps): ReactElement => {
   );
 };
 
-interface Option {
-  key: string;
-  name: string;
-  onSelect: () => void;
-}
-
-interface OptionsProps {
-  "aria-label": string;
-  options: Option[];
-}
-
-const Options = ({ options, ...rest }: OptionsProps): ReactElement => (
-  <Menu.Dialog {...rest}>
-    <Menu.Menu onChange={Object.fromEntries(options.map((o) => [o.key, o.onSelect]))}>
-      {options.map(({ key, name }) => (
-        <Menu.Item key={key} itemKey={key}>
-          {name}
-        </Menu.Item>
-      ))}
-    </Menu.Menu>
-  </Menu.Dialog>
-);
-
 interface AskProps {
   command: schematic.symbol.Command;
   onSend: (value: number) => void;
@@ -108,9 +86,9 @@ const Entries = ({
       </Menu.Dialog>
     );
   return (
-    <Options
+    <Command.ChoiceMenu
       aria-label={command.name}
-      options={res.data.entries.map(({ key, name, value }) => ({
+      choices={res.data.entries.map(({ key, name, value }) => ({
         key,
         name,
         onSelect: () => onSend(value),

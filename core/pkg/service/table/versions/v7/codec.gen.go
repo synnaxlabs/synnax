@@ -85,6 +85,28 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.Sparkline.EncodeOrc(w); err != nil {
 			return err
 		}
+	case ButtonCellConfig:
+		w.String("button")
+		if err := v.ButtonConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.String(v.Label)
+	case SwitchCellConfig:
+		w.String("switch")
+		if err := v.SettableConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+	case SetpointCellConfig:
+		w.String("setpoint")
+		if err := v.SetpointConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.String(string(v.Level))
+	case SelectCellConfig:
+		w.String("select")
+		if err := v.SelectConfig.EncodeOrc(w); err != nil {
+			return err
+		}
 	default:
 		return errors.Newf("CellConfig: nil or unknown variant %T", cc.Variant)
 	}
@@ -173,6 +195,40 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 		if err = v.Sparkline.DecodeOrc(r); err != nil {
+			return err
+		}
+		cc.Variant = v
+	case "button":
+		var v ButtonCellConfig
+		if err := v.ButtonConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.Label, err = r.String(); err != nil {
+			return err
+		}
+		cc.Variant = v
+	case "switch":
+		var v SwitchCellConfig
+		if err := v.SettableConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		cc.Variant = v
+	case "setpoint":
+		var v SetpointCellConfig
+		if err := v.SetpointConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Level = text.Level(rawV)
+		}
+		cc.Variant = v
+	case "select":
+		var v SelectCellConfig
+		if err := v.SelectConfig.DecodeOrc(r); err != nil {
 			return err
 		}
 		cc.Variant = v

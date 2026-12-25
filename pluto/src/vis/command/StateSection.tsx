@@ -10,17 +10,12 @@
 import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { DataType, deep } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 
 const path = deep.path<{ stateChannel?: channel.Key }>();
-
-/** Lists the channels of variable density, which read as text. */
-export const VARIABLE_CHANNELS: Channel.ListQuery = {
-  where: { dataType: { in: [DataType.STRING, DataType.JSON, DataType.BYTES] } },
-};
 
 export interface StateSectionProps {
   /** The channels the select offers. */

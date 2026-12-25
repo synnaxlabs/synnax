@@ -25,6 +25,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Command } from "@/vis/command";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Value as BaseValue } from "@/vis/value";
 
@@ -109,7 +110,7 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.SetpointNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.numberSink(commandChannel);
+  const sink = Command.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
   const deleted = Deleted.useEither(stateChannel, commandChannel);

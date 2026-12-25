@@ -14,14 +14,14 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { Form } from "@/schematic/node/common/form";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
+import { Command } from "@/vis/command";
 
 const path = deep.path<schematic.SetpointNodeConfig>();
 
 const client = createTestClient();
 
-describe("Form.StateSection", () => {
+describe("Command.StateSection", () => {
   let wrapper: FC<PropsWithChildren>;
   let ch: channel.Channel;
   beforeAll(async () => {
@@ -35,7 +35,7 @@ describe("Form.StateSection", () => {
 
   it("should store 0 when the state channel is cleared", async () => {
     const { findByLabelText, value } = renderForm(
-      <Form.StateSection />,
+      <Command.StateSection />,
       schematic.setpointNodeConfigZ.parse({
         variant: "setpoint",
         stateChannel: ch.key,

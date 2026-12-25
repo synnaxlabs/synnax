@@ -16,8 +16,12 @@ export interface Draft<V> {
   /** dirty is true while the field shows a value the target does not report. */
   dirty: boolean;
   /**
-   * edit stages a value for the field to show. Null, or the value the field shows
-   * without an edit, discards the edit.
+   * staged is true while an edit waits to be sent, also an edit that repeats the value
+   * the field showed without it. A new report drops a repeat, or an edit it matches.
+   */
+  staged: boolean;
+  /**
+   * edit stages a value for the field to show. Null discards the edit.
    */
   edit: (value: V | null) => void;
   /**
@@ -25,6 +29,12 @@ export interface Draft<V> {
    * reports a new value, so a write that fails stays visible and dirty.
    */
   send: () => void;
+}
+
+interface Edited<V> {
+  value: V;
+  /** The value the field showed without the edit, when the edit was made. */
+  base: V | null;
 }
 
 interface Sent<V> {
@@ -39,7 +49,7 @@ interface Sent<V> {
  * @param target - is the value the target reports, or null when none is known.
  */
 export const useDraft = <V>(target: V | null): Draft<V> => {
-  const [edited, setEdited] = useState<V | null>(null);
+  const [edited, setEdited] = useState<Edited<V> | null>(null);
   const [sent, setSent] = useState<Sent<V> | null>(null);
   // Any new report settles a send, since the target can hold a value other than the
   // one sent, such as a rounded number. A set during render, behind a guard, makes
@@ -47,13 +57,20 @@ export const useDraft = <V>(target: V | null): Draft<V> => {
   const settled = sent != null && (target !== sent.target || target === sent.value);
   if (settled) setSent(null);
   const base = (settled ? null : sent?.value) ?? target;
-  // An edit that matches the base is dropped, so the field keeps following the target.
-  if (edited != null && edited === base) setEdited(null);
-  const value = edited ?? base;
+  // A new base drops an edit that repeats the old one, or that the new one matches, so
+  // the field keeps following the target.
+  const dropped =
+    edited != null &&
+    base !== edited.base &&
+    (edited.value === edited.base || edited.value === base);
+  if (dropped) setEdited(null);
+  const staged = edited != null && !dropped;
+  const value = staged ? edited.value : base;
   return {
     value,
     dirty: value !== target,
-    edit: setEdited,
+    staged,
+    edit: (next) => setEdited(next == null ? null : { value: next, base }),
     send: () => {
       if (value != null) setSent({ value, target });
       setEdited(null);

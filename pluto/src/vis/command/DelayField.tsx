@@ -22,7 +22,7 @@ const checkDelay = (span: TimeSpan): string | null =>
   span.greaterThan(MAX_DELAY) ? `Delay must be ${MAX_DELAY.toString()} or less` : null;
 
 /** Edits the click delay in nanoseconds. A number typed alone is milliseconds. */
-export const ActivationDelayField = (): ReactElement => (
+export const DelayField = (): ReactElement => (
   <Form.Field<number | undefined>
     label="Delay"
     path={path.onClickDelay}

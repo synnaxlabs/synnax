@@ -10,8 +10,8 @@
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
-import { useStore } from "@/schematic/control/Provider";
-import type { Store } from "@/schematic/control/store";
+import { useStore } from "@/telem/control/parts/Provider";
+import type { Store } from "@/telem/control/parts/store";
 
 // How long a person points at parts to read that another took them.
 const READ = TimeSpan.milliseconds(400);

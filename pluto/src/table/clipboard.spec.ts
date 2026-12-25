@@ -145,6 +145,14 @@ describe("table clipboard", () => {
       expect(positions.get("1,1")).toEqual("readout");
     });
 
+    it("leaves the copy of a control's own field to the browser", async () => {
+      const result = await renderClipboard(["a"]);
+      const target = document.createElement("input");
+      const ev = { ...makeClipboardEvent(), target };
+      act(() => result.current.clipboard.onCopy(ev));
+      expect(ev._data).toEqual({});
+    });
+
     it("writes a human-readable text/plain summary", async () => {
       const result = await renderClipboard(["a", "b"]);
       const ev = makeClipboardEvent();
