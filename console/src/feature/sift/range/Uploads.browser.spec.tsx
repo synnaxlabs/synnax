@@ -38,6 +38,7 @@ const createUpload = async (
   variant: status.Variant,
   reached: TimeSpan[] = [TimeSpan.seconds(5)],
   description?: string,
+  ended: boolean = false,
 ) => {
   const dev = await createSiftEnvironment(client);
   const channels = await client.channels.create(
@@ -61,6 +62,7 @@ const createUpload = async (
         time: START.add(reached[i]),
       })),
       samples: 5,
+      ended,
     },
   });
 };
@@ -133,6 +135,14 @@ describe("Sift.Range.Uploads", () => {
     await renderUploads(rng.key);
     expect(await screen.findByText("50%")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel upload" })).toBeTruthy();
+  });
+
+  it("should show an upload that ended with a warning as finished", async () => {
+    const rng = await createRange();
+    await createUpload(rng, "warning", undefined, undefined, true);
+    await renderUploads(rng.key);
+    expect(await screen.findByRole("button", { name: "Delete upload" })).toBeTruthy();
+    expect(screen.queryByText("50%")).toBeNull();
   });
 
   it("should cancel an upload by deleting its status", async () => {

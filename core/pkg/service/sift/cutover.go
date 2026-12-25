@@ -336,6 +336,8 @@ func (s *Service) moveUploadPositions(ctx context.Context, tx gorp.Tx) error {
 			Asset:     d.Asset,
 			Positions: positions,
 			Samples:   uint64(d.Samples),
+			Ended: u.Variant == status.VariantSuccess ||
+				u.Variant == status.VariantError,
 		})
 	}
 	return s.cfg.Status.NewWriter(tx).SetMany(ctx, &next)

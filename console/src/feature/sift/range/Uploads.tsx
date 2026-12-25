@@ -47,7 +47,7 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
   const { variant, message, description } = upload;
   // The status cache holds the details as they arrived, without the schema's types.
   const details = sift.uploadDetailsZ.parse(upload.details);
-  const pending = variant === "loading" || variant === "warning";
+  const pending = !details.ended && (variant === "loading" || variant === "warning");
   return (
     <List.Item {...props} justify="between" align="center">
       <Flex.Box y gap="tiny">

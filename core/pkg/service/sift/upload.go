@@ -402,6 +402,9 @@ func (u *uploader) schedule(ctx context.Context) error {
 		return cmp.Compare(a.Key, b.Key)
 	})
 	for _, s := range pending {
+		if s.Details.Ended {
+			continue
+		}
 		env := s.Details.Device
 		if _, busy := u.running[env]; busy {
 			continue
@@ -496,9 +499,11 @@ func (u *uploader) finish(
 	s *UploadStatus,
 	err error,
 ) {
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return
+	}
+	s.Details.Ended = true
+	switch {
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"
@@ -507,9 +512,8 @@ func (u *uploader) finish(
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
 		s.Description = uploadProgress(s.Details)
-		// A warning marks a pending upload that retries, so an upload that ends
-		// without some channels must not be one.
 		if dropped := up.dropped(); len(dropped) > 0 {
+			s.Variant = status.VariantWarning
 			s.Message = "Uploaded to Sift without some channels"
 			s.Description += " " + leftOut(dropped)
 		}

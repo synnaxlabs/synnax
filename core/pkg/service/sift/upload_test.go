@@ -147,7 +147,8 @@ var _ = Describe("Upload", func() {
 		key, ok := stat.Details.Data["status"].(string)
 		Expect(ok).To(BeTrue())
 		statusOf(ctx, key).Should(SatisfyAll(
-			HaveField("Variant", status.VariantSuccess),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Details.Ended", BeTrue()),
 			HaveField("Message", "Uploaded to Sift without some channels"),
 			HaveField("Description", "Sent 4 samples to asset stand. Sift did not "+
 				"get these channels: channel "+mixed.Name+" holds samples of the "+
@@ -460,6 +461,7 @@ var _ = Describe("Upload", func() {
 		statusOf(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Retrying upload to Sift"),
+			HaveField("Details.Ended", BeFalse()),
 			HaveField("Description", ContainSubstring("Sift is down")),
 		))
 		Eventually(advancing(clock, func(g Gomega) {
