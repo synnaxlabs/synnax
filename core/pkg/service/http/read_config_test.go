@@ -615,10 +615,9 @@ var _ = Describe("Read config", func() {
 
 		It("Should save the status and header channels of an endpoint",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				status := createChannel(ctx, telem.Uint16T, idx)
-				mode := createChannel(ctx, telem.StringT, idx)
-				count := createChannel(ctx, telem.Int64T, idx)
+				status := createChannel(ctx, telem.Uint16T)
+				mode := createChannel(ctx, telem.StringT)
+				count := createChannel(ctx, telem.Int64T)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{
 						responseEndpoint(ctx, "/health", status, mode, count),
@@ -686,12 +685,11 @@ var _ = Describe("Read config", func() {
 			"Should reject a response channel with the path of the problem",
 			func(
 				ctx SpecContext,
-				endpoints func(ctx context.Context, idx channel.Channel) []any,
+				endpoints func(ctx context.Context) []any,
 				path string,
 				msg string,
 			) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				Expect(prepare(ctx, endpoints(ctx, idx)...)).To(SatisfyAll(
+				Expect(prepare(ctx, endpoints(ctx)...)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(HavePrefix(path+": ")),
 					MatchError(ContainSubstring(msg)),
@@ -699,9 +697,9 @@ var _ = Describe("Read config", func() {
 			},
 			Entry(
 				"a status channel that holds strings",
-				func(ctx context.Context, idx channel.Channel) []any {
+				func(ctx context.Context) []any {
 					return []any{responseEndpoint(
-						ctx, "/a", createChannel(ctx, telem.StringT, idx),
+						ctx, "/a", createChannel(ctx, telem.StringT),
 					)}
 				},
 				"endpoints.0.status_channel",
@@ -709,9 +707,9 @@ var _ = Describe("Read config", func() {
 			),
 			Entry(
 				"a status channel that holds timestamps",
-				func(ctx context.Context, idx channel.Channel) []any {
+				func(ctx context.Context) []any {
 					return []any{responseEndpoint(
-						ctx, "/a", createChannel(ctx, telem.TimestampT, idx),
+						ctx, "/a", createChannel(ctx, telem.TimestampT),
 					)}
 				},
 				"endpoints.0.status_channel",
@@ -719,26 +717,25 @@ var _ = Describe("Read config", func() {
 			),
 			Entry(
 				"a header channel that holds uuids",
-				func(ctx context.Context, idx channel.Channel) []any {
+				func(ctx context.Context) []any {
 					return []any{responseEndpoint(
 						ctx, "/a",
 						channel.Channel{},
-						createChannel(ctx, telem.UUIDT, idx),
+						createChannel(ctx, telem.UUIDT),
 					)}
 				},
 				"endpoints.0.response_headers.0.channel",
 				"cannot hold a header value",
 			),
-			Entry("a header channel that two endpoints write", func(
-				ctx context.Context,
-				idx channel.Channel,
-			) []any {
-				mode := createChannel(ctx, telem.StringT, idx)
-				return []any{
-					responseEndpoint(ctx, "/a", channel.Channel{}, mode),
-					responseEndpoint(ctx, "/b", channel.Channel{}, mode),
-				}
-			},
+			Entry(
+				"a header channel that two endpoints write",
+				func(ctx context.Context) []any {
+					mode := createChannel(ctx, telem.StringT)
+					return []any{
+						responseEndpoint(ctx, "/a", channel.Channel{}, mode),
+						responseEndpoint(ctx, "/b", channel.Channel{}, mode),
+					}
+				},
 				"endpoints.1.response_headers.0.channel",
 				"is also written by endpoints.0.response_headers.0.channel",
 			),
@@ -768,9 +765,8 @@ var _ = Describe("Read config", func() {
 				ref string,
 				pick func(status, mode channel.Channel) channel.Channel,
 			) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				status := createChannel(ctx, telem.Int32T, idx)
-				mode := createChannel(ctx, telem.StringT, idx)
+				status := createChannel(ctx, telem.Int32T)
+				mode := createChannel(ctx, telem.StringT)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{responseEndpoint(ctx, "/a", status, mode)},
 				}))
@@ -804,16 +800,8 @@ var _ = Describe("Read config", func() {
 		It("Should pass the start check with an endpoint that reads no messages and "+
 			"writes a status code or a header",
 			func(ctx SpecContext) {
-				status := createChannel(
-					ctx,
-					telem.Uint16T,
-					createChannel(ctx, telem.TimestampT, channel.Channel{}),
-				)
-				mode := createChannel(
-					ctx,
-					telem.StringT,
-					createChannel(ctx, telem.TimestampT, channel.Channel{}),
-				)
+				status := createChannel(ctx, telem.Uint16T)
+				mode := createChannel(ctx, telem.StringT)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{
 						responseEndpoint(ctx, "/a", status),
@@ -842,9 +830,8 @@ var _ = Describe("Read config", func() {
 			"Should save, then refuse at start, an endpoint that writes a status code "+
 				"and has no request",
 			func(ctx SpecContext, absent ...string) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				ep := responseEndpoint(
-					ctx, "/a", createChannel(ctx, telem.Uint16T, idx),
+					ctx, "/a", createChannel(ctx, telem.Uint16T),
 				)
 				for _, field := range absent {
 					delete(ep, field)
@@ -864,8 +851,7 @@ var _ = Describe("Read config", func() {
 		It("Should save a header with no name, then refuse to run with an error that "+
 			"gives its position",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				mode := createChannel(ctx, telem.StringT, idx)
+				mode := createChannel(ctx, telem.StringT)
 				ep := responseEndpoint(ctx, "/a", channel.Channel{})
 				ep["response_headers"] = []any{
 					map[string]any{"name": "X-Mode", "channel": mode.Key()},
