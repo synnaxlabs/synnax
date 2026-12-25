@@ -10,9 +10,9 @@
 package history_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,8 +29,7 @@ import (
 	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -41,7 +40,7 @@ import (
 // openPublisher opens a Signals provider and a history publisher on it. clock times the
 // flush interval. It only advances when a spec flushes, so every change before it
 // merges.
-func openPublisher(ctx context.Context, cfgs ...history.Config) (
+func openPublisher(ctx context.Context) (
 	sigs *svcsignals.Provider,
 	pub *history.Publisher,
 	clock *timetestutil.Clock,
@@ -53,14 +52,14 @@ func openPublisher(ctx context.Context, cfgs ...history.Config) (
 		Framer:  distFramer,
 	}))
 	clock = timetestutil.NewClock(time.Now())
-	pub = MustOpen(history.NewPublisher(ctx, append([]history.Config{{
+	pub = MustOpen(history.NewPublisher(ctx, history.Config{
 		DB:            db,
 		Framer:        distFramer,
 		Calculation:   calcSvc,
 		Signals:       sigs,
 		FlushInterval: flushInterval,
 		Clock:         clock,
-	}}, cfgs...)...))
+	}))
 	return sigs, pub, clock
 }
 
@@ -121,6 +120,24 @@ func openStreamer(
 		Expect(i).To(BeNumerically(">=", 0))
 		return changes[i]
 	}
+}
+
+// storedCalculation returns the key and the bytes of the stored record of the
+// calculation with key k.
+func storedCalculation(k calculation.Key) (key, value []byte) {
+	GinkgoHelper()
+	// Gorp ends the key of a record with the bytes of its entry key, reversed.
+	suffix := bytes.Clone(k[:])
+	slices.Reverse(suffix)
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte("gorp."))))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	for iter.First(); iter.Valid(); iter.Next() {
+		if bytes.HasSuffix(iter.Key(), suffix) {
+			key, value = bytes.Clone(iter.Key()), bytes.Clone(iter.Value())
+		}
+	}
+	Expect(key).To(ContainSubstring("alculation"))
+	return key, value
 }
 
 func createChannel(ctx context.Context) channel.Key {
@@ -380,32 +397,39 @@ var _ = Describe("Publisher", func() {
 	It("Should look for the readers of a calculation again after a failure", func(
 		ctx SpecContext,
 	) {
-		var calls atomic.Int32
-		sigs, pub, clock := openPublisher(ctx, history.Config{
-			Dependents: func(
-				ctx context.Context, snap gorp.Snapshot, keys ...channel.Key,
-			) (set.Set[channel.Key], error) {
-				if calls.Add(1) == 1 {
-					return nil, errors.New("read failed")
-				}
-				return calcSvc.Dependents(ctx, snap, keys...)
-			},
-		})
-		StartRun(sigs.Run)
-		StartRun(pub.Run)
-		next := openListStreamer(ctx, clock)
 		creator := calctestutil.Creator{
 			DB: db, Channel: channelSvc, Calculation: calcSvc,
 		}
-		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name: UniqueChannelName(), Expression: "return 1",
-		}))
+		calculate := func(expression string) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: UniqueChannelName(), Expression: "return " + expression,
+			}))
+		}
+		calc := calculate("1")
+		reader := calculate(calc.Name + " + 1")
+		sigs, pub, clock := openPublisher(ctx)
+		StartRun(sigs.Run)
+		StartRun(pub.Run)
+		next := openListStreamer(ctx, clock)
+		Expect(creator.Apply(ctx, calc.Key(), calculation.NewSetExpressionAction(
+			calculation.SetExpressionPayload{Expression: "return 2"},
+		))).To(Succeed())
+		key, stored := storedCalculation(
+			MustSucceed(creator.CalculationOf(ctx, reader.Key())).Key,
+		)
+		// The read of the reader fails while its record does not decode.
+		Expect(db.Set(ctx, key, []byte{0xc1})).To(Succeed())
 		Eventually(clock.Pending).Should(Equal(1))
 		clock.Advance(flushInterval.Duration())
-		Eventually(calls.Load).Should(BeEquivalentTo(1))
-		Expect(next()).To(ConsistOf(distframer.HistoryChange{
-			Key: calc.Key(), TimeRange: telem.TimeRangeMax,
-		}))
+		Eventually(clock.Pending).Should(Equal(1))
+		Expect(db.Set(ctx, key, stored)).To(Succeed())
+		whole := func(ch channel.Channel) distframer.HistoryChange {
+			return distframer.HistoryChange{
+				Key: ch.Key(), TimeRange: telem.TimeRangeMax,
+			}
+		}
+		Expect(next()).To(ConsistOf(whole(calc), whole(reader)))
 	})
 
 	It("Should return an error from a Run after Close", func(ctx SpecContext) {

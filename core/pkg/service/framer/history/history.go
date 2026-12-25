@@ -49,18 +49,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Calculation tells the calculations that a commit changed.
+	// Calculation tells the calculations that a commit changed, and those that depend
+	// on
+	// them.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Dependents returns the channels with keys, and the outputs of the calculations
-	// that
-	// depend on them. It is injectable for testing.
-	//
-	// [OPTIONAL] - Defaults to Calculation.Dependents.
-	Dependents func(
-		context.Context, gorp.Snapshot, ...channel.Key,
-	) (set.Set[channel.Key], error)
 	// Signals opens the publisher that writes to the sy_history_change channel.
 	//
 	// [REQUIRED]
@@ -103,7 +97,6 @@ func (c Config) Override(other Config) Config {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
-	c.Dependents = override.Nil(c.Dependents, other.Dependents)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.FlushInterval = override.Numeric(c.FlushInterval, other.FlushInterval)
 	c.Clock = override.Nil(c.Clock, other.Clock)
@@ -114,8 +107,7 @@ func (c Config) Override(other Config) Config {
 // Publisher writes the history changes of channels stored on this Core to the
 // sy_history_change channel. A new, changed, or deleted calculation changes the whole
 // history of its output, and of each calculation that depends on the output. Each
-// sample
-// is a JSON list of framer.HistoryChange with at most one change per channel.
+// sample is a JSON list of framer.HistoryChange with at most one change per channel.
 type Publisher struct {
 	coalescer  *coalescer
 	publisher  io.Closer
@@ -140,9 +132,6 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.Dependents == nil {
-		cfg.Dependents = cfg.Calculation.Dependents
 	}
 	c := &coalescer{
 		Observer: observe.New[[]framer.HistoryChange](),
@@ -299,8 +288,7 @@ func (c *coalescer) run(ctx context.Context) {
 
 // drain returns the changes recorded since the last drain, sorted by channel. When it
 // fails to find the calculations that read a changed one, it leaves the changed ones
-// for
-// the next drain.
+// for the next drain.
 func (c *coalescer) drain(ctx context.Context) []framer.HistoryChange {
 	ranges, calculated := c.take()
 	if len(calculated) > 0 {
@@ -351,7 +339,7 @@ func (c *coalescer) dependents(
 	outputs set.Set[channel.Key],
 ) (found set.Set[channel.Key], err error) {
 	err = c.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		found, err = c.cfg.Dependents(ctx, snap, outputs.Slice()...)
+		found, err = c.cfg.Calculation.Dependents(ctx, snap, outputs.Slice()...)
 		return err
 	})
 	return found, err

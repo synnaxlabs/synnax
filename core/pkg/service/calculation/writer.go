@@ -394,9 +394,8 @@ func (w Writer) compileAnalyzed(
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the
 // transaction of w, as a save does, stores it with the reads that the compile finds,
 // sends it as a create, and returns it. When the expression of c does not analyze, c
-// keeps its
-// reads, and only the cycle check runs. Any other failure refuses the write with an
-// error that names no channel, since the subject of the request may not see the
+// keeps its reads, and only the cycle check runs. Any other failure refuses the write
+// with an error that names no channel, since the subject of the request may not see the
 // channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) (Calculation, error) {
 	var output channel.Channel
@@ -404,13 +403,13 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) (Calculation, error)
 		Where(channel.MatchKeys(c.Output)).
 		Entry(&output).
 		Exec(ctx, w.tx); err != nil {
-		return c, err
+		return Calculation{}, err
 	}
 	if err := w.recompile(ctx, output, &c); err != nil {
-		return c, unnamed(err)
+		return Calculation{}, unnamed(err)
 	}
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
-		return c, err
+		return Calculation{}, err
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))

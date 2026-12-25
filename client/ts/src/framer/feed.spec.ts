@@ -630,6 +630,21 @@ describe("Feed", () => {
       }
     });
 
+    it("should report a failed read once a calculation is deleted", async () => {
+      await historyStreamed();
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const sub = feed.subscribe(raw([calc.key], window));
+      try {
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([2, 4, 6]);
+        const [{ key }] = await remote.calculations.retrieve({ output: calc.key });
+        await remote.calculations.delete(key);
+        await expect.poll(() => sub.value(calc.key).status.variant, POLL).toBe("error");
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should stream the new values after the old history", async () => {
       await historyStreamed();
       const data = await newStoredChannel(client, DataType.FLOAT32);
