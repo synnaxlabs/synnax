@@ -35,14 +35,14 @@ var (
 	namedFlag = regexp.MustCompile(`(?:^|[^\w-])--([a-z][a-z0-9-]*)`)
 )
 
-// otherPlatformFlags returns the service install flags that exist only on platforms
-// other than goos. The page lists them for every platform.
+// otherPlatformFlags returns the service flags that exist only on platforms other than
+// goos. The page lists them for every platform.
 func otherPlatformFlags(goos string) []string {
 	switch goos {
 	case "windows":
 		return nil
 	case "linux":
-		return []string{"delayed-start"}
+		return []string{"delayed-start", "hold"}
 	}
 	return []string{"auto-start", "delayed-start"}
 }
