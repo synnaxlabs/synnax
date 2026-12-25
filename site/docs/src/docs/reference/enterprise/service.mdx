@@ -365,9 +365,10 @@ The icon shows the state of the Core:
 
 - **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
   the version, and select **Uninstall the Core…**. It needs an administrator. On
-  Windows, use **Settings** > **Apps**. The data and the settings stay, and a new
-  install uses them again. To remove them also, delete
-  `/Library/Application Support/synnax-core` or `C:\ProgramData\Synnax`.
+  Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
+  it, then uninstall again. The data and the settings stay, and a new install uses them
+  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
 have. The Windows installer installs it with no internet, but `synnax update` does not.
