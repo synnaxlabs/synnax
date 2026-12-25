@@ -8,10 +8,11 @@
 # included in the file licenses/APL.txt.
 
 # Tells Check - Review that a pull request got a review, starts Merge - Auto for a
-# person's verdict on a bot pull request, and wakes Agent - Shepherd. A person's edit of
-# a review starts only Check - Review and Agent - Shepherd, since the body can hold new
-# findings. It runs the workflow file of the pull request, so it can only dispatch, and
-# only for a branch of this repository. The run name carries the pull request number.
+# person's verdict on a bot or Dependabot pull request, and wakes Agent - Shepherd. A
+# person's edit of a review starts only Check - Review and Agent - Shepherd, since the
+# body can hold new findings. It runs the workflow file of the pull request, so it can
+# only dispatch, and only for a branch of this repository. The run name carries the pull
+# request number.
 
 name: Relay - Review
 run-name: ${{ github.event.pull_request.number }}
@@ -81,9 +82,10 @@ jobs:
             "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
 
-      # A maintainer's verdict on a bot pull request can turn its auto-merge on or off.
-      # The shepherd job starts it for an approval with a body, after the agent answers
-      # the body, so the approval does not merge the pull request first.
+      # A maintainer's verdict on a bot or Dependabot pull request can turn its
+      # auto-merge on or off. The shepherd job starts it for an approval with a body,
+      # after the agent answers the body, so the approval does not merge the pull
+      # request first.
       - name: Start Merge - Auto
         if:
           github.event.pull_request.head.repo.full_name == github.repository &&

@@ -29,8 +29,8 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
 - One review tier label. Answer every Sedosaur comment with a fix or a reason. A
   `review/bot` PR that is not a draft merges by itself once CI and the gate pass. The
   author merges a `review/human` PR once the gate passes. A `review/human` PR that the
-  bot opened merges by itself once a maintainer approves its head and CI and the gate
-  pass.
+  bot or Dependabot opened merges by itself once a maintainer approves its head and CI
+  and the gate pass. A person queues a Dependabot PR that changes a workflow.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
   needs a live Core to review. Add `preview/devices` too when the review needs the

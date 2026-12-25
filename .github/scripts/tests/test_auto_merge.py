@@ -370,6 +370,20 @@ class TestApproval:
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
 
+    def test_leaves_a_dependabot_workflow_update_to_a_person(
+        self, gh: FakeGH, env: dict[str, str], reviewed: Callable[..., None]
+    ) -> None:
+        """Should succeed with a notice when GitHub refuses auto-merge on an approved
+        Dependabot pull request that changes a workflow."""
+        reviewed(review("pjdotson", "APPROVED"))
+        gh.serve("api */pulls/7", human(DEPENDABOT))
+        gh.fail("pr merge", "GraphQL: refused without `workflows` permission")
+        out = execute(env)
+        assert out.returncode == 0
+        assert out.stdout.strip() == (
+            "::notice::unchanged: a person queues an update of a workflow"
+        )
+
     def test_leaves_a_dependabot_pull_request_without_an_approval(
         self, run: Run, reviewed: Callable[..., None]
     ) -> None:

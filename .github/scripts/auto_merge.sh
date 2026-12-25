@@ -48,7 +48,7 @@ DEQUEUE='mutation($id: ID!) {
 }'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state want approvable enabled ours held head base < <(
+read -r state want approvable enabled ours held dependabot head base < <(
     "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
@@ -60,7 +60,7 @@ read -r state want approvable enabled ours held head base < <(
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
         | "\(.state) \($want) \($approvable) "
             + "\(.auto_merge != null) \($ours) \(any($l[]; . == "hold")) "
-            + "\(.head.sha) " + .base.ref'
+            + "\(.user.login == "dependabot[bot]") \(.head.sha) " + .base.ref'
 )
 
 # Sets want to true when a maintainer approved the head and no maintainer's last review
@@ -126,7 +126,8 @@ dequeue() {
 # Turns auto-merge on. GitHub refuses it to an App without the workflows permission
 # when the pull request changes a workflow, and this App has none. A pull request that
 # joins a stack after the stack read is left unchanged, as a stacked one is. So is one
-# whose base changed after the read to a branch that is not main or a release branch.
+# whose base changed after the read to a branch that is not main or a release branch, and
+# a Dependabot one that changes a workflow, which a person queues.
 enable() {
     local out now
     out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
@@ -144,6 +145,10 @@ enable() {
     fi
     # shellcheck disable=SC2016 # The backticks are literal.
     if grep -q 'without `workflows` permission' <<< "$out"; then
+        if [ "$dependabot" = true ]; then
+            echo "::notice::unchanged: a person queues an update of a workflow"
+            exit 0
+        fi
         echo "::error::The ${BOT%\[bot\]} App has no workflows permission, so it" \
             "cannot turn on auto-merge for a pull request that changes a workflow." \
             "Turn auto-merge on by hand, or give the App the workflows permission" \
