@@ -127,6 +127,14 @@ describe("table ContextMenu.Default", () => {
       expect(items()).toEqual([]);
     });
 
+    it.each(["a", "b"])(
+      "offers no control over cell %s to a user who cannot command",
+      async (targetID) => {
+        await renderControl({ targetID, canCommand: false });
+        expect(items()).toEqual([]);
+      },
+    );
+
     it("offers no control of one cell in edit mode", async () => {
       await renderControl({ targetID: "a", editable: true });
       expect(items()).not.toContain("Take absolute control");

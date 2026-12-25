@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { Controller } from "@/feature/table/Controller";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Framer } from "@/platform/framer";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -33,6 +34,7 @@ const Internal: Panel.Content = () => {
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const isAcquired = Session.Table.useSelectControlIsAcquired();
   const canEdit = hasUpdatePermission && editable;
+  const canCommand = Framer.useCanCommand();
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
 
@@ -72,6 +74,7 @@ const Internal: Panel.Content = () => {
         onShowIndicatorsChange={handleShowIndicatorsChange}
         centered={centered}
         onCenteredChange={handleCenteredChange}
+        canCommand={canCommand}
         onDoubleClick={handleDoubleClick}
         extraMenuItems={<ContextMenu.ReloadConsoleItem />}
       />

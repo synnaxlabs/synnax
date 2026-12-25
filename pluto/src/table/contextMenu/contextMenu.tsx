@@ -38,6 +38,8 @@ export interface DefaultProps {
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the menu. */
   onCenteredChange?: (next: boolean) => void;
+  /** Whether the user may command hardware. When false, the menu offers no control. */
+  canCommand?: boolean;
   onAddRow: (index?: number) => void;
   onAddCol: (index?: number) => void;
   /** Removes the rows with the given keys. */
@@ -127,6 +129,7 @@ export const Default = ({
   onShowIndicatorsChange,
   centered = false,
   onCenteredChange,
+  canCommand = true,
   onAddRow,
   onAddCol,
   onRemoveRow,
@@ -243,7 +246,7 @@ export const Default = ({
       {editable && (rowIdx != null || colIdx != null || selected.length > 0) && (
         <Menu.Divider />
       )}
-      <ControlItems cellKey={editable ? null : cellKey} />
+      {canCommand && <ControlItems cellKey={editable ? null : cellKey} />}
       <Menu.Divider />
       {onEditableChange != null && (
         <Menu.Item size="small" itemKey="toggleEdit" onClick={handleToggleEditable}>

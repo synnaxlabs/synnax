@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
+import { canvas } from "@synnaxlabs/pluto/ether";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import * as z from "zod";
 
 import { Table } from "@/feature/table";
 import {
@@ -19,6 +18,7 @@ import {
   createPreloadedState,
   preloadTab,
   renderTable,
+  STUB_REGISTRY,
 } from "@/feature/table/testutil";
 import { Vis } from "@/platform/vis";
 import {
@@ -39,12 +39,6 @@ const { Content, Toolbar } = Table.TABS[table.TYPE_RESOURCE_ID.type];
 
 await preloadTab();
 
-const stubStateZ = z.looseObject({});
-
-class TableStub extends aether.Composite<typeof stubStateZ> {
-  override schema = stubStateZ;
-}
-
 describe("Table tab content", () => {
   describe("control", () => {
     const renderContent = async (editable: boolean, ...channels: number[]) => {
@@ -60,7 +54,7 @@ describe("Table tab content", () => {
         additionalRegistry: {
           ...POINTER_REGISTRY,
           ...createControlRegistry(...channels),
-          Table: TableStub,
+          ...STUB_REGISTRY,
         },
       });
       await findIconButton(document.body, editable ? "edit-off" : "edit");
