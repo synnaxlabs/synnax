@@ -221,8 +221,7 @@ type stream struct {
 
 // play connects with c and starts the stream at path, whose frames get their times from
 // clock. No other stream may use clock until this one closes. Its error, and that of
-// the
-// stream, is a driver.Failure for a cause that the user can fix, and matches
+// the stream, is a driver.Failure for a cause that the user can fix, and matches
 // driver.ErrTemporary for one that can clear on its own. The caller must close the
 // stream.
 func (c connection) play(

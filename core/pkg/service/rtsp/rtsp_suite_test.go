@@ -13,13 +13,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -35,10 +40,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -54,7 +62,25 @@ var (
 	db *gorp.DB
 	// svc never runs its Driver, so a spec configures each task itself.
 	svc *service.Layer
+	// disk is the disk of the Core, so a spec can take its free space.
+	disk *spaceFS
+	// diskFull reports whether the Core found disk full.
+	diskFull func() bool
 )
+
+// spaceFS is a vfs.FS on a disk of 1 TB, which is empty until a spec sets full.
+type spaceFS struct {
+	vfs.FS
+	full atomic.Bool
+}
+
+func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+	usage := vfs.DiskUsage{TotalBytes: uint64(telem.Terabyte)}
+	if !f.full.Load() {
+		usage.AvailBytes = usage.TotalBytes
+	}
+	return usage, nil
+}
 
 func TestRTSP(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -64,7 +90,27 @@ func TestRTSP(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	disk = &spaceFS{FS: vfs.NewMem()}
+	layer := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			InMemory: new(false),
+			Dirname:  "data",
+			Version:  "0.0.0",
+			KVFS:     disk,
+			TSFS:     xfs.NewMem(),
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		},
+	))
+	diskFull = layer.DiskFull
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	clocks.Bind(node.Channel)
 	db = node.DB
 	svc = DeferCloseContext(MustSucceed(svclayer.Open(ctx, node)))
 })

@@ -932,20 +932,18 @@ var _ = Describe("Streamer", Ordered, func() {
 	})
 
 	Describe("Video", func() {
-		// session is a streamer of a video channel and a float32 channel, with a
-		// writer of both.
+		// session is a streamer of a video, a float32, and a timestamp channel, with a
+		// writer of all three.
 		type session struct {
-			video, number channel.Key
-			w             *framer.Writer
-			inlet         confluence.Inlet[streamer.Config]
-			outlet        confluence.Outlet[streamer.Response]
+			video, number, stamp channel.Key
+			w                    *framer.Writer
+			inlet                confluence.Inlet[streamer.Config]
+			outlet               confluence.Outlet[streamer.Response]
 			// now is the time of the streamer, and reads counts its reads of the time.
 			now, reads *atomic.Int64
 		}
 
-		// openWith opens a session whose video channel stores its samples when stored
-		// is
-		// true.
+		// openWith opens a session. Its video channel is virtual unless stored is true.
 		openWith := func(
 			ctx SpecContext,
 			cfg streamer.Config,
@@ -955,6 +953,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			chs := []channel.Channel{
 				{Name: UniqueChannelName(), DataType: telem.VideoT, Virtual: !stored},
 				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, Virtual: true},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
@@ -962,6 +961,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := session{
 				video:  chs[0].Key(),
 				number: chs[1].Key(),
+				stamp:  chs[2].Key(),
 				now:    new(atomic.Int64),
 				reads:  new(atomic.Int64),
 			}
@@ -978,7 +978,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					return now
 				},
 			}))
-			cfg.Keys = channel.Keys{s.video, s.number}
+			cfg.Keys = channel.Keys{s.video, s.number, s.stamp}
 			cfg.SendOpenAck = true
 			seg := MustSucceed(svc.New(ctx, cfg))
 			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
@@ -1319,6 +1319,21 @@ var _ = Describe("Streamer", Ordered, func() {
 				write(s, timed(s, 10, delta(1)))
 				write(s, timed(s, 11, key(2)))
 				Expect(samples(s)).To(Equal([][]byte{key(2)}))
+				closeStream(s)
+			})
+
+			It("Should keep a timestamp channel beside the video it drops", func(
+				ctx SpecContext,
+			) {
+				s := open(ctx, streamer.Config{})
+				write(s, frame.NewMulti(
+					[]channel.Key{s.video, s.stamp},
+					[]telem.Series{video(delta(1)), telem.NewSeriesSecondsTSV(5)},
+				))
+				res := next(s)
+				Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{s.stamp}))
+				Expect(res.Frame.Get(s.stamp).Series[0]).
+					To(MatchSeriesData(telem.NewSeriesSecondsTSV(5)))
 				closeStream(s)
 			})
 

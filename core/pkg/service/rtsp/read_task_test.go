@@ -476,6 +476,34 @@ var _ = Describe("Read task", func() {
 			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
 		})
 
+		It("Should stream through a full disk, and store again once it has room", func(
+			ctx SpecContext,
+		) {
+			setFull := func(full bool) {
+				GinkgoHelper()
+				disk.full.Store(full)
+				Eventually(diskFull).WithTimeout(15 * time.Second).Should(Equal(full))
+			}
+			DeferCleanup(setFull, false)
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			setFull(true)
+			cam.send(h264Delta(2))
+			Expect(v.next()).To(Equal(h264DeltaSample(2)))
+			setFull(false)
+			cam.send(h264Delta(3))
+			Expect(v.next()).To(Equal(h264DeltaSample(3)))
+			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, _ := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(3),
+			}))
+		})
+
 		It("Should stream and store nothing with data saving off", func(
 			ctx SpecContext,
 		) {
