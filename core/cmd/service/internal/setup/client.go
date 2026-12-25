@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -49,6 +50,11 @@ type client struct {
 // connect returns a client of the Core that runs now. The client connects only to this
 // computer, whatever the host of the Core is, so no name lookup, proxy, or redirect can
 // lead a password to another one.
+//
+// Another program of this computer can hold the port. The client uses TLS whenever the
+// Core does, also when the Core serves this computer without TLS, and trusts only the
+// certificates on the disk of the Core, so it sends that program nothing. A Core with
+// --insecure cannot prove itself.
 func connect(cfg Config) (client, error) {
 	address, err := serving(cfg.StateDir)
 	if err != nil {
@@ -97,15 +103,16 @@ func connect(cfg Config) (client, error) {
 }
 
 func trust(cfg Config) (*x509.CertPool, error) {
-	roots, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, err
-	}
 	anchors, err := cfg.TrustAnchorsPEM()
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "failed to read the certificates of the Core")
 	}
-	roots.AppendCertsFromPEM(anchors)
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(anchors) {
+		return nil, errors.New(
+			"the certificate folder of the Core holds no certificate",
+		)
+	}
 	return roots, nil
 }
 
@@ -183,6 +190,15 @@ func (c client) call(
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
 	answer, err := c.http.Do(r)
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return errors.Wrap(
+			err,
+			"The program that answers at the port of the Core has no certificate from "+
+				"the certificate folder of the Core, so it got no password. If the Core "+
+				"has a certificate of your own, log in to the Console with the password "+
+				"in "+start.RootPasswordFilename+" and change it there",
+		)
+	}
 	if err != nil {
 		return errors.Wrap(err, "failed to reach the Core")
 	}

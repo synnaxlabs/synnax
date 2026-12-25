@@ -10,10 +10,12 @@
 package setup_test
 
 import (
+	"context"
 	"encoding/pem"
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -38,6 +40,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
@@ -45,6 +49,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -188,6 +193,18 @@ var _ = Describe("ReadConfig", func() {
 	})
 })
 
+// otherCA returns the certificate of a CA that signed nothing.
+func otherCA() []byte {
+	GinkgoHelper()
+	files := xfs.NewMem()
+	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		FS:      files,
+		KeySize: sectestutil.SmallKeySize,
+	}))
+	Expect(f.CreateCAPair()).To(Succeed())
+	return MustSucceed(f.Loader.TrustAnchorsPEM())
+}
+
 var _ = Describe("Finish", func() {
 	const username = "synnax"
 	var (
@@ -206,9 +223,10 @@ var _ = Describe("Finish", func() {
 		DeferCleanup(server.Close)
 		u := MustSucceed(url.Parse(server.URL))
 		reporter.Running([]installation.Address{{
-			Host:   host,
-			Port:   MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
-			Secure: u.Scheme == "https",
+			Host:          host,
+			Port:          MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
+			Secure:        u.Scheme == "https",
+			PlainLoopback: u.Scheme == "https",
 		}})
 		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
 			Should(HaveField("Phase", installation.PhaseRunning))
@@ -310,15 +328,75 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "mine")).To(Succeed())
 		})
 
-		It("Should send no password to a server with another certificate", func(
+		It("Should send nothing to a server with a certificate from another CA", func(
 			ctx SpecContext,
 		) {
+			var reached atomic.Bool
 			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.Config.Handler = http.HandlerFunc(
+				func(http.ResponseWriter, *http.Request) { reached.Store(true) },
+			)
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			serve(server, "example.com")
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+				ContainSubstring("so it got no password"),
+				ContainSubstring(start.RootPasswordFilename),
+			)))
+			Expect(reached.Load()).To(BeFalse())
+			Expect(file).To(BeAnExistingFile())
+		})
+
+		It("Should not trust the certificates of the operating system", func(
+			ctx SpecContext,
+		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
 			serve(server, "example.com")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).
-				To(MatchError(ContainSubstring("certificate")))
-			Expect(file).To(BeAnExistingFile())
+			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
+				ContainSubstring(
+					"the certificate folder of the Core holds no certificate",
+				),
+			))
+		})
+
+		It("Should send no password to a silent program at the port", func(
+			ctx SpecContext,
+		) {
+			server.Close()
+			silent := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
+			addr, ok := silent.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			got := make(chan []byte, 1)
+			go func() {
+				defer GinkgoRecover()
+				conn := MustSucceed(silent.Accept())
+				got <- MustSucceed(io.ReadAll(conn))
+				Expect(conn.Close()).To(Succeed())
+			}()
+			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
+			reporter.Running([]installation.Address{{
+				Host:          "localhost",
+				Port:          uint16(addr.Port),
+				Secure:        true,
+				Loopback:      true,
+				PlainLoopback: true,
+			}})
+			Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+				Should(HaveField("Phase", installation.PhaseRunning))
+			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+			Expect(setup.Finish(short, cfg, ask("mine"))).
+				To(MatchError(context.DeadlineExceeded))
+			var hello []byte
+			Eventually(got).Should(Receive(&hello))
+			// 22 is the type of a TLS handshake record.
+			Expect(hello).ToNot(BeEmpty())
+			Expect(hello[0]).To(Equal(byte(22)))
+			Expect(string(hello)).ToNot(Or(
+				ContainSubstring(made),
+				ContainSubstring("mine"),
+				ContainSubstring(username),
+				ContainSubstring("HTTP"),
+			))
 		})
 	})
 
