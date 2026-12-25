@@ -539,6 +539,50 @@ var _ = Describe("Update", func() {
 			Expect(h.cfg.Installation.Waiting()).ToNot(BeAnExistingFile())
 		})
 
+		It("Should give way to a new update that waits", func(ctx SpecContext) {
+			versiontest.WriteBinary(h.next, "0.62.0")
+			Expect(from(ctx, true)).To(Succeed())
+			next := waiting
+			next.To = new("0.62.0")
+			Expect(h.update()).To(HaveValue(Equal(next)))
+			Expect(installed(h.cfg.Installation.Waiting())).To(Equal("0.62.0"))
+		})
+
+		DescribeTable("Should wait on after a new request that installs nothing",
+			func(ctx SpecContext, file func() updater.File, matcher OmegaMatcher) {
+				for _, whenIdle := range []bool{false, true} {
+					f := file()
+					Expect(updater.New(h.cfg).File(ctx, f, whenIdle)).To(matcher)
+					Expect(h.calls).To(BeEmpty())
+					Expect(h.update()).To(HaveValue(Equal(waiting)))
+					Expect(h.cfg.Installation.New()).ToNot(BeAnExistingFile())
+				}
+				Expect(resume(ctx, true)).To(Succeed())
+				Expect(h.installed()).To(Equal("0.61.0"))
+			},
+			Entry("a file with no signature", func() updater.File {
+				h.cfg.CheckSignature = func(context.Context, string) error {
+					return errors.New("no signature")
+				}
+				f := h.file()
+				f.Signed = true
+				return f
+			}, MatchError(HaveSuffix(" is not a signed Core: no signature"))),
+			Entry("a file that is not a Core", func() updater.File {
+				return updater.File{Content: strings.NewReader("not a binary")}
+			}, MatchError(ContainSubstring(" is not a Core binary for this computer: "))),
+			Entry("an older Core", func() updater.File {
+				versiontest.WriteBinary(h.next, "0.59.0")
+				return h.file()
+			}, MatchError(HavePrefix(
+				"Core 0.59.0 is older than the installed Core 0.60.0.",
+			))),
+			Entry("the installed Core", func() updater.File {
+				versiontest.WriteBinary(h.next, "0.60.0")
+				return h.file()
+			}, Succeed()),
+		)
+
 		It("Should end with a cancel", func(ctx SpecContext) {
 			Expect(updater.New(h.cfg).Cancel()).To(Succeed())
 			expectOld()

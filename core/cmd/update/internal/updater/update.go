@@ -110,41 +110,73 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
-	inst := u.cfg.Installation
-	from, err := version.OfBinary(ctx, inst.Binary)
+	from, err := version.OfBinary(ctx, u.cfg.Installation.Binary)
 	if err != nil {
 		return err
 	}
-	c := u.begin(installation.Update{From: from, WhenIdle: r.whenIdle})
+	c := u.begin(installation.Update{
+		From:     from,
+		WhenIdle: r.whenIdle,
+		Step:     installation.UpdateStepDownload,
+	})
 	if r.to != "" {
 		if ok, err := c.check(ctx, r.to); !ok || err != nil {
 			return c.errors(err)
 		}
 		c.update.To = &r.to
 	}
-	// The last request counts, so this one replaces an update that waits.
+	_, err = u.waiting()
+	return c.do(ctx, r, err == nil)
+}
+
+// do gets the binary of r, and installs it or lets it wait. waits is whether an update
+// waits already. That one stays until r has a checked binary to replace it.
+func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
+	inst := c.Installation
+	if !waits {
+		if err = removeBinary(inst.Waiting()); err != nil {
+			return err
+		}
+		c.step(installation.UpdateStepDownload)
+	}
+	defer func() {
+		err = errors.Combine(err, removeBinary(inst.New()))
+		if waits {
+			err = c.errors(err)
+		} else {
+			err = c.finish(ctx, err)
+		}
+	}()
+	if ok, err := c.prepare(ctx, r); !ok || err != nil {
+		return err
+	}
+	to := *c.update.To
+	if r.whenIdle {
+		if err = rename(inst.New(), inst.Waiting()); err != nil {
+			return err
+		}
+		waits = false
+		return c.wait(to)
+	}
 	if err = removeBinary(inst.Waiting()); err != nil {
 		return err
 	}
-	c.step(installation.UpdateStepDownload)
-	defer func() {
-		err = c.finish(ctx, errors.Combine(err, removeBinary(inst.New())))
-	}()
-	to, err := r.stage(ctx, c, inst.New())
-	if err != nil {
-		return err
-	}
-	if r.to == "" {
-		if ok, err := c.check(ctx, to); !ok || err != nil {
-			c.update.To = &to
-			return err
-		}
-		c.update.To = &to
-	}
-	if r.whenIdle {
-		return c.wait(inst.New(), to)
-	}
+	waits = false
 	return c.install(ctx, inst.New(), to)
+}
+
+// prepare stages the binary of r at New, and checks it. It returns false, after it
+// prints why, when that Core is already installed.
+func (c *change) prepare(ctx context.Context, r request) (bool, error) {
+	to, err := r.stage(ctx, c, c.Installation.New())
+	if err != nil {
+		return false, err
+	}
+	if r.to != "" {
+		return true, nil
+	}
+	c.update.To = &to
+	return c.check(ctx, to)
 }
 
 // download writes Core to for this computer from its release to path, checked against

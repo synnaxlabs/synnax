@@ -752,7 +752,8 @@ has no `update` command.
   (Authenticode on Windows, Developer ID on macOS). Windows and macOS only.
 - `--when-idle` -> download and check the new Core now, and install it once no task and
   no client records for 30 seconds. The wait goes on after a restart. A new update
-  replaces the one that waits. For the Core service of Windows and macOS only.
+  replaces the one that waits once its Core is downloaded and checked. For the Core
+  service of Windows and macOS only.
 - `--timeout` -> on Linux, how long to wait for the new Core to commit the update.
   Default `10m`. On Windows and macOS, the command waits as long as the new Core shows
   progress.
