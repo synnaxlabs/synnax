@@ -136,6 +136,7 @@ cesiumtestutil
 cespare
 cfilter
 chainless
+channelsignals
 channeltestutil
 channelv
 channelversions
@@ -539,12 +540,14 @@ paho
 panelversions
 parsererror
 partitioner
+passwordversions
 pathconv
 pathed
 pathops
 pcan
 pcss
 pdos
+pdruntime
 pebblefs
 pebblekv
 pebblev
@@ -814,6 +817,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated
