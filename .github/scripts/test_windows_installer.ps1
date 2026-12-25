@@ -631,6 +631,20 @@ Test-Check "An uninstaller that cannot remove the tool can start again" {
     Assert-NoTool
 }
 
+Test-Check "The uninstaller removes a Core that Windows cannot start" {
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    $null = Invoke-Core "service", "stop"
+    Set-Content $synnax "no program"
+    # This also waits until the service is gone.
+    Uninstall-Core
+    Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+    Assert-NoTool
+    Assert (Test-Path $data) "the uninstaller removed the data"
+}
+
 Test-Check "A fresh silent install does not read the old default config file" {
     if (Test-Path $program) { Uninstall-Core }
     $unread = "$env:SystemDrive\usr\local\synnax\config.yaml"
