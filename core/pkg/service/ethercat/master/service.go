@@ -90,17 +90,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Master]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
-		// A delete of the group rewrites the master outside any master write, so the
-		// service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, m *Master) error {
-			s.state.Dispatcher().
-				Attach(tx, m.Key, NewCreateAction(CreatePayload{Master: *m}))
-			return nil
-		},
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
