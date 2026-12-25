@@ -605,7 +605,7 @@ export const Login = (): ReactElement => {
               className={CSS.BE("login", "content")}
             >
               <Flex.Box y align="center" gap="small" full="x">
-                <Logo.Mark />
+                <Logo.Mark className={CSS.BE("login", "mark")} />
                 {target != null && (
                   <Flex.Box y align="center" gap="tiny" full="x">
                     <Text.Text level="h5" weight={500} color={11} overflow="fade">
