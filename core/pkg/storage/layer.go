@@ -501,9 +501,6 @@ func (s *Layer) KVSize() telem.Size { return s.KV.Size() }
 // TSSize returns the disk space used by the time-series store in bytes.
 func (s *Layer) TSSize() telem.Size { return s.TS.Metrics().DiskSize }
 
-// Size returns the total disk space used by the storage layer in bytes.
-func (s *Layer) Size() telem.Size { return s.KVSize() + s.TSSize() }
-
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	kvFS, tsFS := cfg.KVFS, cfg.TSFS
 	if kvFS == nil {

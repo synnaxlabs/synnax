@@ -229,6 +229,15 @@ var _ = Describe("ReadConfig", func() {
 			MatchError(ContainSubstring("failed to read service configuration")),
 		))
 	})
+
+	It("Should not quote a file that it cannot read", func() {
+		write("password: *hunter2\n")
+		Expect(setup.ReadConfig(path, "state")).Error().To(MatchError(And(
+			ContainSubstring("failed to read service configuration"),
+			ContainSubstring("<removed>"),
+			Not(ContainSubstring("hunter2")),
+		)))
+	})
 })
 
 // otherCA returns the certificate of a CA that signed nothing.

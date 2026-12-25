@@ -829,7 +829,7 @@ type Backup struct {
 	// Time is when the Core made the backup, to the second.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 	// Version is the version of the Core that last opened the data before the backup,
-	// or `unknown` when no Core recorded one.
+	// or `before-0.61.0` when no Core recorded one.
 	Version string `json:"version" msgpack:"version"`
 }
 

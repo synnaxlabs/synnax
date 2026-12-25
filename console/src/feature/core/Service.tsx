@@ -21,7 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { TimeStamp, url } from "@synnaxlabs/x";
+import { semver, TimeStamp, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { useConnected, useInfo, usePoll } from "@/feature/core/poll";
@@ -98,8 +98,12 @@ const Address = ({ children }: AddressProps): ReactElement => (
   </Flex.Box>
 );
 
-const formatBackup = ({ time, version }: installation.Backup): string =>
-  `${time.toString("dateTime", "local")}, before the update from ${Version.format(version)}`;
+const formatBackup = ({ time, version }: installation.Backup): string => {
+  const made = `${time.toString("dateTime", "local")}, before the update`;
+  // A Core before 0.61.0 recorded no version.
+  if (!semver.versionZ.safeParse(version).success) return made;
+  return `${made} from ${Version.format(version)}`;
+};
 
 const RestartEntry = (): ReactElement => {
   const client = Synnax.use();

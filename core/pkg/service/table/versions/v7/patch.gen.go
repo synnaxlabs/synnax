@@ -344,8 +344,6 @@ func (scc *SwitchCellConfig) Patch(c patch.Cursor) error {
 		})
 	case "state_channel":
 		return patch.Value(&scc.SettableConfig.StateChannel, c.Next())
-	case "disabled":
-		return patch.Value(&scc.SettableConfig.Disabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -374,8 +372,6 @@ func (scc *SetpointCellConfig) Patch(c patch.Cursor) error {
 		})
 	case "state_channel":
 		return patch.Value(&scc.SetpointConfig.SettableConfig.StateChannel, c.Next())
-	case "disabled":
-		return patch.Value(&scc.SetpointConfig.SettableConfig.Disabled, c.Next())
 	case "units":
 		return patch.Value(&scc.SetpointConfig.Units, c.Next())
 	case "level":
@@ -410,8 +406,6 @@ func (scc *SelectCellConfig) Patch(c patch.Cursor) error {
 		})
 	case "state_channel":
 		return patch.Value(&scc.SelectConfig.SettableConfig.StateChannel, c.Next())
-	case "disabled":
-		return patch.Value(&scc.SelectConfig.SettableConfig.Disabled, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&scc.SelectConfig.Enumeration, c.Next())
 	default:

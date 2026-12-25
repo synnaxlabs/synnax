@@ -365,7 +365,8 @@ var _ = Describe("Root password", func() {
 		Expect(password).To(HaveLen(26))
 
 		By("Keeping it out of the log and the support file")
-		Eventually(installation.ReadState).WithArguments(dir).
+		// The Core finds the setup by a login with the password, which costs a hash.
+		Eventually(installation.ReadState).WithArguments(dir).WithTimeout(startTimeout).
 			Should(HaveField("Setup", HaveValue(HaveField("Username", "synnax"))))
 		files := MustSucceed(service.SupportFile())
 		Expect(files).To(And(

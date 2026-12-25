@@ -404,7 +404,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
-			records = e.repairTails(e.state.Replayed(), &checks)
+			records = e.repairTails(e.state.ReplaySnapshot(), &checks)
 		}
 		records = append(records, &log.Restart{})
 	}

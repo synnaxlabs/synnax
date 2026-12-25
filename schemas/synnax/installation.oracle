@@ -374,7 +374,7 @@ Backup struct {
     version string          {
         @doc value """
             is the version of the Core that last opened the data before the backup, or
-            `unknown` when no Core recorded one.
+            `before-0.61.0` when no Core recorded one.
         """
     }
 

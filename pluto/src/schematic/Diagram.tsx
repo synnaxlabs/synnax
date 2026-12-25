@@ -305,11 +305,15 @@ const FRAME_BUDGET = 4_000;
 /** DRAFT_TARGET is the key of the body at the free end of a line a person draws. */
 const DRAFT_TARGET = "pluto-lines-draft-target";
 
-/** useControlPlacement keeps the control icons clear of what the diagram draws. */
+/**
+ * useControlPlacement keeps the control icons clear of what the diagram draws. An item
+ * of edits changes only when a person edits the diagram.
+ */
 const useControlPlacement = (
   lines: Edge.Lines.Store,
   keepouts: Keepout.Store,
   configsRef: RefObject<ReadonlyMap<string, unknown>>,
+  editsRef: RefObject<readonly unknown[]>,
 ): void => {
   const { nodesStore } = useReactFlowStoreApi();
   usePlacement({
@@ -326,6 +330,8 @@ const useControlPlacement = (
           box: box.construct(xy.ZERO, box.dims(Base.internalNodeBox(node))),
           through: Node.routingOf(config) === "through",
           readout: keepouts.readouts().get(node.id),
+          side: Node.iconSideOf(config),
+          icon: keepouts.icons().get(node.id),
           texts: parts.filter((p) => !p.drawing).map((p) => p.box),
           drawing: parts.find((p) => p.drawing)?.box,
         });
@@ -333,6 +339,7 @@ const useControlPlacement = (
       const drawn = lines.get();
       return {
         bodies,
+        drawing: [...editsRef.current, keepouts.refits()],
         lines: {
           texts: drawn.flatMap(({ labels }) => labels.map(Edge.Lines.areaOf)),
           shapes: drawn.flatMap(({ points, width }) => rect.ofLine(points, width)),
@@ -342,7 +349,7 @@ const useControlPlacement = (
     subscribe: (onChange) => {
       const unsubscribers = [
         lines.subscribeCommit(onChange),
-        keepouts.subscribeReadouts(onChange),
+        keepouts.subscribeItems(onChange),
       ];
       return () => unsubscribers.forEach((u) => u());
     },
@@ -373,7 +380,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const snapRef = useSyncedRef(useSnapContext());
   usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef, snapRef);
-  useControlPlacement(lines, keepouts, nodeConfigsRef);
+  const editsRef = useSyncedRef([edges, configs, nodeConfigs]);
+  useControlPlacement(lines, keepouts, nodeConfigsRef, editsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();

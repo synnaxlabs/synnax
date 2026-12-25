@@ -47,6 +47,7 @@ describe("Options.use", () => {
           key: "on",
           value: 1,
           name: "On",
+          abnormal: true,
           color: { type: "fixed", value: color.construct("#FF0000") },
         },
       ],
@@ -54,8 +55,14 @@ describe("Options.use", () => {
     const { result } = renderHook(() => Options.use(created.key), { wrapper });
     await waitFor(() =>
       expect(result.current.states).toEqual([
-        { key: "off", name: "Off", value: 0, color: undefined },
-        { key: "on", name: "On", value: 1, color: color.construct("#FF0000") },
+        { key: "off", name: "Off", value: 0, abnormal: false, color: undefined },
+        {
+          key: "on",
+          name: "On",
+          value: 1,
+          abnormal: true,
+          color: color.construct("#FF0000"),
+        },
       ]),
     );
     expect(result.current.loading).toBe(false);

@@ -27,36 +27,50 @@ interface Poll<Data> {
   error: Error | null;
 }
 
+const EMPTY: Poll<never> = { data: null, error: null };
+
+interface ClientPoll<Data> extends Poll<Data> {
+  client: Client | null;
+}
+
 /**
  * Reads from the Core again and again while the Console is connected. A Flux query
- * loses its answer when a read fails. This keeps the last one, so that the page stays.
+ * loses its answer when a read fails. This keeps the last one, so that the page stays,
+ * until the Console connects to another Core.
  * @param read - Reads the answer. It must be the same function in each render.
  */
 export const usePoll = <Data>(read: (client: Client) => Promise<Data>): Poll<Data> => {
   const client = Synnax.use();
   const connected = useConnected();
-  const [poll, setPoll] = useState<Poll<Data>>({ data: null, error: null });
+  const [poll, setPoll] = useState<ClientPoll<Data>>({ ...EMPTY, client });
   useEffect(() => {
     if (client == null || !connected) return;
     let stopped = false;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    // The next read waits for the answer to this one, so no old answer comes last.
     const refresh = async (): Promise<void> => {
       try {
         const data = await read(client);
-        if (!stopped) setPoll({ data, error: null });
+        if (stopped) return;
+        setPoll({ client, data, error: null });
       } catch (e) {
         if (stopped) return;
         const error = errors.fromUnknown(e);
-        setPoll((prev) => ({ ...prev, error }));
+        setPoll((prev) => ({
+          ...(prev.client === client ? prev : EMPTY),
+          client,
+          error,
+        }));
       }
+      next = setTimeout(() => void refresh(), INTERVAL.milliseconds);
     };
     void refresh();
-    const interval = setInterval(() => void refresh(), INTERVAL.milliseconds);
     return () => {
       stopped = true;
-      clearInterval(interval);
+      clearTimeout(next);
     };
   }, [client, connected, read]);
-  return poll;
+  return poll.client === client ? poll : EMPTY;
 };
 
 const retrieveInfo = async (client: Client): Promise<installation.Info | null> =>
