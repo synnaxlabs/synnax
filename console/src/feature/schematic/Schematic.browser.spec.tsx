@@ -1293,58 +1293,68 @@ describe("Schematic tab content", () => {
   });
 
   describe("control legend", () => {
-    const HOLDER = "Press sequence";
-
-    // Reports that a sequence has control of the channel of the button.
-    class HeldStates extends aether.Leaf<typeof heldStatesZ> {
-      static readonly TYPE = "ControlStates";
-      override schema = heldStatesZ;
-
-      override afterUpdate(): void {
-        if (this.state.states.length > 0) return;
-        this.setState((prev) => ({
-          ...prev,
-          states: [
-            {
-              subject: { key: "press", name: HOLDER },
-              resource: 1,
-              authority: 100,
-              subjectColor: [255, 0, 0, 1],
-              mine: false,
-              ownAuthority: 1,
-            },
-          ],
-        }));
-      }
-    }
-
     it("should hide while the schematic is edited", async () => {
+      const command = await client.channels.create({
+        name: uniqueName("command"),
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const holder = "Press sequence";
+
+      // Reports that a sequence has control of the channel.
+      class HeldStates extends aether.Leaf<typeof heldStatesZ> {
+        static readonly TYPE = "ControlStates";
+        override schema = heldStatesZ;
+
+        override afterUpdate(): void {
+          if (this.state.states.length > 0) return;
+          this.setState((prev) => ({
+            ...prev,
+            states: [
+              {
+                subject: { key: "press", name: holder },
+                resource: command.key,
+                authority: 100,
+                subjectColor: [255, 0, 0, 1],
+                mine: false,
+                ownAuthority: 1,
+              },
+            ],
+          }));
+        }
+      }
+
       const { key, store } = await renderSchematic(Content, {
         schematic: {
           nodes: [
             schematic.nodeZ.parse({
               key: "a",
               position: { x: 0, y: 0 },
-              config: {
-                ...PSchematic.Node.createConfig({ variant: "button" }),
-                commandChannel: 1,
-              },
+              config: createValveNode({
+                states: [
+                  { key: "active", source: { type: "channel", command: command.key } },
+                ],
+              }),
             }),
           ],
         },
         sessionState: { editable: false },
-        additionalRegistry: { ...STUB_REGISTRY, [HeldStates.TYPE]: HeldStates },
+        additionalRegistry: {
+          ...STUB_REGISTRY,
+          ...createControlRegistry(command.key),
+          [HeldStates.TYPE]: HeldStates,
+        },
         visible: true,
       });
       const setEditable = (editable: boolean): void =>
         act(() => {
           store.dispatch(Session.Schematic.setEditable({ key, editable }));
         });
-      expect(await screen.findByText(HOLDER)).toBeTruthy();
+      expect(await screen.findByText(holder)).toBeTruthy();
       setEditable(true);
-      await waitFor(() => expect(screen.queryByText(HOLDER)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(holder)).toBeNull());
       setEditable(false);
-      expect(await screen.findByText(HOLDER)).toBeTruthy();
+      expect(await screen.findByText(holder)).toBeTruthy();
     });
   });
 
