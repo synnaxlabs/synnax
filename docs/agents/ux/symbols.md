@@ -1027,6 +1027,10 @@
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
   size. The grid draws under every fill, so a tank or a group box covers it.
+- In view mode, a resize of the pane fits the schematic again while the view is still
+  the last fit. A pan or a zoom keeps its view until the next fit. In edit mode a resize
+  keeps the zoom, so an opened toolbar does not move the symbols under the pointer. The
+  fit then runs when edit mode ends.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
