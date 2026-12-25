@@ -122,7 +122,6 @@ export const useActions = (): UseActionsReturn => {
     },
     returnParts: (parts) => {
       if (store == null) return;
-      store.expectReturn(parts);
       returnChannels(store.channelsOf(parts));
     },
   };

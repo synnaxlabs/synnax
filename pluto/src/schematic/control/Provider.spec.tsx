@@ -16,11 +16,17 @@ import {
 import { DataType, TimeStamp, uuid } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
-import { Provider, usePart, useSnapshot } from "@/schematic/control/Provider";
+import {
+  Provider,
+  useActions,
+  type UseActionsReturn,
+  usePart,
+  useSnapshot,
+} from "@/schematic/control/Provider";
 import type { Holder } from "@/schematic/control/store";
 import { synnax } from "@/synnax/aether";
 import { Control } from "@/telem/control";
@@ -68,12 +74,19 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     holder: () => Holder | null;
     /** Sends a command to the symbol, and returns whether it went out. */
     send: () => boolean;
+    actions: () => UseActionsReturn;
+    /** lost holds whether another took the valve, and the bypass, from the schematic. */
+    lost: () => boolean[];
   }
 
-  /** Mounts a schematic with one symbol that commands the channel. */
+  /**
+   * Mounts a schematic with a valve and a bypass that command one channel, and a pump
+   * that commands the other one.
+   */
   const mount = async (
     ch: channel.Channel,
     openWriter?: control.OpenWriter,
+    other?: channel.Channel,
   ): Promise<Mounted> => {
     const controllers: control.Controller[] = [];
     class TestController extends control.Controller {
@@ -103,8 +116,15 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     );
     const { result } = renderHook(
       () => {
-        const { guard } = usePart("valve", "XV-1", [ch.key]);
-        return { guard, holder: useSnapshot("valve").holder };
+        const { guard, lost } = usePart("valve", "XV-1", [ch.key]);
+        const bypass = usePart("bypass", "XV-2", [ch.key]);
+        usePart("pump", "P-1", other == null ? [] : [other.key]);
+        return {
+          guard,
+          holder: useSnapshot("valve").holder,
+          actions: useActions(),
+          lost: [lost, bypass.lost],
+        };
       },
       { wrapper },
     );
@@ -114,10 +134,14 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     // No transfer after this point is missed.
     await controller.client.connect();
     controller.create(control.setChannelValue({ channel: ch.key }));
+    if (other != null)
+      controller.create(control.setChannelValue({ channel: other.key }));
     return {
       controller,
       holder: () => result.current.holder,
       send: () => result.current.guard(() => {})(),
+      actions: () => result.current.actions,
+      lost: () => result.current.lost,
     };
   };
 
@@ -176,5 +200,47 @@ describe("schematic/control/Provider", { timeout: 30_000 }, () => {
     await expect.poll(holder, POLL).toMatchObject({ mine: true });
     controller.release();
     await expect.poll(holder, POLL).toBeNull();
+  });
+
+  describe("a return", () => {
+    const createPair = async (): Promise<[channel.Channel, channel.Channel]> => [
+      await newStoredChannel(client, DataType.FLOAT32),
+      await newStoredChannel(client, DataType.FLOAT32),
+    ];
+
+    it("should not count another symbol on the channel as taken", async () => {
+      const [ch, other] = await createPair();
+      const key = await holdElsewhere(ch.key, 100);
+      const { holder, actions, lost } = await mount(ch, undefined, other);
+      await expect.poll(holder, POLL).toMatchObject({ key });
+      actions().takeParts(["valve", "pump"]);
+      await expect.poll(holder, POLL).toMatchObject({ mine: true });
+      actions().returnParts(["valve"]);
+      await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
+      expect(lost()).toEqual([false, false]);
+    });
+
+    it("should count a part as taken after the return of it failed", async () => {
+      const [ch, other] = await createPair();
+      const failed = vi.fn(async () => await Promise.reject(new Error("refused")));
+      const { holder, actions, lost } = await mount(
+        ch,
+        async (c, config) => {
+          const w = await c.openWriter(config);
+          return Object.assign(Object.create(w) as framer.Writer, {
+            setAuthority: failed,
+            close: async () => await w.close(),
+          });
+        },
+        other,
+      );
+      actions().takeParts(["valve", "pump"]);
+      await expect.poll(holder, POLL).toMatchObject({ mine: true });
+      actions().returnParts(["valve"]);
+      await expect.poll(() => failed.mock.settledResults, POLL).toHaveLength(1);
+      const key = await holdElsewhere(ch.key);
+      await expect.poll(holder, POLL).toMatchObject({ key, mine: false });
+      expect(lost()).toEqual([true, true]);
+    });
   });
 });

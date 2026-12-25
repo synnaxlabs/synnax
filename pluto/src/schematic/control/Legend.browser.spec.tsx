@@ -10,7 +10,7 @@
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { color } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Control } from "@/schematic/control";
@@ -32,6 +32,8 @@ interface PartProps {
   channel: number;
   name?: string;
   lost?: boolean;
+  /** rename is the name that a click on Rename gives the part. */
+  rename?: string;
 }
 
 const Part = ({
@@ -39,8 +41,10 @@ const Part = ({
   channel,
   name = part.toUpperCase(),
   lost,
+  rename,
 }: PartProps): ReactElement => {
-  Control.usePart(part, name, [channel]);
+  const [renamed, setRenamed] = useState(false);
+  Control.usePart(part, renamed ? (rename ?? name) : name, [channel]);
   Lens.useReport(part, { control: true, lost });
   return (
     <div data-testid={part} data-faded={Lens.useFaded(part)}>
@@ -51,6 +55,7 @@ const Part = ({
         movable={false}
         concealed={false}
       />
+      {rename != null && <button onClick={() => setRenamed(true)}>Rename</button>}
     </div>
   );
 };
@@ -180,6 +185,14 @@ describe("schematic/control/Legend", () => {
     expect(iconOf(0).getAttribute("aria-label")).toEqual(
       "Purge sequence has control. Click to take it.",
     );
+  });
+
+  it("should follow the name of a symbol", async () => {
+    const { iconOf, getByText } = mount({}, false, { rename: "XV-30" });
+    await control.hold({ ...PURGE, channel: 3 });
+    expect(iconOf(0).getAttribute("aria-label")).toContain("control of XV3.");
+    await click(getByText("Rename"));
+    expect(iconOf(0).getAttribute("aria-label")).toContain("control of XV-30.");
   });
 
   it("should mark the line of the icon under the pointer", async () => {

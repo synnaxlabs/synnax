@@ -97,7 +97,7 @@ export const createControl = (): TestControl => {
           subject: { key, name, source, owner, group: 0 },
           subjectColor: "#E9A23B",
           mine: key === SELF,
-          ownAuthority: 1,
+          ownAuthority: returns.flat().includes(resource) ? 0 : 1,
         }),
       );
       this.setState((prev) => ({
