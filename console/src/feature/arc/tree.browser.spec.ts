@@ -17,14 +17,19 @@ import { Arc } from "@/feature/arc";
 import { retrieveRootDirectoryID } from "@/platform/arc/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
+  expandTreeRow,
+  findTreeRootDrop,
   findTreeRow,
   getTreeRow,
   openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
-import { Session } from "@/session";
-import { documentIn } from "@/session/window/testutil";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  dragOnto,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -38,7 +43,7 @@ const createArcInDirectory = async () => {
   const arc = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
-    source: { mode: "graph", graph: { nodes: [], edges: [] } },
+    source: { mode: "text" },
   });
   await client.arcs.directories.move(root, clientArc.resourceID(arc.key));
   return { arc, root };
@@ -132,6 +137,34 @@ describe("arc/tree", () => {
     });
   });
 
+  describe("drop below the rows", () => {
+    it("moves an Arc in a directory to the root directory", async () => {
+      const { arc, root } = await createArcInDirectory();
+      const sub = await client.arcs.directories.create({
+        parent: root.key,
+        name: uniqueName("sub"),
+      });
+      await client.arcs.directories.move(
+        clientArc.directory.resourceID(sub.key),
+        clientArc.resourceID(arc.key),
+      );
+      await renderLiveTree({
+        client,
+        root,
+        items: Arc.TREE_ITEMS,
+        rootItems: { arc_directory: Arc.TREE_ITEMS.arc_directory },
+      });
+      await findTreeRow(sub.name);
+      expandTreeRow(sub.name);
+      await findTreeRow(arc.name);
+      dragOnto(getTreeRow(arc.name), await findTreeRootDrop());
+      await waitFor(async () => {
+        const res = await client.arcs.retrieve({ key: arc.key });
+        expect(res.directory).toBe(root.key);
+      });
+    });
+  });
+
   describe("context menu", () => {
     it("should offer Reload Console", async () => {
       const { arc, root } = await createArcInDirectory();
@@ -184,30 +217,6 @@ describe("arc/tree", () => {
         expect((await client.arcs.retrieve(arc.key)).name).toBe(renamed),
       );
       expect(screen.queryByText(/Are you sure you want to rename/)).toBeNull();
-    });
-
-    it("drops the editor state when the Arc is deleted", async () => {
-      const { arc, root } = await createArcInDirectory();
-      const { store } = await renderLiveTree({
-        client,
-        root,
-        items: Arc.TREE_ITEMS,
-      });
-      store.dispatch(Session.Arc.setEditable({ key: arc.key, editable: false }));
-      await openTreeRowContextMenu(arc.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Are you sure you want to delete ${arc.name}?`);
-      fireEvent.click(findButton("Delete"));
-      await waitFor(async () => {
-        await expect(client.arcs.retrieve(arc.key)).rejects.toSatisfy((e) =>
-          NotFoundError.matches(e),
-        );
-      });
-      await waitFor(() =>
-        expect(
-          documentIn(store.getState()[Session.Arc.SLICE_NAME], arc.key),
-        ).toBeUndefined(),
-      );
     });
 
     it("deletes a directory after confirmation", async () => {

@@ -22,6 +22,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 namespace {
 /// @brief a streamer stream that answers the open, sends the given number of frames,
@@ -114,6 +117,122 @@ public:
 
     bool read(grpc::framer::StreamerResponse &) override { return false; }
 };
+
+/// @returns a proto frame that holds channel 1, timed by clock 9, and the series of
+/// clock 9.
+x::telem::pb::Frame clocked_frame(const std::int64_t at) {
+    x::telem::Frame fr(2);
+    auto data = x::telem::Series(1.5f);
+    data.clock = 9;
+    auto time = x::telem::Series(x::telem::Timestamp(at));
+    time.clock = 9;
+    fr.emplace(1, std::move(data));
+    fr.emplace(9, std::move(time));
+    return fr.to_proto();
+}
+
+/// @brief answers the open, then sends one proto frame of clocked_frame.
+class ProtoFrameStream final : public StreamerStream {
+    bool answered = false;
+
+public:
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (this->answered) *res.mutable_frame() = clocked_frame(5);
+        this->answered = true;
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+};
+
+class ProtoFrameClient final : public StreamerClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<ProtoFrameStream>(), x::errors::NIL};
+    }
+};
+
+/// @brief answers the open, then sends the given frames.
+class FramesStream final : public StreamerStream {
+    std::vector<x::telem::Frame> frames;
+    std::size_t next = 0;
+    bool answered = false;
+
+public:
+    explicit FramesStream(std::vector<x::telem::Frame> frames):
+        frames(std::move(frames)) {}
+
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (!this->answered)
+            this->answered = true;
+        else if (this->next == this->frames.size())
+            return {res, freighter::ERR_EOF};
+        else
+            *res.mutable_frame() = this->frames[this->next++].to_proto();
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+};
+
+class FramesClient final : public StreamerClient {
+    std::vector<x::telem::Frame> frames;
+
+public:
+    explicit FramesClient(std::vector<x::telem::Frame> frames):
+        frames(std::move(frames)) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {
+            std::make_unique<FramesStream>(std::move(this->frames)),
+            x::errors::NIL
+        };
+    }
+};
+
+/// @returns a series of n stamps on clock 9 that starts at sample in domain.
+x::telem::Series
+stamps(const std::uint32_t domain, const std::uint32_t sample, const int n = 2) {
+    x::telem::Series s(x::telem::TIMESTAMP_T, n);
+    for (int i = 0; i < n; i++)
+        s.write(x::telem::Timestamp(100 * domain + sample + i));
+    s.clock = 9;
+    s.alignment = x::telem::Alignment(domain, sample);
+    return s;
+}
+
+/// @returns a series of n samples on clock 9 that starts at sample in domain.
+x::telem::Series
+samples(const std::uint32_t domain, const std::uint32_t sample, const int n = 2) {
+    x::telem::Series s(std::vector<float>(n, 1.0f));
+    s.clock = 9;
+    s.alignment = x::telem::Alignment(domain, sample);
+    return s;
+}
 
 class MissedThenFrameClient final : public StreamerClient {
     std::shared_ptr<bool> requested;
@@ -410,5 +529,53 @@ TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
     const auto [_, err] = streamer.read();
     ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
     ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
+}
+
+/// @brief it should keep only the channels that the streamer names from a proto frame,
+/// and keep the time of a clock that it does not name.
+TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
+    const Client client{
+        std::make_unique<ProtoFrameClient>(),
+        nullptr,
+        nullptr,
+        channel::Client()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto frame = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(*frame.channels, (std::vector<std::uint32_t>{1}));
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    EXPECT_EQ(frame.times->at(0).series.clock, 9);
+    EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 5);
+}
+
+/// @brief it should give no sample for stamps that match no sample, and give the
+/// samples of a later frame their own stamps.
+TEST(StreamerStream, GivesNoSampleForStampsWithNoSample) {
+    std::vector<x::telem::Frame> frames(3);
+    frames[0].emplace(1, samples(1, 4));
+    frames[0].emplace(9, stamps(1, 4));
+    // The Core can owe stamps for samples that the streamer never got.
+    frames[1].emplace(9, stamps(1, 0));
+    frames[2].emplace(1, samples(1, 6));
+    frames[2].emplace(9, stamps(1, 6));
+    const Client client{
+        std::make_unique<FramesClient>(std::move(frames)),
+        nullptr,
+        nullptr,
+        channel::Client()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    ASSERT_NIL_P(streamer.read());
+    const auto lone = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(lone.size(), 0);
+    const auto later = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(*later.channels, (std::vector<std::uint32_t>{1}));
+    ASSERT_NE(later.times, nullptr);
+    ASSERT_EQ(later.times->size(), 1);
+    const auto &time = later.times->at(0).series;
+    EXPECT_EQ(time.alignment, x::telem::Alignment(1, 6));
+    EXPECT_EQ(time.at<std::int64_t>(0), 106);
+    EXPECT_EQ(time.at<std::int64_t>(1), 107);
 }
 }

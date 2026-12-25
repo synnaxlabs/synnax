@@ -97,17 +97,12 @@ const ZOD_SUBPATH = {
 };
 
 const RESTRICTED_SYNTAX = [
-  {
-    selector: "JSXAttribute > JSXExpressionContainer > Literal.expression[value=true]",
-    message: "Write a true boolean attribute without a value.",
-  },
   NAMESPACE_IMPORT,
-  // Babel prints `(x as T) < y` without its parentheses, and Vite then reads `T < y` as
-  // type arguments, so the build fails.
   {
     selector:
-      "BinaryExpression[operator=/^<=?$/] > :matches(TSAsExpression, TSSatisfiesExpression).left",
-    message: "Assign the cast value to a variable, then compare the variable.",
+      "UnaryExpression[operator='void'] > CallExpression > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].callee",
+    message:
+      "Do not void an async function that you call at once, because it hides its rejection. Use Status.useErrorHandler, or give the function a name and add .catch to its call.",
   },
 ];
 
@@ -134,7 +129,11 @@ export const reactCompiled: Linter.Config = {
   },
 };
 
-/** Bans forEach calls in a package that uses for...of loops. */
+/**
+ * Bans every forEach call in a package that uses for...of loops. The selector has no
+ * type information, so it also matches a class's own forEach method. Give such a class
+ * an iterator before a package that calls the method adds this config.
+ */
 export const forOf: Linter.Config = {
   // Generated code keeps its own selector list.
   ignores: ["**/*.gen.ts"],
@@ -174,6 +173,16 @@ export const published: Linter.Config = {
         includeWebApis: { preset: "type-aware" },
         includeJsBuiltins: { preset: "type-aware" },
       },
+    ],
+  },
+};
+
+/** Rejects conditions that the types show are always true or always false. */
+export const strictConditions: Linter.Config = {
+  rules: {
+    "@typescript-eslint/no-unnecessary-condition": [
+      "error",
+      { allowConstantLoopConditions: "only-allowed-literals" },
     ],
   },
 };
@@ -272,6 +281,7 @@ const config: Linter.Config[] = [
         "error",
         { props: "never", children: "never" },
       ],
+      "@stylistic/jsx-shorthand-boolean": "error",
       // Prettier leaves comments alone, so this checks only lines that start with one.
       "@stylistic/max-len": [
         "error",
@@ -312,8 +322,6 @@ const config: Linter.Config[] = [
       "@eslint-react/static-components": "off",
       // Off: our nested components are memoized on purpose.
       "@eslint-react/no-nested-component-definitions": "off",
-      // Off: false hits on Select.useMemo, which takes a selector.
-      "@eslint-react/use-memo": "off",
       // Off: false hits on hook slots (useVisible) and Aether use functions.
       "@eslint-react/no-unnecessary-use-prefix": "off",
       // Off: our index keys are on static lists with no stable ID.

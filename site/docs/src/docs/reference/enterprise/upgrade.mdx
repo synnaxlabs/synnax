@@ -11,8 +11,8 @@ import { Note } from "@/components/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
+import InstallerButton from "@/components/core/InstallerButton.astro";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
-import WindowsDownloadButton from "@/components/core/WindowsDownloadButton.astro";
 import { Releases } from "@/components/releases";
 import { mdxOverrides } from "@/components/mdxOverrides";
 
@@ -28,7 +28,9 @@ different minor version, it shows the two versions in place of the workspace.
 1. Check the version of your Core with `synnax --version`. You can upgrade in one step
    from v0.47.0 or later to the current release. Upgrades from v0.46 or earlier are not
    supported.
-2. Read the [release notes](/releases) of each version after yours.
+2. Read the [release notes](/releases) of each version after yours. An update from v0.62
+   or earlier to v0.63 or later stops some Arc automations until you edit them, and the
+   breaking changes of v0.63 say how to find them first.
 3. Check that your license covers the new version. Core 0.60 and later accept only
    signed license keys from the portal, so get one before you upgrade from 0.59. See
    [numeric license keys](/reference/enterprise/license#numeric-license-keys). After the
@@ -84,7 +86,24 @@ same data folder.
 
 <Fragment slot="macOS">
 
-Download the new binary:
+If the Core runs as a [service](/reference/enterprise/service), update it:
+
+<UpdateCommand os="macos" target="release" />
+
+The command works as it does for a
+[Linux service](/reference/enterprise/upgrade?platform=Linux#upgrade), but `--timeout`
+has no effect. The command waits as long as the new Core shows progress.
+
+You can also download and open the new installer. It installs the update once nothing
+records, and the Synnax Core window shows each step:
+
+<InstallerButton os="macos" />
+
+To update with no terminal, use the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal). It
+can also install the update after the current recordings end.
+
+If the Core runs in a terminal, download the new binary:
 
 <DownloadURL os="macos" />
 
@@ -101,13 +120,18 @@ same data folder.
 
 Download and run the new installer:
 
-<WindowsDownloadButton />
+<InstallerButton os="windows" />
 
 The installer updates a Core service in the same way as `synnax update`. It waits for
 the new Core to commit the update. If the new Core fails, the installer starts the old
 Core again and stops with an error. The service keeps its settings in
 `C:\ProgramData\Synnax\config.yaml`, which the installer does not change. If you clear
-**Install Synnax as a Windows Service**, the installer removes the service.
+**Install Synnax as a Windows Service**, the installer removes the service. To update
+with no questions, [run the installer with `/S`](/reference/enterprise/service).
+
+From version 0.63 on, the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
+also update a Core service. It can install the update after the current recordings end.
 
 </Fragment>
 
@@ -183,8 +207,15 @@ synnax update retry
 
 For a Core that does not run as a service, add `--data <data folder>`.
 
+When another program uses the port of the new Core, the update stays, because the old
+Core needs the same port. Stop that program, or give the Core another port. The service
+then starts the Core by itself, within about a minute. To see which program uses the
+port, run `synnax service status` on Windows or macOS, or read the Core log on Linux.
+
 If you snapshot the data folder before each update, you can turn off the backup with the
-`--no-update-backup` start flag. The Core then does not undo a failed update.
+`--no-update-backup` start flag. The Core then does not undo a failed update. Once the
+new Core opened the data, it also stays installed, because the old Core cannot read that
+data.
 
 <Divider.Divider x />
 
@@ -248,26 +279,32 @@ and stops with a message such as:
 
 To go back, undo the update:
 
-1. Stop the Core.
+1. If the Core does not run as a service, stop the Core.
 2. Undo the update with the new binary:
 
    ```bash
    synnax update undo
    ```
 
-   For a Core service, the command uses the data folder of the service. On Linux, run it
-   with `sudo`. Otherwise, add the same `--data` flag as `synnax start`.
+   For a Core service, run the command as an administrator, with `sudo` on Linux and
+   macOS. It stops the service, uses the data folder of the service, and starts the old
+   Core. Otherwise, add the same `--data` flag as `synnax start`.
 
-   The command restores the backup of the last update and prints the Core version to
-   run. If `synnax update` installed the new binary, the undo also puts the old binary
-   back. If the Core already undid the update, the undo only puts the old binary back.
-   With no old binary to put back, it refuses.
+   The command restores the backup of the last update. If `synnax update` installed the
+   new binary, the undo also puts the old binary back. If the Core already undid the
+   update, the undo only puts the old binary back. With no old binary to put back, it
+   refuses.
 
    If an undo stops before it finishes, for example after a power loss, the Core refuses
    the data. Run `synnax update undo` again to finish that undo.
 
-3. If the undo did not put the old binary back, install that version of the Core. Then
-   start the Core.
+3. If the undo did not put the old binary back, it prints the version to run, and the
+   Core stays stopped. Install that version of the Core. Then start the Core. Without a
+   service, always start the Core yourself.
+
+On Windows and macOS, the
+[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
+also go back.
 
 To restore a backup again, or to go back further, list the backups with
 `synnax update history`, then run `synnax update undo <backup>`. Each backup is named
@@ -275,12 +312,15 @@ To restore a backup again, or to go back further, list the backups with
 backup.
 
 The undo puts back the metadata of the backup. Telemetry stays, including telemetry
-recorded after the update. The undo moves the telemetry of channels created after the
-update to an `orphaned-<time>` folder in the `cesium` folder in the data folder. A Core
-before 0.63 logs an error about that folder at each start and ignores it. Telemetry
-deleted after the update does not come back. The undo cannot run while a Core runs on
-the data folder. If an undo stops before it finishes, the Core does not start until you
-run the undo again.
+recorded after the update. On the storage layout before 0.63, the undo moves the
+telemetry of channels created after the update to an `orphaned-<time>` folder in the
+`cesium` folder in the data folder. A Core before 0.63 logs an error about that folder
+at each start and ignores it. From 0.63, that telemetry stays in place with no channel,
+and `synnax purge` lists it. An undo to before the update to 0.63 loses the telemetry
+recorded after that update: it moves those files aside with the suffix `.undone`, so the
+command asks first. Telemetry deleted after the update does not come back. The undo
+cannot run while a Core runs on the data folder. If an undo stops before it finishes,
+the Core does not start until you run the undo again.
 
 In Docker, run the undo with the new image, such as <Releases.Version code />:
 

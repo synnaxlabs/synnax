@@ -25,10 +25,35 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/telem/frame.h"
 
 namespace driver::control {
+/// @brief returns the task with the given key as the source of a subject.
+inline x::control::Reference task_source(const synnax::task::Key &key) {
+    return {.type = synnax::task::TYPE_RESOURCE_ID.type, .key = key.to_string()};
+}
+
+/// @brief returns the key of the task that is the source of a subject, or "" when the
+/// source is not a task.
+inline std::string task_key(const std::optional<x::control::Reference> &source) {
+    if (!source.has_value() || source->type != synnax::task::TYPE_RESOURCE_ID.type)
+        return "";
+    return source->key;
+}
+
+/// @brief returns the subject that States knows a writer of a task by. Its key is that
+/// of the task, so the writer has one before it opens on the Core. It has no source,
+/// because States copies a subject for each channel that changes hands.
+inline x::control::Subject local_subject(const x::control::WriterSubject &subject) {
+    return {
+        .key = task_key(subject.source),
+        .name = subject.name,
+        .group = subject.group,
+    };
+}
+
 /// @brief receives a frame that the mirror lets onto the local bus.
 using Publish = std::function<void(const x::telem::Frame &)>;
 
@@ -128,6 +153,16 @@ class States {
     /// @brief true once recompute changes the mirror. Requires mu.
     bool changed = false;
 
+    /// @brief returns state with the subject of a task keyed by the task and with no
+    /// source, as local_subject gives it.
+    [[nodiscard]] static State filed(State state) {
+        auto key = task_key(state.subject.source);
+        if (!key.empty()) state.subject.key = std::move(key);
+        state.subject.source.reset();
+        state.subject.owner.reset();
+        return state;
+    }
+
     /// @brief calls each listener. Requires neither mu nor hold_mu.
     void notify() {
         std::lock_guard lock(this->listeners_mu);
@@ -205,7 +240,7 @@ class States {
             return;
         }
         auto [it, added] = this->states.try_emplace(channel, *best);
-        if (!added && it->second.subject == best->subject &&
+        if (!added && it->second.subject.key == best->subject.key &&
             it->second.authority == best->authority)
             return;
         it->second = *best;
@@ -323,7 +358,7 @@ class States {
             if (transfer.to.has_value()) {
                 VLOG(1) << "[bus.authority] channel " << transfer.to->resource
                         << " now held by " << transfer.to->subject.name;
-                this->core[transfer.to->resource] = *transfer.to;
+                this->core[transfer.to->resource] = filed(*transfer.to);
                 this->recompute(transfer.to->resource);
             } else if (transfer.from.has_value()) {
                 VLOG(1) << "[bus.authority] channel " << transfer.from->resource
@@ -363,7 +398,8 @@ class States {
     ) const {
         for (auto [key, _]: frame) {
             auto it = this->states.find(key);
-            if (it != this->states.end() && it->second.subject != subject) return false;
+            if (it != this->states.end() && it->second.subject.key != subject.key)
+                return false;
         }
         return true;
     }
@@ -373,14 +409,10 @@ class States {
         const x::telem::Frame &frame,
         const x::control::Subject &subject
     ) const {
-        x::telem::Frame out;
-        out.reserve(frame.size());
-        for (auto [key, series]: frame) {
-            auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject == subject)
-                out.emplace(key, series.shallow_copy());
-        }
-        return out;
+        return frame.keep([this, &subject](const synnax::channel::Key key) {
+            const auto it = this->states.find(key);
+            return it == this->states.end() || it->second.subject.key == subject.key;
+        });
     }
 
 public:
@@ -510,7 +542,7 @@ private:
             this->connected = true;
             this->core.clear();
             for (const auto &state: next)
-                this->core[state.resource] = state;
+                this->core[state.resource] = filed(state);
             for (auto i = read.log_pos - this->log_base; i < this->log.size(); i++)
                 this->apply_locked(this->log[i]);
             this->prune_closed_locked();
@@ -582,11 +614,7 @@ public:
                 this->mode = Mode::OPEN;
             }
             if (this->mode == Mode::HOLDING) {
-                x::telem::Frame copy;
-                copy.reserve(frame.size());
-                for (auto [key, series]: frame)
-                    copy.emplace(key, series.shallow_copy());
-                this->held.push_back({std::move(copy), subject, publish});
+                this->held.push_back({frame.shallow_copy(), subject, publish});
                 return {};
             }
             if (this->mode == Mode::CLOSED) {
@@ -671,7 +699,8 @@ public:
                 if (this->connected) {
                     // A holder record of this writer can be from before its decreases.
                     const auto held = this->core.find(channel);
-                    if (held != this->core.end() && held->second.subject == subject)
+                    if (held != this->core.end() &&
+                        held->second.subject.key == subject.key)
                         this->core.erase(held);
                     this->predict_opened(channel);
                 }
@@ -816,7 +845,7 @@ public:
             }
             for (const auto &[channel, _]: channels) {
                 const auto held = this->core.find(channel);
-                if (held != this->core.end() && held->second.subject == subject)
+                if (held != this->core.end() && held->second.subject.key == subject.key)
                     this->core.erase(held);
                 this->recompute(channel);
             }
@@ -835,7 +864,7 @@ public:
         std::vector<synnax::channel::Key> out;
         for (const auto key: keys) {
             const auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject == subject)
+            if (it == this->states.end() || it->second.subject.key == subject.key)
                 out.push_back(key);
         }
         return out;
@@ -867,7 +896,7 @@ public:
         std::shared_lock lock(this->mu);
         auto it = this->states.find(key);
         if (it == this->states.end()) return true;
-        return it->second.subject == subject;
+        return it->second.subject.key == subject.key;
     }
 };
 }

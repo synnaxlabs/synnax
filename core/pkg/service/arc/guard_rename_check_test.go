@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -24,48 +23,27 @@ import (
 )
 
 var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
-	It("Should keep refusing the bare name of the one channel that holds it after a "+
-		"rename makes its folder readable and a top-level channel takes the name",
+	It("Should keep refusing a bare name in a raw format string that cannot hold its "+
+		"path, after its folder is renamed and a top-level channel takes the name",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(
 				ctx,
-				"Stand "+rand.Text(),
+				`rig "`+rand.Text()+`"`,
 				resource.TypeChannel,
 			))
-			chs := make([]channel.Channel, 0, 2)
-			chs = append(chs, channel.Channel{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				Group:       &stand.Key,
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for i := range chs {
-					if err := w.Create(ctx, &chs[i]); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					for _, k := range channel.KeysFromChannels(chs) {
-						if err := w.Delete(ctx, k, false); err != nil {
-							return err
-						}
-					}
-					return nil
-				})).To(Succeed())
-			})
-			raw := "func f() f32 { return " + name + " }"
+			createChannels(ctx, []channel.Channel{{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				Group:    &stand.Key,
+			}})
+			raw := `func f() str { return rf"{` + name + `}" }`
 			key := importOlderArc(ctx, "arc", "paths", raw)
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
-				To(storedGuard(name, false, stand.Name))
+				To(storedHint(name, stand.Name))
 			renamed := "stand_" + rand.Text()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Rename(ctx, stand.Key, renamed)
@@ -73,15 +51,12 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
-			chs = append(chs, channel.Channel{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &chs[1])
-			})).To(Succeed())
+			createChannels(ctx, []channel.Channel{{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+			}})
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedMoved(name, stand.Name, renamed))
 		})

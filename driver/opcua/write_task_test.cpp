@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -57,56 +58,56 @@ protected:
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
         // Create command channels for different OPC UA data types
-        this->bool_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("bool_cmd"),
+        this->bool_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT8_T,
-            true
-        ));
-        this->uint16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint16_cmd"),
+            "bool_cmd"
+        );
+        this->uint16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT16_T,
-            true
-        ));
-        this->uint32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint32_cmd"),
+            "uint16_cmd"
+        );
+        this->uint32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT32_T,
-            true
-        ));
-        this->uint64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint64_cmd"),
+            "uint32_cmd"
+        );
+        this->uint64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::UINT64_T,
-            true
-        ));
-        this->int8_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int8_cmd"),
+            "uint64_cmd"
+        );
+        this->int8_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT8_T,
-            true
-        ));
-        this->int16_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int16_cmd"),
+            "int8_cmd"
+        );
+        this->int16_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT16_T,
-            true
-        ));
-        this->int32_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int32_cmd"),
+            "int16_cmd"
+        );
+        this->int32_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT32_T,
-            true
-        ));
-        this->int64_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int64_cmd"),
+            "int32_cmd"
+        );
+        this->int64_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::INT64_T,
-            true
-        ));
-        this->float_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("float_cmd"),
+            "int64_cmd"
+        );
+        this->float_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT32_T,
-            true
-        ));
-        this->double_cmd_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("double_cmd"),
+            "float_cmd"
+        );
+        this->double_cmd_channel = create_virtual_channel(
+            *client,
             x::telem::FLOAT64_T,
-            true
-        ));
+            "double_cmd"
+        );
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
@@ -295,6 +296,19 @@ protected:
         );
     }
 
+    /// @brief creates a sink for write_cfg on a stopped clock, so a write that connects
+    /// sends its command however slow the host is.
+    [[nodiscard]] std::unique_ptr<WriteTaskSink>
+    create_sink(WriteTaskConfig write_cfg) const {
+        return std::make_unique<WriteTaskSink>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(write_cfg),
+            [] { return std::chrono::steady_clock::time_point{}; }
+        );
+    }
+
     synnax::opcua::server::Server secured_server;
     synnax::channel::Channel secured_cmd_channel;
 
@@ -358,12 +372,7 @@ protected:
         auto p = x::json::Parser(task_cfg);
         auto write_cfg = WriteTaskConfig(ctx->client, p);
         EXPECT_NIL(p.error());
-        return std::make_unique<WriteTaskSink>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(write_cfg)
-        );
+        return this->create_sink(std::move(write_cfg));
     }
 };
 
@@ -450,12 +459,7 @@ TEST_F(TestWriteTask, testLastWriteWins) {
 }
 
 TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
-    auto sink = std::make_unique<WriteTaskSink>(
-        ctx->client,
-        conn_pool,
-        reader,
-        std::move(*cfg)
-    );
+    auto sink = this->create_sink(std::move(*cfg));
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
 
     // First write should succeed
@@ -502,12 +506,7 @@ TEST_F(TestWriteTask, testReconnectAfterServerRestart) {
 /// @brief it should retrieve the server again when its connection breaks, so a changed
 /// endpoint takes effect without configuring the task again.
 TEST_F(TestWriteTask, testReconnectUsesUpdatedServer) {
-    auto sink = std::make_unique<WriteTaskSink>(
-        ctx->client,
-        conn_pool,
-        reader,
-        std::move(*cfg)
-    );
+    auto sink = this->create_sink(std::move(*cfg));
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
@@ -622,6 +621,8 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         testutil::simple_read(client, "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(result.at<uint32_t>(0), 4321);
+    EXPECT_EQ(sink->take_refused(), std::set<synnax::channel::Key>{bad_cmd.key});
+    EXPECT_EQ(sink->command_name(bad_cmd.key), bad_cmd.name);
     ASSERT_NIL(sink->stop());
 }
 
@@ -931,12 +932,7 @@ TEST_F(TestWriteTask, testSplitsWriteAtServerLimit) {
 /// @brief it should start while the server is off, and write once the server returns.
 TEST_F(TestWriteTask, testStartsWhileServerOff) {
     server->stop();
-    const auto sink = std::make_unique<WriteTaskSink>(
-        ctx->client,
-        conn_pool,
-        reader,
-        std::move(*cfg)
-    );
+    const auto sink = this->create_sink(std::move(*cfg));
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(
@@ -951,6 +947,42 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
         testutil::simple_read(client, "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(result.at<uint32_t>(0), 777);
+    ASSERT_NIL(sink->stop());
+}
+
+/// @brief it should send nothing after a slow connect, so that the pipeline checks the
+/// age of the command again, and send the command at the next write.
+TEST_F(TestWriteTask, testSlowConnectSendsNothing) {
+    const auto sink = std::make_unique<WriteTaskSink>(
+        ctx->client,
+        conn_pool,
+        reader,
+        std::move(*cfg),
+        // Each Session that the server creates takes 2 s on this clock.
+        [this] {
+            return std::chrono::steady_clock::time_point{} +
+                   std::chrono::seconds(2) * server->sessions_created.load();
+        }
+    );
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    server->stop();
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->uint32_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(778), x::telem::UINT32_T)
+    );
+    ASSERT_OCCURRED_AS(sink->write(fr), errors::NOT_OPENED);
+    ASSERT_TRUE(server->start_and_wait());
+    auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.slow] "));
+    const auto err = sink->write(fr);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE);
+    EXPECT_EQ(err.data(), "The server took too long to connect.");
+    const auto read = [&] {
+        return testutil::simple_read(client, "NS=1;S=TestUInt32");
+    };
+    EXPECT_NE(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
     ASSERT_NIL(sink->stop());
 }
 

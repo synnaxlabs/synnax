@@ -195,18 +195,11 @@ Read struct {
             and '&' escapes the next character. Empty binds the whole value.
         """
     }
-    index   channel.Key {
-        @doc value         "is the index channel of the channel."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
     channel channel.Key {
         @doc value         "is the channel that holds the samples of the node."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 
@@ -230,7 +223,7 @@ Write struct {
         @doc value         "is the channel that commands the node."
         @ref direction     read
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 

@@ -10,14 +10,14 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -191,11 +191,6 @@ describe("MQTT broker", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.mqtt.brokers.dispatch(
         b.key,
         mqtt.broker.set({
@@ -205,29 +200,16 @@ describe("MQTT broker", async () => {
       );
       await other.mqtt.brokers.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.mqtt.brokers.watch(b.key);
-      const remote = other.mqtt.brokers.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.mqtt.brokers.dispatch(
-          b.key,
-          mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.mqtt.brokers.dispatch(
+            b.key,
+            mqtt.broker.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.mqtt.brokers.watch(b.key),
+        remote: other.mqtt.brokers.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
@@ -426,24 +408,14 @@ describe("MQTT broker", async () => {
 
   describe("group", () => {
     it("should move a broker into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = mqtt.broker.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.mqtt.brokers.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.mqtt.brokers.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.mqtt.brokers,
+        key,
+        id: mqtt.broker.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.mqtt.brokers.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.mqtt.brokers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

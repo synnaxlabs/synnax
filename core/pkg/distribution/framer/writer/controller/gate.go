@@ -52,6 +52,14 @@ func (g *Gate) Authorized() bool {
 	return g.unsafeAuthorized()
 }
 
+// Leads reports whether the gate leads the control of its channel. Under shared
+// concurrency, several gates can have control, and one of them leads.
+func (g *Gate) Leads() bool {
+	g.region.RLock()
+	defer g.region.RUnlock()
+	return g.region.curr == g
+}
+
 // Enter reports whether the gate has control of its channel, as Authorized does. When
 // it does, Enter marks the gate with the running write of its flight. A transfer that
 // then takes control from the gate makes the later writes of its channel wait until

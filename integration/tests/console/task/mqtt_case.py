@@ -59,8 +59,7 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
             return set()
         keys = {w.channel for w in broker.writes}
         keys.update(c.channel for c in broker.edge_commands)
-        for r in broker.reads:
-            keys.update((r.index, r.channel))
+        keys.update(r.channel for r in broker.reads)
         return keys
 
     @staticmethod
@@ -85,6 +84,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
                     for b in source.message.bindings
                     if isinstance(b, sy.icd.ChannelWriteBinding)
                 )
+            elif isinstance(source, mqtt.SparkplugWriteTarget):
+                if isinstance(source.command, mqtt.ChannelWriteCommand):
+                    keys.append(source.command.channel)
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]
@@ -123,8 +125,8 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
 
     def assert_sample_count(self, page: TaskPage, keys: list[int]) -> None:
         """Hold the running task, stop it from the form, then check each channel
-        against the publish rate of the simulator. Topics publish on their own
-        indexes, so the channels are counted one at a time."""
+        against the publish rate of the simulator. Topics publish on their
+        own, so the channels are counted one at a time."""
         start = collect_samples(
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )

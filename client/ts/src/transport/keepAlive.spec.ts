@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   createProxiedTestClient,
   createTestClient,
-  newIndexedPair,
+  newStoredChannel,
   newVirtualChannel,
 } from "@/testutil";
 
@@ -109,8 +109,8 @@ describe("stream keep-alive", () => {
     "should fail a seek on a stalled iterator",
     async () => {
       const { client: proxied, stall } = await createStalledClient();
-      const channels = await newIndexedPair(client);
-      const iter = await proxied.openIterator(TimeRange.MAX, channels);
+      const channel = await newStoredChannel(client);
+      const iter = await proxied.openIterator(TimeRange.MAX, channel);
       stall();
       await expect(iter.seekFirst()).rejects.toSatisfy(STALLED);
     },

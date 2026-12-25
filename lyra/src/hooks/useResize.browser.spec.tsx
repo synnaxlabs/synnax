@@ -19,6 +19,8 @@ import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
 
+const DEBOUNCE = TimeSpan.seconds(1);
+
 /** Swaps its box for a new one of the same size and place. */
 const Swap = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
   const [first, setFirst] = useState(true);
@@ -27,9 +29,9 @@ const Swap = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
     <>
       <button onClick={() => setFirst((prev) => !prev)}>Swap</button>
       {first ? (
-        <div key="first" ref={ref} style={BOX} />
+        <div key="first" data-testid="box" ref={ref} style={BOX} />
       ) : (
-        <div key="second" ref={ref} style={BOX} />
+        <div key="second" data-testid="box" ref={ref} style={BOX} />
       )}
     </>
   );
@@ -38,12 +40,12 @@ const Swap = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
 /** Moves a debounced ref from one box to another box of the same size. */
 const Move = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
   const [first, setFirst] = useState(true);
-  const ref = useResize(onResize, { debounce: TimeSpan.seconds(1) });
+  const ref = useResize(onResize, { debounce: DEBOUNCE });
   return (
     <>
       <button onClick={() => setFirst(false)}>Move</button>
-      <div ref={first ? ref : undefined} style={BOX} />
-      <div id="second" ref={first ? undefined : ref} style={BOX} />
+      <div data-testid="first" ref={first ? ref : undefined} style={BOX} />
+      <div data-testid="second" ref={first ? undefined : ref} style={BOX} />
     </>
   );
 };
@@ -73,10 +75,10 @@ const Nested = ({
   return (
     <div>
       <button onClick={() => setWidth((w) => w + 10)}>Grow</button>
-      <div ref={ref} style={BOX} />
+      <div data-testid="box" ref={ref} style={BOX} />
       <div>
         <div>
-          <div ref={deepRef} style={{ width, height: 10 }} />
+          <div data-testid="deep" ref={deepRef} style={{ width, height: 10 }} />
         </div>
       </div>
     </div>
@@ -102,20 +104,38 @@ const Toggle = ({
     <>
       <button onClick={() => setEnabled((prev) => !prev)}>Toggle</button>
       <button onClick={() => setWidth((w) => w + 10)}>Grow</button>
-      <div ref={stableRef} style={{ ...BOX, width }} />
+      <div data-testid="box" ref={stableRef} style={{ ...BOX, width }} />
     </>
   );
 };
 
-const nextFrames = async (): Promise<void> => {
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-};
+const byTestId = (id: string): Element => page.getByTestId(id).element();
 
-// An observer reports only in a frame, and WebKit can draw no frame for seconds, so a
-// count after a fixed time can come before the report.
+/**
+ * Resolves after the next rendering update delivers resize observations to the
+ * observers of el. In a frame outside the viewport, WebKit runs at most one animation
+ * frame per 10 s, but it still delivers observations.
+ */
+const observed = (el: Element): Promise<void> =>
+  new Promise((resolve) => {
+    // An observer made after the observers of el gets its report after theirs.
+    const probe = new ResizeObserver(() => {
+      probe.disconnect();
+      // Go on after the update, once a loop error has fired, so that an observer the
+      // spec makes does not join the update. A message is not a timer, so fake timers
+      // and timer throttling do not hold it.
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        resolve();
+      };
+      port2.postMessage(null);
+    });
+    probe.observe(el);
+  });
+
 const expectReports = async (onResize: Mock, count: number): Promise<void> => {
-  await nextFrames();
+  await observed(byTestId("box"));
   expect(onResize).toHaveBeenCalledTimes(count);
 };
 
@@ -129,14 +149,20 @@ describe("useResize", () => {
   });
 
   it("should drop a pending report when the element changes", async () => {
-    const onResize = vi.fn();
-    await renderThemed(<Move onResize={onResize} />);
-    await clickInPage(page.getByRole("button", { name: "Move" }));
-    expect(onResize).not.toHaveBeenCalled();
-    await expect.poll(() => onResize.mock.calls.length, { timeout: 3000 }).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(onResize).toHaveBeenCalledTimes(1);
-    expect(onResize.mock.calls[0][1]).toBe(document.getElementById("second"));
+    vi.useFakeTimers();
+    try {
+      const onResize = vi.fn();
+      await renderThemed(<Move onResize={onResize} />);
+      await observed(byTestId("first"));
+      await clickInPage(page.getByRole("button", { name: "Move" }));
+      const second = byTestId("second");
+      await observed(second);
+      vi.advanceTimersByTime(DEBOUNCE.milliseconds);
+      expect(onResize).toHaveBeenCalledTimes(1);
+      expect(onResize.mock.calls[0][1]).toBe(second);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("should not observe again when a deeper callback renders", async () => {
@@ -150,8 +176,7 @@ describe("useResize", () => {
       await renderThemed(<Nested onResize={onResize} />);
       await expectReports(onResize, 1);
       await clickInPage(page.getByRole("button", { name: "Grow" }));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await observed(byTestId("deep"));
       expect(errors).toEqual([]);
     } finally {
       window.removeEventListener("error", onError);
@@ -162,8 +187,7 @@ describe("useResize", () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled={false} />);
     await clickInPage(page.getByRole("button", { name: "Grow" }));
-    await nextFrames();
-    expect(onResize).not.toHaveBeenCalled();
+    await expectReports(onResize, 0);
   });
 
   it("should stop calling the handler after it is disabled", async () => {
@@ -172,8 +196,7 @@ describe("useResize", () => {
     await expectReports(onResize, 1);
     await clickInPage(page.getByRole("button", { name: "Toggle" }));
     await clickInPage(page.getByRole("button", { name: "Grow" }));
-    await nextFrames();
-    expect(onResize).toHaveBeenCalledTimes(1);
+    await expectReports(onResize, 1);
   });
 
   it("should call the handler after it is enabled", async () => {

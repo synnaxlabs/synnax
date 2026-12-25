@@ -38,7 +38,8 @@ describe("grammar", () => {
 
   it("should resolve every include to a repository entry", () => {
     const includes = grammarRaw.matchAll(/"include":\s*"#([\w-]+)"/g);
-    for (const [, key] of includes) expect(grammar.repository).toHaveProperty(key);
+    // The pattern has one capture group and no optional parts, so it always matches.
+    for (const match of includes) expect(grammar.repository).toHaveProperty(match[1]!);
   });
 
   it("should color every scope it emits except meta scopes", () => {

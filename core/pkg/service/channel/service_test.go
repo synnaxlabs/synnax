@@ -24,25 +24,6 @@ import (
 )
 
 var _ = Describe("Service", func() {
-	Describe("ShouldValidateNames", func() {
-		It("Should report true by default", func() {
-			Expect(svc.ShouldValidateNames()).To(BeTrue())
-		})
-		It(
-			"Should report false when name validation is disabled",
-			func(ctx SpecContext) {
-				noValidateSvc := openService(
-					ctx,
-					testutil.NewNode(ctx),
-					channel.ServiceConfig{
-						ValidateNames: new(false),
-					},
-				)
-				Expect(noValidateSvc.ShouldValidateNames()).To(BeFalse())
-			},
-		)
-	})
-
 	Describe("NewRetrieve", func() {
 		It(
 			"Should retrieve a channel created through the service",
@@ -71,16 +52,13 @@ var _ = Describe("Service", func() {
 				node := testutil.NewNode(ctx)
 				countSvc := openService(ctx, node)
 				base := countSvc.CountLimited()
-				idx := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+				first := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
-				data := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: 1,
+				second := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
 				virtual := channel.Channel{
 					Name:     UniqueChannelName(),
@@ -88,18 +66,15 @@ var _ = Describe("Service", func() {
 					Virtual:  true,
 				}
 				builtin := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					w := countSvc.NewWriter(tx)
-					if err := w.Create(ctx, &idx); err != nil {
+					if err := w.Create(ctx, &first); err != nil {
 						return err
 					}
-					data.LocalIndex = idx.LocalKey
-					if err := w.Create(ctx, &data); err != nil {
+					if err := w.Create(ctx, &second); err != nil {
 						return err
 					}
 					if err := w.Create(ctx, &virtual); err != nil {
@@ -113,7 +88,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				Expect(countSvc.CountLimited()).To(Equal(base + 2))
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return countSvc.NewWriter(tx).Delete(ctx, data.Key(), false)
+					return countSvc.NewWriter(tx).Delete(ctx, second.Key(), false)
 				})).To(Succeed())
 				Expect(countSvc.CountLimited()).To(Equal(base + 1))
 			},
@@ -134,10 +109,8 @@ var _ = Describe("Service", func() {
 			)
 			defer disconnect()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
@@ -157,10 +130,8 @@ var _ = Describe("Service", func() {
 				}),
 			)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)

@@ -51,7 +51,7 @@ var _ = Describe("Enumeration references", func() {
 			switch cfg := n.Config.Variant.(type) {
 			case schematic.SelectNodeConfig:
 				keys = append(keys, cfg.Enumeration)
-			case schematic.StateIndicatorNodeConfig:
+			case schematic.ReadoutNodeConfig:
 				keys = append(keys, cfg.Enumeration)
 			}
 		}
@@ -65,7 +65,7 @@ var _ = Describe("Enumeration references", func() {
 			Project: &proj.Key,
 			Nodes: []schematic.Node{
 				node("select", schematic.SelectNodeConfig{Enumeration: &used.Key}),
-				node("indicator", schematic.StateIndicatorNodeConfig{
+				node("indicator", schematic.ReadoutNodeConfig{
 					Enumeration: &used.Key,
 				}),
 			},
@@ -158,7 +158,7 @@ var _ = Describe("Enumeration references", func() {
 					node("select", schematic.SelectNodeConfig{Enumeration: &key}),
 					node(
 						"indicator",
-						schematic.StateIndicatorNodeConfig{Enumeration: &key},
+						schematic.ReadoutNodeConfig{Enumeration: &key},
 					),
 				},
 			}

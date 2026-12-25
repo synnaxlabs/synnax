@@ -12,21 +12,19 @@
 import numpy as np
 
 import synnax as sy
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NICounterReadTaskCase,
     NIDigitalReadTaskCase,
 )
-from tests.driver.task import collect_samples, create_channel, create_index
+from tests.driver.task import collect_samples
 from x import spatial
 
 
-def float_channel(client: sy.Synnax, name: str, index: sy.Channel) -> int:
-    """Creates a float32 channel on index and returns its key."""
-    return create_channel(
-        client, name=name, data_type=sy.DataType.FLOAT32, index=index.key
-    )
+def float_channel(client: sy.Synnax, name: str) -> int:
+    """Creates a float32 channel and returns its key."""
+    return create_channel(client, name=name, data_type=sy.DataType.FLOAT32).key
 
 
 class NIAnalogReadHS(NIAnalogReadTaskCase):
@@ -43,12 +41,11 @@ class NIAnalogReadHS(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "ni_aiv_index")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod1"].key,
                 port=i,
-                channel=float_channel(client, f"ni_voltage_{i}", idx),
+                channel=float_channel(client, f"ni_voltage_{i}"),
                 terminal_config="Cfg_Default",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             )
@@ -105,7 +102,6 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
-        idx = create_index(client, "ni_scaled_index")
         map_scale = sy.ni.MapScale(
             pre_scaled_min=-10,
             pre_scaled_max=10,
@@ -125,7 +121,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod4"].key,
                 port=0,
-                channel=float_channel(client, "ni_scaled_map", idx),
+                channel=float_channel(client, "ni_scaled_map"),
                 terminal_config="Cfg_Default",
                 range=spatial.ClosedBounds(lower=500, upper=700),
                 custom_scale=map_scale,
@@ -133,7 +129,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod4"].key,
                 port=1,
-                channel=float_channel(client, "ni_scaled_lin", idx),
+                channel=float_channel(client, "ni_scaled_lin"),
                 terminal_config="Cfg_Default",
                 range=spatial.ClosedBounds(lower=600, upper=1800),
                 custom_scale=lin_scale,
@@ -141,7 +137,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod4"].key,
                 port=2,
-                channel=float_channel(client, "ni_scaled_none", idx),
+                channel=float_channel(client, "ni_scaled_none"),
                 terminal_config="Cfg_Default",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
@@ -333,7 +329,6 @@ class NIReadTemperature(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "ni_temp_index")
         mod2 = devices["E101Mod2"]
         mod5 = devices["E101Mod5"]
         mod6 = devices["E101Mod6"]
@@ -344,7 +339,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIResistanceChannel(
                 device=mod2.key,
                 port=0,
-                channel=float_channel(client, "ni_res_4w_1k", idx),
+                channel=float_channel(client, "ni_res_4w_1k"),
                 resistance_config="4Wire",
                 current_excit_source="Internal",
                 current_excit_val=0.0005,
@@ -353,7 +348,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIResistanceChannel(
                 device=mod2.key,
                 port=1,
-                channel=float_channel(client, "ni_res_2w_10k", idx),
+                channel=float_channel(client, "ni_res_2w_10k"),
                 resistance_config="2Wire",
                 current_excit_source="Internal",
                 current_excit_val=0.0005,
@@ -362,7 +357,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIResistanceChannel(
                 device=mod2.key,
                 port=2,
-                channel=float_channel(client, "ni_res_4w_1k_b", idx),
+                channel=float_channel(client, "ni_res_4w_1k_b"),
                 resistance_config="4Wire",
                 current_excit_source="Internal",
                 current_excit_val=0.0005,
@@ -372,7 +367,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod5.key,
                 port=0,
-                channel=float_channel(client, "ni_tc_j", idx),
+                channel=float_channel(client, "ni_tc_j"),
                 units="DegC",
                 thermocouple_type="J",
                 cjc=sy.ni.BuiltinCJC(),
@@ -381,7 +376,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod5.key,
                 port=1,
-                channel=float_channel(client, "ni_tc_k", idx),
+                channel=float_channel(client, "ni_tc_k"),
                 units="DegF",
                 thermocouple_type="K",
                 cjc=sy.ni.BuiltinCJC(),
@@ -390,7 +385,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod5.key,
                 port=2,
-                channel=float_channel(client, "ni_tc_t", idx),
+                channel=float_channel(client, "ni_tc_t"),
                 units="DegC",
                 thermocouple_type="T",
                 cjc=sy.ni.BuiltinCJC(),
@@ -399,7 +394,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod5.key,
                 port=3,
-                channel=float_channel(client, "ni_tc_e", idx),
+                channel=float_channel(client, "ni_tc_e"),
                 units="Kelvins",
                 thermocouple_type="E",
                 cjc=sy.ni.BuiltinCJC(),
@@ -409,7 +404,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod6.key,
                 port=0,
-                channel=float_channel(client, "ni_tc_r", idx),
+                channel=float_channel(client, "ni_tc_r"),
                 units="DegC",
                 thermocouple_type="R",
                 cjc=sy.ni.BuiltinCJC(),
@@ -418,7 +413,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod6.key,
                 port=1,
-                channel=float_channel(client, "ni_tc_s", idx),
+                channel=float_channel(client, "ni_tc_s"),
                 units="DegF",
                 thermocouple_type="S",
                 cjc=sy.ni.BuiltinCJC(),
@@ -427,7 +422,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod6.key,
                 port=2,
-                channel=float_channel(client, "ni_tc_b", idx),
+                channel=float_channel(client, "ni_tc_b"),
                 units="DegC",
                 thermocouple_type="B",
                 cjc=sy.ni.BuiltinCJC(),
@@ -436,7 +431,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIThermocoupleChannel(
                 device=mod6.key,
                 port=3,
-                channel=float_channel(client, "ni_tc_n", idx),
+                channel=float_channel(client, "ni_tc_n"),
                 units="DegR",
                 thermocouple_type="N",
                 cjc=sy.ni.BuiltinCJC(),
@@ -446,7 +441,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod7.key,
                 port=0,
-                channel=float_channel(client, "ni_rtd_pt3750_4w", idx),
+                channel=float_channel(client, "ni_rtd_pt3750_4w"),
                 units="DegC",
                 rtd_type="Pt3750",
                 resistance_config="4Wire",
@@ -458,7 +453,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod7.key,
                 port=1,
-                channel=float_channel(client, "ni_rtd_pt3851_3w", idx),
+                channel=float_channel(client, "ni_rtd_pt3851_3w"),
                 units="DegF",
                 rtd_type="Pt3851",
                 resistance_config="3Wire",
@@ -470,7 +465,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod7.key,
                 port=2,
-                channel=float_channel(client, "ni_rtd_pt3911_3w", idx),
+                channel=float_channel(client, "ni_rtd_pt3911_3w"),
                 units="DegC",
                 rtd_type="Pt3911",
                 resistance_config="3Wire",
@@ -482,7 +477,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod7.key,
                 port=3,
-                channel=float_channel(client, "ni_rtd_pt3916_4w", idx),
+                channel=float_channel(client, "ni_rtd_pt3916_4w"),
                 units="Kelvins",
                 rtd_type="Pt3916",
                 resistance_config="4Wire",
@@ -495,7 +490,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod8.key,
                 port=0,
-                channel=float_channel(client, "ni_rtd_pt3920_3w", idx),
+                channel=float_channel(client, "ni_rtd_pt3920_3w"),
                 units="DegR",
                 rtd_type="Pt3920",
                 resistance_config="3Wire",
@@ -507,7 +502,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod8.key,
                 port=1,
-                channel=float_channel(client, "ni_rtd_pt3928_3w", idx),
+                channel=float_channel(client, "ni_rtd_pt3928_3w"),
                 units="DegC",
                 rtd_type="Pt3928",
                 resistance_config="3Wire",
@@ -519,7 +514,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
             sy.ni.AIRTDChannel(
                 device=mod8.key,
                 port=2,
-                channel=float_channel(client, "ni_rtd_pt3851_4w", idx),
+                channel=float_channel(client, "ni_rtd_pt3851_4w"),
                 units="DegF",
                 rtd_type="Pt3851",
                 resistance_config="4Wire",
@@ -549,11 +544,10 @@ class NIReadTempBuiltin(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AITempBuiltinChannel]:
-        idx = create_index(client, "ni_temp_builtin_index")
         return [
             sy.ni.AITempBuiltinChannel(
                 device=devices["USB-6289"].key,
-                channel=float_channel(client, "ni_usb6289_temp", idx),
+                channel=float_channel(client, "ni_usb6289_temp"),
                 units="DegC",
             ),
         ]
@@ -580,7 +574,6 @@ class NIReadCurrentVoltage(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "ni_cur_volt_index")
         mod3 = devices["E101Mod3"]
         mod4 = devices["E101Mod4"]
         return [
@@ -588,7 +581,7 @@ class NIReadCurrentVoltage(NIAnalogReadTaskCase):
             sy.ni.AICurrentChannel(
                 device=mod3.key,
                 port=0,
-                channel=float_channel(client, "ni_current_0", idx),
+                channel=float_channel(client, "ni_current_0"),
                 range=spatial.ClosedBounds(lower=0.004, upper=0.02),
                 shunt_resistor_loc="Internal",
                 ext_shunt_resistor_val=249.0,
@@ -596,7 +589,7 @@ class NIReadCurrentVoltage(NIAnalogReadTaskCase):
             sy.ni.AICurrentChannel(
                 device=mod3.key,
                 port=1,
-                channel=float_channel(client, "ni_current_1", idx),
+                channel=float_channel(client, "ni_current_1"),
                 range=spatial.ClosedBounds(lower=0.004, upper=0.02),
                 shunt_resistor_loc="Internal",
                 ext_shunt_resistor_val=249.0,
@@ -605,14 +598,14 @@ class NIReadCurrentVoltage(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=mod4.key,
                 port=0,
-                channel=float_channel(client, "ni_voltage_diff", idx),
+                channel=float_channel(client, "ni_voltage_diff"),
                 terminal_config="Diff",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
             sy.ni.AIVoltageChannel(
                 device=mod4.key,
                 port=1,
-                channel=float_channel(client, "ni_voltage_rse", idx),
+                channel=float_channel(client, "ni_voltage_rse"),
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
@@ -638,19 +631,18 @@ class NIReadVoltageUSB(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
-        idx = create_index(client, "ni_usb6000_index")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices["USB-6000"].key,
                 port=0,
-                channel=float_channel(client, "ni_usb6000_ai0", idx),
+                channel=float_channel(client, "ni_usb6000_ai0"),
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
             sy.ni.AIVoltageChannel(
                 device=devices["USB-6000"].key,
                 port=1,
-                channel=float_channel(client, "ni_usb6000_ai1", idx),
+                channel=float_channel(client, "ni_usb6000_ai1"),
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
@@ -681,7 +673,6 @@ class NIReadVoltageTerminalConfigs(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
-        idx = create_index(client, "ni_terminal_cfg_index")
         mod1 = devices["E102Mod1"]
         mod2 = devices["E102Mod2"]
         return [
@@ -689,21 +680,21 @@ class NIReadVoltageTerminalConfigs(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=mod1.key,
                 port=0,
-                channel=float_channel(client, "ni_9206_diff_10v", idx),
+                channel=float_channel(client, "ni_9206_diff_10v"),
                 terminal_config="Diff",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
             sy.ni.AIVoltageChannel(
                 device=mod1.key,
                 port=1,
-                channel=float_channel(client, "ni_9206_diff_5v", idx),
+                channel=float_channel(client, "ni_9206_diff_5v"),
                 terminal_config="Diff",
                 range=spatial.ClosedBounds(lower=-5.0, upper=5.0),
             ),
             sy.ni.AIVoltageChannel(
                 device=mod1.key,
                 port=2,
-                channel=float_channel(client, "ni_9206_nrse_10v", idx),
+                channel=float_channel(client, "ni_9206_nrse_10v"),
                 terminal_config="NRSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
@@ -711,14 +702,14 @@ class NIReadVoltageTerminalConfigs(NIAnalogReadTaskCase):
             sy.ni.AIVoltageChannel(
                 device=mod2.key,
                 port=0,
-                channel=float_channel(client, "ni_9234_pdiff_0", idx),
+                channel=float_channel(client, "ni_9234_pdiff_0"),
                 terminal_config="PseudoDiff",
                 range=spatial.ClosedBounds(lower=-5.0, upper=5.0),
             ),
             sy.ni.AIVoltageChannel(
                 device=mod2.key,
                 port=1,
-                channel=float_channel(client, "ni_9234_pdiff_1", idx),
+                channel=float_channel(client, "ni_9234_pdiff_1"),
                 terminal_config="PseudoDiff",
                 range=spatial.ClosedBounds(lower=-5.0, upper=5.0),
             ),
@@ -745,7 +736,6 @@ class NIDigitalRead(NIDigitalReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
-        idx = create_index(client, "ni_di_index")
         return [
             sy.ni.DIChannel(
                 device=devices["E102Mod3"].key,
@@ -755,8 +745,7 @@ class NIDigitalRead(NIDigitalReadTaskCase):
                     client,
                     name=f"ni_di_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
             for i in range(4)
         ]
@@ -779,7 +768,6 @@ class NICounterReadEdgeCount(NICounterReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.CIEdgeCountChannel]:
-        idx = create_index(client, "ni_ci_edge_index")
         return [
             sy.ni.CIEdgeCountChannel(
                 device=devices["USB-6289"].key,
@@ -788,8 +776,7 @@ class NICounterReadEdgeCount(NICounterReadTaskCase):
                     client,
                     name="ni_ci_edge_count_0",
                     data_type=sy.DataType.UINT32,
-                    index=idx.key,
-                ),
+                ).key,
                 active_edge="Rising",
                 count_direction="CountUp",
                 initial_count=0,
@@ -814,7 +801,6 @@ class NICounterReadFrequency(NICounterReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.CIChannel]:
-        idx = create_index(client, "ni_ci_freq_index")
         return [
             sy.ni.CIFrequencyChannel(
                 device=devices["USB-6289"].key,
@@ -823,8 +809,7 @@ class NICounterReadFrequency(NICounterReadTaskCase):
                     client,
                     name="ni_ci_freq_0",
                     data_type=sy.DataType.FLOAT64,
-                    index=idx.key,
-                ),
+                ).key,
                 range=spatial.ClosedBounds(lower=1, upper=10000),
                 units="Hz",
                 edge="Rising",
