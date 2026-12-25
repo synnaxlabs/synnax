@@ -616,51 +616,6 @@ var _ = Describe("References", Ordered, func() {
 					Reference: "reads.channel",
 				}))
 			},
-			Entry("Kafka cluster", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				state channel.Key,
-			) (gorp.Target, error) {
-				c := cluster.Cluster{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Plant Cluster",
-					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-					Brokers:   []net.Address{{Host: "kafka.example.com"}},
-					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-					Reads: []cluster.Read{{
-						Topic:   "plant/temp",
-						Message: uuid.New(),
-						Channel: state,
-					}},
-				}
-				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.NewTarget("kafka_cluster", c.Key), err
-			}),
-			Entry("MQTT broker", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				state channel.Key,
-			) (gorp.Target, error) {
-				var br broker.Broker
-				br.SetDefaults()
-				br.Key = uuid.New()
-				br.Rack = layer.Rack.EmbeddedKey
-				br.Name = "Plant Broker"
-				br.Address.Host = "mqtt.example.com"
-				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
-					Group:    "Plant",
-					EdgeNode: "Line1",
-					Tag:      "Pressure",
-					Channel:  state,
-				}}}
-				err := gorp.NewCreate[broker.Key, *broker.Broker]().
-					Entry(&br).
-					Exec(ctx, tx)
-				return gorp.NewTarget("mqtt_broker", br.Key), err
-			}),
 			Entry("RTSP camera", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -679,6 +634,43 @@ var _ = Describe("References", Ordered, func() {
 				return gorp.NewTarget("rtsp_camera", c.Key), err
 			}),
 		)
+
+		It("Should drop the read of a deleted channel from a Kafka cluster", func(
+			ctx SpecContext,
+		) {
+			_, state, cmd := createBindingChannels(ctx)
+			read := func(key channel.Key) cluster.Read {
+				return cluster.Read{
+					Topic:   "plant/temp",
+					Message: uuid.New(),
+					Channel: key,
+				}
+			}
+			kept := read(cmd.Key())
+			c := cluster.Cluster{
+				Key:       uuid.New(),
+				Rack:      layer.Rack.EmbeddedKey,
+				Name:      "Plant Cluster",
+				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+				Brokers:   []net.Address{{Host: "kafka.example.com"}},
+				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+				Reads:     []cluster.Read{read(state.Key()), kept},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+					Entry(&c).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(Succeed())
+			var got *cluster.Cluster
+			Expect(gorp.NewRetrieve[cluster.Key, *cluster.Cluster]().
+				Where(gorp.MatchKeys[cluster.Key, *cluster.Cluster](c.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Reads).To(Equal([]cluster.Read{kept}))
+		})
 	})
 
 	Describe("Schematic and table channels", func() {
