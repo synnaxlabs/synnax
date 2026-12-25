@@ -90,7 +90,7 @@ const NOTHING_TO_STRAIGHTEN = {
   variant: "info",
   message: "No lines to straighten",
   description:
-    "Each line is straight already, or its step goes around something or ends at a locked symbol.",
+    "Each line is straight, or its step is too wide, goes around something, or ends at a locked symbol.",
 } as const;
 
 const isOrder = (command: CanvasCommand): command is OrderCommand =>

@@ -1052,14 +1052,19 @@
 - A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
   or the average gap when Mixed. Each gap eases to that value over the first three grid
   steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
-- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
-  It removes each step of 12 px or less, in the middle of a line too, and lines up the
-  ports of two symbols that face each other. The side that moves the fewest symbols
-  outside the selection moves. Over more than 12 px, only a symbol that no straight line
-  joins to another moves, or a selected side toward one outside the selection. A line
-  that is straight already stays straight, and a locked symbol never moves. A step that
-  takes a line around a symbol or clear of another line stays. With nothing to
+- Arrange › Straighten lines shows when the selection holds a line, or a symbol that a
+  line joins to another. It first lines up the ports of two symbols that face each
+  other. Then it removes each step of 12 px or less left in the line. A step that takes
+  a line around a symbol or a label, or clear of another line, stays. With nothing to
   straighten, a status says so. It has no key.
+- Straighten lines moves one side of a line: the symbol at that end and each symbol that
+  straight lines join to it, so a straight line stays straight. The side with the fewest
+  symbols outside the selection moves, then the smaller side, then the end with fewer
+  lines. A group moves whole, except to straighten a selected line inside it. A locked
+  symbol never moves.
+- Straighten lines moves a symbol by up to 12 px, or by less than the size of the
+  smaller of the two symbols. Over 12 px, a side moves only when it is a single symbol
+  or is all selected. When the other end is selected too, it must be both.
 - Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste
