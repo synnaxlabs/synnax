@@ -13,6 +13,7 @@ import { type label, ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import type { position } from "@synnaxlabs/lyra/position";
@@ -24,7 +25,13 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
+import type {
+  CSSProperties,
+  DragEvent,
+  MouseEvent,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import { useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
@@ -320,6 +327,8 @@ export const When = ({ range }: { range: ranger.Range }): ReactElement => {
   );
 };
 
+const HAUL_SOURCE = "range_tree";
+
 interface BaseProps
   extends List.ItemProps<ranger.Key>, Omit<LeadProps, "range" | "preview"> {}
 
@@ -336,7 +345,20 @@ const Base = ({
   const range = List.useItem<ranger.Key, ranger.Range>(itemKey);
   const preview = !Access.useUpdateGranted(ranger.resourceID(itemKey));
   const open = Range.useOpen();
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_SOURCE });
+  const resolve = Color.useResolve();
   if (range == null) return null;
+  const handleDragStart = (event: DragEvent) => {
+    // A nested drag source, such as the color swatch, hauls its own items.
+    if (event.target !== event.currentTarget) return;
+    startDrag({
+      event,
+      items: Range.createHaulItems(range.payload),
+      preview: (
+        <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
+      ),
+    });
+  };
   return (
     <Select.Item<ranger.Key>
       {...rest}
@@ -345,6 +367,9 @@ const Base = ({
       aria-label={range.name}
       checkable
       onActivate={() => open(itemKey)}
+      draggable
+      onDragStart={handleDragStart}
+      onDragEnd={(e: DragEvent) => onDragEnd(e.nativeEvent)}
     >
       <Lead
         range={range}

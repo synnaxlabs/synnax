@@ -89,6 +89,22 @@
     margin-bottom: calc((var(--pluto-tabs-tab-height) - var(--pluto-height)) / 2);
 }
 
+.pluto-panel-mosaic__content-drop {
+    width: 100%;
+    height: 100%;
+
+    /* The highlight sits above every layer of the content, which can be opaque. A
+       target in the content that takes the drag shows its own highlight instead. */
+    &::before {
+        display: none;
+    }
+
+    &[data-drag-over]:not(:has([data-drag-over]))::before {
+        display: block;
+        z-index: 1000;
+    }
+}
+
 .pluto-panel-mosaic__portal-out {
     width: 100%;
     height: 100%;

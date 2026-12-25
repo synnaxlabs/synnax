@@ -49,12 +49,21 @@ export const canDropTabDropHaulItem =
  */
 export const HAUL_CREATE_TYPE = "pluto_mosaic_tab_create";
 
-export type TabCreateHaulItem = Haul.Item<typeof HAUL_CREATE_TYPE, string, undefined>;
+export interface TabCreateHaulData {
+  /** Leaves a leaf's content uncovered, so a drop target in it takes the drag first. */
+  yielding?: boolean;
+}
 
-export const createTabCreateHaulItem = (tabKey: string): TabCreateHaulItem => ({
-  type: HAUL_CREATE_TYPE,
-  key: tabKey,
-});
+export type TabCreateHaulItem = Haul.Item<
+  typeof HAUL_CREATE_TYPE,
+  string,
+  TabCreateHaulData | undefined
+>;
+
+export const createTabCreateHaulItem = (
+  tabKey: string,
+  data?: TabCreateHaulData,
+): TabCreateHaulItem => ({ type: HAUL_CREATE_TYPE, key: tabKey, data });
 
 export const isTabCreateHaulItem = (item: Haul.Item): item is TabCreateHaulItem =>
   item.type === HAUL_CREATE_TYPE;

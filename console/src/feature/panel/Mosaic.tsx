@@ -20,7 +20,14 @@ import { Portal } from "@synnaxlabs/lyra/portal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Errors,
+  Flux,
+  Mosaic as PMosaic,
+  Panel,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
@@ -288,9 +295,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   );
 };
 
-// The mosaic's own leaves handle file drops, but with no panel open there are no
-// leaves, so this state is the drop target itself. It reports a drop with no leaf,
-// and the tabs open in the panel useOpenTabs creates for them.
+// The mosaic's own leaves handle drops, but with no panel open there are no leaves,
+// so this state is the drop target itself. It reports a file drop with no leaf, and
+// dropped tabs open in the panel useOpenTabs creates for them.
 const EMPTY_DROP_KEY = "empty-mosaic";
 
 interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
@@ -300,10 +307,22 @@ interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
 const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
+  const openTabs = PlatformPanel.useOpenTabs();
   const acceptsFiles = onFileDrop != null;
+  const hasFiles = (items: Haul.Item[]): boolean =>
+    Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
   const canDrop: Haul.CanDrop = ({ items }) =>
-    acceptsFiles && Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
+    (acceptsFiles && hasFiles(items)) ||
+    (canCreate && PMosaic.filterTabCreateHaulItems(items).length > 0);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
+    if (!hasFiles(items)) {
+      openTabs(
+        PMosaic.filterTabCreateHaulItems(items)
+          .map(({ key }) => resolveDroppedTab(key))
+          .filter((tab): tab is panel.NewTab => tab != null),
+      );
+      return items;
+    }
     if (event == null) return [];
     // No leaf exists to target, so the root key and center stand in; the handler
     // creates a fresh panel and the placement never applies.

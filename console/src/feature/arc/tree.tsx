@@ -88,6 +88,7 @@ const TreeItem = Tree.createItem({
   icon: ({ id }) => <TypeIcon arcKey={id.key} />,
   typeName: "Arc",
   haulPreview,
+  haulItems: ({ id }) => [Panel.createHaulItem(id)],
   hasChildren: false,
   useOnSelect: Panel.useOpenResource,
   useRename,
