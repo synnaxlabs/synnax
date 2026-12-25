@@ -580,6 +580,8 @@ pypa
 pytestmark
 pythonioencoding
 pytypes
+qslen
+qstr
 qualifiedname
 quser
 rackless
@@ -690,6 +692,7 @@ stlchannels
 stlerrors
 stljoin
 stlmath
+stlop
 stlstrings
 stltest
 stltestutil
