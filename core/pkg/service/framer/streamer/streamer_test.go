@@ -943,10 +943,17 @@ var _ = Describe("Streamer", Ordered, func() {
 			now, reads *atomic.Int64
 		}
 
-		open := func(ctx SpecContext, cfg streamer.Config) session {
+		// openWith opens a session whose video channel stores its samples when stored
+		// is
+		// true.
+		openWith := func(
+			ctx SpecContext,
+			cfg streamer.Config,
+			stored bool,
+		) session {
 			GinkgoHelper()
 			chs := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.VideoT, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.VideoT, Virtual: !stored},
 				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -985,6 +992,10 @@ var _ = Describe("Streamer", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			return s
+		}
+		open := func(ctx SpecContext, cfg streamer.Config) session {
+			GinkgoHelper()
+			return openWith(ctx, cfg, false)
 		}
 
 		key := func(data ...byte) []byte { return append([]byte{1, 1}, data...) }
@@ -1256,6 +1267,76 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
 			Expect(samples(s)).To(Equal([][]byte{key(3)}))
 			closeStream(s)
+		})
+
+		Describe("Times", func() {
+			// timed returns a frame of video at second, as a camera that saves writes.
+			timed := func(
+				s session,
+				second telem.TimeStamp,
+				samples ...[]byte,
+			) frame.Frame {
+				return frame.NewMulti(
+					[]channel.Key{s.w.Clocks[s.video], s.video},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(second),
+						video(samples...),
+					},
+				)
+			}
+			number := func(s session) frame.Frame {
+				return frame.NewUnary(s.number, telem.NewSeriesV[float32](7))
+			}
+
+			It("Should send each frame of stored video with its time", func(
+				ctx SpecContext,
+			) {
+				s := openWith(ctx, streamer.Config{}, true)
+				write(s, timed(s, 10, key(1)))
+				res := next(s)
+				Expect(res.Frame.Get(s.video).Len()).To(Equal(int64(1)))
+				times := res.Frame.TimeOf(s.video).Series
+				Expect(times).To(HaveLen(1))
+				Expect(times[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
+				closeStream(s)
+			})
+
+			It("Should drop the times of the video it drops", func(ctx SpecContext) {
+				s := openWith(ctx, streamer.Config{Backlog: 2}, true)
+				queueFrame(s, timed(s, 10, key(1)))
+				queueFrame(s, timed(s, 11, delta(2)))
+				s.now.Add(int64(3 * telem.Second))
+				queueFrame(s, timed(s, 12, delta(3)))
+				// The times of the three frames would fill the backlog, which stops
+				// the numbers.
+				queueFrame(s, number(s))
+				Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+				closeStream(s)
+			})
+
+			It("Should send no times before the first keyframe", func(ctx SpecContext) {
+				s := openWith(ctx, streamer.Config{}, true)
+				write(s, timed(s, 10, delta(1)))
+				write(s, timed(s, 11, key(2)))
+				Expect(samples(s)).To(Equal([][]byte{key(2)}))
+				closeStream(s)
+			})
+
+			It("Should keep the times that the reader asks for", func(ctx SpecContext) {
+				s := openWith(ctx, streamer.Config{Backlog: 3}, true)
+				clock := s.w.Clocks[s.video]
+				update(s, s.video, clock)
+				queueFrame(s, timed(s, 10, key(1)))
+				s.now.Add(int64(3 * telem.Second))
+				queueFrame(s, timed(s, 11, delta(2)))
+				for _, second := range []telem.TimeStamp{10, 11} {
+					fr := next(s).Frame
+					Expect(fr.KeysSlice()).To(Equal([]channel.Key{clock}))
+					Expect(fr.Get(clock).Series[0]).
+						To(MatchSeriesData(telem.NewSeriesSecondsTSV(second)))
+				}
+				closeStream(s)
+			})
 		})
 
 		DescribeTable("Should wait for a keyframe after the relay drops video", func(

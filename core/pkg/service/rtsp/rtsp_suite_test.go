@@ -10,6 +10,7 @@
 package rtsp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"testing"
@@ -98,9 +99,21 @@ func createRack(ctx context.Context) rack.Key {
 	return r.Key
 }
 
+// createVirtual creates a channel that streams samples of dt and stores none.
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
+	return createChannel(ctx, channel.Channel{DataType: dt, Virtual: true})
+}
+
+// createStored creates a channel that stores samples of dt.
+func createStored(ctx context.Context, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	return createChannel(ctx, channel.Channel{DataType: dt})
+}
+
+func createChannel(ctx context.Context, ch channel.Channel) channel.Channel {
+	GinkgoHelper()
+	ch.Name = UniqueChannelName()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -280,6 +293,13 @@ func view(ctx context.Context, ch channel.Channel) viewer {
 // next returns the next frame of video written to the channel of v.
 func (v viewer) next() telem.VideoSample {
 	GinkgoHelper()
+	sample, _ := v.nextTimed()
+	return sample
+}
+
+// nextTimed returns the next frame of video written to the channel of v and its time.
+func (v viewer) nextTimed() (telem.VideoSample, telem.TimeStamp) {
+	GinkgoHelper()
 	for {
 		var res framer.StreamerResponse
 		Eventually(v.responses).WithTimeout(10 * time.Second).Should(Receive(&res))
@@ -288,8 +308,40 @@ func (v viewer) next() telem.VideoSample {
 			continue
 		}
 		Expect(s.Len()).To(Equal(int64(1)))
-		return MustSucceed(telem.DecodeVideoSample(
-			s.Series[0].At(0),
-		))
+		times := res.Frame.TimeOf(v.channel)
+		Expect(times.Len()).To(Equal(int64(1)))
+		return MustSucceed(telem.DecodeVideoSample(s.Series[0].At(0))),
+			times.Series[0].ValueAt[telem.TimeStamp](0)
 	}
+}
+
+// stored returns the frames of video that ch stores and their times.
+func stored(
+	ctx context.Context,
+	ch channel.Channel,
+) (samples []telem.VideoSample, times []telem.TimeStamp) {
+	GinkgoHelper()
+	it := MustSucceed(svc.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	next := func() bool { return it.Next(framer.IteratorAutoSpan) }
+	for ok := it.SeekFirst() && next(); ok; ok = next() {
+		fr := it.Value()
+		for i, key := range fr.RawKeys() {
+			if key != ch.Key() || fr.ShouldExcludeRaw(i) {
+				continue
+			}
+			for sample := range fr.RawSeriesAt(i).Samples() {
+				samples = append(
+					samples, MustSucceed(telem.DecodeVideoSample(bytes.Clone(sample))),
+				)
+			}
+			times = append(
+				times, MustBeOK(fr.Time(i)).Unmarshal[telem.TimeStamp]()...,
+			)
+		}
+	}
+	return samples, times
 }
