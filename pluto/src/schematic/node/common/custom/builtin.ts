@@ -177,13 +177,17 @@ export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
 /** SOLID marks shapes that fill with the symbol or entry color. */
 export const SOLID = "pluto--solid";
 
-const SOLID_PART: schematic.symbol.Part = {
+/** SOLID_PART selects the shapes that fill with the symbol or entry color. */
+export const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
   selectors: [`.${SOLID}`],
 };
 
-const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look => ({
+/** createSolidLook fills the shapes of SOLID_PART. */
+export const createSolidLook = (
+  fill: schematic.symbol.Paint,
+): schematic.symbol.Look => ({
   key: "solid",
   part: SOLID_PART.key,
   fill,

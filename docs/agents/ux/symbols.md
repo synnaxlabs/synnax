@@ -92,9 +92,9 @@
   speed and direction. A line whose channel type is not known shows the unknown badge.
 - A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
   liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
-  clears the bore and stops motion. The tint eases between values over 250 ms. A fitting
-  or a valve does not read its line's contents, so its 10% tint stays on an empty line
-  and on a line with no data.
+  clears the bore and stops motion. The tint eases between values over 250 ms. A
+  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
+  on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks. A
   badge at the middle of the line says why: stale, unknown, or "Deleted channel".
@@ -202,9 +202,9 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
-  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
-  shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color, and
+  its medium tints its casing at 10%, as in a pipe at rest. A pump whose channel has no
+  data draws as stopped. An ejector's jet shows only while it runs.
 - No line or part that takes its user's color turns gray for its state, because gray
   would replace that color. How strongly its body fills shows open and shut, running and
   stopped, or on and off. The stale and unknown badges show lost data. A part that never
@@ -473,7 +473,9 @@
 - A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
   vacuum line, around an inside of gray l1, and its flanges take the same gray. The
   node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
-  or the mixture in a dilution unit. A part with two media fills both in it.
+  or the mixture in a dilution unit. A part with two media fills both in it. The coolant
+  tube of a radiation shield and the condensing line of a dilution unit tint at 10%, as
+  a pipe at rest does.
 - Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
   Frost is the theme's brightest ink at 20%.
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port

@@ -136,6 +136,11 @@ export const fill = (d: string, c: string, className?: string, extra = ""): stri
 export const tint = (d: string): string =>
   fill(d, COLOR, Custom.SOLID, ` fill-opacity="${Flow.TINT.rest}"`);
 
+/** overTint is the opacity of a fill over the medium's tint that brings the two to
+ * strength together. */
+export const overTint = (strength: number): number =>
+  round(1 - (1 - strength) / (1 - Flow.TINT.rest));
+
 /** inside paints the inside d of a body: the ground, then the medium. */
 export const inside = (d: string): string => fill(d, GROUND) + tint(d);
 
