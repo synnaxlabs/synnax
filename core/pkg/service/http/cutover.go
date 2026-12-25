@@ -269,8 +269,7 @@ func (m *move) create(
 }
 
 // addCheckQuery adds the parameters of query to the health check of next. It keeps each
-// one
-// that the check already has, with a note.
+// one that the check already has, with a note.
 func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
 	var notes []string
 	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
