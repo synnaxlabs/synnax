@@ -98,6 +98,7 @@ class Harness:
         self.apt_conf = path / "90-lock-timeout"
         self.apt_sources = path / "sources.list.d"
         self.apt_sources.mkdir()
+        self.mirrors = path / "apt-mirrors.txt"
         self.lists = path / "lists"
         self.missing = path / "missing"
         self.playwright_log = path / "playwright.log"
@@ -108,6 +109,7 @@ class Harness:
             APT_CONF_FILE=str(self.apt_conf),
             DPKG_UPDATES_DIR=str(path / "updates"),
             APT_SOURCES_DIR=str(self.apt_sources),
+            APT_MIRRORS_FILE=str(self.mirrors),
             REAL_TIMEOUT=real_timeout,
             STALL_LOG=str(path / "stall.log"),
             LISTS=str(self.lists),
@@ -204,6 +206,22 @@ class TestAptInstall:
         calls = harness.sudo_calls()
         assert len([c for c in calls if c.startswith(f"{BOUND} apt-get {call}")]) == 2
         assert calls[-1] == "apt-get install -y autoconf"
+
+    @pytest.mark.parametrize("stalls", [0, 1, 2])
+    def test_drops_the_first_mirror_only_after_a_stall(
+        self, harness: Harness, stalls: int
+    ) -> None:
+        first = "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+        others = (
+            "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+        )
+        harness.mirrors.write_text(first + others)
+        harness.stall("update", times=stalls)
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.mirrors.read_text() == (others if stalls else first + others)
+        assert result.stdout.count("uses the second mirror") == min(stalls, 1)
 
     @pytest.mark.parametrize(
         ("call", "download"),
