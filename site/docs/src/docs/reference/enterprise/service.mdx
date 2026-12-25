@@ -368,8 +368,9 @@ The icon shows the state of the Core:
 - **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
   the version, and select **Uninstall the Core…**. It needs an administrator. On
   Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
-  it, then uninstall again. The data and the settings stay, and a new install uses them
-  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  it, then uninstall again. The data, the settings, and the certificates stay, and a new
+  install uses them again. They include `ca.key`, the private key of the CA. To remove
+  them also, delete `/Library/Application Support/synnax-core` or
   `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
@@ -467,6 +468,11 @@ back the metadata from before the update, and starts the earlier version. The ch
 channels, users, and settings since the update are lost. When the earlier version cannot
 read the telemetry from after the update, the tool says so before you confirm. On
 Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
+
+Version 0.62 does not send its CA certificate, so a Console that compared a
+**Certificate code** cannot connect to it. Before you go back to version 0.62, turn off
+**Encrypt connections**. Then edit the Core in each Console on another computer, and set
+**Security** to **None**.
 
 To do these steps in a terminal, see the
 [CLI reference](/reference/enterprise/cli-reference#update).

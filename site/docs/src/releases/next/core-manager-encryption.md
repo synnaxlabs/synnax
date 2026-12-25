@@ -14,6 +14,8 @@ section: feature
   made its own certificate, it shows a short code. Compare it with the code in the
   Synnax Core window, and log in. When another computer later answers in place of that
   Core, the Console does not connect.
+- A Core on a computer with a wrong clock still starts and records. The Synnax Core
+  window says that other computers cannot connect until you correct the date.
 - An update does not change a Core that you have. To encrypt it, turn on **Encrypt
   connections** in the Synnax Core window. Consoles, scripts, and Drivers on other
   computers must then use TLS. See
