@@ -467,9 +467,15 @@ with **Security** set to **TLS**. A connection to `localhost` without TLS does n
 count, so on the computer of the Core, use the tool.
 
 The Core installs only a version that is newer than its own and has the signature of
-Synnax. When the page cannot start the update, it says why. The computer of the Console
-needs internet access to find a new version, and the computer of the Core needs it to
-download that version. With no internet access,
+Synnax. When the page cannot start the update, it says why. An update that waits still
+installs after you turn off **Allow updates from the Console**. To stop it, click
+**Cancel update** in Synnax Core. After a version fails and the old Core comes back, fix
+the cause and run
+[`synnax update retry`](/reference/enterprise/cli-reference#update-retry) before you
+install that version again.
+
+The computer of the Console needs internet access to find a new version, and the
+computer of the Core needs it to download that version. With no internet access,
 [update from a file](#update-from-a-file) on the computer of the Core.
 
 ### Update from a file

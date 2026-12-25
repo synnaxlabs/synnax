@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                                                |
-| ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                   |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                        |
+| File          | Writer           | Holds                                                                                                                                         |
+| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back, console updates setting |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                                            |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                                                 |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -414,6 +414,12 @@ because administrator rights on the host are the right gate, which condition 2 k
 The page never offers a file, so a stolen Console login can only install a version that
 Synnax signed, and never an older one. Updating now in place of a wait, and the cancel
 of a wait, need the same three conditions.
+
+An update that waits installs also when "Allow updates from the Console" goes off in the
+meantime: the Core took it while it was allowed, and the tool shows it with **Cancel
+update**. The Core refuses a version whose update it undid, and starts no updater for
+it, so `update.json` keeps the cause of the failure. The page then names
+`synnax update retry`, which allows that version again.
 
 The Console reads the newest version from the feed of §5.4, and the Core makes no
 request of its own for it. When the Console cannot read the feed, the page says so and
