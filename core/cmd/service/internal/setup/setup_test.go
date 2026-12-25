@@ -325,7 +325,8 @@ var _ = Describe("Finish", func() {
 				HaveLen(3),
 				HaveKey("summary.json"),
 				HaveKey("state/core.json"),
-				HaveKeyWithValue("logs/synnax.log", ContainSubstring(file)),
+				HaveKeyWithValue("logs/synnax.log",
+					ContainSubstring("generated the root password")),
 				HaveEach(Not(ContainSubstring(made))),
 				HaveEach(Not(ContainSubstring(password))),
 			))
