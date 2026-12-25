@@ -136,7 +136,7 @@ func storedCalculation(k calculation.Key) (key, value []byte) {
 			key, value = bytes.Clone(iter.Key()), bytes.Clone(iter.Value())
 		}
 	}
-	Expect(key).To(ContainSubstring("alculation"))
+	Expect(bytes.ToLower(key)).To(ContainSubstring("calculation"))
 	return key, value
 }
 

@@ -150,13 +150,14 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	}
 	disconnectStored := cfg.Framer.OnHistoryChange(c.add)
 	disconnectCalculations := cfg.DB.Observe().OnChange(c.addCalculations)
+	disconnect := func() {
+		disconnectStored()
+		disconnectCalculations()
+	}
 	return &Publisher{
-		coalescer: c,
-		publisher: publisher,
-		disconnect: func() {
-			disconnectStored()
-			disconnectCalculations()
-		},
+		coalescer:  c,
+		publisher:  publisher,
+		disconnect: disconnect,
 	}, nil
 }
 
