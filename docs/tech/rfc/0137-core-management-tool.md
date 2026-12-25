@@ -182,8 +182,11 @@ new.
   only arguments are a version, or a listed setting and its value, each parsed first.
   `start` needs nothing. Every other verb needs a macOS Authorization right,
   `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
-  control job checks. A root helper with a longer life or a wider protocol was rejected:
-  that class has the longest list of public failures.
+  control job checks. The four verbs of the Core itself are the exception: start the
+  update that waits, and update now, update when idle, and resume for the Console (§6).
+  The job takes them only from root, which it reads from the socket, and parses the
+  version again. A root helper with a longer life or a wider protocol was rejected: that
+  class has the longest list of public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
   because that path could lead to a file of the system. A password, an update file, the
   log, and the support file cross the socket, or a named pipe on Windows, as bytes. The
@@ -263,7 +266,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 640 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
@@ -365,7 +368,10 @@ updates".
 
 The updater stops the Core, so the Core cannot be its parent. On Windows the Core starts
 it as a process of its own. On macOS the Core sends the request to the control job,
-which sees that root calls and asks for no Authorization right.
+which sees that root calls and asks for no Authorization right. An update from the
+Console (§6) takes the same two paths. `update.json` has one writer: an updater that the
+Core starts while another one works, or while an update waits, changes nothing in it and
+exits, and the Core gives the cause to the Console.
 
 ### 5.5 Support file
 
@@ -406,7 +412,13 @@ download, wait, backup, and undo. RFC 0102 decision 4 rejected this button becau
 Core cannot replace itself in Docker or in a terminal, which condition 1 answers, and
 because administrator rights on the host are the right gate, which condition 2 keeps.
 The page never offers a file, so a stolen Console login can only install a version that
-Synnax signed, and never an older one.
+Synnax signed, and never an older one. Updating now in place of a wait, and the cancel
+of a wait, need the same three conditions.
+
+The Console reads the newest version from the feed of §5.4, and the Core makes no
+request of its own for it. When the Console cannot read the feed, the page says so and
+names the two ways that are left, both on the computer of the Core: the tool, and an
+update from a file.
 
 ## 7 Encryption
 
@@ -516,7 +528,7 @@ PR description names.
 | 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site`                                                      | 3          |
 | 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
 | 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                                                           | 3, 5, 6    |
+| 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
 
 ### 8.0 Compatibility
 

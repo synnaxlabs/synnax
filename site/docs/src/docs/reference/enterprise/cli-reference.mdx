@@ -1087,7 +1087,8 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it:
+On Windows and macOS, changes a setting in `config.yaml`. The Core restarts with it,
+except for `console-updates`:
 
 ```bash
 synnax service set port 9091
@@ -1100,6 +1101,9 @@ synnax service set port 9091
 - `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
   connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
   removes them.
+- `console-updates` -> `on` or `off`. With `on`, an administrator can
+  [update the Core from the Console](/reference/enterprise/service#update-from-the-console)
+  over a connection with TLS. Default `off`. The Core does not restart.
 
 The command refuses a value that the Core cannot use, such as the port of another
 program. When the Core does not start with the new value, the command puts the old one

@@ -451,6 +451,27 @@ The tool shows each step. The Core backs up its metadata first, and when the upd
 fails, the old Core comes back by itself and the tool says why. The update also updates
 the tool.
 
+### Update from the Console
+
+An administrator can also update the Core from a Console on another computer. Allow it
+once, on the computer of the Core:
+
+1. Open Synnax Core and turn on **Encrypt connections**, if it is off.
+2. Turn on **Allow updates from the Console**. It is off on every new Core. The Core
+   does not restart.
+
+Then, in the Console, open **Settings**, then **Core**, and click **Update the Core**.
+It asks when to update and shows each step, as the tool does. The page connects again by
+itself after the Core restarts. Only a user with the Owner role can do this, and only
+with **Security** set to **TLS**. A connection to `localhost` without TLS does not
+count, so on the computer of the Core, use the tool.
+
+The Core installs only a version that is newer than its own and has the signature of
+Synnax. When the page cannot start the update, it says why. The computer of the Console
+needs internet access to find a new version, and the computer of the Core needs it to
+download that version. With no internet access,
+[update from a file](#update-from-a-file) on the computer of the Core.
+
 ### Update from a file
 
 On a computer with internet access, download the Core for the operating system. Copy the
@@ -511,6 +532,8 @@ restart when the operating system would not start it again:
 - **Linux** -> the unit has a `Restart=` setting other than `always` or `on-failure`.
 - **Windows** -> someone disabled the service, or it logs on as an account that is not
   an administrator.
+
+On Windows and macOS, the page can also [update the Core](#update-from-the-console).
 
 A Core that starts from a terminal or in a container has no such page.
 
