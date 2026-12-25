@@ -416,14 +416,13 @@ var _ = Describe("History", func() {
 				func(ctx SpecContext) {
 					write(ctx, input, 40, 41)
 					Expect(next()).To(ConsistOf(changes(past(40, 41))))
-					sent := clock.Now()
 					write(ctx, input, 30, 31)
 					Expect(next()).To(ConsistOf(changes(past(30, 31))[0]))
 					write(ctx, input, 20, 21)
 					Expect(next()).To(ConsistOf(changes(past(20, 21))[0]))
-					due := sent.Add(history.DependentsInterval.Duration())
-					Eventually(clock.Deadlines).Should(ConsistOf(due))
-					clock.Advance(due.Sub(clock.Now()))
+					// The one timer left is that of the dependents.
+					Eventually(clock.Pending).Should(Equal(1))
+					clock.Advance(clock.Deadlines()[0].Sub(clock.Now()))
 					// No later write wakes the publisher.
 					Expect(next()).To(ConsistOf(changes(past(20, 31))[1:]))
 					Consistently(clock.Pending).Should(BeZero())

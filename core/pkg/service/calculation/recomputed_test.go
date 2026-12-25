@@ -227,9 +227,10 @@ var _ = Describe("Recomputed", func() {
 				variants func() []calculation.OperationVariant,
 				expected telem.TimeRange,
 			) {
-				var ops []calculation.Operation
-				for _, v := range variants() {
-					ops = append(ops, calculation.Operation{Variant: v})
+				vs := variants()
+				ops := make([]calculation.Operation, len(vs))
+				for i, v := range vs {
+					ops[i].Variant = v
 				}
 				expression = strings.NewReplacer(
 					"IN", base.Name, "OTHER", other.Name,
@@ -290,9 +291,9 @@ var _ = Describe("Recomputed", func() {
 				}, telem.TimeRangeMax),
 			Entry("a max with only a reset", "return IN",
 				func() []calculation.OperationVariant {
-					return []calculation.OperationVariant{calculation.MaxOperation{
-						Window: calculation.Window{Reset: new(other.Key())},
-					}}
+					return []calculation.OperationVariant{
+						calculation.MaxOperation{Reset: new(other.Key())},
+					}
 				}, telem.TimeRangeMax),
 			Entry("a derivative", "return IN",
 				func() []calculation.OperationVariant {
