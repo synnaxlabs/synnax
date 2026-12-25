@@ -203,6 +203,7 @@ const Properties = (): ReactElement => {
         {samplingType === "array" ? (
           <PForm.NumericField
             label="Array size"
+            showHelpText={false}
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
           />

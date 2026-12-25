@@ -11,8 +11,10 @@ import { Form } from "@synnaxlabs/lyra/form";
 
 export type RateProps = Form.NumericFieldProps;
 
+/** A rate in a row of task fields, too narrow for a message under it. */
 export const Rate = ({ inputProps, ...rest }: RateProps) => (
   <Form.NumericField
+    showHelpText={false}
     inputProps={{ endContent: "Hz", unit: "Hz", ...inputProps }}
     {...rest}
   />
