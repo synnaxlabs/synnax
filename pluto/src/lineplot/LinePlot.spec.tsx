@@ -382,6 +382,7 @@ describe("LinePlot", () => {
   describe("traces", () => {
     const ZERO = TimeStamp.seconds(1000);
     const RED = color.construct("#ff0000");
+    const GREEN = color.construct("#00ff00");
     const window = staticWindow(new TimeRange(ZERO, ZERO.add(TimeSpan.seconds(10))));
     const RANGES: LinePlot.RangeSpec[] = [
       { key: "r1", window, label: "Range 1", color: RED, zero: ZERO },
@@ -460,11 +461,17 @@ describe("LinePlot", () => {
         await setX(key, { channel: x, kind: { type: "value" } }, lines);
       }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
-        <GLHost>
-          <LinePlot.Scope.Provider value={key}>
-            <LinePlot.LinePlot ranges={RANGES} {...p} />
-          </LinePlot.Scope.Provider>
-        </GLHost>
+        <Haul.Provider>
+          <Source
+            items={[{ type: "color", key: color.hex(GREEN) }]}
+            onSuccessfulDrop={vi.fn()}
+          />
+          <GLHost>
+            <LinePlot.Scope.Provider value={key}>
+              <LinePlot.LinePlot ranges={RANGES} {...p} />
+            </LinePlot.Scope.Provider>
+          </GLHost>
+        </Haul.Provider>
       );
       const { rerender } = render(plot(props), { wrapper });
       return { key, x, update: (next) => rerender(plot({ ...props, ...next })) };
@@ -493,7 +500,6 @@ describe("LinePlot", () => {
     describe("colors", () => {
       const BLUE = LINE_COLORS[0];
       const ORANGE = LINE_COLORS[1];
-      const GREEN = color.construct("#00ff00");
       const [RANGE_1, RANGE_2, ROLLING] = RANGES;
       const LABELS = { labels: ["pressure", "flow"] };
 
@@ -537,6 +543,45 @@ describe("LinePlot", () => {
         await expectColors(BY_RANGE);
         update({ ranges: [RANGE_1] });
         await expectColors(BY_CHANNEL);
+      });
+
+      // dropColor drops GREEN on the swatch of a line in the legend.
+      const dropColor = async (label: string): Promise<void> => {
+        const entry = (await screen.findByText(label)).closest(".pluto-legend-entry");
+        const swatch = entry?.querySelector(".lyra-color-swatch");
+        if (swatch == null) throw new Error(`${label} has no swatch`);
+        await act(async () => {
+          fireEvent.dragStart(screen.getByTestId("source"));
+          fireEvent.dragOver(swatch);
+          fireEvent.drop(swatch);
+        });
+      };
+
+      it("should set the color of the stored line from its swatch with one range", async () => {
+        const { update } = await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        await dropColor("flow");
+        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+        update({ ranges: [RANGE_1, RANGE_2] });
+        await expectColors(BY_RANGE);
+      });
+
+      it("should set the color of a line from its swatch on an absolute axis", async () => {
+        await renderTraces({ ranges: [RANGE_1] }, { ...LABELS, relative: false });
+        await dropColor("flow");
+        await expectColors({ line: BLUE, line1: GREEN });
+      });
+
+      it("should keep the color of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        await dropColor("flow");
+        await expectColors(BY_CHANNEL);
+        // The same drop takes effect once the plot is editable.
+        update({ editable: true });
+        await dropColor("flow");
+        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
       });
     });
 
