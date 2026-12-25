@@ -1172,18 +1172,23 @@ TEST_F(OutboxTest, CountsOnlyUnsentCallsOfAnotherCluster) {
 /// @brief it should count the sets of one status of another cluster once, over all of
 /// its segments, and each range call.
 TEST_F(OutboxTest, CountsOneSetPerStatusOfAnotherCluster) {
+    const Config cfg{.cluster = x::uuid::create()};
+    const auto range = full_range();
+    // Each open starts a new segment.
     {
-        const auto outbox = this->open_blocked(
-            {.cluster = x::uuid::create(), .segment_calls = 2}
-        );
-        for (const auto *message: {"1", "2", "3"})
+        const auto outbox = this->open_blocked(cfg);
+        for (const auto *message: {"1", "2"})
             ASSERT_NIL(outbox->set_status(set_of(message, "a"), nullptr));
-        ASSERT_NIL(outbox->set_status(set_of("4", "b"), nullptr));
-        const auto range = full_range();
         ASSERT_NIL(outbox->create_range(range, nullptr));
+    }
+    const auto first = read_file(this->segment());
+    {
+        const auto outbox = this->open_blocked(cfg);
+        ASSERT_NIL(outbox->set_status(set_of("3", "a"), nullptr));
+        ASSERT_NIL(outbox->set_status(set_of("4", "b"), nullptr));
         ASSERT_NIL(outbox->end_range(range.key, x::telem::Timestamp(30), nullptr));
     }
-    ASSERT_TRUE(std::filesystem::exists(this->dir / "1.calls"));
+    ASSERT_EQ(read_file(this->segment()), first);
     ASSERT_EQ(this->open_unreachable()->deleted(), 4);
 }
 

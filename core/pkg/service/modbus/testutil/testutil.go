@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil builds Modbus servers for tests.
+// Package testutil builds Modbus servers and tasks for tests.
 package testutil
 
 import (
 	"uuid"
 
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -34,4 +37,21 @@ func NewServer(rk rack.Key) server.Server {
 	}
 	s.RequestPolicy.SetDefaults()
 	return s
+}
+
+// NewReadTask returns a Modbus read task that reads one coil of the server device into
+// ch. The task is not stored.
+func NewReadTask(device server.Key, ch channel.Key) task.Task {
+	return task.Task{
+		Name: "modbus_read",
+		Type: "modbus_read",
+		Config: msgpack.EncodedJSON{
+			"device": device,
+			"channels": []any{map[string]any{
+				"type":    "coil",
+				"key":     "coil-1",
+				"channel": ch,
+			}},
+		},
+	}
 }
