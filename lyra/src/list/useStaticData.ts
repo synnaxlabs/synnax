@@ -29,9 +29,7 @@ export interface UseStaticDataParams<
   data: readonly E[];
   /** Drops any item this rejects, before search and sort. */
   filter?: (item: E) => boolean;
-  /**
-   * Orders the data. A search puts the closest match first, and this order breaks a tie.
-   */
+  /** Orders the data. A search orders by the closest match, then by this. */
   sort?: compare.Comparator<E>;
 }
 

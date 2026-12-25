@@ -128,11 +128,10 @@ export class Index<K> {
   }
 
   /**
-   * Returns the keys that match every word of term, closest match first. A key
-   * with a text that has the words of term and no others ranks above every other key.
-   * When no key matches every word, returns the keys that match any word. Reads only the
-   * first 64 words of term, and returns at most limit keys, or every key when limit is
-   * 0.
+   * Returns the keys that match every word of term, closest match first. A key with a
+   * text that has the words of term and no others ranks above every other key. When no
+   * key matches every word, returns the keys that match any word. Reads only the first
+   * 64 words of term, and returns at most limit keys, or every key when limit is 0.
    */
   search(term: string, limit: number = 0): K[] {
     const words = queryWords(term);
