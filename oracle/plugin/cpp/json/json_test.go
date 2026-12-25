@@ -134,6 +134,49 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should check an lt rule of a parent only in the parent's parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Child struct extends Range {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`    static_cast<Range&>(result) = Range::parse(parser);
+    result.name = parser.field<std::string>("name");
+    return result;
+}`,
+			)
+		})
+
+		It("Should refuse a value that breaks an lt rule of an inline variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Shape union on type {
+					span {
+						lower float64 { @cpp validate lt upper }
+						upper float64
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`    result.type = parser.field<std::string>("type");
+    if (!(result.lower < result.upper))
+        parser.field_err("lower", "must be less than upper");
+    return result;
+}`,
+			)
+		})
+
 		It("Should refuse a value that breaks a pattern rule on parse", func() {
 			source := `
 				@cpp output "x/cpp/thing"
