@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/vis/value/redline";
+export * from "@/vis/value/LocationField";
+export * from "@/vis/value/Preview";
 export * from "@/vis/value/RedlineForm";
 export * from "@/vis/value/telem";
 export * from "@/vis/value/TelemForm";

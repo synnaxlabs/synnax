@@ -44,6 +44,15 @@ export const DEFAULT_BATCH_DEBOUNCE = TimeSpan.milliseconds(50);
  */
 export const COMMIT_MARGIN = TimeSpan.seconds(1);
 
+/**
+ * The margin of a calculated channel. A later input can still add, drop, or change an
+ * output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
+ * through. The margin is proven for three levels of calculations.
+ */
+export const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(
+  TimeSpan.milliseconds(3 * 1500),
+);
+
 // A request to fill a read's raw block up to at least end. A catch-up request trusts
 // the read up to the channel's newest sample, since the stream acked the channel before
 // it.
@@ -258,7 +267,7 @@ export class Reader {
     tr: TimeRange,
   ): Promise<Set<Request>> {
     const { readRemote, retrieveChannels, store, now } = this.props;
-    const committed = now().sub(COMMIT_MARGIN);
+    const startedAt = now();
     const requested = Map.groupBy(
       entries.map(({ req }) => req),
       (req) => req.block.channel,
@@ -313,7 +322,9 @@ export class Reader {
       parts.forEach((_, i) => {
         if (i > last) targets.push({ block: store.raw(key, i), end: tr.end, catchUp });
       });
-      const trusted = catchUp ? newestEnd([...parts.values()], start) : committed;
+      const trusted = catchUp
+        ? newestEnd([...parts.values()], start)
+        : startedAt.sub(store.commitMargin(key));
       // The Core stamps a series with the span of its domain inside the read, so the
       // channel's samples reach seen.
       const seen = series.reduce(

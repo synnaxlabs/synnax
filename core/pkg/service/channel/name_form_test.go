@@ -48,13 +48,9 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 	virtual := func(name string) channel.Channel {
 		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 	}
-	create := func(
-		ctx context.Context,
-		ch *channel.Channel,
-		opts ...channel.CreateOption,
-	) error {
+	create := func(ctx context.Context, ch *channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return bsvc.NewWriter(tx).Create(ctx, ch, opts...)
+			return bsvc.NewWriter(tx).Create(ctx, ch)
 		})
 	}
 	stored := func(ctx context.Context, k channel.Key) channel.Channel {
@@ -153,7 +149,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				return bsvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
 			Expect(err).To(MatchError(validate.ErrValidation))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		})
 

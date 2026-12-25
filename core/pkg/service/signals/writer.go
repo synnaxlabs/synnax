@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -65,7 +64,7 @@ func (p *Provider) add(
 	for i, ch := range channels {
 		declared[i] = *ch
 		declared[i].Virtual = true
-		declared[i].Leaseholder = node.KeyFree
+		declared[i].RawKey = channel.FreeKey
 	}
 	if err := p.declare(ctx, declared); err != nil {
 		return err

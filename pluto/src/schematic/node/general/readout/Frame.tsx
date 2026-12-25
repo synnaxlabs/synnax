@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type ReactElement, type ReactNode, useRef } from "react";
 
+import { Keepout } from "@/schematic/keepout";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -63,7 +64,7 @@ export const Frame = ({
   onNameChange,
   onConfigChange,
   selected,
-  config: { label, level, inlineSize, orientation },
+  config: { label, places, level, inlineSize, orientation },
   deleted,
   stale,
   unknown = false,
@@ -78,6 +79,8 @@ export const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const reading = useRef<HTMLDivElement>(null);
+  // The default width of a number and the names of an entry load after the box mounts.
+  Keepout.useRefit(nodeKey, minWidth == null ? null : (names ?? []).join("\n"));
   // The content can widen the box past inlineSize, so a drag starts from what it draws.
   const resize = Grid.useInlineResize(
     inlineSize ?? Primitive.DEFAULT_WIDTH,
@@ -85,14 +88,21 @@ export const Frame = ({
     () => reading.current?.offsetWidth ?? inlineSize ?? Primitive.DEFAULT_WIDTH,
   );
   return (
-    <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
+    <Grid.Grid
+      editable={selected}
+      nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
+      allowRotate={false}
+      {...resize}
+    >
       <Label.Label
         config={label}
         name={name}
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={stale} unknown={unknown && !deleted} />
+      <Indicator.Corner stale={stale} unknown={unknown && !deleted} />
       {deleted && <Deleted.Item />}
       <Primitive.Readout
         level={level}

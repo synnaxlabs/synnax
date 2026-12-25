@@ -23,14 +23,42 @@ enum Concurrency {
   CONCURRENCY_SHARED = 2;
 }
 
-// Subject is an entity that can hold control authority over a resource. Typically
-// represents a user, process, or service.
+// Reference names a record that a subject points at, by its type and key.
+message Reference {
+  // type is the type of the record, such as task or user.
+  string type = 1;
+  // key is the key of the record.
+  string key = 2;
+}
+
+// Subject is an entity that can hold control authority over a resource.
 message Subject {
-  // key is a unique identifier for the subject.
+  // key identifies the subject. The Core makes it when a writer opens, and it only
+  // tells subjects apart.
   string key = 1;
   // name is a human-readable name for the subject.
   string name = 2;
   // group is an optional identifier shared by subjects from the same logical group
   // (e.g., all writers from the same Driver rack).
   uint32 group = 3;
+  // source is what opened the writer, such as a schematic or a task, as the writer
+  // tells it. A script has none.
+  optional Reference source = 4;
+  // owner is the user or rack that logged in to open the writer. The Core fills it in,
+  // and leaves it out for a writer of its own.
+  optional Reference owner = 5;
+}
+
+// WriterSubject is what a writer tells about its control subject when it opens. The
+// Core adds the key and the owner.
+message WriterSubject {
+  // name is a human-readable name for the subject. When it is empty, the Core names the
+  // subject after the login that opens the writer.
+  string name = 1;
+  // group is an optional identifier shared by subjects from the same logical group
+  // (e.g., all writers from the same Driver rack).
+  uint32 group = 2;
+  // source is what opens the writer, such as a schematic or a task. A script has none.
+  // The Core lets one writer of a task control a channel at a time.
+  optional Reference source = 3;
 }

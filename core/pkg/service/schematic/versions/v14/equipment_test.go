@@ -21,7 +21,6 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -43,6 +42,7 @@ var _ = Describe("SymbolNode", func() {
 		n := defaults.Fill(v14.SymbolNodeConfig{})
 		n.Spec = symbol.Ref{Variant: symbol.BuiltinRef{Name: name}}
 		n.States, n.Commands = []v14.StateBinding{}, []v14.CommandBinding{}
+		n.Places = unplaced
 		return n
 	}
 
@@ -73,12 +73,12 @@ var _ = Describe("SymbolNode", func() {
 			in.StateChannel, in.CommandChannel = 1, 2
 			in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
 			in.OnClickDelay = 500 * telem.Millisecond
-			in.Control.Authority = new(control.Authority(200))
+			in.Control.ChipHidden, in.Control.IndicatorHidden = true, true
 			in.StrokeColor = shade(2)
 			want := expected("pump")
 			want.StalenessTimeout = 10 * telem.Second
 			want.OnClickDelay = 500 * telem.Millisecond
-			want.Control = &in.Control
+			want.Control = &v14.ControlStateConfig{Hidden: true}
 			want.Color = fixed(2)
 			state, command := channel.Key(1), channel.Key(2)
 			want.States = active(v14.ChannelSource{Key: &state, Command: &command})

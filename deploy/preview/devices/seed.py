@@ -95,16 +95,9 @@ def running_rack(client: sy.Synnax, integration: str) -> sy.Rack:
 def create_channels(
     client: sy.Synnax, prefix: str, names: list[str], data_type: sy.CrudeDataType
 ) -> list[sy.Channel]:
-    """Creates an index channel <prefix>_time and a data channel <prefix>_<name> for
-    each name."""
-    index = client.channels.create(
-        name=f"{prefix}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
+    """Creates a channel <prefix>_<name> for each name."""
     return client.channels.create(
-        [
-            sy.Channel(name=f"{prefix}_{n}", index=index.key, data_type=data_type)
-            for n in names
-        ]
+        [sy.Channel(name=f"{prefix}_{n}", data_type=data_type) for n in names]
     )
 
 
@@ -179,8 +172,17 @@ def create_http(client: sy.Synnax, host: str, n: int) -> None:
     fields: list[sy.icd.JSONField] = [
         sy.icd.FloatJSONField(name=n.capitalize(), pointer=f"/{n}") for n in names
     ]
-    data = sy.icd.Message(name="Data", payload=sy.icd.JSONPayload(fields=fields))
-    icd = client.icds.create(name=f"HTTP Simulator {n}", messages=[data])
+    data = sy.icd.Message(
+        name="GET /api/v1/data response",
+        payload=sy.icd.JSONPayload(fields=fields),
+    )
+    request = sy.icd.Message(
+        name="GET /api/v1/data",
+        payload=sy.icd.TextPayload(),
+        http=sy.icd.HTTPRequest(method="GET", path="/api/v1/data"),
+        replies=[data.key],
+    )
+    icd = client.icds.create(name=f"HTTP Simulator {n}", messages=[request, data])
     client.tasks.configure(
         http.ReadTask(
             name=f"HTTP Read {n}",
@@ -189,9 +191,8 @@ def create_http(client: sy.Synnax, host: str, n: int) -> None:
             data_saving_disabled=True,
             endpoints=[
                 http.ReadEndpoint(
-                    method="GET",
-                    path="/api/v1/data",
                     icd=icd.key,
+                    request=sy.icd.WriteMessage(message=request.key),
                     messages=[
                         sy.icd.ReadMessage(
                             message=data.key,

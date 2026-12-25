@@ -148,7 +148,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should export a task's config flat with version, type, and name",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Exported Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -184,7 +184,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should export only the version, type, and name of a task with no config",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Untyped Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -196,7 +196,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
 						return err
 					}
-					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+					return MustBeOK(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
 				})).To(Succeed())
 
 				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
@@ -241,7 +241,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should round-trip an exported task through import",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Round Trip Task",
 					Type: pagerduty.AlertTaskType,
 					Config: msgpack.EncodedJSON{
@@ -260,7 +260,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				imported := reimport(ctx, MustSucceed(json.Marshal(env)))
 
 				Expect(imported.Key).ToNot(Equal(t.Key))
-				Expect(imported.Rack).To(Equal(rack.Key(0)))
+				Expect(imported.Rack).To(BeNil())
 				Expect(imported.Name).To(Equal("Round Trip Task"))
 				Expect(imported.Type).To(Equal(pagerduty.AlertTaskType))
 				Expect(imported.Config).To(HaveKeyWithValue("routing_key", routingKey1))
@@ -405,7 +405,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should name each refused field by its path in the file",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Refused Rate",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{
@@ -442,7 +442,7 @@ var _ = Describe("ImEx", Ordered, func() {
 			func(ctx SpecContext) {
 				Expect(svc.RequiresLinks()).To(BeTrue())
 				t := &task.Task{
-					Rack: testRack.Key,
+					Rack: new(testRack.Key),
 					Name: "Empty Slot",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{
@@ -538,7 +538,7 @@ var _ = Describe("ImEx", Ordered, func() {
 
 		It("Should refuse to export a task of an excluded type", func(ctx SpecContext) {
 			t := &task.Task{
-				Rack:   excluded.rack.Key,
+				Rack:   new(excluded.rack.Key),
 				Name:   "Excluded Task",
 				Type:   pagerduty.AlertTaskType,
 				Config: msgpack.EncodedJSON{"routing_key": routingKey1},

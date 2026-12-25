@@ -33,6 +33,7 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 	GinkgoHelper()
 	cfg := schematic.TankNodeConfig{
 		Label:   schematic.LabelConfig{Text: label},
+		Places:  noPlaces(),
 		Nozzles: map[string]schematic.Nozzle{},
 	}
 	if hex != "" {
@@ -41,6 +42,15 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 	nc := schematic.NodeConfig{Variant: cfg}
 	nc = defaults.Fill(nc)
 	return nc
+}
+
+// noPlaces returns the places of a node whose items nobody moved, as the Core stores
+// them.
+func noPlaces() schematic.Places {
+	return schematic.Places{
+		Items: []schematic.PlacedItem{},
+		Sides: []schematic.SideLayout{},
+	}
 }
 
 // pipeCfg constructs a pipe edge config. hex is optional.
@@ -860,11 +870,11 @@ var _ = Describe("Payload decoding", func() {
 		Expect(cfg.Precision).To(BeNil())
 	})
 
-	It("Should leave the authority of an omitted control state absent", func() {
+	It("Should show an omitted control state", func() {
 		cfg, ok := decodeConfig(`{"variant": "button"}`).
 			Variant.(schematic.ButtonNodeConfig)
 		Expect(ok).To(BeTrue())
-		Expect(cfg.Control.Authority).To(BeNil())
+		Expect(cfg.Control.Hidden).To(BeFalse())
 		Expect(cfg.CommandChannel).To(BeZero())
 	})
 
@@ -1310,19 +1320,6 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			remove("stroke_width"), "StrokeWidth"),
 		Entry("a polygon stroke width set to no value", "polygon", "stroke_width", 4,
 			set([]string{"stroke_width"}, nil), "StrokeWidth"),
-		Entry("a removed control authority", "button", "control",
-			map[string]any{
-				"authority":        5,
-				"hidden":           false,
-				"chip_hidden":      false,
-				"indicator_hidden": false,
-				"orientation":      "bottom",
-			},
-			schematic.NewRemoveAction(schematic.RemovePayload{
-				Path: slices.Concat(configPath, []string{"control"}),
-				Key:  "authority",
-			}),
-			"Control.Authority"),
 	)
 
 	DescribeTable("Should set a field inside a struct the symbol did not store",
@@ -1331,10 +1328,31 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			Expect(next.Nodes[0].Config.Variant).To(want)
 		},
 		Entry("a control state field", "button", []string{"control", "hidden"}, true,
-			SatisfyAll(
-				HaveField("Control.Hidden", BeTrue()),
-				HaveField("Control.Authority", BeNil()),
-			)),
+			HaveField("Control.Hidden", BeTrue())),
+		Entry("the items of the places", "button", []string{"places", "items"},
+			[]map[string]any{
+				{"item": "control", "side": "right"},
+				{
+					"item":  "label",
+					"side":  "right",
+					"nudge": map[string]any{"x": 4, "y": -2},
+				},
+			},
+			HaveField("Places.Items", Equal([]schematic.PlacedItem{
+				{Item: schematic.ItemKindControl, Side: spatial.LocationRight},
+				{
+					Item:  schematic.ItemKindLabel,
+					Side:  spatial.LocationRight,
+					Nudge: spatial.XY{X: 4, Y: -2},
+				},
+			}))),
+		Entry("the sides of the places", "button", []string{"places", "sides"},
+			[]map[string]any{{"side": "right", "direction": "y"}},
+			HaveField("Places.Sides", Equal([]schematic.SideLayout{{
+				Side:      spatial.LocationRight,
+				Direction: spatial.DirectionY,
+				Align:     schematic.SideAlignCenter,
+			}}))),
 		Entry("a dimensions field", "scale", []string{"dimensions", "width"}, 3,
 			SatisfyAll(
 				HaveField("Dimensions.Width", BeEquivalentTo(3)),

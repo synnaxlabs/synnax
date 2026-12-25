@@ -51,7 +51,6 @@ var _ = Describe("Stream task", func() {
 		f      *sift.Factory
 		server *fake.Server
 		dev    environment.Environment
-		idx    channel.Channel
 		ch     channel.Channel
 		t      task.Task
 		dt     driver.Task
@@ -64,8 +63,7 @@ var _ = Describe("Stream task", func() {
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
-		idx = createIndex(ctx)
-		ch = createData(ctx, idx)
+		ch = createData(ctx)
 		t = newTask(ctx, sift.StreamTaskType, nil)
 	})
 
@@ -93,7 +91,7 @@ var _ = Describe("Stream task", func() {
 	// send writes one sample of ch at the current time.
 	send := func(ctx context.Context, v float64) {
 		GinkgoHelper()
-		write(ctx, idx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(v))
+		write(ctx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(v))
 	}
 
 	values := func() []any {
@@ -125,22 +123,22 @@ var _ = Describe("Stream task", func() {
 				"Sent 1 sample to asset stand since the task started.",
 			),
 			HaveField("Details.Positions", HaveExactElements(
-				HaveField("Index", idx.Key()),
+				HaveField("Channel", ch.Key()),
 			)),
 		))
 	})
 
 	It("Should leave out a channel with text and numbers at its next start, and "+
 		"send the others", func(ctx SpecContext) {
-		mixed := createData(ctx, idx)
+		mixed := createData(ctx)
 		cfg := streamConfig()
 		cfg["channels"] = []channel.Key{ch.Key(), mixed.Key()}
 		start(ctx, cfg)
 		send(ctx, 1)
 		Eventually(values).Should(HaveExactElements(1.0))
 		Expect(dt.Stop(ctx)).To(Succeed())
-		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(2.0))
-		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		write(ctx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(2.0))
+		write(ctx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
 		// The warning replaces the status that says the task started, so the spec
 		// waits for the warning instead.
 		t.Config = toJSON(cfg)
@@ -161,12 +159,12 @@ var _ = Describe("Stream task", func() {
 
 	It("Should send a new channel whose old samples are text, beside a channel that "+
 		"was idle since before them", func(ctx SpecContext) {
-		idle := createData(ctx, createIndex(ctx))
+		idle := createData(ctx)
 		cfg := streamConfig()
 		cfg["channels"] = []channel.Key{idle.Key()}
 		start(ctx, cfg)
 		Expect(dt.Stop(ctx)).To(Succeed())
-		write(ctx, idx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		write(ctx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
 		cfg["channels"] = []channel.Key{idle.Key(), ch.Key()}
 		start(ctx, cfg)
 		send(ctx, 1)
@@ -183,9 +181,9 @@ var _ = Describe("Stream task", func() {
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
 	})
 
-	It("Should send a channel with no index on a flow with the name of the task, and "+
-		"each value once across a restart", func(ctx SpecContext) {
-		ch = createData(ctx, channel.Channel{})
+	It("Should send a channel on a flow with its name, and each value once across a "+
+		"restart", func(ctx SpecContext) {
+		ch = createData(ctx)
 		// sendTimed writes one sample of ch, which the writer stamps on arrival.
 		sendTimed := func(v float64) {
 			GinkgoHelper()
@@ -205,10 +203,10 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		sendTimed(1)
 		Eventually(values).Should(HaveExactElements(1.0))
-		Expect(server.FlowNames("stand")).To(HaveExactElements(t.Name))
+		Expect(server.FlowNames("stand")).To(HaveExactElements(ch.Name))
 		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
 			"Details.Positions",
-			HaveExactElements(HaveField("Index", ch.Key())),
+			HaveExactElements(HaveField("Channel", ch.Key())),
 		))
 		Expect(dt.Stop(ctx)).To(Succeed())
 		sendTimed(2)
@@ -226,7 +224,7 @@ var _ = Describe("Stream task", func() {
 		f = openFactory(cfg)
 		t = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackSvc.EmbeddedKey,
+			Rack:   new(rackSvc.EmbeddedKey),
 			Name:   "driver stop",
 			Type:   sift.StreamTaskType,
 			Config: toJSON(streamConfig()),
@@ -270,13 +268,13 @@ var _ = Describe("Stream task", func() {
 		Eventually(taskStatus).WithArguments(ctx, t).
 			Should(HaveField("Message", "Started task"))
 		stamp := telem.Now()
-		write(ctx, idx, ch, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
+		write(ctx, ch, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
 		Eventually(server.Received).Should(Equal(1))
 		Expect(values()).To(BeEmpty())
 		Expect(stop()).To(Succeed())
 		Expect(values()).To(HaveExactElements(1.0))
 		Expect(progressOf(ctx)).To(HaveField("Details.Positions", HaveExactElements(
-			SatisfyAll(HaveField("Index", idx.Key()), HaveField("Time", stamp+1)),
+			SatisfyAll(HaveField("Channel", ch.Key()), HaveField("Time", stamp+1)),
 		)))
 	})
 
@@ -412,14 +410,14 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		Expect(progressOf(ctx)).To(HaveField("Details.Positions", HaveExactElements(
 			SatisfyAll(
-				HaveField("Index", idx.Key()),
+				HaveField("Channel", ch.Key()),
 				HaveField("Time", BeNumerically(">=", before)),
 			),
 		)))
 	})
 
 	It("Should start at the current time without progress", func(ctx SpecContext) {
-		write(ctx, idx, ch,
+		write(ctx, ch,
 			[]telem.TimeStamp{telem.Now().Add(-10 * telem.Second)},
 			telem.NewSeriesV(1.0),
 		)
@@ -492,10 +490,9 @@ var _ = Describe("Stream task", func() {
 				))
 			})
 
-		It("Should make a run when one index of the task gets no samples",
+		It("Should make a run when one channel of the task gets no samples",
 			func(ctx SpecContext) {
-				idleIdx := createIndex(ctx)
-				idle := createData(ctx, idleIdx)
+				idle := createData(ctx)
 				cfg := streamConfig(l.Key)
 				cfg["channels"] = []channel.Key{ch.Key(), idle.Key()}
 				start(ctx, cfg)
@@ -943,87 +940,26 @@ var _ = Describe("Stream task", func() {
 			})
 	})
 
-	It("Should send after a restart the values of a channel written without its index",
+	It(
+		"Should leave out a channel at its next start when a live value has a type that "+
+			"Sift cannot take",
 		func(ctx SpecContext) {
-			clock := timetestutil.NewClock(time.Now())
-			f = openFactory(heldRetryConfig(clock))
-			other := createData(ctx, idx)
+			other := createData(ctx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
 			start(ctx, cfg)
-			now := telem.Now()
-			stamps := []telem.TimeStamp{now, now.Add(telem.Millisecond)}
-			write(ctx, idx, other, stamps, telem.NewSeriesV(1.0, 2.0))
-			Eventually(func() []fake.Point {
-				return server.Points("stand", other.Name)
-			}).Should(HaveLen(2))
-			Expect(progressOf(ctx)).To(HaveField("Details.Behind", BeEmpty()))
-			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
-			keys := channel.Keys{ch.Key()}
-			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
-				Start:          stamps[0],
-				ControlSubject: testSubject,
-			}))
-			Expect(MustSucceed(w.Write(frame.NewMulti(
-				keys,
-				[]telem.Series{telem.NewSeriesV(10.0, 20.0)},
-			)))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
+			write(ctx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
 			Eventually(taskStatus).WithArguments(ctx, t).
-				Should(HaveField("Message", "Failed to send data to Sift"))
-			Expect(dt.Stop(ctx)).To(Succeed())
-			Expect(progressOf(ctx)).To(HaveField(
-				"Details.Behind",
-				HaveExactElements(HaveField("Channel", ch.Key())),
+				Should(HaveField("Message", "Failed to run task"))
+			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+			StartRun(dt.Run)
+			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+				HaveField("Message", "Left channels out of the Sift stream"),
+				HaveField("Description", ContainSubstring(ch.Name)),
 			))
-			start(ctx, cfg)
-			Eventually(values).Should(HaveExactElements(10.0, 20.0))
-			Eventually(progressOf).WithArguments(ctx).
-				Should(HaveField("Details.Behind", BeEmpty()))
-			Expect(values()).To(HaveExactElements(10.0, 20.0))
-		})
-
-	It("Should leave out a channel at its next start when its values behind its index "+
-		"have a type that Sift cannot take", func(ctx SpecContext) {
-		other := createData(ctx, idx)
-		cfg := streamConfig()
-		cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
-		start(ctx, cfg)
-		stamp := telem.Now()
-		write(ctx, idx, other, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
-		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
-			"Details.Positions",
-			HaveExactElements(HaveField("Time", BeNumerically(">", stamp))),
-		))
-		keys := channel.Keys{ch.Key()}
-		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:           keys,
-			Start:          stamp,
-			ControlSubject: testSubject,
-			DataTypes:      map[channel.Key]telem.DataType{ch.Key(): telem.StringT},
-		}))
-		Expect(MustSucceed(w.Write(frame.NewMulti(
-			keys,
-			[]telem.Series{telem.NewSeriesV("open")},
-		)))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		Eventually(taskStatus).WithArguments(ctx, t).
-			Should(HaveField("Message", "Failed to run task"))
-		Expect(progressOf(ctx)).To(SatisfyAll(
-			HaveField("Details.Behind", HaveExactElements(
-				HaveField("Channel", ch.Key()),
-			)),
-			HaveField("Details.Fills", BeEmpty()),
-		))
-		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
-		StartRun(dt.Run)
-		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
-			HaveField("Message", "Left channels out of the Sift stream"),
-			HaveField("Description", ContainSubstring(ch.Name)),
-		))
-	})
+		},
+	)
 
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
@@ -1044,66 +980,6 @@ var _ = Describe("Stream task", func() {
 					To(HaveField("Variant", status.VariantSuccess))
 			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(values()).To(ConsistOf(1.0, 2.0))
-		})
-
-	It("Should keep the warning when a channel without its index arrives",
-		func(ctx SpecContext) {
-			clock := timetestutil.NewClock(time.Now())
-			cfg := heldRetryConfig(clock)
-			// The writes below must arrive before the engine waits for Sift to confirm.
-			cfg.CheckpointInterval = 500 * telem.Millisecond
-			f = openFactory(cfg)
-			other := createData(ctx, idx)
-			taskCfg := streamConfig()
-			taskCfg["channels"] = []channel.Key{ch.Key(), other.Key()}
-			start(ctx, taskCfg)
-			first := telem.Now()
-			write(ctx, idx, ch, []telem.TimeStamp{first}, telem.NewSeriesV(1.0))
-			Eventually(values).WithTimeout(2 * time.Second).
-				Should(HaveExactElements(1.0))
-			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
-			send(ctx, 2)
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(2 * time.Second).
-				Should(HaveField("Message", "Failed to send data to Sift"))
-			server.Pause()
-			DeferCleanup(server.Resume)
-			streams := server.Streams()
-			Eventually(advancing(clock, func(g Gomega) {
-				g.Expect(server.Streams()).To(BeNumerically(">", streams))
-			})).WithTimeout(10 * time.Second).Should(Succeed())
-			keys := channel.Keys{other.Key()}
-			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
-				Start:          first,
-				ControlSubject: testSubject,
-			}))
-			Expect(MustSucceed(w.Write(frame.NewMulti(
-				keys,
-				[]telem.Series{telem.NewSeriesV(10.0)},
-			)))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-			sent := []any{1.0, 2.0}
-			Eventually(func(g Gomega) {
-				v := float64(len(sent) + 1)
-				send(ctx, v)
-				sent = append(sent, v)
-				g.Expect(progressOf(ctx)).To(HaveField(
-					"Details.Behind",
-					ContainElement(HaveField("Channel", other.Key())),
-				))
-			}).Should(Succeed())
-			Expect(taskStatus(ctx, t)).To(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "Failed to send data to Sift"),
-			))
-			server.Resume()
-			Eventually(advancing(clock, func(g Gomega) {
-				g.Expect(taskStatus(ctx, t)).
-					To(HaveField("Variant", status.VariantSuccess))
-			})).WithTimeout(2 * time.Second).Should(Succeed())
-			Eventually(values).WithTimeout(2 * time.Second).
-				Should(HaveExactElements(sent...))
 		})
 
 	It("Should clear the warning once Sift answers a task with nothing to send",

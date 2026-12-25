@@ -10,13 +10,16 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -33,76 +36,127 @@ class Synnax;
 }
 
 namespace driver::task {
-/// @brief writes task statuses to the Core and keeps the latest status of each task, so
-/// it can send them again. Finds the task of a status by its owner. Safe for concurrent
-/// use.
+/// @brief why a task leaves this Driver.
+enum class Departure {
+    /// @brief the task runs on another rack now.
+    MOVED,
+    /// @brief the task is deleted, or the Driver cannot tell a move from a delete.
+    DELETED,
+};
+
+/// @brief keeps the latest status of each task and writes it to the Core on a thread of
+/// its own, so a task never waits for the Core. Finds the task of a status by its
+/// owner. Safe for concurrent use.
 class StatusCache {
-    /// @brief the latest status of one task, with no command key.
     struct Entry {
-        /// @brief guards status and orders the task's writes, so a re-send never lands
-        /// after a newer status.
-        std::mutex mu;
+        /// @brief the latest status of the task, with no command key.
         synnax::task::Status status;
-        /// @brief true once the task has left this Driver. Guarded by mu.
+        /// @brief the statuses that the Core has not taken, oldest first. All but the
+        /// last answer a command.
+        std::vector<synnax::task::Status> waiting;
+        /// @brief true when a write already failed, so waiting stays for a re-send or
+        /// for finish.
+        bool tried = false;
+        /// @brief true when the last of waiting gets the time of its write.
+        bool restamp = false;
+        /// @brief true while one thread writes for the task, which keeps its writes in
+        /// order.
+        bool writing = false;
+        /// @brief true once the task has left this Driver.
         bool dropped = false;
-        /// @brief the statuses that a cancel cut since the Core last took one, in
-        /// order. Guarded by mu.
-        std::vector<synnax::task::Status> cut;
     };
 
     const synnax::status::Client client;
-    /// @brief guards entries and released. Never held during a write, so a task never
-    /// waits on the write of another task.
+    /// @brief guards every field below and every entry. Never held during a write, so
+    /// set never waits for the Core.
     std::mutex mu;
+    std::condition_variable cv;
     std::unordered_map<synnax::resource::ID, std::shared_ptr<Entry>> entries;
     /// @brief the tasks that left this Driver and were not claimed again.
     std::unordered_set<synnax::resource::ID> released;
+    /// @brief the entries that the writer writes next, in the order of their statuses.
+    std::deque<std::shared_ptr<Entry>> queue;
+    bool finished = false;
     std::atomic<bool> is_stale = false;
+    std::thread writer;
 
-    /// @brief returns the entry of the task of status, creating it with status if
-    /// absent. Returns null for a released task.
-    std::shared_ptr<Entry> entry_for(const synnax::task::Status &status);
+    /// @brief waits until no other thread writes for entry, then keeps others from it
+    /// until end_writes. lock holds mu.
+    void begin_writes(
+        std::unique_lock<std::mutex> &lock,
+        const std::shared_ptr<Entry> &entry
+    );
 
-    x::errors::Error write(synnax::task::Status &status);
+    /// @brief lets other threads write for entry, and queues it when a status of it had
+    /// no attempt. Call it with mu held.
+    void end_writes(const std::shared_ptr<Entry> &entry);
+
+    /// @brief writes the oldest waiting status of entry with client. Releases lock,
+    /// which holds mu, during the write. Call it between begin_writes and end_writes.
+    x::errors::Error write_next(
+        std::unique_lock<std::mutex> &lock,
+        Entry &entry,
+        const synnax::status::Client &client
+    );
+
+    /// @brief leaves only the latest status of entry to write. Call it with mu held.
+    static void keep_latest(Entry &entry);
+
+    /// @brief returns every entry. Call it with mu held.
+    std::vector<std::shared_ptr<Entry>> all() const;
+
+    void run();
+
+    void stop_writer();
 
 public:
     explicit StatusCache(synnax::status::Client client);
 
-    /// @brief writes the status and keeps it as the latest status of its task, unless
-    /// the task left this Driver.
+    /// @brief ends the writes. Waits for the write in progress, and discards the
+    /// statuses that the Core has not taken. Call finish first to send them.
+    ~StatusCache();
+
+    StatusCache(const StatusCache &) = delete;
+    StatusCache &operator=(const StatusCache &) = delete;
+
+    /// @brief keeps the status as the latest status of its task, and writes it in the
+    /// background, unless the task left this Driver. Never waits for the Core. A newer
+    /// status of the task replaces one that still waits, except an answer to a command.
+    /// After a write fails because the Core is out of reach, only the latest status of
+    /// each task is written, with no command key.
     /// @param status a status whose owner is its task. Throws std::bad_optional_access
     /// when it has no owner.
-    /// @returns the error of the write, or NIL for a task that left this Driver.
-    [[nodiscard]] x::errors::Error set(synnax::task::Status &status);
+    void set(synnax::task::Status status);
 
     /// @brief sends the latest status of each task again, stamped now and with no
-    /// command key. Waits for a write of a task's own status in progress, then sends
-    /// the latest status, so a failed write is repaired too. Writes one task at a time,
-    /// so a task waits on at most one re-send write.
+    /// command key, after the answers that still wait. Waits for a write of the same
+    /// task in progress, so a failed write is repaired too.
     /// @returns the first error of the writes. An error does not stop the writes of the
     /// other tasks, and leaves the cache stale.
     [[nodiscard]] x::errors::Error resend();
 
-    /// @brief writes with client the statuses whose writes ended with
-    /// x::errors::CANCELLED, as they were, so a stop that cancels the calls of the
-    /// first client still reports how each task ended. Gives up at the first error
-    /// that is not a refusal of one status.
-    void send_cut(const synnax::status::Client &client);
+    /// @brief ends the background writes, then tries once to write with client each
+    /// status that the Core has not taken. Gives up at the first error that is not a
+    /// refusal of one status. Call it once the tasks stopped. The cache writes no
+    /// status that is set later.
+    void finish(const synnax::status::Client &client);
 
     /// @brief returns true when a write failed, a re-send included, and no re-send has
     /// started since.
     [[nodiscard]] bool stale() const { return this->is_stale; }
 
     /// @brief returns the latest status of the task, with no command key, or nullopt
-    /// when the task has none or left this Driver. Waits for a write of the task's own
-    /// status in progress.
+    /// when the task has none or left this Driver. Never waits for the Core.
     [[nodiscard]] std::optional<synnax::task::Status>
     latest(const synnax::task::Key &key);
 
-    /// @brief forgets the latest status of the task and discards its later statuses, so
-    /// that neither a re-send nor a late report writes one. Call it once the task has
-    /// left this Driver. Waits for a write of the task's own status in progress.
-    void drop(const synnax::task::Key &key);
+    /// @brief forgets the statuses of the task and discards its later ones. Call it
+    /// once the task has left this Driver. Waits for a write of the task in progress.
+    /// Writes nothing for the task after it returns, until claim.
+    /// @param why MOVED first tries once to write each status that had no attempt.
+    /// DELETED does so only for the answers to commands, since each write can bring
+    /// back the status of a deleted task.
+    void drop(const synnax::task::Key &key, Departure why);
 
     /// @brief writes and keeps the statuses of the task again after drop. Call it
     /// before the task runs on this Driver.

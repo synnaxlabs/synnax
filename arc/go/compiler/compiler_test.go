@@ -158,7 +158,13 @@ func bindDefaultModules(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
 	MustSucceed(stlmath.NewHost(ctx, r))
 	MustSucceed(stlerrors.NewHost(ctx, r, nil))
-	MustSucceed(stltime.NewHost(ctx, r, stringsState, discardReport)).SetNow(cycleNow)
+	MustSucceed(stltime.NewHost(
+		ctx,
+		r,
+		stringsState,
+		channelState,
+		discardReport,
+	)).SetNow(cycleNow)
 	MustSucceed(stlchannels.NewHost(ctx, r, channelState, stringsState))
 	return stringsMod, stringsState, channelState
 }
@@ -1106,9 +1112,9 @@ var _ = Describe("Compiler", func() {
 			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 			Expect(mod.ExportedFunction("split").Call(ctx, 7)).To(BeEmpty())
 			mem := mod.Memory()
-			Expect(MustBeOk(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
-			Expect(MustBeOk(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
-			Expect(MustBeOk(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
 		It("Should reject a named output that holds a series", func(ctx SpecContext) {
@@ -1311,11 +1317,11 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags := MustBeOk(mem.ReadUint64Le(0x1000))
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(3))) // Both outputs set (bits 0,1)
-			quotient := MustBeOk(mem.ReadUint64Le(0x1008))
+			quotient := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(quotient).To(Equal(uint64(3)))
-			remainder := MustBeOk(mem.ReadUint64Le(0x1010))
+			remainder := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(remainder).To(Equal(uint64(2)))
 		})
 		It(
@@ -3039,11 +3045,11 @@ var _ = Describe("Compiler", func() {
 				)
 				switch outType {
 				case "u8":
-					actual = int64(MustBeOk(mem.ReadByte(offset)))
+					actual = int64(MustBeOK(mem.ReadByte(offset)))
 				case "u16":
-					actual = int64(MustBeOk(mem.ReadUint16Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint16Le(offset)))
 				default:
-					actual = int64(MustBeOk(mem.ReadUint64Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint64Le(offset)))
 				}
 				Expect(actual).To(Equal(expected))
 			},
@@ -3787,6 +3793,12 @@ var _ = Describe("Compiler", func() {
 			}`, float64(-2.0)),
 		)
 
+		It("Should give the length of a series literal", func(ctx SpecContext) {
+			expectBody(ctx, `{
+				return len([1, 2, 3])
+			}`, int64(3))
+		})
+
 		DescribeTable("index wider than an i32",
 			expectBody,
 			Entry("len index", `{
@@ -4437,6 +4449,19 @@ var _ = Describe("Compiler", func() {
 	})
 
 	Describe("Function Calls", func() {
+		It("Should call a declared function named len", func(ctx SpecContext) {
+			output := MustSucceed(compile(ctx, `
+			func len(x i64) i64 {
+				return x * 2
+			}
+
+			func main() i64 {
+				return len(21)
+			}
+			`))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
+		})
+
 		It("Should call another function and return its result", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func add() {a i64, b i64} i64 {
@@ -5830,7 +5855,7 @@ var _ = Describe("Compiler", func() {
 		strOf := func(results []uint64) string {
 			GinkgoHelper()
 			Expect(results).To(HaveLen(1))
-			return MustBeOk(strState.Get(uint32(results[0])))
+			return MustBeOK(strState.Get(uint32(results[0])))
 		}
 
 		It("Should format the cycle timestamp into a str local", func(ctx SpecContext) {

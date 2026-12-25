@@ -244,7 +244,7 @@ var _ = Describe("Delete", func() {
 										End:   17 * telem.SecondTS,
 									},
 								)).To(MatchError(ContainSubstring(
-									"channel <%d>: depends on the index",
+									"channel <%d>: needs these timestamps",
 									dataChannelKey,
 								)))
 							},
@@ -527,7 +527,12 @@ var _ = Describe("Delete", func() {
 					)
 				})
 			})
-
+		})
+		// The specs below share one DB, so they stay out of the scope of the BeforeEach
+		// that opens a DB for each spec.
+		Context("FS: "+fsName, func() {
+			// chs holds the channel of each key that a spec writes.
+			var chs []testutil.Channel
 			Describe("Delete chunks", Ordered, func() {
 				var db *cesium.DB
 				BeforeAll(func(ctx SpecContext) {
@@ -779,7 +784,7 @@ var _ = Describe("Delete", func() {
 										End:   17 * telem.SecondTS,
 									},
 								)).To(MatchError(ContainSubstring(
-									"channel <%d>: depends on the index",
+									"channel <%d>: needs these timestamps",
 									basic3,
 								)))
 							},
@@ -893,10 +898,10 @@ var _ = Describe("Delete", func() {
 							basic1S = frame.Get(basic1)
 							Expect(basic1S.Series).To(HaveLen(1))
 							Expect(
-								basic1S.TimeRange().End,
+								TimeRangeOf(basic1S).End,
 							).To(Equal(10*telem.SecondTS + 1))
 							Expect(
-								basic1S.Data(),
+								DataOf(basic1S),
 							).To(Equal(telem.NewSeriesV[int64](100).Data))
 
 							By("Asserting that writes are still successful")
@@ -1116,8 +1121,8 @@ var _ = Describe("Delete", func() {
 								[]cesium.ChannelKey{index},
 								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
-								"channel %v: cannot delete the index on the time "+
-									"range %v: channel %v: depends on the index",
+								"channel %v: cannot delete the timestamps in the time "+
+									"range %v: channel %v: needs these timestamps",
 								channels[0],
 								(8 * telem.SecondTS).Range(11*telem.SecondTS),
 								channels[1],
@@ -1206,8 +1211,8 @@ var _ = Describe("Delete", func() {
 								[]cesium.ChannelKey{data, data2, index},
 								nil, (11 * telem.SecondTS).Range(14*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
-								"channel %v: cannot delete the index on the time "+
-									"range %v: channel %v: depends on the index",
+								"channel %v: cannot delete the timestamps in the time "+
+									"range %v: channel %v: needs these timestamps",
 								channels[0],
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
 								newChannels[1],
@@ -1307,8 +1312,8 @@ var _ = Describe("Delete", func() {
 								[]cesium.ChannelKey{data, index, data2, index2},
 								nil, (11 * telem.SecondTS).Range(14*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
-								"channel %v: cannot delete the index on the time "+
-									"range %v: channel %v: depends on the index",
+								"channel %v: cannot delete the timestamps in the time "+
+									"range %v: channel %v: needs these timestamps",
 								newChannels[0],
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
 								newChannels[2],

@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.channel import create_indexed
+from tests.channel import create_stored
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -171,7 +171,6 @@ class TestOPCReadTask:
 
     def test_create_and_retrieve_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -190,13 +189,7 @@ class TestOPCReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        createdTask = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-task",
-            type="opc_read",
-            config=task.config,
-        )
+        createdTask = task_targets.create(task, "test-task")
         sy.opcua.ReadTask(createdTask)
 
     def test_nan_fill_enabled_round_trip(
@@ -209,13 +202,7 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(
             name="test-task", device=opc_server, nan_fill_enabled=True
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-task",
-            type="opc_read",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-task")
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
 
@@ -228,13 +215,7 @@ class TestOPCReadTask:
         """Should keep the time node through a create and retrieve."""
         time = sy.opcua.TimeNode(node_id="NS=2;I=7", node_name="Clock")
         task = sy.opcua.ReadTask(name="test-task", device=opc_server, time=time)
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-task",
-            type="opc_read",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-task")
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.time == time
 
@@ -248,7 +229,7 @@ class TestOPCReadTask:
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should bind only the read channels, not the time node."""
-        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
             name="test-task",
             device=opc_server,
@@ -266,14 +247,9 @@ class TestOPCReadTask:
     ) -> None:
         """Should bind each read channel to its node on the server, and rebind a node
         to the channel of a later configure."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
         speed, double, replaced = client.channels.create(
             [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-                )
+                sy.Channel(name=random_name(), data_type=sy.DataType.FLOAT32)
                 for _ in range(3)
             ]
         )
@@ -318,7 +294,7 @@ class TestOPCReadTask:
     ) -> None:
         """Should move the binding of a channel to the node of a configure that read
         the server before another configure bound the channel."""
-        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        ch = create_stored(client, sy.DataType.FLOAT32)
         stale = client.opcua.servers.retrieve(key=opc_server)
 
         def read_task(node: str) -> sy.opcua.ReadTask:
@@ -344,7 +320,7 @@ class TestOPCReadTask:
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should rebind a channel whose field changes on the same node."""
-        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        ch = create_stored(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
             name="test-task",
             device=opc_server,
@@ -366,14 +342,9 @@ class TestOPCReadTask:
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should bind each channel to the node of the other after a swap."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
         first, second = client.channels.create(
             [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-                )
+                sy.Channel(name=random_name(), data_type=sy.DataType.FLOAT32)
                 for _ in range(2)
             ]
         )
@@ -446,7 +417,6 @@ class TestOPCWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -463,13 +433,7 @@ class TestOPCWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        createdTask = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-write-task",
-            type="opc_write",
-            config=task.config,
-        )
+        createdTask = task_targets.create(task, "test-write-task")
         sy.opcua.WriteTask(createdTask)
 
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
@@ -520,7 +484,6 @@ class TestOPCWriteTask:
 
     def test_write_task_serialization_round_trip(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -545,13 +508,7 @@ class TestOPCWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="opc_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.opcua.WriteTask(created_task)
 

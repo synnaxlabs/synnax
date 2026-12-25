@@ -902,6 +902,84 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		Context("Narrow integer handling", func() {
+			const header = `
+				@cpp output "client/cpp/types"
+				@pb output "core/pkg/service/types/pb"
+
+				Port uint16
+				Row = uint8[]
+
+				Ports struct {
+			`
+			DescribeTable(
+				"Should range-check a narrow integer on decode",
+				func(field string, expected ...string) {
+					resp := MustGenerate(header+field+"\n}", "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").ToContain(expected...)
+				},
+				Entry("a field", "length int8",
+					"pb.set_length(this->length)",
+					"auto [v, err] = x::pb::narrow<std::int8_t>(pb.length());",
+					"if (err) return {{}, err};",
+					"cpp.length = v;",
+				),
+				Entry("an optional field", "mask uint8?",
+					"if (this->mask.has_value()) pb.set_mask(*this->mask)",
+					"if (pb.has_mask()) {",
+					"auto [v, err] = x::pb::narrow<std::uint8_t>(pb.mask());",
+					"cpp.mask = v;",
+				),
+				Entry("a distinct field", "port Port",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());",
+					"cpp.port = v;",
+				),
+				Entry("a uint12 field", "node uint12",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(pb.node());",
+				),
+				Entry("an array", "ports Port[]",
+					"pb.add_ports(item);",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(item);",
+					"cpp.ports.push_back(v);",
+				),
+				Entry("an optional array", "levels int16[]?",
+					"wrapper->add_values(item);",
+					"auto [v, err] = x::pb::narrow<std::int16_t>(item);",
+					"cpp.levels->push_back(v);",
+				),
+				Entry("a nested array", "rows Row[]",
+					"auto& inner = cpp.rows.emplace_back();",
+					"auto [n, err] = x::pb::narrow<std::uint8_t>(v);",
+					"inner.push_back(n);",
+				),
+				Entry("a map value", "items map<string, uint8>",
+					"auto [cpp_v, err] = x::pb::narrow<std::uint8_t>(v);",
+					"cpp.items[k] = cpp_v;",
+				),
+				Entry("a distinct map key", "items map<Port, string>",
+					"auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);",
+					"cpp.items[key] = v;",
+				),
+			)
+
+			It("Should range-check each element of an array wrapper on decode", func() {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/types"
+					@go output "core/types"
+					@pb
+
+					Levels uint8[] {
+						@pb name "Levels"
+					}
+				`, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb.add_values(item)",
+					"auto [v, err] = x::pb::narrow<std::uint8_t>(item);",
+					"cpp.push_back(v);",
+				)
+			})
+		})
+
 		Context("Map type handling", func() {
 			DescribeTable(
 				"Should range-check a narrow map key on decode",
@@ -2229,7 +2307,7 @@ var _ = Describe("C++ PB Plugin", func() {
 					@cpp output "client/cpp/types"
 					@pb output "core/pkg/service/types/pb"
 
-					Priority uint16
+					Priority uint32
 
 					Task struct {
 						priority Priority
@@ -2539,6 +2617,24 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 
 		Context("generic struct instance field", func() {
+			It("Should convert the parent fields of a generic struct", func() {
+				resp := MustGenerate(`
+					@cpp output "x/cpp/status"
+					@pb output "x/go/status/pb"
+
+					Base struct {
+						name string
+					}
+
+					Gen struct<T> extends Base {
+						item T
+					}
+				`, "status", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb::Gen pb;\n    pb.set_name(this->name);",
+					"Gen<T> cpp;\n    cpp.name = pb.name();",
+				)
+			})
 			DescribeTable(
 				"Should convert a use through its own message unless an Any holds it",
 				func(arg, expected string) {

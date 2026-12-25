@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
+import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
 import { Value } from "@/vis/value";
 
@@ -26,43 +27,11 @@ export const NAME = "Readout";
 
 const path = deep.path<schematic.ReadoutNodeConfig>();
 
-interface ContentProps {
-  /** Set when the channel holds text. */
-  text: boolean;
-  /** Set when the readout has an enumeration. */
-  named: boolean;
-}
-
-const useContent = (): ContentProps => {
-  const channel = Base.useFieldValue(path.channel);
-  const { data: dataType } = Channel.useResultDataType(
-    primitive.isZero(channel) ? null : { key: channel },
-  );
-  return {
-    text: dataType?.isVariable === true,
-    named: Base.useFieldValue(path.enumeration, { optional: true }) != null,
-  };
-};
-
-const TelemForm = ({ text, named }: ContentProps): ReactElement => {
-  const { value, onChange } = Base.useField(path.channel);
+const TelemForm = (): ReactElement => {
+  const draftName = Label.useDraftName(NAME);
   return (
     <Base.Sections x>
-      <Base.Section title="Source">
-        <Input.Item label="Channel" padHelpText={false}>
-          <Channel.SelectSingle
-            allowNone
-            value={value}
-            query={Value.CHANNEL_QUERY}
-            onChange={(key: channel.Key | null) => onChange(key ?? 0)}
-          />
-        </Input.Item>
-        {(named || !text) && (
-          <Form.EnumerationField path={path.enumeration} symbolName={NAME} />
-        )}
-        {!named && !text && <Value.AveragingField />}
-      </Base.Section>
-      {!named && !text && <Value.FormatSection />}
+      <Readout.SourceSections draftName={draftName} />
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>
@@ -95,11 +64,10 @@ const WidthField = (): ReactElement => (
   </Base.Field>
 );
 
-export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
-  const content = useContent();
+export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
   // Redlines color a number by its size, which text and the name of an entry have not.
-  if (!content.text && !content.named) tabs.push("redline");
+  if (Readout.useFormKind() === "number") tabs.push("redline");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
@@ -114,13 +82,13 @@ export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
         </Base.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <Form.LabelSections />
+        <Form.LabelSections places={places} />
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
-        <TelemForm {...content} />
+        <TelemForm />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} strip />
+        <Value.RedlineForm path={path.redline} markable />
       </Tabs.Content>
     </Properties.Tabs>
   );

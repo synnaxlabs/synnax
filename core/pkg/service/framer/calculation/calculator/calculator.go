@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/stable"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	stltime "github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/stl/variable"
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -70,7 +71,8 @@ type Calculator struct {
 	// forward stamp from it; upstream timestamps take precedence over it.
 	clock telem.MonoClock
 	// timeClock is the clock that the time of the output goes under: the clock of the
-	// newest series of the primary input that has one.
+	// newest series of the primary input that has one, or with no primary the clock of
+	// the calculation itself.
 	timeClock uint32
 	closers   closers
 	// err is the first node error of the running Next call.
@@ -85,10 +87,18 @@ type Calculator struct {
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
+	// status is the last status that Group reported, without the skipped samples.
+	status Status
+	// skips holds each channel with samples that the calculator did not use, once.
+	skips []stlchannels.Skip
+	// savedSkips counts the skips that the last saved status names.
+	savedSkips int
 }
 
-// joinState is what the join node of a calculator reports during a step.
+// joinState is what a calculator and its join node tell each other during a step.
 type joinState struct {
+	// more is true while a later cycle of the running step brings more series.
+	more bool
 	// missing holds each input that the join found missing during the running step,
 	// once.
 	missing []int
@@ -105,14 +115,25 @@ func (s *joinState) addMissing(missing []int) {
 // TimeKeys gives each calculator of a graph a key of its own for the time of its output
 // in the frames that the calculators of the graph share. No channel has such a key, as
 // the key of a channel holds its node, which is never 0, above the low 20 bits. So a
-// calculator that reads the clock takes no such time for new samples of it. The zero
-// value is ready to use. It is safe for concurrent use.
+// calculator that reads the clock takes no such time for new samples of it. The key of
+// a calculation with a clock of its own is that clock, and the other keys come from the
+// top of the 20 bits down. The zero value is ready to use. It is safe for concurrent
+// use.
 type TimeKeys struct {
 	mu struct {
 		sync.Mutex
+		// last is the key that next returned last, or 0 before its first call.
 		last uint32
 		// clocks holds the clock that each key in use stands for.
 		clocks map[uint32]uint32
+		// own counts the calculators that use each clock of a calculation itself: more
+		// than one while a changed calculation replaces the running one.
+		own map[uint32]int
+		// numbers holds the alignments of the outputs of each calculation on a clock of
+		// its own that a history read runs.
+		numbers map[uint32]*numbers
+		// sources holds what the alignments of each domain on such a clock count.
+		sources map[join.Source][]join.Source
 	}
 }
 
@@ -127,10 +148,32 @@ func (k *TimeKeys) next(clock uint32) uint32 {
 		k.mu.clocks = make(map[uint32]uint32)
 	}
 	for used := true; used; _, used = k.mu.clocks[k.mu.last] {
-		k.mu.last = k.mu.last%maxTimeKey + 1
+		if k.mu.last <= 1 {
+			k.mu.last = maxTimeKey + 1
+		}
+		k.mu.last--
 	}
 	k.mu.clocks[k.mu.last] = clock
 	return k.mu.last
+}
+
+// take makes own, the clock of a calculation itself, stand for itself until as many
+// calls of free. It returns an error when own stands for another clock.
+func (k *TimeKeys) take(own uint32) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if clock, used := k.mu.clocks[own]; used && clock != own {
+		return errors.Newf("time key %d is in use for clock %d", own, clock)
+	}
+	if k.mu.clocks == nil {
+		k.mu.clocks = make(map[uint32]uint32)
+	}
+	if k.mu.own == nil {
+		k.mu.own = make(map[uint32]int)
+	}
+	k.mu.clocks[own] = own
+	k.mu.own[own]++
+	return nil
 }
 
 // clockOf returns the clock that key stands for, or key itself when it is a clock.
@@ -154,6 +197,11 @@ func (k *TimeKeys) free(keys ...uint32) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for _, key := range keys {
+		if k.mu.own[key] > 1 {
+			k.mu.own[key]--
+			continue
+		}
+		delete(k.mu.own, key)
 		delete(k.mu.clocks, key)
 	}
 }
@@ -162,9 +210,10 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. AppendWritten puts the clock back.
+	// closes. Output puts the clock back. In a history read, TimeKeys.Alignments gives
+	// the alignments of the outputs.
 	//
-	// [OPTIONAL] - Defaults to nil, for the clock of the primary input itself.
+	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys
 	// Now returns the wall clock the calculator stamps its cycles from.
 	//
@@ -181,21 +230,23 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
 	// Load returns the stored samples of a channel of Module.JoinInputs that the read
-	// or stream may not bring, with their stamps. The join calls it once for each input
-	// other than the primary that has an index. When live, at is the first stamp of the
-	// primary, and Load returns the newest sample at or before it and each later one.
-	// For a history read, at is From, and Load returns the newest sample before it.
+	// or stream may not bring. See the Load of stljoin.Config.
 	//
 	// [OPTIONAL]
 	Load func(
 		ctx context.Context,
 		ch channel.Channel,
-		at telem.TimeStamp,
-	) (data, time telem.Series, err error)
+		at, before telem.TimeStamp,
+		count int64,
+	) ([]stljoin.Part, error)
 	// From is the first stamp of a history read that gets an output.
 	//
 	// [OPTIONAL] - Only for a history read. Defaults to 0.
 	From telem.TimeStamp
+	// To is the end of a history read, from which on no sample gets an output.
+	//
+	// [OPTIONAL] - Only for a history read. Defaults to telem.TimeStampMax.
+	To telem.TimeStamp
 	// Until returns the stamp up to which a history read has stepped each input that it
 	// still steps, or telem.TimeStampMax once it has read all of them. It makes the
 	// calculator one of a history read.
@@ -215,6 +266,7 @@ func (c Config) Override(other Config) Config {
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
 	c.Load = override.Nil(c.Load, other.Load)
 	c.From = override.Zero(c.From, other.From)
+	c.To = override.Zero(c.To, other.To)
 	c.Until = override.Nil(c.Until, other.Until)
 	return c
 }
@@ -241,7 +293,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	}
 	var (
 		cs      calcState
-		timeKey = uint32(cfg.Module.Clock)
+		timeKey uint32
 		groups  = cfg.Module.Dependencies.Groups
 		closers closers
 		budget  runtime.Budget
@@ -252,11 +304,20 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 			err = errors.Join(err, closers.close(ctx))
 		}
 	}()
-	if cfg.TimeKeys != nil && timeKey != 0 {
-		timeKey = cfg.TimeKeys.next(timeKey)
+	clock := uint32(cfg.Module.Clock)
+	switch {
+	case cfg.TimeKeys == nil || clock == 0:
+		timeKey = clock
+	case cfg.Module.Primary == 0:
+		if err = cfg.TimeKeys.take(clock); err != nil {
+			return nil, err
+		}
+		timeKey = clock
+	default:
+		timeKey = cfg.TimeKeys.next(clock)
 		groups = slices.Clone(groups)
 		for i, g := range groups {
-			if g.Clock == uint32(cfg.Module.Clock) {
+			if g.Clock == clock {
 				groups[i].Clock = timeKey
 			}
 		}
@@ -314,21 +375,77 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 	jc := stljoin.Config{
 		Live:    cfg.Until == nil,
+		Clock:   uint32(cfg.Module.Clock),
+		ClockOf: cfg.TimeKeys.clockOf,
 		From:    cfg.From,
+		To:      cfg.To,
 		Until:   cfg.Until,
 		Missing: js.addMissing,
+		More:    func() bool { return js.more },
+	}
+	if cfg.TimeKeys != nil && cfg.Until != nil {
+		jc.Give = func(
+			outputs telem.Alignments,
+			domains []join.Domain,
+		) telem.Alignment {
+			return cfg.TimeKeys.give(jc.Clock, outputs, domains)
+		}
+		jc.Given = cfg.TimeKeys.given
 	}
 	if cfg.Load != nil {
-		inputs := cfg.Module.JoinInputs
-		jc.Load = func(
-			ctx context.Context,
-			i int,
-			at telem.TimeStamp,
-		) (telem.Series, telem.Series, error) {
-			return cfg.Load(ctx, inputs[i], at)
-		}
+		jc.Load = loadOnce(cfg)
 	}
 	return stljoin.NewHost(jc)
+}
+
+// loadOnce returns the load of the join of cfg.Module, which reads each channel once.
+// An expression can read a channel both as a value and in time.of, as two inputs. With
+// a read for each, a sample that is stored between the two would put its time beside an
+// older value.
+func loadOnce(cfg Config) func(
+	context.Context,
+	int,
+	telem.TimeStamp,
+	telem.TimeStamp,
+	int64,
+) ([]stljoin.Part, error) {
+	inputs, times := cfg.Module.JoinInputs, cfg.Module.JoinTimes
+	// read holds what the first input of a channel read, until the second one takes it.
+	read := make(map[channel.Key][]stljoin.Part)
+	return func(
+		ctx context.Context,
+		i int,
+		at, before telem.TimeStamp,
+		count int64,
+	) ([]stljoin.Part, error) {
+		key := inputs[i].Key()
+		parts, ok := read[key]
+		delete(read, key)
+		if !ok {
+			var err error
+			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err != nil {
+				parts = nil
+			}
+			// The join loads the inputs in order, and never its primary.
+			if key != cfg.Module.Primary && slices.ContainsFunc(
+				inputs[i+1:],
+				func(ch channel.Channel) bool { return ch.Key() == key },
+			) {
+				read[key] = parts
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !times.Contains(i) {
+			return parts, nil
+		}
+		stamps := make([]stljoin.Part, len(parts))
+		for k, p := range parts {
+			stamps[k] = stljoin.Part{Data: p.Time, Time: p.Time}
+		}
+		return stamps, nil
+	}
 }
 
 // newCalculator returns a calculator that runs sched and keeps the first error of a
@@ -354,26 +471,11 @@ func newCalculator(
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
 		func(_ context.Context, _ string, err error) {
 			if c.err == nil {
-				c.err = c.nameInput(err)
+				c.err = err
 			}
 		},
 	))
 	return c
-}
-
-// nameInput returns err, or for a join.BacklogError, the same error with the channel of
-// the input in place of its index.
-func (c *Calculator) nameInput(err error) error {
-	b, ok := errors.AsType[join.BacklogError](err)
-	if !ok {
-		return err
-	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"channel %s would hold more than %d samples that the calculation has not used",
-		c.cfg.Module.JoinInputs[b.Input].Name,
-		b.Limit,
-	)
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
@@ -387,8 +489,13 @@ func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, er
 	if err != nil {
 		return nil, err
 	}
+	timeMod, err := stltime.NewHost(ctx, nil, nil, cs.channel, nil)
+	if err != nil {
+		return nil, err
+	}
 	return node.CompoundFactory{
 		channelMod,
+		timeMod,
 		selector.NewHost(),
 		constant.NewHost(),
 		variable.NewHost(),
@@ -485,14 +592,9 @@ func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
 // properties like name, key, index, data type, and dependency count.
 func (c *Calculator) String() string {
 	ch := c.cfg.Module.Channel
-	indexStr := ""
-	if idx := ch.Index(); idx != 0 {
-		indexStr = fmt.Sprintf(" index=%d", idx)
-	}
-	return fmt.Sprintf("%s (key=%d%s type=%s deps=%d)",
+	return fmt.Sprintf("%s (key=%d type=%s deps=%d)",
 		ch.Name,
 		ch.Key(),
-		indexStr,
 		ch.DataType,
 		len(c.ReadFrom()),
 	)
@@ -519,13 +621,19 @@ func (c *Calculator) Next(
 		ofr         = output.ToStorage()
 		currChanged bool
 		changed     bool
+		// The join finds the usual gap between the frames of an input by the elapsed
+		// time, so each series of a frame has the same one.
+		elapsed = c.cfg.Elapsed()
 	)
-	for {
+	for cycles := uint64(1); ; cycles++ {
 		cycle := node.Cycle{
 			Now:     c.clock.Now(),
-			Elapsed: c.cfg.Elapsed(),
+			Elapsed: elapsed,
 			Reason:  node.ReasonChannelInput,
 		}
+		// A cycle takes one series of each input, and one with no output can still have
+		// taken samples that wait for another input.
+		c.join.more = cycles < c.state.channel.MostAdded()
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
 		var highest telem.TimeStamp
 		flushedFrom := len(ofr.RawKeys())
@@ -537,7 +645,7 @@ func (c *Calculator) Next(
 		c.state.series.Clear()
 		c.state.strings.Clear()
 		changed = changed || currChanged
-		if !currChanged && c.scheduler.NextDeadline() > cycle.Elapsed {
+		if !currChanged && !c.join.more && c.scheduler.NextDeadline() > elapsed {
 			break
 		}
 	}
@@ -558,10 +666,21 @@ func (c *Calculator) Next(
 	return frame.NewFromStorage(ofr), true, nil
 }
 
+// wait returns the time until c has a step to do with no new input, and false when it
+// has none: a join with no primary passes the samples that wait for an input once that
+// input has stopped.
+func (c *Calculator) wait() (telem.TimeSpan, bool) {
+	at := c.scheduler.NextDeadline()
+	if at == telem.TimeSpanMax {
+		return 0, false
+	}
+	return max(at-c.cfg.Elapsed(), 0), true
+}
+
 // followPrimary moves the time of the output to the clock of the newest series of the
-// primary input in fr that has one. A channel with no index can change clocks between
-// series, as when another writer takes it over. graph is the frame that the calculators
-// of the graph share.
+// primary input in fr that has one. A channel can change clocks between series, as when
+// another writer takes it over. graph is the frame that the calculators of the graph
+// share.
 func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 	if c.cfg.Module.Primary == 0 {
 		return

@@ -300,6 +300,28 @@ describe("Segmented", () => {
       expect(isSelected()).toBe(true);
     });
 
+    it("should leave no step too small to see in the line", async () => {
+      const onChange = vi.fn();
+      const { container, lines } = renderEdge(false, onChange);
+      const points = [
+        { x: 38, y: 20 },
+        { x: 100, y: 20 },
+        { x: 100, y: 20.5 },
+        { x: 200, y: 20.5 },
+        { x: 200, y: 60 },
+        { x: 402, y: 60 },
+      ];
+      act(() => lines.commit([{ ...LINE, points }]));
+      await drag(container.querySelector(BODY)!, { x: 198, y: 40 }, { x: 228, y: 40 });
+      expect(onChange).toHaveBeenCalledWith({
+        bends: [
+          { x: 230, y: 20 },
+          { x: 230, y: 60 },
+        ],
+        segments: [],
+      });
+    });
+
     it("should leave a press that stays still as a click", async () => {
       const onChange = vi.fn();
       const { container, lines, isSelected } = renderEdge(false, onChange);

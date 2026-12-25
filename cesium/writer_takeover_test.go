@@ -59,9 +59,9 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		return handled
 	}
 	// openOnly opens db on fs and does not run it.
-	openOnly := func(ctx context.Context, opts ...cesium.Option) {
+	openOnly := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
+		db = MustOpenContext(cesium.Open(ctx, "",
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {
@@ -69,11 +69,11 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				defer mu.Unlock()
 				handled = append(handled, err)
 			}),
-		}, opts...)...))
+		))
 	}
-	open := func(ctx context.Context, opts ...cesium.Option) {
+	open := func(ctx context.Context) {
 		GinkgoHelper()
-		openOnly(ctx, opts...)
+		openOnly(ctx)
 		stop = StartRun(db.Run)
 	}
 	closeDB := func(ctx context.Context) {
@@ -81,10 +81,10 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 	}
-	reopen := func(ctx context.Context, opts ...cesium.Option) {
+	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		closeDB(ctx)
-		open(ctx, opts...)
+		open(ctx)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		opens, written, handled = &segmentOpens{}, nil, nil

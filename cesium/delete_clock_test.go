@@ -60,7 +60,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		start(ctx)
 	})
-	// open opens a writer of one group of keys with no index, from the second at.
+	// open opens a writer of one group of keys, from the second at.
 	open := func(
 		ctx SpecContext,
 		at telem.TimeStamp,
@@ -571,7 +571,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 				},
 			), withIndex(index, data, telem.Int64T)...)).To(Succeed())
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{index}, nil, tr)).
-				To(MatchError(ContainSubstring("cannot delete the index")))
+				To(MatchError(ContainSubstring("cannot delete the timestamps")))
 		})
 
 		It("Should end a clock of clocks that no key uses, also when the keys have no "+

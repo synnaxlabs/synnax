@@ -39,10 +39,15 @@ type videoQueue struct {
 	missedRequested bool
 	backlog         int
 	now             func() telem.TimeStamp
-	queue           []queuedResponse
+	// at is the time of the event that the stage handles, when atRead is true.
+	at     telem.TimeStamp
+	atRead bool
+	queue  []queuedResponse
 	// counted is the number of queued responses that videoOnly is false for. At
 	// backlog, the stage takes no more, so the relay drops.
 	counted int
+	// keys holds the channels that the reader asks for.
+	keys channel.Keys
 	// channels holds each video channel that the reader has started.
 	channels map[channel.Key]*videoChannel
 	// applied is the total of the requests whose keys the stage took.
@@ -73,6 +78,7 @@ func newVideoQueue(cfg Config, now func() telem.TimeStamp) *videoQueue {
 		missedRequested: cfg.MissedRequested,
 		backlog:         cfg.Backlog,
 		now:             now,
+		keys:            cfg.Keys,
 		channels:        make(map[channel.Key]*videoChannel),
 	}
 }
@@ -99,6 +105,7 @@ func (q *videoQueue) apply(applied int) {
 	q.stages.Unlock()
 	q.applied = applied
 	for _, keys := range taken {
+		q.keys = keys
 		for key := range q.channels {
 			if !keys.Contains(key) {
 				delete(q.channels, key)
@@ -132,11 +139,13 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case out <- next:
+				q.atRead = false
 				q.pop()
 			case res, ok := <-in:
 				if !ok {
 					return q.drain(ctx)
 				}
+				q.atRead = false
 				q.receive(res)
 			}
 		}
@@ -153,10 +162,19 @@ func (q *videoQueue) drain(ctx context.Context) error {
 	return nil
 }
 
+// time returns the time of the event that the stage handles. It reads the clock at most
+// once for each event, so that each event has one time.
+func (q *videoQueue) time() telem.TimeStamp {
+	if !q.atRead {
+		q.at, q.atRead = q.now(), true
+	}
+	return q.at
+}
+
 func (q *videoQueue) push(res Response) {
 	q.enqueue(queuedResponse{
 		Response:  res,
-		at:        q.now(),
+		at:        q.time(),
 		videoOnly: videoOnly(res.Frame),
 	})
 }
@@ -216,7 +234,7 @@ func (q *videoQueue) receive(res Response) {
 	}
 	if hasVideo(res.Frame) {
 		q.dropLate(res.Frame, true)
-		if res.Frame = q.keepDecodable(res.Frame); res.Frame.Empty() {
+		if res.Frame = q.keepDecodable(res.Frame); q.unwanted(res.Frame) {
 			return
 		}
 	}
@@ -251,7 +269,7 @@ func (q *videoQueue) dropLate(fr frame.Frame, isNew bool) {
 func (q *videoQueue) late(key channel.Key, added telem.Size) (keep int, late bool) {
 	keep = len(q.queue)
 	size := added
-	now := q.now()
+	now := q.time()
 	for i, r := range slices.Backward(q.queue) {
 		n := sizeOf(r.Frame, key)
 		if n == 0 {
@@ -285,7 +303,7 @@ func (q *videoQueue) dropBefore(key channel.Key, keep int) {
 			if i == keep && lost != nil && started {
 				q.pushMissed(key, *lost)
 			}
-			if r.Frame.Empty() {
+			if q.unwanted(r.Frame) {
 				continue
 			}
 			r.videoOnly = videoOnly(r.Frame)
@@ -326,6 +344,18 @@ func cut(
 		out = out.Append(k, s)
 	}
 	return out, lost
+}
+
+// unwanted returns whether fr, which lost video, holds at most the times of that video
+// and the reader did not ask for them. In the queue, such frames would count toward the
+// backlog and stop the other channels of the reader.
+func (q *videoQueue) unwanted(fr frame.Frame) bool {
+	for key, s := range fr.Entries() {
+		if s.DataType != telem.TimestampT || q.keys.Contains(key) {
+			return false
+		}
+	}
+	return true
 }
 
 // extend returns the range that covers lost and tr. A zero range stays zero, since part

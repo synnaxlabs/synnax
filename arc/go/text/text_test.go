@@ -12,6 +12,7 @@ package text_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -559,7 +560,7 @@ var _ = Describe("Text", func() {
 					"\ncount_ch -> time.wait(duration=d) -> flag_ch"
 				inter, diagnostics := analyzeText(ctx, source)
 				Expect(diagnostics).To(HaveNoDiagnostics())
-				duration := MustBeOk(
+				duration := MustBeOK(
 					findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 				)
 				Expect(duration.Type).To(Equal(types.TimeSpan()))
@@ -570,6 +571,7 @@ var _ = Describe("Text", func() {
 			Entry("typed milliseconds from seconds", `d i64 ms := 5s`, 5*telem.Second),
 			Entry("typed nanoseconds", `d i64 ns := 5s`, 5*telem.Second),
 			Entry("negated", `d := -5s`, -5*telem.Second),
+			Entry("double negated", `d := --5s`, 5*telem.Second),
 			Entry("a rate into a typed time span",
 				`d i64 ms := 10hz`, 100*telem.Millisecond),
 			Entry("an integer above 2^53",
@@ -585,7 +587,7 @@ var _ = Describe("Text", func() {
 					"\ncount_ch -> time.interval(period=" + rate + ") -> flag_ch"
 				inter, diagnostics := analyzeText(ctx, source)
 				Expect(diagnostics).To(HaveNoDiagnostics())
-				period := MustBeOk(
+				period := MustBeOK(
 					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 				)
 				Expect(period.Type).To(Equal(types.TimeSpan()))
@@ -611,7 +613,7 @@ var _ = Describe("Text", func() {
 					"true => s(r=" + argument + ")"
 				inter, diagnostics := analyzeText(ctx, source)
 				Expect(diagnostics).To(HaveNoDiagnostics())
-				period := MustBeOk(
+				period := MustBeOK(
 					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 				)
 				Expect(period.Type).To(Equal(types.TimeSpan()))
@@ -684,11 +686,11 @@ var _ = Describe("Text", func() {
 					" -> d\n}\n}" + runMain
 				inter, diagnostics := analyzeText(ctx, source)
 				Expect(diagnostics).To(HaveNoDiagnostics())
-				value := MustBeOk(
+				value := MustBeOK(
 					findNodeByKey(inter.Nodes, "const_0").Inputs.Get("value"),
 				)
 				Expect(value.Value).To(Equal(expected))
-				register := MustBeOk(
+				register := MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
 						"var_d_0",
@@ -734,7 +736,7 @@ var _ = Describe("Text", func() {
 				Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal(from))
 				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal(to))
-				fn := MustBeOk(inter.Functions.Find(scale.Type))
+				fn := MustBeOK(inter.Functions.Find(scale.Type))
 				Expect(fn.Inputs).To(Equal(scale.Inputs))
 				Expect(fn.Outputs).To(Equal(scale.Outputs))
 				register := findNodeByKey(inter.Nodes, "var_d_0")
@@ -1426,7 +1428,7 @@ var _ = Describe("Text", func() {
 			scale := findNodeByKey(inter.Nodes, "scale_0")
 			Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 			Expect(scale.Inputs[0].Type).To(Equal(
-				types.VarRef(MustBeOk(
+				types.VarRef(MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
 						"var_d_0",
@@ -1435,7 +1437,7 @@ var _ = Describe("Text", func() {
 					),
 				).Type, "var_d_0"),
 			))
-			x := MustBeOk(findNodeByKey(inter.Nodes, "hold_0").Inputs.Get("x"))
+			x := MustBeOK(findNodeByKey(inter.Nodes, "hold_0").Inputs.Get("x"))
 			Expect(x.Type).To(Equal(types.VarRef(types.TimeSpan(), "scale_0")))
 			Expect(x.Value).To(Equal(5 * telem.Second))
 			Expect(hasEdge(inter, nodeReading(inter, 901), "scale_0")).To(BeTrue(),
@@ -1459,7 +1461,7 @@ var _ = Describe("Text", func() {
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics).To(HaveNoDiagnostics())
-			duration := MustBeOk(
+			duration := MustBeOK(
 				findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 			)
 			Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
@@ -1486,7 +1488,7 @@ var _ = Describe("Text", func() {
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics).To(HaveNoDiagnostics())
-			period := MustBeOk(
+			period := MustBeOK(
 				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 			)
 			Expect(period.Type.Kind).To(Equal(types.KindVarRef))
@@ -1501,7 +1503,7 @@ var _ = Describe("Text", func() {
 				"count_ch -> time.interval(period=25hz+25hz) -> flag_ch"
 			inter, diagnostics := analyzeText(ctx, source)
 			Expect(diagnostics).To(HaveNoDiagnostics())
-			period := MustBeOk(
+			period := MustBeOK(
 				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 			)
 			arg := findNodeByKey(inter.Nodes, period.Type.Name)
@@ -1512,7 +1514,7 @@ var _ = Describe("Text", func() {
 		It("Should sample a computed config input per fire", func(ctx SpecContext) {
 			source := "import time\ncount_ch -> time.wait(duration=1s+1s) -> flag_ch"
 			inter := mustAnalyze(ctx, source, varResolver...)
-			duration := MustBeOk(
+			duration := MustBeOK(
 				findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 			)
 			Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
@@ -1894,7 +1896,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
-				tag := MustBeOk(
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -1920,7 +1922,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
-				tag := MustBeOk(
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -1979,7 +1981,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
-				duration := MustBeOk(
+				duration := MustBeOK(
 					findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 				)
 				Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
@@ -2047,7 +2049,7 @@ var _ = Describe("Text", func() {
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindString))
 					Expect(p.Value).To(Equal("hello"))
@@ -2085,7 +2087,7 @@ var _ = Describe("Text", func() {
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindI64))
 					Expect(p.Value).To(BeEquivalentTo(5))
@@ -2148,7 +2150,7 @@ var _ = Describe("Text", func() {
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Value).To(Equal("hello"))
 					Expect(hasEdge(inter, nodeReading(inter, 903), reads[0].Key)).
@@ -2179,7 +2181,7 @@ var _ = Describe("Text", func() {
 				Expect(reads).To(HaveLen(2))
 				Expect(reads[0].Key).ToNot(Equal(reads[1].Key))
 				for _, r := range reads {
-					p := MustBeOk(r.Inputs.Get("value"))
+					p := MustBeOK(r.Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 				}
 			})
@@ -2205,7 +2207,7 @@ var _ = Describe("Text", func() {
 					Expect(vars[0].Type).To(Equal("stateful_variable"))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Value).To(BeEquivalentTo(7))
 				},
@@ -2307,8 +2309,8 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindI64))
@@ -2339,8 +2341,8 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					exprNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(exprNode.Inputs.Get("k"))
+					exprNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(exprNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(edgeInto(inter, exprNode.Key, "k")).To(BeFalse(),
@@ -2374,7 +2376,7 @@ var _ = Describe("Text", func() {
 						},
 					)
 					Expect(synth).To(HaveLen(1))
-					fp := MustBeOk(synth[0].Inputs.Get("k"))
+					fp := MustBeOK(synth[0].Inputs.Get("k"))
 					Expect(fp.Type.Kind).To(Equal(types.KindI64),
 						"the function param must keep the value type")
 				},
@@ -2398,8 +2400,8 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindI64))
 					Expect(edgeInto(inter, fmtNode.Key, "k")).To(BeTrue(),
 						"a head read must stay edge-fed so writes fire it")
@@ -2424,8 +2426,8 @@ var _ = Describe("Text", func() {
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					Expect(vars[0].Type).To(Equal("stateful_variable"))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("acc"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("acc"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 				},
@@ -2446,8 +2448,8 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("r"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("r"))
 					Expect(p.Type.Kind).ToNot(Equal(types.KindVarRef))
 					Expect(edgeInto(inter, fmtNode.Key, "r")).To(BeTrue(),
 						"a reactive read must stay edge-fed")
@@ -2471,8 +2473,8 @@ var _ = Describe("Text", func() {
 				stage {
 				    main()
 				}`)
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("src"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("src"))
 					Expect(p.Type.Kind).To(Equal(types.KindF64))
 					Expect(edgeInto(inter, fmtNode.Key, "src")).To(BeTrue(),
 						"an alias read must stay edge-fed through its read node")
@@ -2499,9 +2501,9 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(2))
-					fmtNode := MustBeOk(findExpression(inter))
-					pa := MustBeOk(fmtNode.Inputs.Get("a"))
-					pb := MustBeOk(fmtNode.Inputs.Get("b"))
+					fmtNode := MustBeOK(findExpression(inter))
+					pa := MustBeOK(fmtNode.Inputs.Get("a"))
+					pb := MustBeOK(fmtNode.Inputs.Get("b"))
 					Expect(pa.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(pb.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(pa.Type.Name).ToNot(Equal(pb.Type.Name))
@@ -2526,8 +2528,8 @@ var _ = Describe("Text", func() {
 				stage {
 				    main()
 				}`)
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(edgeInto(inter, fmtNode.Key, "k")).To(BeFalse())
 					Expect(fmtNode.Channels.Read).To(HaveKey(uint32(901)))
@@ -2549,8 +2551,8 @@ var _ = Describe("Text", func() {
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					exprNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(exprNode.Inputs.Get("counter"))
+					exprNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(exprNode.Inputs.Get("counter"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(hasEdge(inter, exprNode.Key, vars[0].Key)).To(BeTrue(),
@@ -2572,7 +2574,7 @@ var _ = Describe("Text", func() {
 				    main()
 				}`)
 					Expect(variableNodes(inter)).To(BeEmpty())
-					fmtNode := MustBeOk(findExpression(inter))
+					fmtNode := MustBeOK(findExpression(inter))
 					_, ok := fmtNode.Inputs.Get("k")
 					Expect(ok).To(BeFalse(), "a folded read must not become a param")
 				},
@@ -2597,7 +2599,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
-				tag := MustBeOk(
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -2644,7 +2646,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, varResolver...)
-				tag := MustBeOk(
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -2682,7 +2684,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				inter := mustAnalyze(ctx, source, resolver...)
-				tag := MustBeOk(
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -2905,7 +2907,7 @@ var _ = Describe("Text", func() {
 			}
 			half(count_ch) -> out_ch`
 			inter := mustAnalyze(ctx, source, varResolver...)
-			x := MustBeOk(findNodeByKey(inter.Nodes, "half_0").Inputs.Get("x"))
+			x := MustBeOK(findNodeByKey(inter.Nodes, "half_0").Inputs.Get("x"))
 			Expect(x.Type.Kind).To(Equal(types.KindVarRef))
 			arg := findNodeByKey(inter.Nodes, x.Type.Name)
 			Expect(arg.Type).To(HavePrefix("expression_"))
@@ -2925,7 +2927,7 @@ var _ = Describe("Text", func() {
 			}
 			flag_ch -> my_func(count_ch) -> out_ch`
 			inter := mustAnalyze(ctx, source, varResolver...)
-			tag := MustBeOk(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			tag := MustBeOK(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
 			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 			arg := findNodeByKey(inter.Nodes, tag.Type.Name)
 			Expect(hasEdge(inter, nodeReading(inter, 903), arg.Key)).To(BeTrue(),
@@ -2945,7 +2947,7 @@ var _ = Describe("Text", func() {
 			Entry("of a func with an input and a trigger",
 				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
 				"scale(2, count_ch)"),
-			Entry("of a builtin", "", "len(count_ch)"),
+			Entry("of a builtin", "", "len(str(count_ch))"),
 		)
 
 		It("Should keep the first trigger for the node before a call", func(
@@ -2978,7 +2980,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 			inter := mustAnalyze(ctx, source, varResolver...)
-			tag := MustBeOk(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			tag := MustBeOK(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
 			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 		})
 
@@ -3325,13 +3327,13 @@ var _ = Describe("Text", func() {
 					}
 				}
 				Expect(disp.Key).ToNot(BeEmpty(), "expected a dispatcher node")
-				fn := MustBeOk(inter.Functions.Find(disp.Type))
+				fn := MustBeOK(inter.Functions.Find(disp.Type))
 				branches := strings.Split(fn.Body.Raw, ",")
 				Expect(
 					branches,
 				).To(HaveLen(2), "the dispatcher must fold both derivations")
 				for _, key := range branches {
-					MustBeOk(inter.Functions.Find(key))
+					MustBeOK(inter.Functions.Find(key))
 				}
 				Expect(inter.Functions).To(HaveLen(3),
 					"two branch synths and the dispatcher, no duplicates")
@@ -3528,7 +3530,7 @@ var _ = Describe("Text", func() {
 			}
 			count_ch -> f()`
 				inter := mustAnalyze(ctx, source, varResolver...)
-				f := MustBeOk(inter.Functions.Find("f"))
+				f := MustBeOK(inter.Functions.Find("f"))
 				Expect(f.Channels.Write).To(HaveKey(uint32(902)))
 				Expect(f.Channels.Read).To(HaveKey(uint32(901)))
 			},
@@ -5500,14 +5502,14 @@ time.wait(duration=500ms) -> output`
 				    true: 1.0 -> scale(k=one()): b
 				} -> mix()`
 					inter := mustAnalyze(ctx, source, resolver...)
-					k := MustBeOk(findNodeByKey(inter.Nodes, "scale_0").Inputs.Get("k"))
+					k := MustBeOK(findNodeByKey(inter.Nodes, "scale_0").Inputs.Get("k"))
 					Expect(k.Type.Kind).To(Equal(types.KindVarRef))
 					constKey := findNodeByType(inter.Nodes, "constant").Key
-					call := MustBeOk(inter.Edges.FindByTarget(
+					call := MustBeOK(inter.Edges.FindByTarget(
 						ir.Handle{Node: "scale_0", Param: "b"},
 					))
 					Expect(call.Source.Node).To(Equal(constKey))
-					arg := MustBeOk(inter.Edges.FindByTarget(
+					arg := MustBeOK(inter.Edges.FindByTarget(
 						ir.Handle{Node: k.Type.Name, Param: ir.DefaultInputParam},
 					))
 					Expect(arg.Source.Node).To(Equal(constKey))
@@ -5791,6 +5793,40 @@ time.wait(duration=500ms) -> output`
 						findNodeByKey(inter.Nodes, falseEdge.Target.Node).Type,
 					).To(Equal("write"))
 				},
+			)
+
+			DescribeTable(
+				"Should give a func the type of the variable that heads its branch",
+				func(ctx SpecContext, value string, t types.Type) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10110,
+						},
+						{
+							Name: "out",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(t),
+							ID:   10111,
+						},
+					}
+					source := `
+				x := ` + value + `
+				func g() {v ` + t.String() + `} ` + t.String() + ` {
+				    return v
+				}
+
+				flag -> select() -> {
+				    true: x -> g() -> out
+				}`
+					inter := mustAnalyze(ctx, source, resolver...)
+					g := findNodeByType(inter.Nodes, "g")
+					Expect(g.Inputs[0].Type).To(Equal(t))
+				},
+				Entry("an integer", "1", types.U8()),
+				Entry("a float", "1.5", types.F32()),
 			)
 
 			It(
@@ -9622,6 +9658,67 @@ time.wait(duration=500ms) -> output`
 			Expect(inter.Authorities.Channels[200]).To(Equal(uint8(150)))
 		})
 
+		It(
+			"Should give the authority of an alias to its channel",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    cmd 150
+			)
+
+			cmd := valve
+
+			func a() f64 {
+			    return 0.0
+			}
+			a() -> cmd`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{100: 150}))
+			},
+		)
+
+		It(
+			"Should report a channel and its alias as duplicates",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    valve 100
+			    cmd 150
+			)
+
+			cmd := valve`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring(
+					"duplicate authority: 'cmd' is the same channel as 'valve'",
+				))
+			},
+		)
+
 		It("Should report error for authority after function", func(ctx SpecContext) {
 			source := `
 			func a() {}
@@ -9708,7 +9805,7 @@ time.wait(duration=500ms) -> output`
 			x := 1 + 2
 			trig -> f"{x}" -> log_ch`)
 				register := findNodeByType(inter.Nodes, "variable")
-				f0 := MustBeOk(register.Inputs.Get("f0"))
+				f0 := MustBeOK(register.Inputs.Get("f0"))
 				Expect(f0.Value).To(Equal(int64(0)))
 				Expect(edgeInto(inter, register.Key, "f0")).To(BeFalse(),
 					"the initial param must stay unedged so reset restores it")
@@ -9718,10 +9815,10 @@ time.wait(duration=500ms) -> output`
 				order := orderOf(scopeNodeRefs(inter.Root), init.Key, register.Key)
 				Expect(order[0]).To(BeNumerically(">=", 0))
 				Expect(order[0]).To(BeNumerically("<", order[1]))
-				fmtNode := MustBeOk(lo.Find(inter.Nodes, func(n ir.Node) bool {
+				fmtNode := MustBeOK(lo.Find(inter.Nodes, func(n ir.Node) bool {
 					return strings.HasPrefix(n.Type, "expression_") && n.Key != init.Key
 				}))
-				p := MustBeOk(fmtNode.Inputs.Get("x"))
+				p := MustBeOK(fmtNode.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(register.Key))
 			},
@@ -9776,7 +9873,7 @@ time.wait(duration=500ms) -> output`
 				xReg := findNodeByKey(inter.Nodes, "var_x_0")
 				yReg := findNodeByKey(inter.Nodes, "var_y_0")
 				yInit := initOf(inter, yReg)
-				p := MustBeOk(yInit.Inputs.Get("x"))
+				p := MustBeOK(yInit.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(xReg.Key))
 				Expect(edgeInto(inter, yInit.Key, "x")).To(BeFalse(),
@@ -9794,7 +9891,7 @@ time.wait(duration=500ms) -> output`
 			}
 			trig -> f(time.now()) -> out`)
 				call := findNodeByKey(inter.Nodes, "f_0")
-				t := MustBeOk(call.Inputs.Get("t"))
+				t := MustBeOK(call.Inputs.Get("t"))
 				Expect(t.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(t.Value).To(Equal(int64(0)))
 				arg := findNodeByKey(inter.Nodes, t.Type.Name)
@@ -9820,7 +9917,7 @@ time.wait(duration=500ms) -> output`
 				true: f(time.now()) -> out
 			}`)
 				call := findNodeByKey(inter.Nodes, "f_0")
-				t := MustBeOk(call.Inputs.Get("t"))
+				t := MustBeOK(call.Inputs.Get("t"))
 				Expect(t.Type.Kind).To(Equal(types.KindVarRef))
 				arg := findNodeByKey(inter.Nodes, t.Type.Name)
 				Expect(arg.Type).To(HavePrefix("expression_"))
@@ -9840,7 +9937,7 @@ time.wait(duration=500ms) -> output`
 				yReg := findNodeByKey(inter.Nodes, "var_y_0")
 				init := initOf(inter, yReg)
 				Expect(init.Type).To(HavePrefix("expression_"))
-				p := MustBeOk(init.Inputs.Get("x"))
+				p := MustBeOK(init.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal("var_x_0"))
 			},
@@ -9859,7 +9956,7 @@ time.wait(duration=500ms) -> output`
 			trig => main()`)
 				register := findNodeByType(inter.Nodes, "variable")
 				read := findNodeByKey(inter.Nodes, "read_k_0")
-				p := MustBeOk(read.Inputs.Get("value"))
+				p := MustBeOK(read.Inputs.Get("value"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(register.Key))
 				Expect(p.Value).To(Equal(int64(0)))
@@ -10620,7 +10717,7 @@ var _ = Describe("Module constants in node params", func() {
 			var values []any
 			for _, n := range inter.Nodes {
 				if n.Type == "f" {
-					values = append(values, MustBeOk(n.Inputs.Get("a")).Value)
+					values = append(values, MustBeOK(n.Inputs.Get("a")).Value)
 				}
 			}
 			Expect(values).To(Equal([]any{"-Infinity"}))
@@ -11009,7 +11106,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		main := MustSucceed(inter.Symbols.Resolve(ctx, "main"))
 		Expect(main.Channels.Read).To(HaveKey(uint32(102)))
 		Expect(main.Channels.Write).ToNot(HaveKey(uint32(103)))
-		out := MustBeOk(lo.Find(main.Children(), func(s *symbol.Symbol) bool {
+		out := MustBeOK(lo.Find(main.Children(), func(s *symbol.Symbol) bool {
 			return s.Name == "out"
 		}))
 		Expect(main.Channels.Write).To(HaveKey(uint32(out.ID)))
@@ -11744,7 +11841,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 						}
 						channels = append(
 							channels,
-							MustBeOk(n.Inputs.Get("channel")).Value,
+							MustBeOK(n.Inputs.Get("channel")).Value,
 						)
 						written = append(written, n.Channels.Write)
 					}
@@ -11793,8 +11890,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					if !strings.HasSuffix(n.Type, "set_authority") {
 						continue
 					}
-					channel := MustBeOk(n.Inputs.Get("channel"))
-					value := MustBeOk(n.Inputs.Get("value"))
+					channel := MustBeOK(n.Inputs.Get("channel"))
+					value := MustBeOK(n.Inputs.Get("value"))
 					calls = append(calls, [2]float64{
 						telem.CastNumeric[float64](value.Value),
 						telem.CastNumeric[float64](channel.Value),
@@ -11824,9 +11921,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					continue
 				}
 				gains = append(gains,
-					telem.CastNumeric[float64](MustBeOk(n.Inputs.Get("gain")).Value))
+					telem.CastNumeric[float64](MustBeOK(n.Inputs.Get("gain")).Value))
 				sources = append(sources,
-					telem.CastNumeric[float64](MustBeOk(n.Inputs.Get("src")).Value))
+					telem.CastNumeric[float64](MustBeOK(n.Inputs.Get("src")).Value))
 				Expect(n.Channels.Read).To(HaveKey(uint32(102)))
 			}
 			Expect(gains).To(ConsistOf(3.0, 5.0))
@@ -12109,6 +12206,171 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
 		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
 	})
+
+	Describe("A parameter in the body that a variable declares", func() {
+		const callees = `
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+			stage set(value f64, out chan f64) {
+				value -> out
+			}
+			stage open() {
+				1.0 -> valve_b
+			}
+		`
+		// inEachBody returns an entry for each kind of body that can hold line.
+		inEachBody := func(description, line string, args ...any) []TableEntry {
+			return lo.Map([][2]string{
+				{"a stage", "w := stage {\n%s\n}"},
+				{"a sequence", "w := sequence {\nstage s {\n%s\n}\n}"},
+				{"a body in a body", "w := sequence {\nv := stage {\n%s\n}\n}"},
+			}, func(body [2]string, _ int) TableEntry {
+				return Entry(
+					description+" in "+body[0],
+					append([]any{fmt.Sprintf(body[1], line)}, args...)...,
+				)
+			})
+		}
+		// inputsOf returns the value of input on each node that scope holds.
+		inputsOf := func(inter ir.IR, scope ir.Scope, input string) []any {
+			return lo.FilterMap(
+				nodesOf(inter, scope),
+				func(n ir.Node, _ int) (any, bool) {
+					param, ok := n.Inputs.Get(input)
+					return param.Value, ok
+				},
+			)
+		}
+
+		DescribeTable("Should use the channel of each call",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(c chan f64) {
+						`+body+`
+					}
+					start => m(valve)
+					abort_cmd => m(tank_pt)
+				`)
+				for key, channel := range map[string]map[uint32]string{
+					"$m_0": {103: "valve"},
+					"$m_1": {106: "tank_pt"},
+				} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, "channel")).
+						To(ContainElement(BeKeyOf(channel)))
+					used := types.NewChannels()
+					for _, n := range nodesOf(inter, scope) {
+						maps.Copy(used.Read, n.Channels.Read)
+						maps.Copy(used.Write, n.Channels.Write)
+					}
+					delete(used.Write, 104)
+					Expect(lo.Assign(used.Read, used.Write)).To(Equal(channel))
+				}
+			},
+			inEachBody("a write", "5.0 -> c"),
+			inEachBody("a read", "c -> valve_b"),
+			inEachBody("a read in an expression", "c + 1.0 -> valve_b"),
+			inEachBody("an argument of a call", "set(5.0, c)"),
+		)
+
+		DescribeTable("Should use the value of each call",
+			func(ctx SpecContext, body, input string) {
+				inter := analyze(ctx, callees+`
+					sequence m(l f64) {
+						`+body+`
+					}
+					start => m(3.0)
+					abort_cmd => m(4.0)
+				`)
+				for key, value := range map[string]float64{"$m_0": 3, "$m_1": 4} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, input)).To(Equal([]any{value}))
+					Expect(inputsOf(inter, scope, "channel")).
+						To(Equal([]any{uint32(103)}))
+					for _, n := range nodesOf(inter, scope) {
+						Expect(n.Channels.Read).To(BeEmpty())
+					}
+				}
+			},
+			inEachBody("a read", "l -> valve", "value"),
+			inEachBody("an expression", "l + 0.0 -> valve", "l"),
+			inEachBody("an argument of a function", "double(l) -> valve", "x"),
+			inEachBody("an argument of a call", "set(l, valve)", "value"),
+		)
+
+		DescribeTable("Should go to the stage that the call passes",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(t stage) {
+						`+body+`
+					}
+					sequence main() {
+						e := stage {
+							1.0 -> valve
+						}
+						stage run {
+							m(e)
+						}
+					}
+					start => main()
+					abort_cmd => m(open())
+				`)
+				for key, target := range map[string]string{
+					"$main_0": "$e_0", "$m_1": "$t_0",
+				} {
+					holder := findTopLevelScope(inter, key)
+					Expect(holder.Transitions).To(HaveLen(1))
+					Expect(holder.Transitions[0].Target.Variant).
+						To(Equal(ir.StepTarget{Key: target}))
+					Expect(keysOf(inter, holder)).
+						To(ContainElement(holder.Transitions[0].On.Node))
+				}
+			},
+			inEachBody("a go to", "tank_pt > 500 => t"),
+		)
+	})
+
+	DescribeTable("Should use the arguments of each call of a stage that takes itself",
+		func(ctx SpecContext, line, call string) {
+			inter := analyze(ctx, `
+				stage hold(value f64, t stage) {
+					`+line+` -> valve
+					tank_pt > 500 => t
+				}
+				stage open() {
+					1.0 -> valve_b
+				}
+				sequence main() {
+					x f64 := 1.0
+					stage change {
+						x = 2.0
+					}
+					stage run {
+						`+call+`
+					}
+				}
+				start => main()
+			`)
+			sources := lo.FilterMap(
+				inter.Edges,
+				func(e ir.Edge, _ int) (ir.Node, bool) {
+					target := findNodeByKey(inter.Nodes, e.Target.Node)
+					channel, ok := target.Inputs.Get("channel")
+					return findNodeByKey(inter.Nodes, e.Source.Node), ok &&
+						target.Type == "write" && channel.Value == uint32(103)
+				},
+			)
+			held := lo.CountBy(sources, func(n ir.Node) bool {
+				return MustBeOK(lo.First(n.Inputs)).Value == 7.0
+			})
+			Expect(sources).To(HaveLen(2))
+			Expect(held).To(Equal(1))
+		},
+		Entry("a constant in a variable", "value", "hold(x, hold(7.0, open()))"),
+		Entry("a variable in a constant", "value + 0.0",
+			"hold(7.0, hold(x, open()))"),
+	)
 
 	Describe("A stage or sequence as a parameter", func() {
 		const watch = `

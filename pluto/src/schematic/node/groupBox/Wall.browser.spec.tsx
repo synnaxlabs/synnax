@@ -20,7 +20,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page, server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -418,15 +418,6 @@ describe("Container face", () => {
   const MEMBERS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
   const NOOP_VIEWPORT = (): void => {};
-  // The diagram measures its region against the lower canvas.
-  const lower = document.createElement("div");
-
-  beforeAll(() => {
-    lower.className = "pluto-canvas--lower2d";
-    document.body.appendChild(lower);
-  });
-
-  afterAll(() => lower.remove());
 
   interface Faced {
     container: HTMLElement;

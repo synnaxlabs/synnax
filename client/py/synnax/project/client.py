@@ -13,9 +13,8 @@ from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, imex
+from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
-from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -116,15 +115,6 @@ class Client:
             "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
-    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
-        """Moves projects into a group, or out of their group when group is None.
-
-        :param keys: The key of the record to move, or a list of keys.
-        :param group: The key of the group to move the projects into.
-        :raises ValidationError: If the group does not exist.
-        """
-        group_member.set_group(self._client, "/project/dispatch", keys, group)
-
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.
 
@@ -194,8 +184,6 @@ class Client:
         self,
         *,
         key: Key,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -209,8 +197,6 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -225,8 +211,6 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -257,9 +241,6 @@ class Client:
         must match every field. A plain ``key`` returns one project.
 
         :param key: Keeps projects with this key.
-        :param groups: Keeps projects in any of these groups.
-        :param grouped: Keeps only projects in a group when True, and only projects in
-            no group when False.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
         :param not_: Keeps projects that do not match the filter.

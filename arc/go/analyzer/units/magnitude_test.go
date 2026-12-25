@@ -25,7 +25,7 @@ func makeTyped(kind types.Kind, unitName string) types.Type {
 	if unitName == "" {
 		return types.Type{Kind: kind}
 	}
-	return types.Type{Kind: kind, Unit: MustBeOk(units.Resolve(unitName))}
+	return types.Type{Kind: kind, Unit: MustBeOK(units.Resolve(unitName))}
 }
 
 var _ = Describe("Magnitude Safety", func() {

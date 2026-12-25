@@ -24,8 +24,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/symbol"
@@ -37,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -96,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/setup"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -114,9 +118,11 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -390,6 +396,10 @@ type Layer struct {
 	WebSocket *websocket.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
+	// Activity finds what a stop of the Core interrupts.
+	Activity *activity.Service
+	// Setup finds whether the first setup is left.
+	Setup *setup.Service
 	// ArcTask owns the stored configuration records of the arc task type.
 	ArcTask *arctask.Service
 	// RackTask owns the stored configuration records of the rack_status task type.
@@ -489,6 +499,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.OIDC.Run(ctx) })
+	g.Go(func() error { return l.Avatar.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
@@ -616,7 +627,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
-				l.Panel.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1131,6 +1141,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		User:            l.User,
 		NewUserRole:     roles.Builtin.ViewerKey,
 		Providers:       cfg.OIDCProviders,
+		CopyPicture:     l.Avatar.CopyPicture,
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
@@ -1159,6 +1170,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Authenticators:  authenticators,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
+		return nil, err
+	}
+	setupCfg := setup.ServiceConfig{
+		Instrumentation: cfg.Child("setup"),
+		Password:        l.Password,
+	}
+	// A person sets the password through a login with the old one, and a password in
+	// the start settings replaces theirs at the next start.
+	if authenticators.Password != nil && cfg.RootCredentials.Password == "" &&
+		cfg.RootPasswordFile != "" {
+		setupCfg.Username = cfg.RootCredentials.Username
+		setupCfg.PasswordFile = cfg.RootPasswordFile
+	}
+	if l.Setup, err = setup.NewService(setupCfg); !ok(err, nil) {
 		return nil, err
 	}
 	if rootPasswordChanged {
@@ -1196,7 +1221,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Project) {
 		return nil, err
 	}
-	l.ImEx = imex.NewService()
+	imports := indexImport{
+		ins:          cfg.Child("import"),
+		framer:       cfg.Distribution.Framer,
+		channels:     l.Channel,
+		calculations: l.Calculation,
+		statuses:     l.Status,
+	}
+	l.ImEx = imex.NewService(imex.ServiceConfig{
+		Moves: imports.moves,
+		PlanMove: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			env imex.Envelope,
+			opts imex.ImportOptions,
+			target gorp.Target,
+		) (string, bool, error) {
+			return programImport{
+				indexImport: imports, arcs: l.Arc,
+			}.planMove(ctx, snap, env, opts, target)
+		},
+	})
 	if l.Schematic, err = schematic.OpenService(ctx, schematic.ServiceConfig{
 		Instrumentation: cfg.Child("schematic"),
 		DB:              cfg.Distribution.DB,
@@ -1564,6 +1609,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Activity, err = activity.NewService(activity.ServiceConfig{
+		Instrumentation: cfg.Child("activity"),
+		DB:              cfg.Distribution.DB,
+		Task:            l.Task,
+		Status:          l.Status,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.Arc, err = arc.OpenService(
 		ctx,
 		arc.ServiceConfig{
@@ -1578,6 +1631,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Calculation:     l.Calculation,
 			Signals:         l.Signals,
 			ImEx:            l.ImEx,
+			ImportRetired: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				a arc.Arc,
+				opts imex.ImportOptions,
+			) (arc.RetiredIndexes, error) {
+				return programImport{
+					indexImport: imports, arcs: l.Arc,
+				}.retired(ctx, tx, a, opts)
+			},
 		},
 	); !ok(err, l.Arc) {
 		return nil, err
@@ -1662,6 +1725,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
+	timeUses := make(calculation.TimeUses)
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1672,13 +1736,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
+			l.Group.ProjectFolderDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
+			l.Sift.PositionMigration(),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
-			l.HTTP.ICDMigration(taskNames(l.Task)),
+			l.OPCUA.TimeMigration(splitTask(l.Task, l.Status)),
+			l.HTTP.ICDMigration(taskNames(l.Task), splitTask(l.Task, l.Status)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
@@ -1696,14 +1763,38 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
+			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
-			l.Calculation.PrimaryMigration(),
-			l.Calculation.ClockMigration(
-				l.Status,
-				movable(cfg.Distribution.DB, policies),
-			),
+			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
+				Status:   l.Status,
+				Name:     holderName(l.Resource, l.TaskHolders),
+				RecordOf: l.TaskHolders.RecordOf,
+				Uses:     timeUses,
+				Views:    channelViews,
+				Stream:   streamedChannels,
+				Unlist:   unlistStreamed(l.Sift.Stream),
+			}),
+			indexRetirement{
+				storage:      cfg.Storage.TS,
+				framer:       cfg.Distribution.Framer,
+				channels:     l.Channel,
+				calculations: l.Calculation,
+				arcs:         l.Arc,
+				plots:        l.LinePlot,
+				policies:     l.RBAC.Policy,
+				statuses:     l.Status,
+				name:         holderName(l.Resource, l.TaskHolders),
+				stream:       streamedChannels,
+				unlist:       unlistStreamed(l.Sift.Stream),
+			}.migration(),
+			newGraphMigration(l.Arc, l.Status),
 		),
 	}); !ok(err, nil) {
+		return nil, err
+	}
+	// The times that the migration marks must be in their new channels before a writer
+	// opens.
+	if err = l.Channel.CopyExtraTimes(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	// The migrations can change configs and the records they reference, so the tasks
@@ -1723,7 +1814,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	if err = l.Signals.PublishReferenceChanges(ctx); !ok(err, nil) {
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		types.Name[oidc.Link](),
+	); !ok(err, nil) {
 		return nil, err
 	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
@@ -1971,13 +2065,13 @@ var typedDevices = []resource.Type{
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
-// calculations move onto the channel that takes the path, while schematic command
-// fields, the Arc inputs that can write, the records that holders names, typed devices,
-// Kafka clusters, the index, statuses, and calculation outputs keep the deleted key. A
-// command field and an Arc input that can write keep it because a heal with no dialog,
-// such as a create, must never send commands or Arc output to a channel that no person
-// picked. The lists of an Arc only cache the channels that its text or functions name
-// at each compile.
+// calculations move onto the channel that takes the path, while the command fields of
+// schematics and tables, the Arc inputs that can write, the records that holders names,
+// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
+// deleted key. A command field and an Arc input that can write keep it because a heal
+// with no dialog, such as a create, must never send commands or Arc output to a channel
+// that no person picked. The lists of an Arc only cache the channels that its text or
+// functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1991,6 +2085,9 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.command_channel"}:      keep,
+			{Table: "table", Name: "rows.cells.config.state_channel"}:        retarget,
+			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
@@ -1998,7 +2095,6 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
-			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
@@ -2014,17 +2110,80 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	}
 }
 
-// movable returns whether a migration moves the holders of a reference to a channel
-// onto another channel: a heal moves them, and the reference can retarget. It reads the
-// references of the tables that are open when it is called.
-func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
-	can := set.New[gorp.ReferenceID]()
-	for _, r := range db.References(string(resource.TypeChannel)) {
-		if r.Retargets && p.Retargets(r.ID) {
-			can.Add(r.ID)
+// holderName returns the function that names the record of a holder by its type and
+// name, or by its type alone when it has no name.
+func holderName(
+	res *resource.Service,
+	holders *taskconfig.Holders,
+) calculation.HolderName {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		holder gorp.Target,
+	) (string, error) {
+		id := holders.RecordOf(holder)
+		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		if !res.Provides(id.Type) {
+			return noun, nil
 		}
+		names, err := res.Names(ctx, snap, []resource.ID{id})
+		if err != nil || names[0] == "" {
+			return noun, err
+		}
+		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
-	return can.Contains
+}
+
+// streamedChannels is the reference of a Sift stream to the channels that it sends.
+var streamedChannels = gorp.ReferenceID{
+	Table: taskconfig.TableName(sift.StreamTaskType),
+	Name:  "channels",
+}
+
+// channelViews are the references of the records that only show a channel to a person.
+var channelViews = set.New(
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.state_channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
+	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.state_channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
+	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
+	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
+	gorp.ReferenceID{Table: "video", Name: "channel"},
+)
+
+// unlistStreamed returns the function that takes a channel out of the list of the Sift
+// stream holder, whose configs streams stores.
+func unlistStreamed(
+	streams taskconfig.Store,
+) func(context.Context, gorp.Tx, gorp.Target, channel.Key) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		holder gorp.Target,
+		ch channel.Key,
+	) error {
+		key, err := uuid.Parse(holder.Key)
+		if err != nil {
+			return err
+		}
+		data, err := streams.Read(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		listed, _ := data["channels"].([]any)
+		data["channels"] = slices.DeleteFunc(listed, func(k any) bool {
+			n, ok := k.(float64)
+			return ok && channel.Key(n) == ch
+		})
+		rec, err := streams.Prepare(ctx, tx, key, "", data)
+		if err != nil {
+			return err
+		}
+		return rec.Write(ctx, tx)
+	}
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
@@ -2233,7 +2392,7 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 			}
 			w := svc.NewWriter(tx)
 			for _, k := range keys {
-				if err = w.Delete(ctx, k, false); err != nil {
+				if err := w.Delete(ctx, k, false); err != nil {
 					return err
 				}
 			}
@@ -2262,18 +2421,16 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username, and
-// an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in
+// any letter case, and an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	exists, err := passwords.NewRetrieve().
-		Where(password.MatchUsernames(username)).
-		Exists(ctx, db)
-	if err != nil || exists {
+	_, err := passwords.Find(ctx, db, username)
+	if !errors.Is(err, query.ErrNotFound) {
 		return "", err
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
