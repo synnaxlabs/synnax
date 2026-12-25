@@ -30,7 +30,7 @@ const client = createTestClient();
 const LANGUAGES = [Arc.LANGUAGE];
 
 /** What the field shows with no primary input. */
-const EMPTY = "Synnax sets the times";
+const EMPTY = "Auto";
 
 // The primary input picker lists the channels that the language server finds in the
 // expression. The Console's test stack registers no language, and Monaco registers

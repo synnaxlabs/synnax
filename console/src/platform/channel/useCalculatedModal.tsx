@@ -62,26 +62,12 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
-const AUTO_BADGE_CLASS = CSS.BE("calculated", "auto-badge");
-
 // Key 0 means no primary input: the samples of all inputs set the output times.
 const AUTO_OPTION = (
   <Flex.Box className={CSS.BE("calculated", "auto")} full="x">
-    <Select.Item<channel.Key>
-      itemKey={0}
-      textValue="Synnax sets the times"
-      label={
-        <>
-          Synnax sets the times
-          <Input.AutoBadge className={AUTO_BADGE_CLASS} />
-        </>
-      }
-    >
+    <Select.Item<channel.Key> itemKey={0} textValue="Auto" label="Auto">
       <Icon.Time />
-      <Text.Text>
-        Synnax sets the times
-        <Input.AutoBadge className={AUTO_BADGE_CLASS} />
-      </Text.Text>
+      <Text.Text>Auto</Text.Text>
       <Select.ItemDescription>
         Follows the rates of the inputs. Best for most needs.
       </Select.ItemDescription>

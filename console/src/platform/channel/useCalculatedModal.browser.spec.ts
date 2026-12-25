@@ -216,7 +216,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
 
     it("should name no primary input for a new channel, and say Auto once", async () => {
       await openModal();
-      const trigger = await findDialogTriggerByText("Synnax sets the times");
+      const trigger = await findDialogTriggerByText("Auto");
       expect(getInputItem("Primary input").contains(trigger)).toBe(true);
       expect(within(trigger).getAllByText(/Auto/)).toHaveLength(1);
     });
@@ -228,7 +228,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expression: `return ${first.name} + ${second.name}`,
       });
       await openModal({ channelKey: calc.output });
-      const trigger = await findDialogTriggerByText("Synnax sets the times");
+      const trigger = await findDialogTriggerByText("Auto");
       expect(getInputItem("Primary input").contains(trigger)).toBe(true);
     });
 
@@ -241,10 +241,8 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await openModal({ channelKey: calc.output });
       fireEvent.click(await findDialogTriggerByText(second.name));
-      fireEvent.click(
-        await screen.findByRole("option", { name: /Synnax sets the times/ }),
-      );
-      await findDialogTriggerByText("Synnax sets the times");
+      fireEvent.click(await screen.findByRole("option", { name: /^Auto/ }));
+      await findDialogTriggerByText("Auto");
       await pressSave();
       await waitFor(async () =>
         expect(
