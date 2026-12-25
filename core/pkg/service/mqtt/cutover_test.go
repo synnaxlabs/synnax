@@ -772,7 +772,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(b.Reads).To(BeEmpty())
 		})
 
-		Describe("Stored reads", func() {
+		Describe("Stored channels", func() {
 			var idx channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				idx = createChannels(ctx, telem.TimestampT)[0]
@@ -955,6 +955,60 @@ var _ = Describe("DeviceMigration", func() {
 						HaveField("Message", Not(BeZero())),
 						HaveField("Channel", data[0].Key()),
 					))))
+				},
+			)
+
+			It(
+				"Should give the broker the command channels of tags that no task writes",
+				func(ctx SpecContext) {
+					other := createVirtual(ctx, telem.Float64T)
+					tag := "spBv1.0/g/n//"
+					dev.Properties = map[string]any{
+						"write": map[string]any{
+							tag + "w":           other.Key(),
+							tag + "gone":        999999,
+							"spBv1.0/g/n/d/a/b": virtual.Key(),
+							"plant/cmd":         virtual.Key(),
+						},
+						"edge": map[string]any{
+							tag + "valve": other.Key(),
+							tag + "pump":  virtual.Key(),
+						},
+					}
+					Expect(gorp.WrapWriter[device.Key, *device.Device](db).
+						Set(ctx, &dev)).To(Succeed())
+					storeWrite(ctx, sparkplugTarget(cmd))
+					storeEdge(ctx, mqtt.EdgeTag{
+						Name: "valve",
+						Command: mqtt.EdgeCommand{
+							Variant: mqtt.ChannelEdgeCommand{Channel: cmd.Key()},
+						},
+					})
+					run(ctx)
+					b := MustSucceed(retrieve(ctx, dev))
+					Expect(b.Writes).To(HaveExactElements(
+						broker.Write{Variant: broker.SparkplugWrite{
+							Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+						}},
+						broker.Write{Variant: broker.SparkplugWrite{
+							Group:    "g",
+							EdgeNode: "n",
+							Device:   "d",
+							Tag:      "a/b",
+							Channel:  virtual.Key(),
+						}},
+					))
+					Expect(b.EdgeCommands).To(HaveExactElements(
+						broker.EdgeCommand{
+							Group: "g", EdgeNode: "n", Tag: "valve", Channel: cmd.Key(),
+						},
+						broker.EdgeCommand{
+							Group:    "g",
+							EdgeNode: "n",
+							Tag:      "pump",
+							Channel:  virtual.Key(),
+						},
+					))
 				},
 			)
 
