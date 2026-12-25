@@ -986,7 +986,7 @@ describe("StreamMultiChannelLog", () => {
       let read = 0;
       const client = connect(core, {
         readLatest: async (k, count, tr) => {
-          const frame = core.readLatest(k, count, tr);
+          const frame = await core.readLatestTimed(k, count, tr);
           keys.forEach((key) =>
             frame.get(key).series.forEach((s) => (read += s.length)),
           );
