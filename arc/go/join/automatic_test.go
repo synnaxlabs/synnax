@@ -763,7 +763,7 @@ var _ = Describe("Join with no primary", func() {
 			j.Next(telem.TimeStampMax, &out)
 		}
 		Expect(leadOutputs(out)).To(BeEmpty())
-		now = MustBeOk(j.Wake())
+		now = MustBeOK(j.Wake())
 		j.Next(telem.TimeStampMax, &out)
 		got := leadOutputs(out)
 		Expect(got).To(HaveLen(2))
@@ -980,7 +980,7 @@ var _ = Describe("Join with no primary", func() {
 				first.push(j, 0, 1, 2)
 				next()
 				// The join waits for the loaded samples until input 1 has stopped.
-				now = MustBeOk(j.Wake())
+				now = MustBeOK(j.Wake())
 				next()
 			}
 			second.push(j, 1, 1, 2)
@@ -1173,7 +1173,7 @@ var _ = Describe("Join with no primary", func() {
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
 			Expect(leadOutputs(out)).To(HaveLen(1))
-			Expect(MustBeOk(j.Wake())).To(Equal(telem.TimeStamp(join.Stop) + 1))
+			Expect(MustBeOK(j.Wake())).To(Equal(telem.TimeStamp(join.Stop) + 1))
 			out.Reset()
 			sent.push(j, 1, 0, 2)
 			j.Next(telem.TimeStampMax, &out)

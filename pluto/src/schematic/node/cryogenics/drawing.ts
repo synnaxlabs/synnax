@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -834,8 +835,8 @@ const dilution = (
   return {
     shapes:
       held(mixer, { full: true }) +
-      tube(condensing, Tube.SMALL, LIQUID) +
-      adapter([cond, -24], "top", Tube.SMALL, pipe, px, LIQUID) +
+      tube(condensing, Tube.SMALL, Flow.TINT.rest) +
+      adapter([cond, -24], "top", Tube.SMALL, pipe, px, Flow.TINT.rest) +
       tube(`M-8 ${cy + 9}V34`, 7, LIQUID) +
       held(still, { surface: surfaceOf(0, 36, 0.42) }) +
       heater(zigzag(4, 18, 30, 2.4), 1.2) +
@@ -954,9 +955,9 @@ const shield = (_: Sketch.Width, px: number, tubes?: Custom.Tubes): Sketch.Sketc
   );
   return {
     shapes:
-      tube(coolant, Tube.SMALL, LIQUID) +
-      adapter([-out, end], "left", Tube.SMALL, left, px, LIQUID) +
-      adapter([out, end], "right", Tube.SMALL, right, px, LIQUID) +
+      tube(coolant, Tube.SMALL, Flow.TINT.rest) +
+      adapter([-out, end], "left", Tube.SMALL, left, px, Flow.TINT.rest) +
+      adapter([out, end], "right", Tube.SMALL, right, px, Flow.TINT.rest) +
       shell(can(-hw, hw, top + 6, floor, 10)) +
       F(plate(-hw - 1, top, 2 * hw + 2, 7, 1.5)),
     x0: -out,
@@ -1115,7 +1116,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   const has = (className: string): boolean => shapes.includes(className);
   if (has(Custom.SOLID)) {
     parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
+    looks.push(Custom.createSolidLook(Custom.NODE));
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));

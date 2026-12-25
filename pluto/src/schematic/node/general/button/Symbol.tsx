@@ -17,10 +17,10 @@ import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Button as BaseButton } from "@/vis/button";
+import { Command } from "@/vis/command";
 
 export const Symbol = ({
   nodeKey,
@@ -39,16 +39,13 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.booleanSink(commandChannel);
-  const { onClick, onMouseDown, onMouseUp } = BaseButton.use({
-    aetherKey: nodeKey,
-    sink,
-    mode,
-  });
+  const sink = Command.booleanSink(commandChannel);
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
+  const handlers = BaseButton.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
-    lost: deleted,
+    lost: taken || deleted,
   });
   return (
     <Grid.Grid
@@ -60,17 +57,20 @@ export const Symbol = ({
       places={places}
       onPlacesChange={onConfigChange}
     >
-      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Control.State
+        nodeKey={nodeKey}
+        config={control}
+        channels={[commandChannel]}
+        deleted={deleted}
+      />
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
         text={label.text || name}
         mode={mode}
-        onClick={onClick}
-        onMouseDown={onMouseDown}
-        onMouseUp={onMouseUp}
         orientation={orientation}
         fillColor={resolve(fillColor)}
+        {...handlers}
         {...rest}
         disabled={deleted}
       />

@@ -77,6 +77,20 @@ describe("Kafka.Task.bind", () => {
     ]);
   });
 
+  it("should store a read after a person deletes the channel of another", async () => {
+    const cluster = await createKafkaCluster(client);
+    const gone = await newStoredChannel(client);
+    const data = await newStoredChannel(client);
+    const retrieve = async () =>
+      await client.kafka.clusters.retrieve({ key: cluster.key });
+    await Kafka.Task.bind(client, cluster, [binding(gone.key, { pointer: "/old" })]);
+    expect((await retrieve()).reads).toHaveLength(1);
+    await client.channels.delete(gone.key);
+    await expect.poll(async () => (await retrieve()).reads).toEqual([]);
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    expect((await retrieve()).reads.map(({ channel }) => channel)).toEqual([data.key]);
+  });
+
   it("should store the record key of a keyed read", async () => {
     const cluster = await createKafkaCluster(client);
     const data = await newStoredChannel(client);

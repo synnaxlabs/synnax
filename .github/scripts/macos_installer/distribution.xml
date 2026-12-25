@@ -1,0 +1,87 @@
+<!--
+  Copyright 2026 Synnax Labs, Inc.
+
+  Use of this software is governed by the Business Source License included in the file
+  licenses/BSL.txt.
+
+  As of the Change Date specified in that file, in accordance with the Business Source
+  License, use of this software will be governed by the Apache License, Version 2.0,
+  included in the file licenses/APL.txt.
+  -->
+<!-- What Installer shows and checks before the package changes anything. An Intel Mac is
+     a host too, so that the check can say why it is refused. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Synnax Core</title>
+    <options customize="never" hostArchitectures="arm64,x86_64" rootVolumeOnly="true" />
+    <domains
+        enable_anywhere="false"
+        enable_currentUserHome="false"
+        enable_localSystem="true"
+    />
+    <welcome file="welcome.html" mime-type="text/html" />
+    <conclusion file="conclusion.html" mime-type="text/html" />
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.3" />
+        </allowed-os-versions>
+    </volume-check>
+    <installation-check script="check()" />
+    <script
+    ><![CDATA[
+var VERSION = "@VERSION@";
+
+function stop(type, title, message) {
+    my.result.type = type;
+    my.result.title = title;
+    my.result.message = message;
+    return false;
+}
+
+function check() {
+    // A program for Intel on Apple silicon also sees x86_64 as the machine.
+    if (
+        system.sysctl("hw.machine") == "x86_64" &&
+        system.sysctl("hw.optional.arm64") != 1
+    )
+        return stop(
+            "Fatal",
+            "This Mac has an Intel processor",
+            "Synnax Core needs a Mac with Apple silicon, such as an M1 or a newer chip."
+        );
+    // The service checks the exact versions again. This only tells the person sooner.
+    var tool = system.files.bundleAtPath("/Applications/Synnax Core.app");
+    var installed = tool && tool.CFBundleShortVersionString;
+    if (
+        installed &&
+        system.compareVersions(installed.split("-")[0], VERSION.split("-")[0]) > 0
+    )
+        return stop(
+            "Fatal",
+            "This Mac has a newer Core",
+            "Core " + installed + " is installed, and this package has Core " +
+                VERSION + ". An older Core cannot read the data of a newer one."
+        );
+    if (
+        system.files.fileExistsAtPath("/usr/local/bin/synnax") &&
+        !system.files.fileExistsAtPath(
+            "/Library/LaunchDaemons/com.synnaxlabs.core.plist"
+        )
+    )
+        return stop(
+            "Warn",
+            "This Mac already has the program /usr/local/bin/synnax",
+            "It stays as it is. If you start a Core with it, that Core keeps its own " +
+                "data, and the Core of this package starts with none. Only one of them " +
+                "can use port 9090, so stop the old Core before you continue."
+        );
+    return true;
+}
+]]></script>
+    <choices-outline>
+        <line choice="core" />
+    </choices-outline>
+    <choice id="core" title="Synnax Core">
+        <pkg-ref id="com.synnaxlabs.core.installer" />
+    </choice>
+    <pkg-ref id="com.synnaxlabs.core.installer">core.pkg</pkg-ref>
+</installer-gui-script>

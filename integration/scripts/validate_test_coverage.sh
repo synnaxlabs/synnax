@@ -36,7 +36,8 @@ EXEMPT="example hitl hitl_perf"
 # runs as shards.
 # The outage suite runs Cores and Drivers of its own and holds each outage for its
 # length, so it runs apart from the Driver suite. Its cases that share the Modbus
-# simulator and its other cases are two sequences, which two Cores run at once.
+# simulator, its other Driver cases, and the kill of a Core are three sequences, which
+# two Cores share.
 MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"

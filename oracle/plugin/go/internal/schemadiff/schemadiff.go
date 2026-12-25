@@ -319,9 +319,9 @@ func diffWalk(
 	)
 }
 
-// diffStruct records old as changed when its own fields changed, or as
-// descendant-changed when a type its persisted fields or bases reference changed. When
-// old or next is not a struct, it compares them with typesEqual.
+// diffStruct records old as changed when its own fields or its list of bases changed,
+// or as descendant-changed when a type its persisted fields or bases reference changed.
+// When old or next is not a struct, it compares them with typesEqual.
 func diffStruct(
 	old, next resolution.Type,
 	oldTable, newTable *resolution.Table,
@@ -350,6 +350,8 @@ func diffStruct(
 		oldTable,
 		newTable,
 		func(qn string) string { return qn },
+	) || !refsListIdentityEqual(
+		oldStruct.Extends, newStruct.Extends, oldTable, newTable, counterpart,
 	) || !typeParamsEqual(old, next, oldTable, newTable)
 
 	hasDescendantChange := false

@@ -272,12 +272,12 @@ class TestDefaults:
         assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.precision is None
 
-    def test_control_authority(self) -> None:
-        """Should leave the authority of an omitted control state absent."""
+    def test_control_hidden(self) -> None:
+        """Should show an omitted control state."""
         config = NODE.validate_python({"variant": "button"})
         assert isinstance(config, schematic.ButtonNodeConfig)
         assert config.command_channel == 0
-        assert config.control.authority is None
+        assert not config.control.hidden
 
     def test_cylinder_border_radius(self) -> None:
         """Should leave an omitted cylinder border radius absent."""

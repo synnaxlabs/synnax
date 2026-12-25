@@ -52,7 +52,6 @@ class TestChannel:
             name=channel_name(), data_type=sy.DataType.TIMESTAMP
         )
         assert channel.data_type == sy.DataType.TIMESTAMP
-        assert channel.is_index is False
 
     def test_create_no_data_type(self, client: sy.Synnax) -> None:
         """Should raise a validation error for a channel with no data type."""

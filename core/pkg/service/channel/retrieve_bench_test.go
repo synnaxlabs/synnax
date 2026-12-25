@@ -15,7 +15,6 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -110,10 +109,10 @@ func createBenchChannels(
 	calcs := make([]channel.Channel, count)
 	for i := range calcs {
 		calcs[i] = channel.Channel{
-			Name:        fmt.Sprintf("bench_calc_%d", i),
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     fmt.Sprintf("bench_calc_%d", i),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {

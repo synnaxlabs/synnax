@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, type schematic } from "@synnaxlabs/client";
+import { type channel, DataType, type vis } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep, notation } from "@synnaxlabs/x";
@@ -17,10 +17,7 @@ import { Channel } from "@/channel";
 import { Notation } from "@/notation";
 import { Staleness } from "@/vis/staleness";
 
-type ValueTelemFormT = Pick<
-  schematic.NumericTelemConfig,
-  "channel" | "rollingAverage" | "precision" | "notation"
-> & { units: string };
+type ValueTelemFormT = vis.NumericTelemConfig & { units: string };
 
 const path = deep.path<ValueTelemFormT>();
 
