@@ -8,27 +8,30 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box, location, map, unique, xy } from "@synnaxlabs/x";
+import { box, map, unique, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
-import { Group } from "@/schematic/group";
+import { Group, hierarchy } from "@/schematic/group";
+import { rect } from "@/schematic/rect";
 import { Diagram } from "@/vis/diagram";
 
-/** REACH is the widest step in a line that straightening removes: two grid steps. */
-const REACH = 12;
+/** REACH is the widest step in a line that straightening removes. */
+const REACH = 2 * Diagram.snap.GRID;
 
 /** SPACE is the least space between two lines that still reads as two lines. */
 const SPACE = 2;
+
+/** LEVEL is the widest offset at which a part still counts as running along an axis. */
+const LEVEL = 1;
 
 export interface ActionsParams {
   /** doc is the schematic as it is now. */
   doc: schematic.Schematic;
   /** keys is the selection. */
   keys: readonly string[];
-  /** portsOf returns the ports of a symbol, where they sit on the canvas. */
-  portsOf: (key: string) => Diagram.Port[];
-  /** boxOf returns the box that a symbol draws in. */
-  boxOf: (key: string) => box.Box;
+  /** endpointOf returns the port of a symbol, where it sits on the canvas, or null when
+   * the symbol draws no such port. */
+  endpointOf: (handle: schematic.Handle) => Diagram.EdgeEndpoint | null;
   /** lines are the lines as they draw now. */
   lines: readonly Edge.Lines.Line[];
   /** bodies are the symbols that the lines were laid out around. */
@@ -43,114 +46,107 @@ const isRoutedAround = ({ routing }: Edge.Lines.Body): boolean =>
 const partsOf = (points: xy.XY[]): [xy.XY, xy.XY][] =>
   points.slice(1).map((p, i) => [points[i], p]);
 
-// meetOf returns where a line meets a symbol. A line runs on to the center of a tee, so
-// a neighbor that overlaps the tee's port still faces it.
-const meetOf = (
-  { position, orientation }: Diagram.Port,
-  body: Edge.Lines.Body | undefined,
-): xy.XY => {
-  if (body?.routing !== "center") return position;
-  const along = location.direction(orientation);
-  return { ...position, [along]: box.center(body.box)[along] };
-};
-
-// holdersOf returns a key and the groups that hold it, from the inside out.
-const holdersOf = (parentOf: Map<string, string>, key: string): string[] => {
-  const holders = [key];
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) holders.push(p);
-  return holders;
-};
+const runsThrough = (points: xy.XY[], b: box.Box): boolean =>
+  partsOf(points).some(([p, q]) => Edge.Pen.through(p, q, b));
 
 // shiftsOf returns how far each node moves to line up the ports of the lines. A group
 // moves as one, except to straighten a line inside it. A line that would then run
 // through a symbol that it passes now stays bent.
 const shiftsOf = (
-  { doc, keys, portsOf, boxOf, lines, bodies }: ActionsParams,
+  { doc, keys, endpointOf, lines, bodies }: ActionsParams,
   edges: readonly schematic.Edge[],
   parentOf: Map<string, string>,
   pinned: ReadonlySet<string>,
 ): Shifts => {
   const shifts = new Map<string, xy.XY>();
   const shiftOf = (node: string): xy.XY => shifts.get(node) ?? xy.ZERO;
-  const drawn = new Map(lines.map((l) => [l.key, partsOf(l.points)]));
-  const passes = (key: string, b: box.Box): boolean =>
-    !drawn.get(key)?.some(([p, q]) => Edge.Pen.through(p, q, b));
-  const groupOf = ({ source, target }: schematic.Edge): string | undefined => {
-    const holders = holdersOf(parentOf, target.node).slice(1);
-    return holdersOf(parentOf, source.node)
-      .slice(1)
-      .find((g) => holders.includes(g));
-  };
-  const depthOf = (group: string | undefined): number =>
-    group == null ? 0 : holdersOf(parentOf, group).length;
-  const groups = unique.unique(edges.map(groupOf));
-  groups.sort((a, b) => depthOf(a) - depthOf(b));
+  const drawn = new Map(lines.map((l) => [l.key, l.points]));
+  const straightenable = new Set(edges.map((e) => e.key));
+  const depthOf = (group: string | null): number =>
+    group == null ? -1 : hierarchy.depthOf(group, parentOf);
+  // The lines inside a group come first. The group then moves whole, which keeps them
+  // straight. Null stands for the lines in no group.
+  const groups = unique.unique(edges.map((e) => Group.ownerOf(e, parentOf)));
+  groups.sort((a, b) => depthOf(b) - depthOf(a));
 
   for (const group of groups) {
     // Inside a group, its direct members move, and all that is outside it stays.
-    const moverOf = (node: string): string => {
-      const holders = holdersOf(parentOf, node);
-      return (
-        holders.find((h) => parentOf.get(h) === group) ?? holders[holders.length - 1]
-      );
+    const memberOf = (node: string): string | undefined => {
+      for (let k: string | undefined = node; k != null; k = parentOf.get(k))
+        if ((parentOf.get(k) ?? null) === group) return k;
+      return undefined;
     };
-    const isInside = (node: string): boolean =>
-      group == null || holdersOf(parentOf, node).slice(1).includes(group);
+    const moverOf = (node: string): string =>
+      memberOf(node) ?? Group.rootOf(parentOf, node);
     const fixed = new Set(pinned);
-    for (const { key } of doc.nodes) if (!isInside(key)) fixed.add(moverOf(key));
+    for (const { key } of doc.nodes) if (memberOf(key) == null) fixed.add(moverOf(key));
     const degree = new Map<string, number>();
     for (const { source, target } of doc.edges)
       for (const { node } of [source, target]) map.increment(degree, moverOf(node));
-    const endOf = ({ node, param }: schematic.Handle): Diagram.LineEnd | null => {
-      const port = portsOf(node).find((p) => p.param === param);
-      if (port == null) return null;
+    const endOf = (handle: schematic.Handle): Diagram.LineEnd | null => {
+      const { node } = handle;
+      const port = endpointOf(handle);
+      const body = bodies.get(node);
+      if (port == null || body == null) return null;
       const mover = moverOf(node);
       return {
         mover,
         grouped: mover !== node,
-        box: box.translate(boxOf(node), shiftOf(node)),
-        position: xy.translate(meetOf(port, bodies.get(node)), shiftOf(node)),
+        box: box.translate(body.box, shiftOf(node)),
+        position: xy.translate(port.position, shiftOf(node)),
         side: port.orientation,
       };
     };
     const ended = doc.edges.flatMap((edge) => {
+      // A line that is all outside the group has no end that can move.
+      if (memberOf(edge.source.node) == null && memberOf(edge.target.node) == null)
+        return [];
       const source = endOf(edge.source);
       const target = endOf(edge.target);
       return source == null || target == null ? [] : [{ edge, source, target }];
     });
     const selected = new Set(keys.filter((k) => !pinned.has(k)).map(moverOf));
-    let candidates = ended.filter(
-      ({ edge }) => edges.includes(edge) && groupOf(edge) === group,
+    const candidates = new Set(
+      ended.filter(
+        ({ edge }) =>
+          straightenable.has(edge.key) && Group.ownerOf(edge, parentOf) === group,
+      ),
     );
     let moves: Map<string, xy.XY>;
     // Each pass drops at least one line, so the loop ends.
     while (true) {
       moves = Diagram.straightenLines({
-        lines: candidates,
-        others: ended.filter((l) => !candidates.includes(l)),
+        lines: [...candidates],
+        others: ended.filter((l) => !candidates.has(l)),
         selected,
         fixed,
         degree,
       });
+      if (moves.size === 0) break;
       const moveOf = (mover: string): xy.XY => moves.get(mover) ?? xy.ZERO;
-      const isClear = ({ edge, source, target }: (typeof candidates)[number]) => {
-        if (!moves.has(source.mover) && !moves.has(target.mover)) return true;
+      const symbols = [...bodies.values()].filter(isRoutedAround).map((b) => {
+        const by = xy.translate(shiftOf(b.key), moveOf(moverOf(b.key)));
+        const after = box.translate(b.box, by);
+        return { key: b.key, before: b.box, after, area: rect.construct(after) };
+      });
+      const blocked = [...candidates].filter(({ edge, source, target }) => {
+        if (!moves.has(source.mover) && !moves.has(target.mover)) return false;
         const from = xy.translate(source.position, moveOf(source.mover));
         const to = xy.translate(target.position, moveOf(target.mover));
-        if (Math.min(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > 1) return true;
-        return ![...bodies.values()].some((b) => {
-          if (!isRoutedAround(b)) return false;
-          if (b.key === edge.source.node || b.key === edge.target.node) return false;
-          const by = xy.translate(shiftOf(b.key), moveOf(moverOf(b.key)));
-          return (
-            Edge.Pen.through(from, to, box.translate(b.box, by)) &&
-            passes(edge.key, b.box)
-          );
-        });
-      };
-      const clear = candidates.filter(isClear);
-      if (clear.length === candidates.length) break;
-      candidates = clear;
+        if (Math.min(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > LEVEL)
+          return false;
+        const run = rect.bounds([from, to]);
+        return symbols.some(
+          ({ key, before, after, area }) =>
+            rect.overlaps(run, area) &&
+            key !== edge.source.node &&
+            key !== edge.target.node &&
+            Edge.Pen.through(from, to, after) &&
+            !runsThrough(drawn.get(edge.key) ?? [], before),
+        );
+      });
+      if (blocked.length === 0) break;
+      for (const line of blocked) candidates.delete(line);
     }
     for (const { key } of doc.nodes) {
       const by = moves.get(moverOf(key));
@@ -160,10 +156,14 @@ const shiftsOf = (
   return shifts;
 };
 
-// carry moves the ends of a path with their symbols. The part at each end keeps its
-// direction, so it moves sideways whole and stretches along itself.
-const carry = (points: xy.XY[], source: xy.XY, target: xy.XY): xy.XY[] => {
-  if (points.length < 3) return points;
+// dragEnds moves the ends of a path with their symbols. The part at each end keeps its
+// direction, so it moves sideways whole and stretches along itself. A path with no
+// corner moves only when both of its symbols move the same way.
+const dragEnds = (points: xy.XY[], source: xy.XY, target: xy.XY): xy.XY[] => {
+  if (points.length < 3)
+    return xy.equals(source, target, LEVEL)
+      ? points.map((p) => xy.translate(p, source))
+      : points;
   const next = [...points];
   const move = (end: number, inner: number, by: xy.XY): void => {
     const n = xy.normal(xy.sub(points[inner], points[end]));
@@ -194,7 +194,10 @@ const alongside = (a: xy.XY[], b: xy.XY[], gap: number): number => {
     for (const [r, s] of partsOf(b))
       for (const dir of ["x", "y"] as const) {
         const across = dir === "x" ? "y" : "x";
-        if (Math.abs(p[across] - q[across]) > 1 || Math.abs(r[across] - s[across]) > 1)
+        if (
+          Math.abs(p[across] - q[across]) > LEVEL ||
+          Math.abs(r[across] - s[across]) > LEVEL
+        )
           continue;
         if (Math.abs(p[across] - r[across]) >= gap) continue;
         const [lo, hi] = spanOf(p[dir], q[dir]);
@@ -204,19 +207,20 @@ const alongside = (a: xy.XY[], b: xy.XY[], gap: number): number => {
   return length;
 };
 
-// Obstacle returns whether a path comes closer to a symbol, a label, or another line
-// than the clear space for that kind of obstacle, for more than a stub longer than the
-// path before does.
-interface Obstacle {
-  kind: "body" | "line";
-  meets: (points: xy.XY[], clear: number, before?: xy.XY[]) => boolean;
+/** Clear is the space that a path keeps, past its own width for a line. */
+interface Clear {
+  /** symbol is the space to the center of the path from a symbol or a label. */
+  symbol: number;
+  /** line is the space between the sides of the path and another line. */
+  line: number;
 }
 
 /**
- * Straightens each selected line and each line that leaves the selection. First, it
- * moves symbols so that ports which face each other line up. Then it removes the small
- * steps left in each line. A line keeps a step that takes it around a symbol, a label,
- * or another line. A locked symbol does not move.
+ * Straightens each selected line and each line joined to a selected symbol, except
+ * those inside a selected group. First, it moves symbols so that ports which face each
+ * other line up. Then it removes the small steps left in each line. A line keeps a step
+ * that takes it around a symbol, a label, or another line. A locked symbol does not
+ * move.
  * @returns the actions, or none when no line can get straighter.
  */
 export const actions = (params: ActionsParams): schematic.Action[] => {
@@ -228,72 +232,63 @@ export const actions = (params: ActionsParams): schematic.Action[] => {
   const shiftOf = (node: string): xy.XY => shifts.get(node) ?? xy.ZERO;
 
   const { stub, margin, gap } = Edge.Route.DEFAULT_OPTIONS;
+  const linesByKey = new Map(lines.map((l) => [l.key, l]));
+  // Each line as it runs once the symbols have moved.
   const paths = new Map(lines.map((l) => [l.key, l.points]));
-  const obstacles = (edge: schematic.Edge, width: number): Obstacle[] => [
-    ...[...bodies.values()].flatMap((b): Obstacle[] => {
-      if (!isRoutedAround(b)) return [];
-      const own = b.key === edge.source.node || b.key === edge.target.node;
-      const boxes = b.keepouts.filter((k) => !own || !k.drawing).map((k) => k.box);
-      if (!own) boxes.push(b.box);
-      const at = boxes.map((x) => box.translate(x, shiftOf(b.key)));
-      return [
-        {
-          kind: "body",
-          meets: (points, clear, before) => {
-            const through = (path: xy.XY[]): boolean =>
-              at.some((x) =>
-                partsOf(path).some(([p, q]) => Edge.Pen.through(p, q, grow(x, clear))),
-              );
-            return through(points) && (before == null || !through(before));
-          },
-        },
-      ];
+  for (const { key, source, target } of doc.edges) {
+    const points = paths.get(key);
+    if (points == null) continue;
+    paths.set(key, dragEnds(points, shiftOf(source.node), shiftOf(target.node)));
+  }
+  const obstacles = [...bodies.values()].filter(isRoutedAround).flatMap((b) =>
+    [{ box: b.box, drawing: true }, ...b.keepouts].map(({ box: at, drawing }) => {
+      const moved = box.translate(at, shiftOf(b.key));
+      return { node: b.key, drawing, box: moved, area: rect.construct(moved) };
     }),
-    ...lines.flatMap((l): Obstacle[] =>
-      l.key === edge.key
-        ? []
-        : [
-            {
-              kind: "line",
-              meets: (points, clear, before = []) => {
-                const other = paths.get(l.key) ?? [];
-                const gap = clear + (l.width + width) / 2;
-                return (
-                  alongside(points, other, gap) > alongside(before, other, gap) + stub
-                );
-              },
-            },
-          ],
-    ),
-  ];
+  );
 
   const reshaped = edges.flatMap((edge) => {
     const { config } = edge;
-    const line = lines.find((l) => l.key === edge.key);
-    if (line == null || !("bends" in config)) return [];
-    const from = carry(
-      line.points,
-      shiftOf(edge.source.node),
-      shiftOf(edge.target.node),
+    const line = linesByKey.get(edge.key);
+    const from = paths.get(edge.key);
+    if (line == null || from == null || !("bends" in config)) return [];
+    const area = rect.bounds(from, REACH + margin + line.width);
+    // A line runs into the drawing of its own symbols, but not over their labels.
+    const near = obstacles.filter(
+      (o) =>
+        rect.overlaps(o.area, area) &&
+        (!o.drawing || (o.node !== edge.source.node && o.node !== edge.target.node)),
     );
-    const near = obstacles(edge, line.width);
-    const meets = (
-      points: xy.XY[],
-      clear: Record<Obstacle["kind"], number>,
-      before?: xy.XY[],
-    ): boolean => near.some((o) => o.meets(points, clear[o.kind], before));
+    const beside = lines.flatMap(({ key, width }) => {
+      const points = paths.get(key) ?? [];
+      return key !== edge.key && rect.overlaps(rect.bounds(points, width), area)
+        ? [{ points, width }]
+        : [];
+    });
+    // meets returns whether a path comes too close to a symbol, a label, or another
+    // line where the path before does not. Beside a line, a stub more is still fine.
+    const meets = (points: xy.XY[], clear: Clear, before: xy.XY[] = []): boolean =>
+      near.some((o) => {
+        const b = grow(o.box, clear.symbol);
+        return runsThrough(points, b) && !runsThrough(before, b);
+      }) ||
+      beside.some((o) => {
+        const apart = clear.line + (o.width + line.width) / 2;
+        return (
+          alongside(points, o.points, apart) > alongside(before, o.points, apart) + stub
+        );
+      });
     const next = Edge.Pen.straighten(from, {
       reach: REACH,
       stub,
-      accept: (points) => !meets(points, { body: line.width / 2, line: SPACE }, from),
+      accept: (points) => !meets(points, { symbol: line.width / 2, line: SPACE }, from),
     });
     if (next.length >= line.points.length) return [];
     paths.set(edge.key, next);
     let bends = next.slice(1, -1);
     // The router draws a straight line itself, unless something sits so close that it
     // would step aside. A corner on the line then holds it straight.
-    const crowded = meets(next, { body: margin + 2, line: gap });
-    if (bends.length === 0 && crowded)
+    if (bends.length === 0 && meets(next, { symbol: margin + 2, line: gap }))
       bends = [xy.scale(xy.translate(next[0], next[1]), 0.5)];
     return schematic.setChanged({
       key: edge.key,

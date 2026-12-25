@@ -196,9 +196,9 @@ export const useFlip = (): ((
 
 /**
  * useStraighten returns a callback that straightens the lines in the given selection
- * and the lines that leave it, dispatched as one undoable step. It returns whether a
- * line changed. Render it inside the schematic, where it reads the lines and the ports
- * as they draw.
+ * and the lines joined to its symbols, dispatched as one undoable step. It returns
+ * whether a line changed. Render it inside the schematic, where it reads the lines and
+ * the ports as they draw.
  */
 export const useStraighten = (): ((keys: readonly string[]) => boolean) => {
   const key = Scope.use();
@@ -213,11 +213,12 @@ export const useStraighten = (): ((keys: readonly string[]) => boolean) => {
     const actions = Straighten.actions({
       doc: s,
       keys,
-      portsOf: (k) => {
-        const node = nodeLookup.get(k);
-        return node == null ? [] : Diagram.portsOf(node.internals);
+      endpointOf: ({ node, param }) => {
+        const internal = nodeLookup.get(node);
+        return internal == null
+          ? null
+          : Diagram.resolveEndpoint(internal.internals, param);
       },
-      boxOf: (k) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null),
       lines: lines.get(),
       bodies: lines.bodies(),
     });

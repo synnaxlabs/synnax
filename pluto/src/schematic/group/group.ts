@@ -252,10 +252,10 @@ export const straightenableOf = <L extends Line>(
   parentOf: Map<string, string>,
   pinned: ReadonlySet<string>,
 ): L[] => {
-  const free = keys.filter((k) => !pinned.has(k));
-  const roots = new Set(free.map((k) => rootOf(parentOf, k)));
+  const free = new Set(keys.filter((k) => !pinned.has(k)));
+  const roots = new Set([...free].map((k) => rootOf(parentOf, k)));
   return lines.filter((l) => {
-    if (free.includes(l.key)) return true;
+    if (free.has(l.key)) return true;
     const source = rootOf(parentOf, l.source.node);
     const target = rootOf(parentOf, l.target.node);
     return source !== target && (roots.has(source) || roots.has(target));

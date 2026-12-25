@@ -34,6 +34,7 @@ interface LineInput {
   from: [node: string, port: string];
   to: [node: string, port: string];
   bends?: xy.XY[];
+  segments?: schematic.Segment[];
 }
 
 const SIZE = { width: 40, height: 40 };
@@ -56,12 +57,14 @@ class Canvas {
         locked,
         config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
       })),
-      edges: Object.entries(lines).map(([key, { from, to, bends = [] }]) => ({
-        key,
-        source: { node: from[0], param: from[1] },
-        target: { node: to[0], param: to[1] },
-        config: { variant: "pipe", bends },
-      })),
+      edges: Object.entries(lines).map(
+        ([key, { from, to, bends = [], segments = [] }]) => ({
+          key,
+          source: { node: from[0], param: from[1] },
+          target: { node: to[0], param: to[1] },
+          config: { variant: "pipe", bends, segments },
+        }),
+      ),
     });
   }
 
@@ -107,7 +110,7 @@ class Canvas {
         target: endOf(target),
         variant: "pipe",
         bends: "bends" in config ? config.bends : [],
-        segments: [],
+        segments: "segments" in config ? config.segments : [],
         strokeWidth: 2,
         tubular: true,
         width: Edge.Lines.tubeWidth(2),
@@ -120,8 +123,8 @@ class Canvas {
     const actions = Straighten.actions({
       doc: this.doc,
       keys,
-      portsOf: (key) => this.portsOf(key),
-      boxOf: (key) => this.boxOf(key),
+      endpointOf: ({ node, param }) =>
+        this.portsOf(node).find((p) => p.param === param) ?? null,
       lines: this.lines(),
       bodies: this.bodies(),
     });
@@ -256,25 +259,78 @@ describe("Straighten.actions", () => {
     expect(canvas.drawn("ab")).toHaveLength(2);
   });
 
-  it("should keep the lines that leave a group straight while it straightens one inside", () => {
+  it("should move nothing outside a group to straighten a line inside it", () => {
     const canvas = new Canvas(
       {
         g: { x: -10, y: -10, ports: {}, group: true },
         a: { x: 0, y: 0, ports: { l: LEFT, r: RIGHT }, parent: "g" },
-        b: { x: 200, y: 6, ports: { l: LEFT }, parent: "g" },
+        b: { x: 200, y: 6, ports: { l: LEFT, r: RIGHT }, parent: "g" },
+        c: { x: 400, y: 6, ports: { l: LEFT, r: RIGHT }, parent: "g" },
+        d: { x: 600, y: 6, ports: { l: LEFT }, parent: "g" },
         out: { x: -200, y: 0, ports: { r: RIGHT } },
       },
       {
         oa: { from: ["out", "r"], to: ["a", "l"] },
         ab: { from: ["a", "r"], to: ["b", "l"] },
+        bc: { from: ["b", "r"], to: ["c", "l"] },
+        cd: { from: ["c", "r"], to: ["d", "l"] },
       },
     );
     canvas.straighten("ab");
     expect(canvas.positions()).toMatchObject({
+      out: { x: -200, y: 0 },
       a: { x: 0, y: 0 },
       b: { x: 200, y: 0 },
-      out: { x: -200, y: 0 },
+      c: { x: 400, y: 0 },
+      d: { x: 600, y: 0 },
     });
+  });
+
+  it("should straighten the lines inside a group before the lines that leave it", () => {
+    const canvas = new Canvas(
+      {
+        left: { x: -200, y: 0, ports: { r: RIGHT } },
+        g: { x: -10, y: -4, ports: {}, group: true },
+        a: { x: 0, y: 6, ports: { l: LEFT, r: RIGHT }, parent: "g" },
+        b: { x: 200, y: 12, ports: { l: LEFT, r: RIGHT }, parent: "g" },
+        right: { x: 400, y: 0, ports: { l: LEFT } },
+      },
+      {
+        la: { from: ["left", "r"], to: ["a", "l"] },
+        ab: { from: ["a", "r"], to: ["b", "l"] },
+        br: { from: ["b", "r"], to: ["right", "l"] },
+      },
+    );
+    canvas.straighten("g", "ab");
+    for (const line of ["la", "ab", "br"]) expect(canvas.drawn(line)).toHaveLength(2);
+  });
+
+  it("should move the symbol with fewer lines", () => {
+    const canvas = new Canvas(
+      {
+        a: A,
+        b: { x: 200, y: 12, ports: { l: LEFT, b: BOTTOM } },
+        c: { x: 400, y: 200, ports: { l: LEFT } },
+      },
+      {
+        ab: { from: ["a", "r"], to: ["b", "l"] },
+        bc: { from: ["b", "b"], to: ["c", "l"] },
+      },
+    );
+    canvas.straighten("ab");
+    expect(canvas.positions()).toMatchObject({
+      a: { x: 0, y: 12 },
+      b: { x: 200, y: 12 },
+    });
+  });
+
+  it("should count a locked symbol as outside the selection", () => {
+    const canvas = new Canvas(
+      { a: A, b: { x: 200, y: 30, ports: { l: LEFT }, locked: true } },
+      { ab: { from: ["a", "r"], to: ["b", "l"] } },
+    );
+    canvas.straighten("b", "ab");
+    expect(canvas.positions().a).toEqual({ x: 0, y: 30 });
   });
 
   it("should not move a whole group over a wide step", () => {
@@ -336,6 +392,108 @@ describe("Straighten.actions", () => {
     ]);
   });
 
+  it("should remove a step of two grid steps, and keep a wider one", () => {
+    const stepped = (width: number): Canvas =>
+      new Canvas(
+        { a: A, b: { x: 200, y: 100, ports: { l: LEFT } } },
+        {
+          ab: {
+            from: ["a", "b"],
+            to: ["b", "l"],
+            bends: [
+              { x: 20, y: 80 },
+              { x: 20 + width, y: 80 },
+              { x: 20 + width, y: 120 },
+            ],
+          },
+        },
+      );
+    const small = stepped(12);
+    small.straighten("ab");
+    expect(small.bends("ab")).toEqual([{ x: 20, y: 120 }]);
+    expect(stepped(13).straighten("ab")).toBe(0);
+  });
+
+  it("should remove a step that brings a line beside another for only a stub", () => {
+    const canvas = new Canvas(
+      {
+        a: A,
+        b: { x: 200, y: 100, ports: { l: LEFT } },
+        c: { x: -30, y: 70, ports: { b: [40, 40, "bottom"] } },
+        d: { x: -30, y: 250, ports: { t: [40, 0, "top"] } },
+      },
+      {
+        ab: {
+          from: ["a", "b"],
+          to: ["b", "l"],
+          bends: [
+            { x: 20, y: 80 },
+            { x: 26, y: 80 },
+            { x: 26, y: 120 },
+          ],
+        },
+        cd: { from: ["c", "b"], to: ["d", "t"], bends: [{ x: 10, y: 180 }] },
+      },
+    );
+    canvas.straighten("ab");
+    expect(canvas.bends("ab")).toEqual([{ x: 20, y: 120 }]);
+  });
+
+  it("should replace a path dragged before corners existed", () => {
+    const canvas = new Canvas(
+      { a: A, b: { x: 200, y: 6, ports: { l: LEFT } } },
+      {
+        ab: {
+          from: ["a", "r"],
+          to: ["b", "l"],
+          segments: [
+            { direction: "x", length: 80 },
+            { direction: "y", length: 6 },
+            { direction: "x", length: 80 },
+          ],
+        },
+      },
+    );
+    canvas.straighten("b");
+    expect(canvas.doc.edges[0].config).toMatchObject({ bends: [], segments: [] });
+    expect(canvas.drawn("ab")).toHaveLength(2);
+  });
+
+  it("should remove a step beside a line that moves out of the way", () => {
+    const canvas = new Canvas(
+      {
+        a: A,
+        b: { x: 200, y: 100, ports: { l: LEFT } },
+        c: { x: -28, y: 40, ports: { b: [40, 40, "bottom"] } },
+        d: { x: -28, y: 200, ports: { t: [40, 0, "top"], b: [40, 40, "bottom"] } },
+        e: { x: -38, y: 300, ports: { t: [40, 0, "top"] }, locked: true },
+      },
+      {
+        ab: {
+          from: ["a", "b"],
+          to: ["b", "l"],
+          bends: [
+            { x: 20, y: 80 },
+            { x: 26, y: 80 },
+            { x: 26, y: 120 },
+          ],
+        },
+        cd: { from: ["c", "b"], to: ["d", "t"], bends: [{ x: 12, y: 140 }] },
+        de: { from: ["d", "b"], to: ["e", "t"] },
+      },
+    );
+    canvas.straighten("ab", "d");
+    expect(canvas.positions()).toMatchObject({
+      c: { x: -38, y: 40 },
+      d: { x: -38, y: 200 },
+    });
+    expect(canvas.drawn("ab")).toEqual([
+      { x: 20, y: 38 },
+      { x: 20, y: 120 },
+      { x: 202, y: 120 },
+    ]);
+  });
+
   it("should move the end part of a line onto its port", () => {
     const canvas = new Canvas(
       { a: A, b: { x: 200, y: 100, ports: { l: LEFT } } },
@@ -377,42 +535,73 @@ describe("Straighten.actions", () => {
     expect(canvas.straighten("ab")).toBe(0);
   });
 
-  it("should keep a step that takes a line around a symbol", () => {
-    const canvas = new Canvas(
-      {
-        a: A,
-        b: { x: 400, y: 0, ports: { l: LEFT } },
-        between: { x: 180, y: 19, ports: {} },
-      },
-      { ab: { from: ["a", "r"], to: ["b", "l"] } },
-    );
-    const before = canvas.drawn("ab");
-    canvas.straighten("ab");
-    expect(canvas.drawn("ab")).toEqual(before);
+  describe("a step that a person drew around something", () => {
+    const AROUND = [
+      { x: 54, y: 20 },
+      { x: 54, y: 8 },
+      { x: 300, y: 8 },
+      { x: 300, y: 20 },
+    ];
+    const label = (x: number, y: number, height: number) => [
+      { box: box.construct({ x, y }, { width: 40, height }), drawing: false },
+    ];
+    const around = (symbols: Record<string, SymbolInput>): Canvas =>
+      new Canvas(
+        { a: A, b: { x: 400, y: 0, ports: { l: LEFT } }, ...symbols },
+        { ab: { from: ["a", "r"], to: ["b", "l"], bends: AROUND } },
+      );
+
+    it("should go when nothing is there", () => {
+      const canvas = around({});
+      canvas.straighten("ab");
+      expect(canvas.drawn("ab")).toHaveLength(2);
+    });
+
+    it.each<[string, Record<string, SymbolInput>]>([
+      ["a symbol", { c: { x: 180, y: 19, ports: {} } }],
+      ["a label", { c: { x: 180, y: 80, ports: {}, keepouts: label(180, 18, 14) } }],
+      ["the label of its own symbol", { a: { ...A, keepouts: label(60, 18, 14) } }],
+    ])("should stay when it goes around %s", (_, symbols) => {
+      const canvas = around(symbols);
+      expect(canvas.straighten("ab")).toBe(0);
+      expect(canvas.bends("ab")).toEqual(AROUND);
+    });
+
+    it("should go when the line runs over the label with the step too", () => {
+      const canvas = around({
+        c: { x: 180, y: 80, ports: {}, keepouts: label(180, 0, 40) },
+      });
+      canvas.straighten("ab");
+      expect(canvas.drawn("ab")).toHaveLength(2);
+    });
   });
 
-  it("should keep a step that takes a line around a label", () => {
+  it("should hold a line straight past a line that the router steps away from", () => {
     const canvas = new Canvas(
       {
         a: A,
         b: { x: 400, y: 0, ports: { l: LEFT } },
-        between: {
-          x: 180,
-          y: 80,
-          ports: {},
-          keepouts: [
-            {
-              box: box.construct({ x: 180, y: 18 }, { width: 40, height: 14 }),
-              drawing: false,
-            },
+        c: { x: 60, y: 60, ports: { t: [20, 0, "top"] } },
+        d: { x: 300, y: 60, ports: { t: [20, 0, "top"] } },
+      },
+      {
+        ab: { from: ["a", "r"], to: ["b", "l"] },
+        cd: {
+          from: ["c", "t"],
+          to: ["d", "t"],
+          bends: [
+            { x: 80, y: 34 },
+            { x: 320, y: 34 },
           ],
         },
       },
-      { ab: { from: ["a", "r"], to: ["b", "l"] } },
     );
-    const before = canvas.drawn("ab");
+    expect(canvas.drawn("ab").length).toBeGreaterThan(2);
     canvas.straighten("ab");
-    expect(canvas.drawn("ab")).toEqual(before);
+    expect(canvas.drawn("ab")).toEqual([
+      { x: 38, y: 20 },
+      { x: 402, y: 20 },
+    ]);
   });
 
   it("should keep a step that takes a line clear of another line", () => {
