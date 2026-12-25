@@ -315,12 +315,19 @@ export class Controller
   private async doAcquireAll(): Promise<void> {
     // A writer that is open, or that opens now, can have less authority.
     const widens = this.writer != null || this.acquirePromise != null;
+    const before = new Map(this.wanted);
+    const wasPartial = this.partial;
     this.wantAll();
     // The end of an earlier request can have cleared it.
     this.acquireExplicit = this.writer == null;
     if (this.writer == null) await this.doAcquire();
     if (!widens || this.writer == null) return;
-    await this.setAuthority(this.state.needsControlOf, this.state.authority);
+    try {
+      await this.setAuthority(this.state.needsControlOf, this.state.authority);
+    } catch (err) {
+      this.restore(before, wasPartial);
+      throw errors.fromUnknown(err);
+    }
   }
 
   private async doTakeChannels({

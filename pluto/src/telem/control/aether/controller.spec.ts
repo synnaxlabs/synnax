@@ -1014,6 +1014,24 @@ describe("control/aether/Controller", SUITE, () => {
       expect(configs).toHaveLength(1);
     });
 
+    it("should keep what it holds when the Core refuses the rest to an acquire", async () => {
+      const { controller, handle, a, b } = await setupPair(async (client, config) => {
+        const w = await client.openWriter(config);
+        return Object.assign(Object.create(w) as framer.Writer, {
+          setAuthority: async () => await Promise.reject(new Error("refused")),
+          close: async () => await w.close(),
+        });
+      });
+      controller.setState((p) => ({ ...p, authority: 5 }));
+      controller.takeChannels({ channels: [a.key] });
+      await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+      controller.acquire();
+      await expect
+        .poll(() => statusesOf(handle).map(({ message }) => message), POLL)
+        .toEqual(["Failed to acquire control"]);
+      expect([a, b].map(({ key }) => controller.authorityOf(key))).toEqual([5, 0]);
+    });
+
     describe("a request that fails", () => {
       const failOpen: control.OpenWriter = async () =>
         await Promise.reject(new Error("no writer"));
