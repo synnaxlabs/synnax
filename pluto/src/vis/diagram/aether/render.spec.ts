@@ -14,6 +14,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
@@ -53,16 +54,8 @@ const mount = () => {
     hide: () =>
       m.stack.driver.update(path, diagram.Diagram.TYPE, { ...STATE, visible: false }),
     remove: () => m.stack.driver.delete(path),
-    // A WebGL restore rebuilds the 2D canvases, which wipes them.
-    restore: () => {
-      m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
-      m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-    },
   };
 };
-
-const countGlyphs = (calls: { op: string }[]): number =>
-  calls.filter((c) => c.op === "drawImage").length;
 
 const fillStyles = (calls: { op: string; args: unknown[] }[]): unknown[] =>
   calls.filter((c) => c.op === "set:fillStyle").map((c) => c.args[0]);
@@ -115,7 +108,7 @@ describe("diagram render counts", () => {
       upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
     });
     // Each value is one glyph, which the text atlas copies onto the canvas.
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(1);
   });
 
   it("should draw every value when the diagram pans", () => {
@@ -130,7 +123,7 @@ describe("diagram render counts", () => {
     expect(requests[KEY].passes).toEqual({
       upper2d: { renders: 1, cpu: expect.any(Number), text: VALUES },
     });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
   });
 
   // Each element asks for a frame with its own key, so the frame clears only near it.
@@ -183,7 +176,7 @@ describe("diagram render counts", () => {
     m.stack.driver.delete([...m.path, "diagram", "value-0"]);
     m.frame();
     expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: 0 });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(0);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(0);
     const cleared = clears(m.recorder.upper2d.calls);
     expect(cleared).toHaveLength(1);
     expect(box.contains(box.construct(0, 0, 80, 20), cleared[0])).toBe(true);
@@ -196,7 +189,7 @@ describe("diagram render counts", () => {
     m.frame();
     const { requests } = m.stats();
     expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
   });
 
   it("should ask for no render when the 2D canvases restore while hidden", () => {
@@ -226,7 +219,7 @@ describe("diagram render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
-    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
   });
 
   it("should draw a value in its stale color when it turns stale with no new data", () => {

@@ -37,7 +37,8 @@ interface RenderProps extends Partial<
   value?: number | null;
   /** readback renders under the field and shows the value the device holds. */
   readback?: ReactNode;
-  onSend: (value: number) => void;
+  /** onSend returns false when the value did not go out, which leaves it an edit. */
+  onSend: (value: number) => boolean | void;
 }
 
 export const Setpoint = ({
@@ -112,8 +113,7 @@ export const Setpoint = ({
             level={nodeSize.LEVELS[size]}
             variant="filled"
             onClick={() => {
-              if (shown == null) return;
-              onSend(shown);
+              if (shown == null || onSend(shown) === false) return;
               draft.send();
             }}
             onClickDelay={new TimeSpan(onClickDelay ?? 0)}

@@ -54,7 +54,11 @@ func readoutNode(
 		n.NumericTelemConfig = v.NumericTelemConfig
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
-		n.FillColor = fixed(v.FillColor)
+		// v13 painted the fill of a value with bands only below the lowest one, and a
+		// readout paints its fill behind every value.
+		if len(v.Redline.Bands) == 0 {
+			n.FillColor = fixed(v.FillColor)
+		}
 		redline, err := color.MigrateScale(ctx, v.Redline)
 		if err != nil {
 			return ReadoutNodeConfig{}, false, err

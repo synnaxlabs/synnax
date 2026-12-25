@@ -44,7 +44,7 @@ func (o *logFirst) exec(f func()) {
 			<-o.ended
 			f()
 		}()
-	case strings.Contains(name, "(*engine).run."):
+	case strings.Contains(name, "(*engine).orphanPass."):
 		go func() {
 			<-o.stepped
 			f()

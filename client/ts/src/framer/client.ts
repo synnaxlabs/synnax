@@ -123,7 +123,6 @@ export class Client {
       channels,
       this.cfg.retrieveChannels,
       this.cfg.stream,
-      this.reader.readClock,
       opts,
     );
   }
@@ -144,12 +143,7 @@ export class Client {
    * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
-    return await openStreamer(
-      this.cfg.retrieveChannels,
-      this.cfg.stream,
-      config,
-      this.reader.readClock,
-    );
+    return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
   }
 
   /**
@@ -216,6 +210,8 @@ export class Client {
    * the `time` option is given for a write of more than one channel, or if `time` in
    * the data is the time of no channel in the write, or if a property of a record
    * reads as a key and is also the name of a top-level channel with another key.
+   * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
+   * later.
    */
   async write(
     start: CrudeTimeStamp,
@@ -323,7 +319,8 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -345,7 +342,8 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(

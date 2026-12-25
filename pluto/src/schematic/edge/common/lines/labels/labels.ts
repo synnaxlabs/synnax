@@ -12,7 +12,7 @@ import { bounds, type box, xy } from "@synnaxlabs/x";
 
 import { disjoint } from "@/schematic/edge/common/disjoint";
 import { Path } from "@/schematic/edge/common/path";
-import { rect } from "@/schematic/edge/common/rect";
+import { rect } from "@/schematic/rect";
 
 /** CHAR is the width of one label character per pixel of font size, letter spacing
  * included. */
@@ -129,94 +129,52 @@ const typeOf = ({ label }: WithLabel): Type => ({
   size: label.size,
 });
 
-/** CELL is the side of the square cells that index blocks. */
-const CELL = 64;
-
-/** Blocks holds the boxes that labels keep clear of, indexed by the cells they touch,
- * so a test reads only the boxes near a label. */
-interface Blocks {
-  rects: rect.Rect[];
-  cells: Map<number, number[]>;
-  /** seen holds the last test that read each rect, so a test reads a rect once. */
-  seen: Uint32Array;
-  test: number;
-}
-
-const cellOf = (v: number): number => Math.floor(v / CELL);
-
-const cellKey = (cx: number, cy: number): number => cx * 1_048_576 + cy;
-
-const indexOf = (rects: rect.Rect[]): Blocks => {
-  const cells = new Map<number, number[]>();
-  rects.forEach((r, i) => {
-    for (let cx = cellOf(r.left); cx <= cellOf(r.right); cx++)
-      for (let cy = cellOf(r.top); cy <= cellOf(r.bottom); cy++) {
-        const k = cellKey(cx, cy);
-        const cell = cells.get(k);
-        if (cell == null) cells.set(k, [i]);
-        else cell.push(i);
-      }
-  });
-  return { rects, cells, seen: new Uint32Array(rects.length), test: 0 };
+/** boxOf returns the box that text fills, where its baseline is centered on at. */
+const boxOf = (at: xy.XY, angle: number, { span, size }: Type): rect.Rect => {
+  const r = (angle * Math.PI) / 180;
+  const [dx, dy] = [Math.cos(r), Math.sin(r)];
+  const [ux, uy] = [Math.sin(r), -Math.cos(r)];
+  const [ascent, descent] = [ASCENT * size, DESCENT * size];
+  const half = span / 2;
+  return {
+    left: at.x - Math.abs(dx) * half + Math.min(ux * ascent, -ux * descent),
+    right: at.x + Math.abs(dx) * half + Math.max(ux * ascent, -ux * descent),
+    top: at.y - Math.abs(dy) * half + Math.min(uy * ascent, -uy * descent),
+    bottom: at.y + Math.abs(dy) * half + Math.max(uy * ascent, -uy * descent),
+  };
 };
+
+/** areaOf returns the box that a drawn label fills. */
+export const areaOf = ({ text, size, at, angle }: Label): rect.Rect =>
+  boxOf(at, angle, { span: spanOf({ text, size }), size });
 
 /** baselineOf returns where the baseline of a label at spot sits, and the box the text
  * fills. */
 const baselineOf = (
   { center, angle, below }: Spot,
   width: number,
-  { span, size }: Type,
+  type: Type,
 ): { at: xy.XY; area: rect.Rect } => {
   const r = (angle * Math.PI) / 180;
-  const [dx, dy] = [Math.cos(r), Math.sin(r)];
   const [ux, uy] = [Math.sin(r), -Math.cos(r)];
-  const [ascent, descent] = [ASCENT * size, DESCENT * size];
+  const [ascent, descent] = [ASCENT * type.size, DESCENT * type.size];
   const lift = below ? -(width / 2 + GAP + ascent) : width / 2 + GAP + descent;
   const at = { x: center.x + ux * lift, y: center.y + uy * lift };
-  const half = span / 2;
-  return {
-    at,
-    area: {
-      left: at.x - Math.abs(dx) * half + Math.min(ux * ascent, -ux * descent),
-      right: at.x + Math.abs(dx) * half + Math.max(ux * ascent, -ux * descent),
-      top: at.y - Math.abs(dy) * half + Math.min(uy * ascent, -uy * descent),
-      bottom: at.y + Math.abs(dy) * half + Math.max(uy * ascent, -uy * descent),
-    },
-  };
+  return { at, area: boxOf(at, angle, type) };
 };
 
-/** overlapOf returns how much of a label at spot the blocks cover. It stops once the
+/** coveredAt returns how much of a label at spot the blocks cover. It stops once the
  * sum passes limit. */
-const overlapOf = (
+const coveredAt = (
   spot: Spot,
   width: number,
   type: Type,
-  blocks: Blocks,
-  limit = Infinity,
-): number => {
-  const { area } = baselineOf(spot, width, type);
-  const test = ++blocks.test;
-  let sum = 0;
-  for (let cx = cellOf(area.left); cx <= cellOf(area.right); cx++)
-    for (let cy = cellOf(area.top); cy <= cellOf(area.bottom); cy++) {
-      const cell = blocks.cells.get(cellKey(cx, cy));
-      if (cell == null) continue;
-      for (const i of cell) {
-        if (blocks.seen[i] === test) continue;
-        blocks.seen[i] = test;
-        const b = blocks.rects[i];
-        const w = Math.min(b.right, area.right) - Math.max(b.left, area.left);
-        const h = Math.min(b.bottom, area.bottom) - Math.max(b.top, area.top);
-        if (w <= 0 || h <= 0) continue;
-        sum += w * h;
-        if (sum > limit) return sum;
-      }
-    }
-  return sum;
-};
+  blocks: rect.Cells,
+  limit?: number,
+): number => blocks.covered(baselineOf(spot, width, type).area, limit);
 
-const clearAt = (spot: Spot, width: number, type: Type, blocks: Blocks): boolean =>
-  overlapOf(spot, width, type, blocks, 0) === 0;
+const clearAt = (spot: Spot, width: number, type: Type, blocks: rect.Cells): boolean =>
+  coveredAt(spot, width, type, blocks, 0) === 0;
 
 /** spotAt returns where a copy a person placed sits on a line. The copy stays on one
  * part, clear of its corners when the part has room, and on the side the person chose.
@@ -285,7 +243,7 @@ const rank = (p: Candidate, q: Candidate): number =>
  */
 const best = (
   members: WithLabel[],
-  blocks: Blocks,
+  blocks: rect.Cells,
 ): { line: WithLabel; spot: Spot } | null => {
   const candidates: Candidate[] = [];
   for (const line of members) {
@@ -330,7 +288,7 @@ const best = (
   let least = candidates[0];
   let covered = Infinity;
   for (const c of candidates) {
-    const o = overlapOf(c.spot, c.line.width, c.type, blocks, covered);
+    const o = coveredAt(c.spot, c.line.width, c.type, blocks, covered);
     if (o < covered) [least, covered] = [c, o];
   }
   return least;
@@ -369,20 +327,10 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
  * placed copy keeps the side a person chose, even where something covers it.
  */
 export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
-  const rects = obstacles.map((o) => rect.construct(o));
-  for (const ln of lines) {
-    const half = ln.width / 2;
-    for (let i = 0; i + 1 < ln.points.length; i++) {
-      const [p, q] = [ln.points[i], ln.points[i + 1]];
-      rects.push({
-        left: Math.min(p.x, q.x) - half,
-        top: Math.min(p.y, q.y) - half,
-        right: Math.max(p.x, q.x) + half,
-        bottom: Math.max(p.y, q.y) + half,
-      });
-    }
-  }
-  const blocks = indexOf(rects);
+  const blocks = new rect.Cells([
+    ...obstacles.map((o) => rect.construct(o)),
+    ...lines.flatMap(({ points, width }) => rect.ofLine(points, width)),
+  ]);
   const labels = new Map<string, Label[]>();
   const groups = new Map<string, string>();
   const add = (

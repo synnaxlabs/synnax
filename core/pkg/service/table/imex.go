@@ -63,6 +63,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		t.Group, t.Project = nil, nil
+		if err = s.table.MoveTargets(ctx, tx, &t, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
 		}

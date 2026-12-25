@@ -130,6 +130,14 @@ describe("input symbol", () => {
       expect(isDirty(container)).toBe(false);
     });
 
+    it("should keep the edit through a new target when the text did not go out", () => {
+      const onSend = vi.fn(() => false);
+      const { container, input, rerender } = sendBye(onSend);
+      rerender(<Primitive.Input value="other" onSend={onSend} />);
+      expect(input.value).toBe("bye");
+      expect(isDirty(container)).toBe(true);
+    });
+
     it("should follow the target once it reports another value", () => {
       const onSend = vi.fn();
       const { container, input, rerender } = sendBye(onSend);

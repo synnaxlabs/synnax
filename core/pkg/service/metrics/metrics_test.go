@@ -137,7 +137,6 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.DataType).To(Equal(telem.Float32T))
 			Expect(ch.Virtual).To(BeFalse())
-			Expect(ch.Index()).To(BeZero())
 		},
 			Entry("CPU", 0),
 			Entry("memory", 1),
@@ -241,7 +240,6 @@ var _ = Describe("Metrics", func() {
 					Entries(&members).
 					Exec(ctx, dist.DB)).To(Succeed())
 				Expect(members).ToNot(BeEmpty())
-				Expect(members).To(HaveEach(HaveField("IsIndex", BeFalse())))
 			},
 		)
 
@@ -287,10 +285,9 @@ var _ = Describe("Metrics", func() {
 			ts := retrieve(ctx, names[3])
 			total := retrieve(ctx, names[2])
 			text := channel.Channel{
-				Name:       ts.Name,
-				DataType:   telem.StringT,
-				LocalIndex: ts.LocalIndex,
-				Group:      ts.Group,
+				Name:     ts.Name,
+				DataType: telem.StringT,
+				Group:    ts.Group,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)

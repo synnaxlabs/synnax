@@ -162,6 +162,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
+}
+
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
 // lets a new role retrieve objects.
 func storeRetrievePolicy(
@@ -308,10 +321,8 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 		}
@@ -340,10 +351,8 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -421,10 +430,8 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -433,10 +440,8 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -713,10 +718,8 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)

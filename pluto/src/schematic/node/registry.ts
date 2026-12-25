@@ -438,12 +438,13 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
-  if ("control" in config && config.control != null) {
-    const { hidden, chipHidden, indicatorHidden } = config.control;
-    const shown = !hidden && !(chipHidden && indicatorHidden);
-    if (shown && commandChannelsOf(config).some((key) => key !== 0))
-      items.push({ itemKey: "control", location: "bottom" });
-  }
+  if (
+    "control" in config &&
+    config.control != null &&
+    !config.control.hidden &&
+    commandChannelsOf(config).some((key) => key !== 0)
+  )
+    items.push({ itemKey: "control", location: "bottom", floating: true });
   return items;
 };
 

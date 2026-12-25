@@ -602,9 +602,7 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 		Expect(source("No channels")).To(Equal(schematic.ChannelSource{}))
 		Expect(nodes["Styled pump"].StalenessTimeout).To(Equal(10 * telem.Second))
-		Expect(
-			nodes["Styled pump"].Control.Authority,
-		).To(HaveValue(BeEquivalentTo(200)))
+		Expect(nodes["Styled pump"].Control.Hidden).To(BeFalse())
 		on := nodes["Manual enabled=True clickable=False"]
 		Expect(on.Disabled).To(BeTrue())
 		Expect(source("Manual enabled=True clickable=False")).

@@ -537,6 +537,7 @@ describe("The channel client binding", () => {
       unary,
       batch: batches,
       writer: new channel.Writer(unary),
+      node: () => 1,
       groups: new group.Client({
         cache,
         unary,

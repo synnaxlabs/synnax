@@ -28,7 +28,7 @@ class Button(Symbol):
         label: str,
         channel_name: str,
         activation_delay: float | None = None,
-        show_control_chip: bool | None = None,
+        show_control_icon: bool | None = None,
         mode: sy.schematic.ButtonMode = "fire",
         symbol_type: str = "Button",
     ):
@@ -38,21 +38,21 @@ class Button(Symbol):
         :param channel_name: Channel name for the button
         :param activation_delay: Milliseconds the button must be held before it fires
             (optional)
-        :param show_control_chip: Whether to show the control chip (optional)
+        :param show_control_icon: Whether to show the control icon (optional)
         :param mode: Button mode (optional)
         :param symbol_type: The type of symbol (default: "Button")
         """
         super().__init__(label=label, symbol_type=symbol_type, rotatable=False)
         self.channel_name = channel_name
         self.activation_delay = activation_delay
-        self.show_control_chip = show_control_chip
+        self.show_control_icon = show_control_icon
         self.mode = mode
 
     def _apply_properties(self) -> None:
         self.set_properties(
             channel_name=self.channel_name,
             activation_delay=self.activation_delay,
-            show_control_chip=self.show_control_chip,
+            show_control_icon=self.show_control_icon,
             mode=self.mode,
         )
 
@@ -61,7 +61,7 @@ class Button(Symbol):
         *,
         channel_name: str | None = None,
         activation_delay: float | None = None,
-        show_control_chip: bool | None = None,
+        show_control_icon: bool | None = None,
         mode: sy.schematic.ButtonMode = "fire",
     ) -> None:
         """Set Button properties including channel settings."""
@@ -79,16 +79,16 @@ class Button(Symbol):
             self.layout.fill_input_field("Delay", str(activation_delay))
             self.page.keyboard.press("Enter")
 
-        if show_control_chip is not None:
-            chip_toggle = (
-                self.page.locator("text=Control chip")
+        if show_control_icon is not None:
+            icon_toggle = (
+                self.page.locator("text=Control icon")
                 .locator("..")
                 .locator("input[type='checkbox']")
             )
-            if chip_toggle.count() > 0:
-                current_state = chip_toggle.is_checked()
-                if current_state != show_control_chip:
-                    chip_toggle.click()
+            if icon_toggle.count() > 0:
+                current_state = icon_toggle.is_checked()
+                if current_state != show_control_icon:
+                    icon_toggle.click()
 
         self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
 
@@ -96,7 +96,7 @@ class Button(Symbol):
         """Get the current properties of the symbol"""
         self.open_form_tab("control")
 
-        props: Properties = {"channel": "", "show_control_chip": False}
+        props: Properties = {"channel": "", "show_control_icon": False}
 
         channel_display = self.channel_trigger("Command")
         if channel_display.count() > 0:
@@ -109,13 +109,13 @@ class Button(Symbol):
                 self.layout.get_time_span_field("Delay") / sy.TimeSpan.MILLISECOND
             )
 
-        chip_toggle = (
-            self.page.locator("text=Control chip")
+        icon_toggle = (
+            self.page.locator("text=Control icon")
             .locator("..")
             .locator("input[type='checkbox']")
         )
-        if chip_toggle.count() > 0:
-            props["show_control_chip"] = chip_toggle.is_checked()
+        if icon_toggle.count() > 0:
+            props["show_control_icon"] = icon_toggle.is_checked()
 
         for mode, label in _MODE_LABELS.items():
             try:

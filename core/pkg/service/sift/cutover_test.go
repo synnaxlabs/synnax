@@ -10,19 +10,28 @@
 package sift_test
 
 import (
+	"context"
+	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
+	siftv0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -390,6 +399,386 @@ var _ = Describe("DeviceMigration", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(s.Details.Device).To(Equal(device.TypedKey("legacy-sift")))
 			Expect(s.Details.Asset).To(Equal("vehicle"))
+		},
+	)
+})
+
+// uploadRecord is the stored status of an upload that a v0.62.1 Core stopped halfway.
+// The upload named four channels: the index 1048583, its data channels 1048585 and
+// 1048586, and 1048587 on the index 1048584. Sift had confirmed the first 100,000 of
+// the 150,000 samples on the first index, and none on the second.
+const uploadRecord = "ORC\x00\x00\x000sift_upload:01a2a1cb-03ed-7958-a33c-720d9086ed04" +
+	"\x00\x00\x00\x05stand\x00\x00\x00\aloading\x00\x00\x00\x11Uploading to Sift" +
+	"\x00\x00\x00$Sent 200,000 samples to asset stand." +
+	"\x18\xf3\xd1F\xbb\x96\xd4\xa0\x00\x00\x014" +
+	`{"device":"9219f4a0-d6cc-428c-b82d-d5cdf9c51f9a",` +
+	`"time_range":{"start":"1798007166000000000","end":"1798007226000000000"},` +
+	`"channels":[1048583,1048585,1048586,1048587],"asset":"stand",` +
+	`"positions":[{"index":1048583,"time":"1798007176000199998"},` +
+	`{"index":1048584,"time":"1798007166000000000"}],"samples":200000}` +
+	"\x00\x00"
+
+// streamRecord is the stored progress of a stream that a v0.62.1 Core stopped halfway.
+// The stream sent the data channels 1048590 and 1048591 on the index 1048588, and
+// 1048592 on the index 1048589. Sift had confirmed every sample but those of 1048591,
+// which was written without its index while Sift was down.
+const streamRecord = "ORC\x00\x00\x000sift_stream:fee22317-452d-48e7-b67e-ab0e59a64578" +
+	"\x00\x00\x00\x06Stream\x00\x00\x00\x04info\x00\x00\x00\fSent to Sift" +
+	"\x00\x00\x005Sent 5 samples to asset stand since the task started." +
+	"\x18\xf3\xd1I\x19\xce8\xb8\x00\x00\x00\xec" +
+	`{"start":"1798010778092433000",` +
+	`"positions":[{"index":1048588,"time":"1798010778105804008"},` +
+	`{"index":1048589,"time":"1798010778106804010"}],` +
+	`"runs_through":"1798010778092433000",` +
+	`"behind":[{"channel":1048591,"time":"1798010778092433000"}]}` +
+	"\x00\x00"
+
+var _ = Describe("PositionMigration", func() {
+	var (
+		server    *fake.Server
+		dev       device.Device
+		env       environment.Key
+		namespace string
+		a, b, c   channel.Channel
+		ab, other channel.Channel
+	)
+
+	BeforeEach(func(ctx SpecContext) {
+		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
+		dev = device.Device{
+			Key:      uuid.New().String(),
+			Rack:     rackSvc.EmbeddedKey,
+			Location: "Sift",
+			Make:     "sift",
+			Model:    "Sift",
+			Name:     "Sift",
+			Properties: map[string]any{
+				"uri":     server.Address(),
+				"api_key": createAPIKey(ctx, fakeKey),
+			},
+		}
+		env = device.TypedKey(dev.Key)
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+			To(Succeed())
+		namespace = "sift_" + uuid.New().String()
+		a, b, c = createData(ctx), createData(ctx), createData(ctx)
+		ab, other = createIndex(ctx, a.Key(), b.Key()), createIndex(ctx, c.Key())
+	})
+
+	// upgrade runs the migrations as each start of a Core does.
+	upgrade := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:        db,
+			Namespace: namespace,
+			Migrations: []gorp.Migration{
+				siftSvc.DeviceMigration(deviceSvc),
+				siftSvc.PositionMigration(),
+			},
+		})).To(Succeed())
+	}
+
+	// restore stores record under key, with each old string of oldnew replaced by the
+	// new one after it. Each pair has one length, so the record stays valid.
+	restore := func(ctx context.Context, record, key string, oldnew ...string) {
+		GinkgoHelper()
+		for i := 0; i < len(oldnew); i += 2 {
+			Expect(oldnew[i+1]).To(HaveLen(len(oldnew[i])))
+		}
+		Expect(db.Set(
+			ctx,
+			[]byte("gorp.Status"+key),
+			[]byte(strings.NewReplacer(oldnew...).Replace(record)),
+		)).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Delete(ctx, key)
+			})).To(Succeed())
+		})
+	}
+
+	restoreUpload := func(ctx context.Context) status.Key {
+		GinkgoHelper()
+		id := uuid.NewV7().String()
+		restore(ctx, uploadRecord, "sift_upload:"+id,
+			"01a2a1cb-03ed-7958-a33c-720d9086ed04", id,
+			"9219f4a0-d6cc-428c-b82d-d5cdf9c51f9a", dev.Key,
+			"1048583", ab.Key().String(),
+			"1048584", other.Key().String(),
+			"1048585", a.Key().String(),
+			"1048586", b.Key().String(),
+			"1048587", c.Key().String(),
+		)
+		return "sift_upload:" + id
+	}
+
+	// restoreStream stores a stream task that names the channels as v0.62.1 did, its
+	// index included, and its progress.
+	restoreStream := func(ctx context.Context) task.Task {
+		GinkgoHelper()
+		cfg := sift.StreamConfig{
+			Device:    &env,
+			Asset:     "stand",
+			Channels:  channel.Keys{ab.Key(), a.Key(), b.Key(), c.Key()},
+			AutoStart: true,
+		}
+		t := newTask(ctx, sift.StreamTaskType, toJSON(cfg))
+		cfg.Key = t.Key
+		Expect(gorp.WrapWriter[uuid.UUID, *sift.StreamConfig](db).Set(ctx, &cfg)).
+			To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(gorp.WrapWriter[uuid.UUID, *sift.StreamConfig](db).
+				Delete(ctx, cfg.Key)).To(Succeed())
+		})
+		restore(ctx, streamRecord, sift.ProgressKey(t.Key),
+			"fee22317-452d-48e7-b67e-ab0e59a64578", t.Key.String(),
+			"1048588", ab.Key().String(),
+			"1048589", other.Key().String(),
+			"1048590", a.Key().String(),
+			"1048591", b.Key().String(),
+			"1048592", c.Key().String(),
+		)
+		return t
+	}
+
+	progressOf := func(ctx context.Context, t task.Task) sift.ProgressStatus {
+		GinkgoHelper()
+		var s sift.ProgressStatus
+		Expect(statusSvc.NewRetrieve[sift.StreamDetails]().
+			Where(status.MatchKeys[sift.StreamDetails](sift.ProgressKey(t.Key))).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		return s
+	}
+
+	points := func(ch channel.Channel) []fake.Point {
+		return server.Points("stand", ch.Name)
+	}
+
+	point := func(t telem.TimeStamp, v float64) fake.Point {
+		return fake.Point{Time: time.Unix(0, int64(t)).UTC(), Value: v}
+	}
+
+	It("Should keep the progress of a v0.62.1 upload by data channel",
+		func(ctx SpecContext) {
+			key := restoreUpload(ctx)
+			upgrade(ctx)
+			s := MustSucceed(uploadStatus(ctx, key))
+			Expect(s.Name).To(Equal("stand"))
+			Expect(s.Variant).To(Equal(status.VariantLoading))
+			Expect(s.Message).To(Equal("Uploading to Sift"))
+			Expect(s.Description).To(Equal("Sent 200,000 samples to asset stand."))
+			Expect(s.Time).To(Equal(telem.TimeStamp(1798010777976100000)))
+			Expect(s.Details).To(Equal(sift.UploadDetails{
+				Device: env,
+				TimeRange: telem.TimeRange{
+					Start: 1798007166000000000,
+					End:   1798007226000000000,
+				},
+				Channels: channel.Keys{a.Key(), b.Key(), c.Key()},
+				Asset:    "stand",
+				Positions: []sift.Position{
+					{Channel: a.Key(), Time: 1798007176000199998},
+					{Channel: b.Key(), Time: 1798007176000199998},
+					{Channel: c.Key(), Time: 1798007166000000000},
+				},
+				Samples: 200_000,
+			}))
+		},
+	)
+
+	It("Should keep the progress of a v0.62.1 stream by data channel",
+		func(ctx SpecContext) {
+			t := restoreStream(ctx)
+			upgrade(ctx)
+			s := progressOf(ctx, t)
+			Expect(s.Name).To(Equal("Stream"))
+			Expect(s.Message).To(Equal("Sent to Sift"))
+			Expect(s.Details).To(Equal(sift.StreamDetails{
+				Start: 1798010778092433000,
+				Positions: []sift.Position{
+					{Channel: a.Key(), Time: 1798010778105804008},
+					{Channel: b.Key(), Time: 1798010778092433000},
+					{Channel: c.Key(), Time: 1798010778106804010},
+				},
+				RunsThrough: 1798010778092433000,
+				Fills:       []sift.Fill{},
+			}))
+		},
+	)
+
+	It(
+		"Should leave out the position of a channel that had none",
+		func(ctx SpecContext) {
+			t := restoreStream(ctx)
+			added := createData(ctx)
+			createIndex(ctx, added.Key())
+			Expect(gorp.WrapWriter[uuid.UUID, *sift.StreamConfig](db).Set(
+				ctx,
+				&sift.StreamConfig{
+					Key:      t.Key,
+					Device:   &env,
+					Asset:    "stand",
+					Channels: channel.Keys{added.Key(), c.Key()},
+				},
+			)).To(Succeed())
+			upgrade(ctx)
+			Expect(progressOf(ctx, t).Details.Positions).To(Equal([]sift.Position{
+				{Channel: c.Key(), Time: 1798010778106804010},
+			}))
+		},
+	)
+
+	It("Should change nothing at the second start", func(ctx SpecContext) {
+		key, t := restoreUpload(ctx), restoreStream(ctx)
+		upgrade(ctx)
+		upload, stream := MustSucceed(uploadStatus(ctx, key)), progressOf(ctx, t)
+		upgrade(ctx)
+		Expect(uploadStatus(ctx, key)).To(Equal(upload))
+		Expect(progressOf(ctx, t)).To(Equal(stream))
+	})
+
+	It("Should resume a v0.62.1 upload where it stopped", func(ctx SpecContext) {
+		// The samples that v0.62.1 stored, at the ends of what Sift confirmed.
+		const start = telem.TimeStamp(1798007166000000000)
+		abAt := func(i int) telem.TimeStamp {
+			return start + telem.TimeStamp(i)*100_003
+		}
+		cAt := func(i int) telem.TimeStamp {
+			return start + 501 + telem.TimeStamp(i)*2_000_007
+		}
+		writeTogether(ctx,
+			channel.Keys{a.Key(), b.Key()},
+			[]telem.TimeStamp{
+				abAt(0), abAt(99_998), abAt(99_999), abAt(100_000), abAt(149_999),
+			},
+			telem.NewSeriesV(0.0, 99_998, 99_999, 100_000, 149_999),
+			telem.NewSeriesV(0.0, 999_980, 999_990, 1_000_000, 1_499_990),
+		)
+		write(ctx, c,
+			[]telem.TimeStamp{cAt(0), cAt(9_999)},
+			telem.NewSeriesV(0.0, 999_900),
+		)
+		key := restoreUpload(ctx)
+		upgrade(ctx)
+		upgrade(ctx)
+		f := openFactory(factoryConfig())
+		dt := MustSucceed(f.ConfigureTask(
+			ctx,
+			newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1}),
+			driver.NoCommand,
+		))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(uploadStatus).WithArguments(ctx, key).
+			WithTimeout(10 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Variant", status.VariantSuccess),
+				HaveField("Details.Samples", BeEquivalentTo(200_006)),
+			))
+		Expect(points(a)).To(Equal([]fake.Point{
+			point(abAt(100_000), 100_000), point(abAt(149_999), 149_999),
+		}))
+		Expect(points(b)).To(Equal([]fake.Point{
+			point(abAt(100_000), 1_000_000), point(abAt(149_999), 1_499_990),
+		}))
+		Expect(points(c)).To(Equal([]fake.Point{
+			point(cAt(0), 0), point(cAt(9_999), 999_900),
+		}))
+		// The server keeps one value per time, so only the count shows a repeat.
+		Expect(server.Received()).To(Equal(4))
+		Expect(server.Invalid()).To(BeEmpty())
+	})
+
+	It("Should resume a v0.62.1 stream where it stopped", func(ctx SpecContext) {
+		// The samples that v0.62.1 stored, and one more on each index that arrived
+		// while the task was stopped.
+		abStamps := []telem.TimeStamp{
+			1798010778101804001,
+			1798010778103804003,
+			1798010778105804007,
+			1798010778205804007,
+		}
+		cStamps := []telem.TimeStamp{
+			1798010778102804001,
+			1798010778106804009,
+			1798010778206804009,
+		}
+		writeTogether(ctx,
+			channel.Keys{a.Key(), b.Key()},
+			abStamps,
+			telem.NewSeriesV(1.0, 2, 3, 4),
+			telem.NewSeriesV(10.0, 20, 30, 40),
+		)
+		write(ctx, c, cStamps, telem.NewSeriesV(100.0, 200, 300))
+		t := restoreStream(ctx)
+		upgrade(ctx)
+		upgrade(ctx)
+		f := openFactory(factoryConfig())
+		dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(points).WithArguments(b).Should(Equal([]fake.Point{
+			point(abStamps[0], 10),
+			point(abStamps[1], 20),
+			point(abStamps[2], 30),
+			point(abStamps[3], 40),
+		}))
+		Eventually(points).WithArguments(c).
+			Should(Equal([]fake.Point{point(cStamps[2], 300)}))
+		Expect(points(a)).To(Equal([]fake.Point{point(abStamps[3], 4)}))
+		// A live sample arrives after every stored one.
+		now := telem.Now()
+		write(ctx, c, []telem.TimeStamp{now}, telem.NewSeriesV(400.0))
+		Eventually(points).WithArguments(c).Should(Equal([]fake.Point{
+			point(cStamps[2], 300), point(now, 400),
+		}))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		// The server keeps one value per time, so only the count shows a repeat: four
+		// requests for b, one for a, which was ahead of b, and two for c.
+		Expect(server.Received()).To(Equal(7))
+		Expect(server.Invalid()).To(BeEmpty())
+	})
+
+	It("Should end an upload that named only an index with a message",
+		func(ctx SpecContext) {
+			key := "sift_upload:" + uuid.NewV7().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Set(
+					ctx,
+					&status.Status[siftv0.UploadDetails]{
+						Key:     key,
+						Name:    "stand",
+						Variant: status.VariantLoading,
+						Message: "Uploading to Sift",
+						Time:    telem.Now(),
+						Details: siftv0.UploadDetails{
+							Device:    dev.Key,
+							TimeRange: telem.TimeRange{Start: at(1), End: at(5)},
+							Channels:  channel.Keys{ab.Key()},
+							Asset:     "stand",
+						},
+					},
+				)
+			})).To(Succeed())
+			upgrade(ctx)
+			f := openFactory(factoryConfig())
+			dt := MustSucceed(f.ConfigureTask(
+				ctx,
+				newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1}),
+				driver.NoCommand,
+			))
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+			StartRun(dt.Run)
+			Eventually(uploadStatus).WithArguments(ctx, key).
+				WithTimeout(10 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantError),
+					HaveField("Description", ContainSubstring(
+						"The upload has no channels left to send. Start a new upload.",
+					)),
+				))
+			Expect(server.Streams()).To(BeZero())
 		},
 	)
 })

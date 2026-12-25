@@ -24,8 +24,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -287,6 +289,19 @@ var _ = Describe("Read task", func() {
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should control its channels as the task", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T)
+			t := start(ctx, readConfig(ctx, dev, plainEntry(
+				"plant/line1", field("temperature", data[0], "/temperature"),
+			)))
+			Eventually(func() ([]distcontrol.State, error) {
+				return controlSvc.Retrieve(ctx, data[0].Key())
+			}).Should(ConsistOf(HaveField("Subject", And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			))))
+		})
 
 		It("Should take the time from the time field, which can write a channel too",
 			func(ctx SpecContext) {

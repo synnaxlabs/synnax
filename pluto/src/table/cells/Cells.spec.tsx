@@ -11,7 +11,7 @@ import { color, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color as xcolor, id, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { render, waitFor } from "@testing-library/react";
+import { render, type RenderResult, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -21,7 +21,9 @@ import { Cell } from "@/table/cells";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
 const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
@@ -38,13 +40,27 @@ class CapturingValue extends aether.Leaf<typeof valueState> {
   }
 }
 
-const renderValue = (config: Partial<table.ValueCellConfig>): void => {
+// Stands in for the strip worker component, for the same reason.
+class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
+  static readonly TYPE = bandStrip.BandStrip.TYPE;
+  static readonly states: Array<z.infer<typeof bandStrip.stateZ>> = [];
+  override schema = bandStrip.stateZ;
+
+  override afterUpdate(): void {
+    CapturingBandStrip.states.push(this.state);
+  }
+}
+
+const renderValue = (config: Partial<table.ValueCellConfig>): RenderResult => {
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({
     worker: workerSide,
-    registry: { [CapturingValue.TYPE]: CapturingValue },
+    registry: {
+      [CapturingValue.TYPE]: CapturingValue,
+      [CapturingBandStrip.TYPE]: CapturingBandStrip,
+    },
   });
-  render(
+  return render(
     <Aether.Provider worker={mainSide} strictWriters>
       <table>
         <tbody>
@@ -95,7 +111,10 @@ const renderLiveValue = async (
 ) => {
   const Providers = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: value.REGISTRY,
+    additionalRegistry: {
+      ...value.REGISTRY,
+      [CapturingBandStrip.TYPE]: CapturingBandStrip,
+    },
     telemFactories,
     renderContext: canvasTest.record(),
   });
@@ -257,9 +276,71 @@ describe("Cells.Value", () => {
       expect(hidden.sparkline?.redline).toBeUndefined();
       const shown = await stateOf({ visible: true, redlineVisible: true }, { redline });
       expect(shown.sparkline?.redline?.bands[0].threshold).toBe(5);
-      // The background of the cell keeps its own redline.
-      expect(shown.backgroundTelem).toEqual(hidden.backgroundTelem);
-      expect(shown.backgroundTelem.type).not.toBe(telem.noopColorSourceSpec.type);
+    });
+  });
+
+  describe("redline", () => {
+    const REDLINE: xcolor.Scale = {
+      bands: [
+        {
+          key: "high",
+          threshold: 5,
+          color: xcolor.construct("#ff0000"),
+          flashing: false,
+          normal: false,
+        },
+      ],
+      smooth: false,
+    };
+
+    const renderRedline = async (config: Partial<table.ValueCellConfig>) => {
+      CapturingValue.states.length = 0;
+      CapturingBandStrip.states.length = 0;
+      const { container } = renderValue({ channel: 7, ...config });
+      await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
+      return {
+        cell: container.querySelector<HTMLElement>("td"),
+        bar: container.querySelector<HTMLElement>(".pluto-table__redline"),
+        footer: value.Value.z.parse(CapturingValue.states.at(-1)).footer,
+        strip: CapturingBandStrip.states.at(-1),
+      };
+    };
+
+    it("should show no bar without bands", async () => {
+      const { bar, footer, strip } = await renderRedline({});
+      expect(bar).toBeNull();
+      expect(strip).toBeUndefined();
+      expect(footer).toBe(0);
+    });
+
+    it("should show the averaged value on a bar, and never fill the cell", async () => {
+      const { cell, bar, footer, strip } = await renderRedline({
+        redline: REDLINE,
+        rollingAverage: 4,
+      });
+      expect(bar).not.toBeNull();
+      expect(footer).toBeGreaterThan(0);
+      expect(strip?.scale).toEqual(REDLINE);
+      expect(strip?.source).toEqual(
+        Value.numberSource({ channel: 7, rollingAverage: 4 }),
+      );
+      expect(cell?.style.backgroundColor).toBe("");
+    });
+
+    it("should tell the bar once its value went stale", async () => {
+      CapturingBandStrip.states.length = 0;
+      const samples = new OldSampleFactory();
+      const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
+      await renderLiveValue(7, { redline: REDLINE, stalenessTimeout }, [samples]);
+      await expect
+        .poll(
+          () => {
+            samples.send();
+            return CapturingBandStrip.states.at(-1)?.stale;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
     });
   });
 
@@ -292,7 +373,7 @@ describe("Cells.Value", () => {
           await client.colors.create({ name: `value-${id.create()}`, light }),
       ),
     );
-    render(
+    const { container } = render(
       <table>
         <tbody>
           <tr>
@@ -322,14 +403,8 @@ describe("Cells.Value", () => {
     const hexes = (cs: string[]): string[] => cs.map((c) => xcolor.hex(c));
     const sent = (): Array<string | undefined> => {
       const state = CapturingValue.states.at(-1);
-      const background = z
-        .object({ props: z.unknown() })
-        .safeParse(state?.backgroundTelem);
-      return [
-        hex(state?.color),
-        hex(background.success ? background.data.props : undefined),
-        hex(state?.stalenessColor),
-      ];
+      const background = container.querySelector("td")?.style.backgroundColor;
+      return [hex(state?.color), hex(background), hex(state?.stalenessColor)];
     };
     await waitFor(() =>
       expect(sent()).toEqual(hexes(["#111111", "#222222", "#333333"])),
