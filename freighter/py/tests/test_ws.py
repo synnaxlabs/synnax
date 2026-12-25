@@ -363,6 +363,26 @@ class TestAsyncTimeout:
         assert timeouts > 0
 
 
+_LIMIT = 1024
+
+
+@pytest.fixture
+def overflow_endpoint(host: str) -> Iterator[URL]:
+    """Serves a stream that sends more parts of one message than _LIMIT allows, and
+    never the last part."""
+
+    def handler(ws: ServerConnection) -> None:
+        ws.send(_encode("open", 0, ""))
+        for _ in range(_LIMIT // _PART_SIZE + 1):
+            ws.send('{"type":"part"}')
+            ws.send(bytes(_PART_SIZE))
+        for _ in ws:
+            pass
+
+    with serve_in_thread(handler, host) as url:
+        yield url
+
+
 class TestParts:
     @pytest.mark.asyncio
     async def test_async(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
@@ -410,6 +430,44 @@ class TestParts:
         resume.set()
         assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert stream.receive() == Message(id=2, message="done")
+        stream.close()
+
+    @pytest.mark.asyncio
+    async def test_async_overflow(self, overflow_endpoint: URL) -> None:
+        """Should fail the stream when unjoined parts pass the limit."""
+        client = create_async_ws_client(overflow_endpoint, receive_limit=_LIMIT)
+        stream = await client.stream("/", Message, Message)
+        for _ in range(2):
+            with pytest.raises(freighter.exceptions.ReceiveOverflow, match="1024"):
+                await stream.receive(timeout=5)
+        with pytest.raises(freighter.exceptions.EOF):
+            await stream.send(Message(id=1, message=""))
+
+    def test_sync_overflow(self, overflow_endpoint: URL) -> None:
+        """Should fail the stream when unjoined parts pass the limit."""
+        client = create_ws_client(overflow_endpoint, receive_limit=_LIMIT)
+        stream = client.stream("/", Message, Message)
+        for _ in range(2):
+            with pytest.raises(freighter.exceptions.ReceiveOverflow, match="1024"):
+                stream.receive(timeout=5)
+        with pytest.raises(freighter.exceptions.EOF):
+            stream.send(Message(id=1, message=""))
+
+    def test_with_codec_overflow(self, overflow_endpoint: URL) -> None:
+        """Should keep the receive limit of the original client."""
+        client = create_ws_client(overflow_endpoint, receive_limit=_LIMIT)
+        stream = client.with_codec(JSONCodec()).stream("/", Message, Message)
+        with pytest.raises(freighter.exceptions.ReceiveOverflow):
+            stream.receive(timeout=5)
+
+    def test_at_limit(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should join a message in parts that is as large as the limit."""
+        url, resume = parts_endpoint
+        resume.set()
+        client = create_ws_client(url, receive_limit=len(_encode("data", 1, _LONG)))
+        stream = client.stream("/", Message, Message)
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive(timeout=5) == Message(id=2, message="done")
         stream.close()
 
 

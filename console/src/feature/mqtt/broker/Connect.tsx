@@ -219,7 +219,7 @@ const KEEP_ALIVE_MAX = TimeSpan.seconds(65535);
 const checkKeepAlive = (span: TimeSpan): string | null => {
   if (span.lessThan(TimeSpan.SECOND)) return "Keep alive must be 1s or more";
   if (span.greaterThan(KEEP_ALIVE_MAX))
-    return `Keep alive must be ${Input.formatTimeSpan(KEEP_ALIVE_MAX)} or less`;
+    return `Keep alive must be ${KEEP_ALIVE_MAX.toString()} or less`;
   if (!span.truncate(TimeSpan.SECOND).equals(span))
     return "Keep alive must be a whole number of seconds";
   return null;
