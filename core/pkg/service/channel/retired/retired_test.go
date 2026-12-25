@@ -1100,7 +1100,7 @@ var _ = Describe("Convert", func() {
 		}, f))
 		Expect(res.Program.Sources[1].Text).To(HavePrefix("import time\n"))
 		Expect(res.Limits).To(ConsistOf(retired.Limit{
-			Site: retired.Site{Source: 0, Line: 1, Column: 14},
+			Source: 0, Line: 1, Column: 14,
 			User: daq.Users[0], Level: 50, Imported: true,
 		}))
 	})
@@ -1127,7 +1127,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Program.Sources[0].Text).
 			To(HavePrefix("import time\n\nauthority (50 ai_0 50)\n"))
 		Expect(res.Limits).To(ConsistOf(retired.Limit{
-			Site: retired.Site{Source: 0, Line: 3, Column: 14},
+			Source: 0, Line: 3, Column: 14,
 			User: daq.Users[0], Level: 50, Imported: true,
 		}))
 	})
