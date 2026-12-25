@@ -67,6 +67,7 @@ apivideo
 apiview
 apiwebsocketserver
 appindicator
+approvable
 aqid
 arcdirectory
 arcjoin
@@ -256,6 +257,7 @@ eeprom
 einride
 elistt
 embbadcrc
+emilbon
 emiliano
 emptiable
 emptyable
@@ -614,6 +616,7 @@ projectversions
 protowire
 prrt
 prüfstand
+psapi
 psecurity
 pwstr
 pymodbus
@@ -878,6 +881,7 @@ unrecovered
 unrequested
 unrestorable
 unretrievable
+unreviewed
 unrouted
 unsearched
 unsharded
