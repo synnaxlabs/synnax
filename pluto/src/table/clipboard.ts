@@ -68,6 +68,8 @@ export const useClipboard = ({
   };
 
   const handleCopy: ClipboardEventHandler = (e) => {
+    // The field of a control cell copies its own text.
+    if (e.target instanceof HTMLInputElement) return;
     // Defer to the browser if the user has a real text selection.
     const text = window.getSelection()?.toString();
     if (text != null && text.length > 0) return;

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { box } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
@@ -91,6 +92,16 @@ describe("Lines.createStore", () => {
     expect(store.unrouted("a")).toBe(false);
     store.commit([line("a"), line("b")]);
     expect(store.unrouted("b")).toBe(false);
+  });
+
+  it("should hold the symbols that the last commit laid the lines around", () => {
+    const store = Lines.createStore();
+    expect(store.bodies().size).toBe(0);
+    const bodies = new Map<string, Lines.Body>([
+      ["a", { key: "a", box: box.ZERO, routing: "around", keepouts: [] }],
+    ]);
+    store.commit([line("a")], undefined, undefined, bodies);
+    expect(store.bodies()).toBe(bodies);
   });
 
   it("should hold where the lines at each junction meet", () => {

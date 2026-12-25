@@ -22,6 +22,8 @@ constexpr int DEFAULT_CALIBRATION_HANDLE = 3;
 constexpr const char *DEFAULT_CALIBRATION_SERIAL = "470000003";
 /// @brief the value that every read of the fake library returns.
 constexpr double READ_VALUE = 1.5;
+/// @brief the only value that the fake LJM_eWriteName accepts.
+constexpr double WRITE_VALUE = 2.5;
 /// @brief a device handle whose first LATE_SCANS_EMPTY_READS stream reads return
 /// LJME_NO_SCANS_RETURNED.
 constexpr int LATE_SCANS_HANDLE = 4;

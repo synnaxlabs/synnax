@@ -50,7 +50,6 @@ var _ = Describe("ClockMigration", func() {
 			index := channel.Channel{
 				Name:     name + "_time",
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			var data channel.Channel
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -59,11 +58,14 @@ var _ = Describe("ClockMigration", func() {
 					return err
 				}
 				data = channel.Channel{
-					Name:       name,
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     name,
+					DataType: telem.Float32T,
 				}
-				return w.Create(ctx, &data)
+				if err := w.Create(ctx, &data); err != nil {
+					return err
+				}
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+				return nil
 			})).To(Succeed())
 			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
 				Keys:             channel.Keys{data.Key()},

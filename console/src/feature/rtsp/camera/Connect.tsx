@@ -37,11 +37,9 @@ import {
 } from "@/feature/rtsp/camera/queries";
 import { SCANNER } from "@/feature/rtsp/camera/scan";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { Task } from "@/platform/task";
 import { TLS } from "@/platform/tls";
@@ -211,30 +209,17 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "RTSP",
+  initialValues: ZERO_FORM_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of an RTSP camera. Closes with the key of the camera. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const { form, save, status, variant } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "RTSP",
-    rack,
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const { form, save, status, variant, reason } = useConnectForm(props);
   return (
     <PlatformDevice.ConnectFrame>
       <Modal.Header icon={<Icon.Video />}>{HEADER}</Modal.Header>
@@ -257,8 +242,8 @@ const Connect = ({
         variant={variant}
         message={status.description}
         onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
+        onCancel={() => props.close()}
+        onBack={props.onBack}
       />
     </PlatformDevice.ConnectFrame>
   );

@@ -18,6 +18,8 @@ export {
   heading,
   type Posture,
   slide,
+  straighten,
+  type StraightenOptions,
   tail,
   type TailParams,
   through,

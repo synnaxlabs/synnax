@@ -66,6 +66,33 @@ func Grant(
 	)
 }
 
+// GrantRetrieve grants u the retrieve of the objects.
+func GrantRetrieve(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	objects ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, []access.Action{access.ActionRetrieve}, objects...)
+}
+
+// GrantWrites grants u the writes of each object of the type typ and of each status,
+// and the update of each of parents, such as the rack that the object sits on.
+func GrantWrites(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	typ resource.ID,
+	parents ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, Writes(), typ, resource.ID{Type: resource.TypeStatus})
+	Grant(ctx, db, svc, u, []access.Action{access.ActionUpdate}, parents...)
+}
+
 // Writes returns the actions that create, update, and delete a resource.
 func Writes() []access.Action {
 	return []access.Action{
