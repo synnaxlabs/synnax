@@ -344,7 +344,6 @@ describe("Write", () => {
     expect(updated.writeBindings).toEqual([
       { index: 0x7000, subIndex: 1, command: ch.cmdChannel, state: ch.stateChannel },
     ]);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should save the stop value typed for a selected channel", async () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -49,11 +49,36 @@ describe("select symbol draft", () => {
     expect(isDirty(container)).toBe(false);
   });
 
+  it("should keep the edit through a new target when the option did not go out", async () => {
+    const onSend = vi.fn(() => false);
+    const { container, getByText, rerender } = await sendB(onSend);
+    await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
+    await expect.element(getByText("B", { exact: true })).toBeInTheDocument();
+    expect(isDirty(container)).toBe(true);
+  });
+
   it("should follow the target once it reports another option", async () => {
     const onSend = vi.fn();
     const { container, getByText, rerender } = await sendB(onSend);
     await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
     await expect.element(getByText("C", { exact: true })).toBeInTheDocument();
     expect(isDirty(container)).toBe(false);
+  });
+});
+
+describe("select symbol corners", () => {
+  it("should be square where the field meets Set, and round elsewhere", async () => {
+    const { getByRole } = await renderThemed(
+      <Primitive.Select value="a" options={OPTIONS} onSend={vi.fn()} />,
+    );
+    const cornersOf = (name: string): string[] => {
+      const button = getByRole("button", { name }).element();
+      return ["left", "right"].map((side) =>
+        computed(button, `border-top-${side}-radius`),
+      );
+    };
+    const round = resolve("var(--pluto-border-radius)", "border-top-left-radius");
+    expect(cornersOf("Option A")).toEqual([round, "0px"]);
+    expect(cornersOf("Set")).toEqual(["0px", round]);
   });
 });

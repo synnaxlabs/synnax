@@ -143,11 +143,10 @@ select **Delete**. A dialog lists the records that the delete touches, such as t
 channels that it deletes too and the text that still names the channel. Click **Delete**
 to apply the change.
 
-A record that blocks the delete shows under **Blocks the delete**. Check **Delete too**
-to delete a blocking record in the same step. For a task, select **Remove from task** to
-keep the task without the entries that use the channel, or **Delete task** to delete the
-task too. **Remove from task** stops a running task, and the task stays stopped.
-**Delete task** stops a running task before it deletes the task.
+A task that blocks the delete shows under **Blocks the delete**. Select **Remove from
+task** to keep the task without the entries that use the channel, or **Delete task** to
+delete the task too. **Remove from task** stops a running task, and the task stays
+stopped. **Delete task** stops a running task before it deletes the task.
 
 <Video id="client/channels/delete" label="Delete a channel in the channels toolbar" />
 
@@ -201,9 +200,6 @@ matches no channel throws no error.
 
 ### Before you delete
 
-- **Index channels** -> Synnax does not delete an index channel while data channels use
-  it. To delete both, delete the data channels first, or delete all of them in one call.
-  See [the error](/reference/channels/reference#index-in-use).
 - **Hardware tasks** -> Synnax does not delete a channel that a hardware task reads or
   writes. Remove the channel from the task, or delete the task, first. The Console can
   do this in the delete dialog. See

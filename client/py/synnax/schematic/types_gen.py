@@ -28,7 +28,6 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
-    control as control_,
     filter,
     notation as notation_,
     spatial,
@@ -217,20 +216,13 @@ class LabelConfig(BaseModel):
 
 
 class ControlStateConfig(BaseModel):
-    """Is the control authority and state display configuration for actuated symbols.
+    """Is the display configuration of the control state of a symbol.
 
     Attributes:
-        authority: Is the control authority requested when the symbol acquires its
-            command channel. Defaults to absolute authority when unset.
-        hidden: Hides the control state widget.
-        chip_hidden: Hides the authority chip.
-        indicator_hidden: Hides the state indicator.
+        hidden: Hides the control state of the symbol.
     """
 
-    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
-    chip_hidden: bool = False
-    indicator_hidden: bool = False
 
 
 class ReadoutConfig(BaseModel):

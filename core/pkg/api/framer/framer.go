@@ -27,6 +27,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -124,6 +125,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Activity lists the open writers that save data.
+	//
+	// [REQUIRED]
+	Activity *activity.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -144,6 +149,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Namer = override.Nil(c.Namer, other.Namer)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Activity = override.Nil(c.Activity, other.Activity)
 	return c
 }
 
@@ -162,6 +168,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rack", c.Rack)
 	v.NotNil("namer", c.Namer)
 	v.NotNil("task", c.Task)
+	v.NotNil("activity", c.Activity)
 	return v.Error()
 }
 
@@ -179,6 +186,7 @@ type Service struct {
 	rack        *rack.Service
 	namer       *apichannel.Namer
 	task        *task.Service
+	activity    *activity.Service
 	// commandChannel is the key of the task command channel.
 	commandChannel channel.Key
 	alamos.Instrumentation
@@ -204,6 +212,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		rack:            cfg.Rack,
 		namer:           cfg.Namer,
 		task:            cfg.Task,
+		activity:        cfg.Activity,
 		commandChannel:  cfg.Task.CommandChannelKey(),
 	}, nil
 }
@@ -728,8 +737,9 @@ const (
 type WriterMode = framer.WriterMode
 
 type WriterConfig struct {
-	// ControlSubject is an identifier for the writer.
-	ControlSubject control.Subject `json:"control_subject"`
+	// ControlSubject is what the writer tells about itself in the control state of its
+	// channels.
+	ControlSubject control.WriterSubject `json:"control_subject"`
 	// Authorities is the authority to use when writing to the channels. We set this as
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
@@ -794,12 +804,18 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
+	// Unsaved is true in the reply to a commit when a write since the last commit
+	// streamed and was not saved, since the disk was full.
+	Unsaved bool `json:"unsaved,omitempty"`
 	// Clocks holds, in the reply to the open command only, the clocks that storage
 	// picked for the writer. A write holds the time of its stored channels under a
 	// clock. For a writer with TimeGroups, Clocks holds the clock of each group, in the
 	// order of the groups. Any other writer has one clock, or none when each of its
 	// channels is virtual.
 	Clocks channel.Keys `json:"clocks"`
+	// SubjectKey is, in the reply to the open command only, the key of the control
+	// subject of the writer.
+	SubjectKey string `json:"subject_key,omitempty"`
 	// Late names the samples that a write did not stream for their time. A clock can
 	// have more than one entry. Only a writer with SkipsLate gets it.
 	Late []framer.WriterLate `json:"late,omitempty"`
@@ -847,10 +863,11 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 
 	// The pipeline runs on its own context, which holds no subject.
 	subject := auth.GetSubject(ctx)
-	w, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
+	w, endActivity, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
+	defer endActivity()
 
 	receiver := &freightfluence.TransformReceiver[framer.WriterRequest, WriterRequest]{
 		Receiver: stream,
@@ -923,25 +940,32 @@ func (s *Service) translateWriterResponse(
 		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 		Late:       res.Late,
+		Unsaved:    res.Unsaved,
 	}, true, nil
 }
 
+// openWriter opens a writer from the first request of stream. The caller must call
+// endActivity once the writer closes.
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
 	session svcauth.Session,
 	stream WriterStream,
-) (framer.StreamWriter, error) {
+) (_ framer.StreamWriter, endActivity func(), err error) {
 	req, err := stream.Receive()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req.Command != WriterCommandOpen {
-		return nil, errors.Wrapf(
+		return nil, nil, errors.Wrapf(
 			validate.ErrValidation,
 			"the first writer request must be an open command, not %s",
 			req.Command,
 		)
+	}
+
+	if err = validateSource(req.Config.ControlSubject.Source); err != nil {
+		return nil, nil, validate.PathedError(err, "control_subject", "source")
 	}
 
 	var channels []channel.Channel
@@ -970,12 +994,12 @@ func (s *Service) openWriter(
 			Objects: framer.ResourceIDs(channel.Keys{req.Config.TimeOf}),
 		})
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req.Config.ControlSubject.Name == "" {
 		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -985,7 +1009,12 @@ func (s *Service) openWriter(
 	}
 
 	cfg := framer.WriterConfig{
-		ControlSubject:           req.Config.ControlSubject,
+		ControlSubject: control.Subject{
+			Name:   req.Config.ControlSubject.Name,
+			Group:  req.Config.ControlSubject.Group,
+			Source: req.Config.ControlSubject.Source,
+			Owner:  framer.SubjectReference(subject),
+		},
 		Start:                    req.Config.Start,
 		Keys:                     req.Config.Keys,
 		Authorities:              authorities,
@@ -999,29 +1028,36 @@ func (s *Service) openWriter(
 		DataTypes:                req.Config.DataTypes,
 		SkipsLate:                new(req.Config.SkipsLate),
 	}
-	w, picked, err := s.internal.NewTimedStreamWriter(ctx, cfg)
+	w, opened, err := s.internal.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
 		// do. The errors of other opens keep their keys.
 		if len(cfg.TimeGroups) > 0 || cfg.TimeOf != 0 || req.Config.ArrivalTimed {
-			return nil, s.namer.Name(ctx, subject, err)
+			return nil, nil, s.namer.Name(ctx, subject, err)
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	replied := replyClocks(channels, picked)
+	// Storage picks a clock only for a channel that it stores.
+	endActivity = func() {}
+	if cfg.Mode != framer.WriterModeStreamOnly && len(opened.Clocks) > 0 {
+		endActivity = s.activity.OpenWriter(ctx, subject, cfg.ControlSubject)
+	}
+	replied := replyClocks(channels, opened.Clocks)
 	if len(cfg.TimeGroups) > 0 {
-		replied = cfg.GroupClocks(picked)
+		replied = cfg.GroupClocks(opened.Clocks)
 	}
 
 	// Let the client know the writer is ready to receive segments.
 	if err := stream.Send(WriterResponse{
-		Command: framer.WriterCommandOpen,
-		Err:     errors.Payload{Type: errors.TypeNil},
-		Clocks:  replied,
+		Command:    framer.WriterCommandOpen,
+		Err:        errors.Payload{Type: errors.TypeNil},
+		Clocks:     replied,
+		SubjectKey: opened.SubjectKey,
 	}); err != nil {
-		return nil, errors.Combine(err, release(w))
+		endActivity()
+		return nil, nil, errors.Combine(err, release(w))
 	}
-	return w, nil
+	return w, endActivity, nil
 }
 
 // release frees what an opened segment owns when the segment will never join a
@@ -1033,6 +1069,19 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 	cancel()
 	seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// validateSource returns an error wrapping validate.ErrValidation when src names no
+// resource. The source is what the writer says, so it can name a resource that does not
+// exist.
+func validateSource(src *control.Reference) error {
+	if src == nil {
+		return nil
+	}
+	v := validate.New()
+	v.Exec(resource.ID{Type: resource.Type(src.Type), Key: src.Key}.Validate)
+	v.NotEmptyString("key", src.Key)
+	return v.Error()
 }
 
 // principalName returns "<owner> (<qualifier>)" for the session that opened the

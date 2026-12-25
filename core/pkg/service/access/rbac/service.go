@@ -307,6 +307,33 @@ func (e *Enforcer) Policies(
 	return policies, nil
 }
 
+// Rights are what a subject can do, by the policies that it held when Rights was read.
+type Rights struct {
+	subject  resource.ID
+	policies []policy.Policy
+}
+
+// Allows reports whether the subject can do action to the record with id, as Enforce
+// decides it.
+func (r Rights) Allows(action access.Action, id resource.ID) bool {
+	return Allows(r.subject, r.policies, action)(id)
+}
+
+// Allowed returns a function that reports whether the subject can do action to a
+// record. Use it to check many records.
+func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
+	return Allows(r.subject, r.policies, action)
+}
+
+// Rights returns the rights of subject. It reads the policies once.
+func (e *Enforcer) Rights(ctx context.Context, subject resource.ID) (Rights, error) {
+	policies, err := e.Policies(ctx, subject)
+	if err != nil {
+		return Rights{}, err
+	}
+	return Rights{subject: subject, policies: policies}, nil
+}
+
 // Enforcer decides access from the policies of a subject's role. A subject can always
 // retrieve its own record and the policies of its role.
 type Enforcer struct {

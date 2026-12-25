@@ -17,11 +17,12 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Channel, Flux, Telem } from "@synnaxlabs/pluto";
+import { Channel, Flux } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
 
 import { DescriptionInput } from "@/platform/channel/DescriptionField";
+import { SelectDataType } from "@/platform/channel/SelectDataType";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
@@ -33,7 +34,6 @@ export interface EditModalParams {
 
 /** @returns why the data type of the channel cannot change, or null when it can. */
 const dataTypeLock = (payload: channel.Payload): string | null => {
-  if (payload.isIndex) return "An index channel always holds timestamps.";
   if (payload.calculated) return "The calculation sets the data type.";
   return null;
 };
@@ -171,14 +171,14 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
           status={errors.dataType != null ? "error" : undefined}
           padHelpText
         >
-          <Telem.SelectDataType
+          <SelectDataType
+            virtual={payload.virtual}
             value={dataType}
             onChange={(next: string) => {
               setDataType(next);
               clearError("dataType");
             }}
             disabled={lock != null}
-            full="x"
           />
         </Input.Item>
       </Modal.Body>

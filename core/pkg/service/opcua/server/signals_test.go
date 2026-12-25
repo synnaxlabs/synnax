@@ -59,16 +59,14 @@ var _ = Describe("Signals", Ordered, func() {
 		idx := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return env.Channel.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		chs := []channel.Channel{
 			{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
 			},
 			{
 				Name:     channeltestutil.UniqueChannelName(),

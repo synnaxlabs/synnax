@@ -52,6 +52,10 @@ ships it. Each sample is a 2-byte header and one frame:
 | 1    | Codec | 1 is H.264, 2 is H.265                        |
 | 2-   | Frame | One access unit in Annex B form               |
 
+The codec is in the header, not in the data type, because it is a setting that can
+change on the camera while its channel stays the same. A new codec is then a new number
+in the header, not a new type in each language.
+
 One sample decodes to one picture, and decode order is display order, so a stream has no
 B-frames. This is the chunk that WebCodecs takes with no extra description. Go,
 TypeScript, and Python each get a constructor and an accessor for a frame. Arc already
@@ -64,10 +68,10 @@ know. The check sits beside that of the data type
 (`core/pkg/service/framer/writer/validator.go:139`), and its error names the channel. So
 each later reader trusts the header.
 
-A `video` channel is virtual only until Phase 11: the Core refuses a stored one, both on
-a create and on the type change that Phase 52 of RFC 0120 adds. A segment written before
-then would have the plain variable trailer, which Phase 11 can change for the type
-(§4.2).
+A `video` channel is virtual only until Phase 12: the Core refuses a stored one, both on
+a create and on the type change that Phase 52 of RFC 0120 adds. So the channel dialogs
+of the Console offer `video` only for a virtual channel. By then Cesium writes video in
+its own segment version, finds a keyframe in it, and keeps one through a delete (§4.2).
 
 ### 3.1 Cameras
 
@@ -229,68 +233,36 @@ Two fixes come first, for strings and JSON as much as video:
 - **Bound a chunk by bytes**: A chunk counts samples (`cesium/options.go:36`), so a
   chunk of video can be gigabytes.
 
-### 4.2 Keyframe positions in the trailers
+### 4.2 Keyframes in the segments
 
-This is the layout that Phase 11 measures. With it, a segment of a `video` channel is a
-version 1 segment (RFC 0121 §5.1) with a 20-byte trailer. `segment.Config` picks the
-trailer from a `Variable` flag (`cesium/internal/segment/segment.go:103`). A trailer
-kind (fixed, variable, or video) takes its place, so no other segment changes on disk.
-Four groups of code take the 16-byte trailer as the longest or the only variable one,
-and change with it:
+Playback needs the last keyframe at or before a time (§4.3). The recording itself says
+where that is. A segment of `video` has format version 4 (RFC 0121 §5.1): the trailer of
+each block also holds `last_key`, the place of the last keyframe that starts in or
+before the block. The cost is 64 KB per GB.
 
-- **Buffers and bounds**: `cache.go:68`, `read.go:194`, `read_vec_unix.go:73`,
-  `search.go:42`, and `segment.go:223`, `:310`, `:420`, and `:548`.
-- **Field offsets**: `trailerAt` (`seek.go:136`), the `tcrc` check of `readTrailer`
-  (`seek.go:163`), `crcOffset` (`read.go:317`), the search for a valid trailer
-  (`search.go:163` to `:165`), and the place of `tcrc` (`segment.go:469`).
-- **Candidate groups**: `passingTail` (`search.go:94`) and `passingAt` (`search.go:130`)
-  share one read of a block among the candidates of one flag value, so they group by
-  trailer kind.
-- **Callers that set the flag**: `cesium/engine.go:1396`, `cesium/writer_log.go:597`,
-  and `cesium/repair_place.go:347`.
+- **One fact in Cesium**: A data type can have keyframes, and a sample of it is one or
+  is not (`telem.DataType.HasKeyframes` and `telem.IsKeyframe`). Nothing in Cesium names
+  video.
+- **A file starts at a keyframe**: Once a commit takes a segment to a size, time, or
+  pointer limit, the next one starts at the next keyframe. So the next one decodes with
+  no other, and a delete of old video removes whole files. With no keyframe up to twice
+  the limit, the segment seals as any other does.
+- **A file that starts inside a GOP**: Any other end of a segment, such as an unclean
+  stop, a failed sync, or a change of clock, can come at any frame, so the next one can
+  start inside a GOP. A lookup stays in one segment. It finds no keyframe there, and the
+  picture waits for the next one.
+- **Lookup**: A read goes to the block of the time, walks its samples, and takes
+  `last_key` of the block before it when it finds no keyframe. It is one general read
+  option, not a method for video (principle 4).
+- **Delete**: A frame that stays must decode. So the end of a delete moves back to the
+  last keyframe at or before it, for each key with keyframes alone. The clock keeps the
+  stamps of the frames that stay.
 
-| Offset | Field       | Meaning                                                                             |
-| ------ | ----------- | ----------------------------------------------------------------------------------- |
-| 65,536 | `first_pos` | As in the variable trailer                                                          |
-| 65,540 | `first_off` | As in the variable trailer                                                          |
-| 65,544 | `last_key`  | Position of the last keyframe that starts in or before the block, else `0xFFFFFFFF` |
-| 65,548 | `crc`       | `crc` of the block                                                                  |
-| 65,552 | `tcrc`      | `tcrc` of the 16 bytes before it                                                    |
-
-The segment writer reads the keyframe flag from each sample's header. A rewrite goes
-through the same writer, so it sets the field again. A writer that resumes an open
-segment restores `last_key` from the last trailer and the open block, as it restores
-`first_pos` today. Repair tries the 20-byte trailer for `video`
-(`cesium/repair_place.go:342`). The cost is 64 KB per GB.
-
-Playback needs the last keyframe at or before a time (§4.3).
-
-Open: how a reader asks for it. By default, the camera task writes the time of each
-keyframe to a small channel of its own. `SeekLE` on that channel then finds a keyframe,
-with no iterator command for video and no change to the segments. The answer comes
-before Phase 12, which writes that channel. `last_key` has no reader without a keyframe
-seek, so if it passes the measurement below, Phase 11 adds one that keeps principle 4.
-
-What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
-another frame (calculated, not measured):
-
-| Job                                   | Plain trailer, a walk back | Plain trailer, a channel of keyframe times | With `last_key` |
-| ------------------------------------- | -------------------------- | ------------------------------------------ | --------------- |
-| Show an exact time, keyframe each 2 s | 1.5 MB                     | 1.4 MB                                     | 1.4 MB          |
-| Show one keyframe, each 2 s           | 1.5 MB                     | 0.4 MB                                     | 0.4 MB          |
-| Show one keyframe, each 10 s          | 6.5 MB                     | 0.4 MB                                     | 0.4 MB          |
-
-The layout is permanent once a stable release stores video, so Phase 11 measures it
-first, on footage from two real cameras. Test code writes the keyframe times and reads
-both layouts, so the phase needs no camera task and no API. `last_key` ships only if 100
-keyframes across an hour load at least twice as fast as with the plain trailer and the
-keyframe times. Both read about the same bytes, so the gain can come only from one
-search in place of two. If it falls short, video keeps the plain trailer. The Core
-refuses a stored `video` channel until then.
-
-A video index in memory, filled as the writer writes, was the first design. It needs a
-rebuild after each start and a mode of its own in Cesium. Compression of the samples is
-not used: zstd at level 19 saved 0% of an H.264 stream and 0.8% of an H.265 stream.
+A small channel with the time of each keyframe was the other design. It holds the same
+fact a second time, and the two can part after a crash, a delete, or a repair. A video
+index in memory was the first design. It needs a rebuild after each start and a mode of
+its own in Cesium. Compression of the samples is not used: zstd at level 19 saved 0% of
+an H.264 stream and 0.8% of an H.265 stream.
 
 ### 4.3 Playback
 
@@ -329,9 +301,13 @@ budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 
 ## 7 Implementation phases
 
-Phases 1 to 9 ship live video. Phases 10 to 13 ship recording and playback. Phases 10
-and 11 change Cesium reads and segments, so they start after Phases 52 and 53 of
-RFC 0120. Phase 12 starts after its Phase 54, which creates task channels in the Core.
+Phases 1 to 9 ship live video. Phases 10 to 14 ship recording and playback. Phases 10 to
+12 change Cesium reads, segments, and deletes, so they start after Phases 52 and 53 of
+RFC 0120. Phase 13 starts after its Phase 54, which creates task channels in the Core.
+
+A Core refuses to open a data directory that holds a segment version it does not know.
+So Phase 11 ships in the first stable release that writes segments, and each release
+that can hold a segment can read a video one.
 
 Phase 5 is done when two cameras from different makers each stream for an hour with no
 broken frame.
@@ -348,11 +324,12 @@ broken frame.
 | 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
 | 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
 | 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
-| 11    | Settle the trailers of video segments               | `cesium/internal/segment`, `cesium/internal/domain`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                             | 5, 10      |
-| 12    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 11      |
-| 13    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 12         |
+| 11    | Write video in segments that start at keyframes     | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
+| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `console/src/platform/channel`                                                                                                                                | 11         |
+| 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 12      |
+| 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 13         |
 
-Nothing in a stable release changes shape before Phase 12: the data type, the camera,
-the task config, the view, and the video segment are new. Phases 12 and 13 add fields to
+Nothing in a stable release changes shape before Phase 13: the data type, the camera,
+the task config, the view, and the video segment are new. Phases 13 and 14 add fields to
 the task config and the view. Each mints a version of the record with a migration, once
 a stable release holds the version before it.

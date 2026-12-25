@@ -1,0 +1,111 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.manager-window {
+    height: 100vh;
+    background: var(--pluto-gray-l0);
+}
+
+.manager-window__bar {
+    flex-shrink: 0;
+    height: 42px;
+}
+
+.manager-window__bar--windows {
+    padding-left: 4rem;
+}
+
+.manager-window__question {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.manager-window__hero {
+    flex: 1 0 auto;
+    padding: 5rem 3rem 3rem;
+}
+
+.manager-window__mark {
+    margin: 0;
+
+    & > svg {
+        width: 4.5rem;
+        height: 4.5rem;
+        color: var(--pluto-gray-l11);
+    }
+}
+
+.manager-window__mark--stop > svg {
+    color: var(--pluto-error-z);
+}
+
+.manager-window__detail {
+    padding: 0 3rem;
+    text-align: center;
+}
+
+.manager-window__port {
+    width: 20rem;
+}
+
+.manager-window__summary {
+    width: 100%;
+    padding: 0 3rem;
+}
+
+/* The state and the buttons above keep their place, whatever stands here. */
+.manager-window__groups {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.manager-window__group {
+    flex-shrink: 0;
+    padding: 1.5rem 4rem;
+    border-top: var(--pluto-border);
+}
+
+/* A line cut in half shows that more follow. */
+.manager-window__group--scrolls {
+    flex-shrink: 1;
+    min-height: 17rem;
+    overflow-y: auto;
+}
+
+.manager-window__group-title {
+    padding-bottom: 0.5rem;
+}
+
+.manager-window__line {
+    height: 4.5rem;
+}
+
+.manager-window__label {
+    flex-shrink: 0;
+}
+
+.manager-window__value {
+    min-width: 0;
+}
+
+.manager-window__check {
+    height: 4rem;
+}
+
+.manager-window__error {
+    overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
+}

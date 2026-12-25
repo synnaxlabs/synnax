@@ -185,8 +185,9 @@ type boundListener struct {
 }
 
 // Open binds each Listener and initializes the Branches. It returns an error when the
-// configuration is not valid or a Listener does not bind. ctx bounds only the binds.
-// Run serves the Branches, and Close releases the Server.
+// configuration is not valid or a Listener does not bind, a *PortInUseError when
+// another program holds the port. ctx bounds only the binds. Run serves the Branches,
+// and Close releases the Server.
 func Open(ctx context.Context, cfgs ...Config) (*Server, error) {
 	cfg, err := config.New(defaultConfig(), cfgs...)
 	if err != nil {
@@ -206,7 +207,7 @@ func (s *Server) bind(ctx context.Context) error {
 	s.bound = make([]boundListener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
-		bound, err := s.Listen(ctx, "tcp", l.bindAddress())
+		bound, err := listen(ctx, s.Listen, l)
 		if err != nil {
 			return err
 		}

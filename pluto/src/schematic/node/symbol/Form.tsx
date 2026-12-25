@@ -498,7 +498,7 @@ const ControlForm = (): ReactElement => {
               label={single ? "Channel" : command.name}
             />
           ))}
-          <NodeForm.ControlChipField />
+          <NodeForm.ControlIconField />
         </Base.Section>
       )}
       {clickable(spec) && (

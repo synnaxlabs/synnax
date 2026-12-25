@@ -96,26 +96,86 @@ const clickCreate = async (): Promise<void> => {
 
 describe("useCreateModal", () => {
   describe("kind", () => {
-    it("should start as a data channel and offer no index", async () => {
+    it("should start as a data channel", async () => {
       await openModal();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
       expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("false");
-      expect(screen.queryByRole("button", { name: "Index" })).toBeNull();
-      expect(screen.queryByText("No index")).toBeNull();
+    });
+  });
+
+  describe("data type", () => {
+    const openDataTypes = async (): Promise<void> => {
+      fireEvent.click(screen.getByRole("button", { name: "Data type float32" }));
+      await screen.findByText("Timestamp");
+    };
+
+    const pickDataType = async (name: string): Promise<void> => {
+      await openDataTypes();
+      fireEvent.click(await screen.findByText(name));
+      await screen.findByRole("button", { name: `Data type ${name}` });
+    };
+
+    it("should not offer video for a data channel", async () => {
+      await openModal();
+      await openDataTypes();
+      expect(screen.queryByText("Video")).toBeNull();
+    });
+
+    it("should create a virtual video channel", async () => {
+      await openModal();
+      const name = uniqueName("video");
+      setName(name);
+      selectKind("Virtual");
+      await pickDataType("Video");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(true);
+        expect(created.dataType.equals(DataType.VIDEO)).toBe(true);
+      });
+    });
+
+    it("should create a data channel after video was picked for a virtual one", async () => {
+      await openModal();
+      const name = uniqueName("video");
+      setName(name);
+      selectKind("Virtual");
+      await pickDataType("Video");
+      selectKind("Data");
+      await screen.findByRole("button", { name: "Data type float32" });
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(false);
+        expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
+      });
+    });
+
+    it("should keep any other data type when the kind changes", async () => {
+      await openModal();
+      const name = uniqueName("kept");
+      setName(name);
+      selectKind("Virtual");
+      await pickDataType("int16");
+      selectKind("Data");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.virtual).toBe(false);
+        expect(created.dataType.equals(DataType.INT16)).toBe(true);
+      });
     });
   });
 
   describe("creation", () => {
-    it("should create a stored data channel with no index and close the modal", async () => {
+    it("should create a stored data channel and close the modal", async () => {
       await openModal();
       const name = uniqueName("noidx");
       setName(name);
       await clickCreate();
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
-        expect(created.index).toEqual(0);
         expect(created.virtual).toBe(false);
-        expect(created.isIndex).toBe(false);
         expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
       });
       await waitFor(() =>
@@ -132,7 +192,6 @@ describe("useCreateModal", () => {
       await waitFor(async () => {
         const created = await client.channels.retrieve(name);
         expect(created.virtual).toBe(true);
-        expect(created.index).toEqual(0);
       });
     });
 

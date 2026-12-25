@@ -559,7 +559,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			index := channel.Channel{
 				Name:     x.Name,
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

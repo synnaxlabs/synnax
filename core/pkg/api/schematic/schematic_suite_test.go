@@ -152,7 +152,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:    imexSvc,
 		Channel: channelSvc,
 	}))
-	importFile = bind.WriteRetrievable(binder, imexAPI.Import)
+	importFile = bind.WriteRights(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "test",
 	}))
