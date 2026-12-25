@@ -287,8 +287,9 @@ var _ = Describe("Chunks of a variable type", func() {
 					seek, stream = iter.SeekLast, iter.PrevChunks
 				}
 				samples := 0
+				// Cesium calls emit, so the offset keeps a failure on the line that
+				// checks.
 				emit := func(fr cesium.Frame) error {
-					GinkgoHelper()
 					var size telem.Size
 					for _, series := range fr.Get(text).Series {
 						samples += int(series.Len())
@@ -296,7 +297,7 @@ var _ = Describe("Chunks of a variable type", func() {
 							size += series.Size()
 						}
 					}
-					Expect(size).To(BeNumerically("<=", 31*8))
+					ExpectWithOffset(0, size).To(BeNumerically("<=", 31*8))
 					return nil
 				}
 				Expect(seek(ctx)).To(BeTrue())

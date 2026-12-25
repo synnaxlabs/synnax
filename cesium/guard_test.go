@@ -85,13 +85,12 @@ var _ = Describe("Skip guard", func() {
 		ctx SpecContext,
 	) {
 		mustWrite(ctx, w, fr)
-		skip := func(cesium.ChannelKey) bool {
-			GinkgoHelper()
-			MustSucceed(db.Keys())
-			return false
-		}
-		Expect(func() { MustSucceed(w.EndDomain(ctx, skip)) }).
-			To(PanicWith("cesium: a skip predicate called into Cesium"))
+		Expect(func() {
+			MustSucceed(w.EndDomain(ctx, func(cesium.ChannelKey) bool {
+				MustSucceed(db.Keys())
+				return false
+			}))
+		}).To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
 
 	DescribeTable(
@@ -207,8 +206,9 @@ var _ = Describe("Skip guard", func() {
 	It(
 		"Should let another goroutine call into Cesium while a skip runs",
 		func(ctx SpecContext) {
-			skip := func(cesium.ChannelKey) bool {
-				GinkgoHelper()
+			written, skipped := MustSucceed2(w.Write(ctx, fr, func(
+				cesium.ChannelKey,
+			) bool {
 				retrieved := make(chan []cesium.StoredKey, 1)
 				go func() {
 					defer GinkgoRecover()
@@ -216,8 +216,7 @@ var _ = Describe("Skip guard", func() {
 				}()
 				Eventually(retrieved).Should(Receive())
 				return false
-			}
-			written, skipped := MustSucceed2(w.Write(ctx, fr, skip))
+			}))
 			Expect(skipped).To(BeFalse())
 			Expect(written.Count()).To(Equal(2))
 		},

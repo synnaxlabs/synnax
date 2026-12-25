@@ -63,10 +63,9 @@ func get(ctx context.Context, c *http.Client, u, token string) (string, error) {
 }
 
 var _ = Describe("Client", func() {
-	hello := func(w http.ResponseWriter, _ *http.Request) {
-		GinkgoHelper()
+	hello := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		MustSucceed(io.WriteString(w, "hello"))
-	}
+	})
 
 	Describe("Config", func() {
 		DescribeTable("Should refuse a bound that is not positive",

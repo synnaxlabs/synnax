@@ -1571,11 +1571,9 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			synced1, synced2 := all(ctx, d1), all(ctx, d2)
 			var image *fault.FS
-			crash := func() {
-				GinkgoHelper()
+			hook.Store(new(func() {
 				image = MustSucceed(disk.Crash(fault.CrashConfig{}))
-			}
-			hook.Store(&crash)
+			}))
 			moved := firstLeased + 1
 			fr := step(ctx, w, d1, d2)
 			Expect(clockOf(fr, d1)).To(Equal(moved))
