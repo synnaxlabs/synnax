@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+# cspell:words libasound libnss libsystemd ELIFECYCLE
+
 import re
 import shutil
 import subprocess
@@ -18,8 +20,6 @@ from scripts_common import stub_env, write_stubs
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / ".github" / "scripts" / "apt_install.sh"
 BOUND = "timeout -k 10 120"
-# The one file that still lets Playwright run apt with no time limit.
-UNBOUNDED = REPO / ".github" / "actions" / "setup-browsers" / "action.yaml"
 
 # Prints the status abbreviation stored in $STATUS_DIR/<package>, or fails as dpkg-query
 # does for a package it does not know.
@@ -98,6 +98,7 @@ class Harness:
         self.apt_conf = path / "90-lock-timeout"
         self.apt_sources = path / "sources.list.d"
         self.apt_sources.mkdir()
+        self.mirrors = path / "apt-mirrors.txt"
         self.lists = path / "lists"
         self.missing = path / "missing"
         self.playwright_log = path / "playwright.log"
@@ -108,6 +109,7 @@ class Harness:
             APT_CONF_FILE=str(self.apt_conf),
             DPKG_UPDATES_DIR=str(path / "updates"),
             APT_SOURCES_DIR=str(self.apt_sources),
+            APT_MIRRORS_FILE=str(self.mirrors),
             REAL_TIMEOUT=real_timeout,
             STALL_LOG=str(path / "stall.log"),
             LISTS=str(self.lists),
@@ -206,6 +208,31 @@ class TestAptInstall:
         assert calls[-1] == "apt-get install -y autoconf"
 
     @pytest.mark.parametrize(
+        ("stalls", "azure", "archive"), [(0, 1, 2), (1, 2, 1), (2, 1, 2)]
+    )
+    def test_swaps_the_first_two_mirrors_after_each_stall(
+        self, harness: Harness, stalls: int, azure: int, archive: int
+    ) -> None:
+        mirrors = (
+            "http://azure.archive.ubuntu.com/ubuntu/\tpriority:{}\n"
+            "https://archive.ubuntu.com/ubuntu/\tpriority:{}\n"
+            "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+        )
+        harness.mirrors.write_text(mirrors.format(1, 2))
+        harness.stall("update", times=stalls)
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.mirrors.read_text() == mirrors.format(azure, archive)
+
+    def test_keeps_a_list_with_one_mirror(self, harness: Harness) -> None:
+        mirror = "https://archive.ubuntu.com/ubuntu/\tpriority:1\n"
+        harness.mirrors.write_text(mirror)
+        harness.stall("update", times=1)
+        result = harness.run("autoconf")
+        assert result.returncode == 0, result.stderr
+        assert harness.mirrors.read_text() == mirror
+
+    @pytest.mark.parametrize(
         ("call", "download"),
         [
             ("update", "the package lists"),
@@ -300,8 +327,6 @@ class TestPlaywright:
         ]
         bounded = 0
         for file in files:
-            if file == UNBOUNDED:
-                continue
             lines = file.read_text().splitlines()
             code = " ".join(li for li in lines if not li.lstrip().startswith("#"))
             text = " ".join(code.replace("\\", " ").split())
