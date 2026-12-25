@@ -2,6 +2,7 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
 aexpression
@@ -96,8 +97,10 @@ benchtime
 bento
 binfmt
 bitrates
+blackbox
 bluenviron
 bonilla
+bootout
 bootstrapper
 bsdtar
 bubblewrap
@@ -299,8 +302,10 @@ fuzztime
 gaal
 gbytes
 gctx
+genproto
 genrule
 getconf
+getfixturevalue
 getrandom
 gexec
 gfni
@@ -315,7 +320,9 @@ glog
 gocognit
 gofips
 gofmt
+gofumpt
 goldens
+golines
 gomega
 gomod
 goprimitives
@@ -457,6 +464,7 @@ memtable
 microfortnight
 microfortnights
 milliday
+millidays
 millihertz
 minisign
 mjson
@@ -473,6 +481,7 @@ modicon
 monostate
 mosquitto
 mqttbroker
+mqtts
 mqttv
 msgpcode
 multiedit
@@ -511,6 +520,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -559,6 +569,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -576,6 +587,7 @@ projectv
 projectversions
 protowire
 prrt
+psapi
 pymodbus
 pypa
 pytestmark
@@ -716,10 +728,12 @@ svclayer
 svcs
 svcserver
 svctestutil
+swaggo
 swiftshader
 symboltest
 symboltestutil
 symbolv
+symtestutil
 syncdir
 syncer
 synchron
@@ -752,10 +766,12 @@ temurin
 ternaryf
 tescom
 testonly
+testpackage
 testpass
 testpaths
 testutil
 tetratelabs
+thans
 thermowell
 thrmcpl
 thrmstr
@@ -820,6 +836,8 @@ unmarshalled
 unmarshals
 unmigrated
 unminimize
+unpaced
+unpaces
 unpadded
 unparam
 unpark
@@ -859,6 +877,7 @@ versionless
 vmihailenco
 vmsgpack
 vxcan
+wago
 warningf
 wazero
 webglcontextlost
@@ -869,6 +888,7 @@ wordmark
 wrapf
 wrapverb
 writeback
+wsadata
 xcolor
 xconfig
 xcontrol
@@ -880,6 +900,7 @@ xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
 xstg
 xstrconv
