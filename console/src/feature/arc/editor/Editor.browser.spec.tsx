@@ -38,8 +38,8 @@ const MONACO_TIMEOUT = 60_000;
 
 const SCROLLBAR = ".monaco-editor .editor-scrollable > .scrollbar.horizontal";
 
-// Fifty lines, as a compile error or a trace gives.
-const LONG_STATUS = Array.from({ length: 50 }, (_, i) => `Line ${i}`).join("\n");
+// Taller than a short pane once it is expanded, as a compile error with a trace is.
+const LONG_STATUS = "The task could not start on the Driver. ".repeat(100);
 
 interface Pane {
   controls: HTMLElement;
@@ -52,6 +52,7 @@ const renderPane = async (
   source: arc.New["source"],
   width: number,
   height: number,
+  message: string = "The task stopped. ".repeat(30),
 ): Promise<Pane> => {
   const { key } = await client.arcs.create({
     name: uniqueName("arc"),
@@ -67,7 +68,7 @@ const renderPane = async (
   await client.statuses.set(
     createTaskStatus({
       owner: task.resourceID(tsk.key),
-      message: LONG_STATUS,
+      message,
       details: { running: true, configHash: tsk.configHash, rack: tsk.rack },
     }),
   );
@@ -128,22 +129,32 @@ describe("Arc editor layout", { timeout: MONACO_TIMEOUT }, () => {
       const gap = (): number =>
         controls.getBoundingClientRect().top -
         getBySelector(container, SCROLLBAR).getBoundingClientRect().bottom;
-      await expect.poll(gap).toBeGreaterThanOrEqual(0);
+      await expect.poll(gap).toBeGreaterThan(0);
       await expand(controls);
-      await expect.poll(gap).toBeGreaterThanOrEqual(0);
+      await expect.poll(gap).toBeGreaterThan(0);
     },
   );
 
   it.each([500, 900])(
     "should keep the stop button in a short pane with a long status at %i px",
     async (width) => {
-      const { container, controls, bottomGap } = await renderPane(TEXT, width, 300);
+      const { container, controls, bottomGap } = await renderPane(
+        TEXT,
+        width,
+        300,
+        LONG_STATUS,
+      );
+      await expect
+        .poll(() => container.querySelector(SCROLLBAR), { timeout: MONACO_TIMEOUT })
+        .not.toBeNull();
       await expand(controls);
       expect(bottomGap()).toBeGreaterThan(0);
       const stop = getIconButton(container, "stop").getBoundingClientRect();
       const frame = controls.getBoundingClientRect();
       expect(stop.bottom).toBeLessThanOrEqual(frame.bottom);
       expect(stop.top).toBeGreaterThanOrEqual(frame.top);
+      const top = document.elementFromPoint(frame.left + 40, frame.top + 3);
+      expect(controls.contains(top)).toBe(true);
     },
   );
 

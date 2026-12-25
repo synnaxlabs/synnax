@@ -17,6 +17,7 @@
     .pluto-editor {
         position: relative;
         min-height: 0;
+        margin-bottom: 2rem;
         padding-bottom: 0;
 
         &::after {
@@ -34,7 +35,15 @@
     .console-arc-editor__controls {
         flex-shrink: 0;
         margin: auto 2rem 2rem;
-        max-height: calc(100% - 4rem);
+
+        /* Leaves the 2rem under the controls, and the top padding and the bottom margin
+           of an editor with no height. */
+        max-height: calc(100% - 6rem);
+
+        /* Monaco is never less than 5 px tall, so in a pane that the controls fill, its
+           scrollbar (z-index 11) goes under them. Its hovers (40 and up) stay above. */
+        position: relative;
+        z-index: 12;
         box-shadow: var(--pluto-shadow-overlay);
 
         /* In a short pane the status scrolls, so the stop button stays in view. */
