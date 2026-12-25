@@ -149,7 +149,7 @@ describe("Readout of a name under the active lens", () => {
       createEntry("Primed", 1),
       createEntry("Fault", 2, { abnormal: true }),
     ]);
-    const { factory, sources } = createChannelTelem();
+    const { factory, sources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: stateIndicator.REGISTRY,

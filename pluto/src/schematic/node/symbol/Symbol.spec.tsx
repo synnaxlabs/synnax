@@ -312,7 +312,7 @@ describe("Symbol node", () => {
       ["keep a symbol at rest on an entry that is marked abnormal", true],
       ["fade a symbol at rest on an entry that is not", false],
     ])("should %s under the active lens", async (_, abnormal) => {
-      const { factory, sources } = createChannelTelem();
+      const { factory, sources } = TelemTest.createChannels();
       const { key, client, Wrapper } = await createCustomSymbol(
         MARKUP,
         { states: [{ type: "enumeration", key: "mode", name: "Mode" }] },

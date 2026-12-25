@@ -19,8 +19,8 @@ import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import { telemTest } from "@/telem/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -88,7 +88,7 @@ describe("Select.Symbol under the active lens", () => {
       createEntry("Fault", 2, { abnormal: true }),
     ]);
     const { key: stateChannel } = await newVirtualChannel(client);
-    const { factory, sources } = createChannelTelem();
+    const { factory, sources } = TelemTest.createChannels();
     const LiveWrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
