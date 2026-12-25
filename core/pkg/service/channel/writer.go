@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -61,6 +60,9 @@ type createOptions struct {
 	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
 	builtin bool
+	// replacesCounted is true when each channel takes the place of a counted channel
+	// that the same transaction deletes, so the limit cannot refuse it.
+	replacesCounted bool
 }
 
 // limited reports whether the channel limit counts ch.
@@ -177,18 +179,11 @@ func (w Writer) checkDataType(
 }
 
 // checkTypeChange returns a path error on the data type, wrapping
-// validate.ErrValidation, when the data type of c cannot change to dt: c is an index
-// channel or a built-in channel, dt is not a known data type, or validateVideo refuses
-// c with dt.
+// validate.ErrValidation, when the data type of c cannot change to dt: c is a built-in
+// channel, or dt is not a known data type.
 func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	var err error
 	switch {
-	case c.IsIndex:
-		err = errors.Wrapf(
-			validate.ErrValidation,
-			"cannot change the data type of index channel %q",
-			c.Name,
-		)
 	case w.svc.IsBuiltin(c.Key()):
 		err = errors.Wrapf(
 			validate.ErrValidation,
@@ -197,9 +192,6 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 		)
 	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
 		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
-	default:
-		c.DataType = dt
-		return validateVideo(c)
 	}
 	return validate.PathedError(err, "data_type")
 }
@@ -269,9 +261,8 @@ func (w Writer) CreateMany(
 // ChangeDataType persists dataType to the existing channel with the given key and
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
-// a calculated channel. It returns an error wrapping validate.ErrValidation for an
-// index channel, a built-in channel, an unknown data type, or a stored channel that
-// would become a video channel.
+// a calculated channel. It returns an error wrapping validate.ErrValidation for a
+// built-in channel or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -297,7 +288,7 @@ func (w Writer) ChangeDataType(
 // Delete deletes the channel with the given key, along with its storage. Unless
 // allowBuiltin is true, deleting a built-in channel returns an error. When a writer
 // holds the channel, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// cesium.ErrOpen. Delete fails as Service.CheckOwedTimes does.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
@@ -448,26 +439,22 @@ func (w Writer) create(
 	}
 	var keys Keys
 	if opts.retrieveIfNameExists && slices.ContainsFunc(channels, func(c Channel) bool {
-		return c.LocalKey != 0
+		return c.Key().Assigned()
 	}) {
 		keys = KeysFromChannels(channels)
 	}
-	w.prepareCreate(channels)
+	prepareCreate(channels)
 	var (
 		stored set.Set[int]
 		err    error
 	)
-	// Reset channels that already exist to their stored records, so an existing
-	// channel keeps its stored index.
+	// Reset channels that already exist to their stored records.
 	if opts.retrieveIfNameExists {
 		if stored, err = w.svc.resetStored(ctx, w.tx, channels, keys); err != nil {
 			return err
 		}
 	}
 	if err := checkCreatedNames(channels, stored); err != nil {
-		return err
-	}
-	if err = validateLeasedVirtual(channels, stored); err != nil {
 		return err
 	}
 	written, err := w.allocateNew(ctx, channels, opts)
@@ -498,12 +485,6 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateDescription(ch); err != nil {
-			return validate.PathedError(err, strconv.Itoa(i))
-		}
-		if err := validateConcurrency(ch); err != nil {
-			return validate.PathedError(err, strconv.Itoa(i))
-		}
-		if err := validateVideo(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := group.CheckMember(
@@ -540,45 +521,15 @@ func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 	return validateRepeatedNames(siblings(channels))
 }
 
-// validateLeasedVirtual refuses a leased virtual channel that the create writes and
-// that has an index or is an index. A channel at a position in stored keeps its record.
-func validateLeasedVirtual(channels []Channel, stored set.Set[int]) error {
+// prepareCreate clears the key of each channel, which the Core assigns. A channel with
+// a free key gets a new free key.
+func prepareCreate(channels []Channel) {
 	for i, ch := range channels {
-		if stored.Contains(i) || !ch.Distribution().LeasedVirtual() {
-			continue
+		if ch.Free() {
+			channels[i].RawKey = channel.FreeKey
+		} else {
+			channels[i].RawKey = 0
 		}
-		if ch.LocalIndex != 0 {
-			return validate.PathedError(
-				errors.Wrap(
-					validate.ErrValidation,
-					"virtual channel cannot be indexed",
-				),
-				strconv.Itoa(i),
-				"index",
-			)
-		}
-		if ch.IsIndex {
-			return validate.PathedError(
-				errors.Wrap(
-					validate.ErrValidation,
-					"virtual channel cannot be an index",
-				),
-				strconv.Itoa(i),
-				"is_index",
-			)
-		}
-	}
-	return nil
-}
-
-// prepareCreate sets the leaseholder of each channel and clears its local key, which
-// the Core assigns.
-func (w Writer) prepareCreate(channels []Channel) {
-	for i, ch := range channels {
-		if ch.Leaseholder == 0 {
-			channels[i].Leaseholder = w.svc.cfg.HostKey
-		}
-		channels[i].LocalKey = 0
 	}
 }
 
@@ -607,7 +558,7 @@ func (s *Service) resetStored(
 	for i := range places {
 		places[i].Name = normalizeName(places[i].Name)
 	}
-	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
+	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.Assigned() })
 	if len(keyed) > 0 {
 		var byKey []Channel
 		if err := gorp.BindValues(s.table.NewRetrieve().
@@ -644,7 +595,7 @@ func (s *Service) resetStored(
 	return reset, nil
 }
 
-// allocateNew allocates local keys for the channels without one through the
+// allocateNew allocates keys for the channels without one through the
 // distribution allocator, writes them, and returns their keys.
 func (w Writer) allocateNew(
 	ctx context.Context,
@@ -654,7 +605,7 @@ func (w Writer) allocateNew(
 	newIndices := make([]int, 0, len(channels))
 	minimal := make([]channel.Channel, 0, len(channels))
 	for i, ch := range channels {
-		if ch.LocalKey == 0 {
+		if !ch.Key().Assigned() {
 			newIndices = append(newIndices, i)
 			minimal = append(minimal, ch.Distribution())
 		}
@@ -673,44 +624,6 @@ func (w Writer) allocateNew(
 		written = append(written, channels[i].Key())
 	}
 	return written, nil
-}
-
-// validateVideo refuses a video channel that stores its samples, because Cesium has no
-// segment format for video yet.
-func validateVideo(ch Channel) error {
-	if ch.Virtual || ch.DataType != telem.VideoT {
-		return nil
-	}
-	return validate.PathedError(
-		validate.Errorf("a video channel must be virtual"), "data_type",
-	)
-}
-
-func validateConcurrency(ch Channel) error {
-	switch ch.Concurrency {
-	case control.ConcurrencyExclusive:
-		return nil
-	case control.ConcurrencyShared:
-		if ch.Virtual {
-			return nil
-		}
-		return validate.PathedError(
-			errors.Wrap(
-				validate.ErrValidation,
-				"only virtual channels can have shared concurrency",
-			),
-			"concurrency",
-		)
-	default:
-		return validate.PathedError(
-			errors.Wrapf(
-				validate.ErrValidation,
-				"%d is not a valid concurrency",
-				ch.Concurrency,
-			),
-			"concurrency",
-		)
-	}
 }
 
 func sameGroup(a, b *group.Key) bool {
@@ -739,7 +652,7 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
 // and writes them to the table. When the transaction commits, it records them in the
-// external non-virtual set, and gives storage the keys of new index channels.
+// external non-virtual set, and gives storage the keys of new channels of timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
@@ -761,8 +674,7 @@ func (w Writer) allocateAndWrite(
 			return err
 		}
 		for j, i := range newIndices {
-			channels[i].LocalKey = allocated[j].LocalKey
-			channels[i].LocalIndex = allocated[j].LocalIndex
+			channels[i].RawKey = allocated[j].RawKey
 			toCreate = append(toCreate, channels[i])
 		}
 	}
@@ -773,11 +685,6 @@ func (w Writer) allocateAndWrite(
 			externalCreatedKeys = append(externalCreatedKeys, ch.Key())
 		}
 	}
-	if err := w.validateStored(ctx, toCreate); err != nil {
-		return err
-	}
-	// A data channel's index must exist before the data channel is written.
-	slices.SortStableFunc(toCreate, indexesFirst)
 	if err := w.svc.table.NewCreate().
 		Exclusive().
 		Entries(new(lo.ToSlicePtr(toCreate))).
@@ -791,8 +698,8 @@ func (w Writer) allocateAndWrite(
 }
 
 // recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeIndex is true, it then gives storage the recorded clocks.
-func (w Writer) recordCreated(keys Keys, madeIndex bool) {
+// commits. When madeClock is true, it then gives storage the recorded clocks.
+func (w Writer) recordCreated(keys Keys, madeClock bool) {
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
@@ -801,7 +708,7 @@ func (w Writer) recordCreated(keys Keys, madeIndex bool) {
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
-			if madeIndex {
+			if madeClock {
 				w.svc.syncRecordedClocks(context.Background())
 			}
 			return
@@ -810,65 +717,6 @@ func (w Writer) recordCreated(keys Keys, madeIndex bool) {
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 	})
-}
-
-// validateStored refuses a channel of toCreate that has storage and the wrong shape for
-// it: no data type, an index that does not store timestamps, or an index that is not an
-// index channel. The table refuses an index that does not exist.
-func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
-	byKey := make(map[Key]Channel, len(toCreate))
-	for _, ch := range toCreate {
-		byKey[ch.Key()] = ch
-	}
-	var outside Keys
-	for _, ch := range toCreate {
-		if ch.Free() || ch.Virtual {
-			continue
-		}
-		if err := validateStoredShape(ch); err != nil {
-			return err
-		}
-		if _, ok := byKey[ch.Index()]; !ch.IsIndex && ch.LocalIndex != 0 && !ok {
-			outside = append(outside, ch.Index())
-		}
-	}
-	var indexes []Channel
-	if err := gorp.BindValues(w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](outside...)).
-		SkipMissingKeys(), &indexes).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	for _, index := range indexes {
-		byKey[index.Key()] = index
-	}
-	for _, ch := range toCreate {
-		if ch.Free() || ch.Virtual || ch.IsIndex {
-			continue
-		}
-		if index, ok := byKey[ch.Index()]; ok && !index.IsIndex {
-			return validate.PathedError(channel.Error{
-				Key: index.Key(),
-				Err: errors.Wrap(validate.ErrValidation, "not an index"),
-			}, "index")
-		}
-	}
-	return nil
-}
-
-// validateStoredShape refuses a channel with storage that has no data type, or that is
-// an index with a type other than timestamp.
-func validateStoredShape(ch Channel) error {
-	v := validate.New()
-	v.NotEmptyString("data_type", ch.DataType)
-	if ch.IsIndex {
-		v.Ternary(
-			"data_type",
-			ch.DataType != telem.TimestampT,
-			"index channel must be of type timestamp",
-		)
-	}
-	return v.Error()
 }
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
@@ -912,25 +760,13 @@ func (w Writer) checkLimit(
 			externalNewCount++
 		}
 	}
-	if externalNewCount == 0 {
+	if externalNewCount == 0 || opts.replacesCounted {
 		return nil
 	}
 	w.svc.mu.RLock()
 	count := w.svc.mu.externalNonVirtualSet.Size()
 	w.svc.mu.RUnlock()
 	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
-}
-
-// indexesFirst orders an index channel before a channel that is not an index.
-func indexesFirst(a, b Channel) int {
-	switch {
-	case a.IsIndex == b.IsIndex:
-		return 0
-	case a.IsIndex:
-		return -1
-	default:
-		return 1
-	}
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one
@@ -997,13 +833,16 @@ func (w Writer) delete(
 	keys Keys,
 	planned *gorp.DeleteEffects,
 ) error {
+	if err := w.svc.CheckOwedTimes(keys...); err != nil {
+		return err
+	}
 	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
 	var (
 		claimed      Keys
-		droppedIndex bool
+		droppedClock bool
 	)
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
@@ -1011,7 +850,7 @@ func (w Writer) delete(
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
-			droppedIndex = droppedIndex || recordsClock(*c)
+			droppedClock = droppedClock || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1046,7 +885,7 @@ func (w Writer) delete(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
-		if droppedIndex {
+		if droppedClock {
 			w.svc.syncRecordedClocks(context.Background())
 		}
 		if release != nil {

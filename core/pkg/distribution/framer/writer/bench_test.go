@@ -18,17 +18,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
-// openVirtual opens a node with n virtual channels on the leaseholder.
+// openVirtual opens a node with n virtual channels, free ones when key is FreeKey.
 func openVirtual(
 	b *testing.B,
-	leaseholder node.Key,
+	key channel.Key,
 	n int,
 ) (testutil.Node, channel.Keys) {
 	b.Helper()
@@ -42,10 +41,10 @@ func openVirtual(
 	channels := make([]channel.Channel, n)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:        fmt.Sprintf("virtual_%d", i),
-			DataType:    telem.Int64T,
-			Leaseholder: leaseholder,
-			Virtual:     true,
+			Name:     fmt.Sprintf("virtual_%d", i),
+			DataType: telem.Int64T,
+			RawKey:   key,
+			Virtual:  true,
 		}
 	}
 	channels = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels))
@@ -53,11 +52,11 @@ func openVirtual(
 }
 
 var paths = []struct {
-	name        string
-	leaseholder node.Key
+	name string
+	key  channel.Key
 }{
 	{name: "host"},
-	{name: "free", leaseholder: node.KeyFree},
+	{name: "free", key: channel.FreeKey},
 }
 
 func BenchmarkWrite(b *testing.B) {
@@ -71,7 +70,7 @@ func BenchmarkWrite(b *testing.B) {
 					samples,
 				)
 				b.Run(name, func(b *testing.B) {
-					dist, keys := openVirtual(b, path.leaseholder, channels)
+					dist, keys := openVirtual(b, path.key, channels)
 					w := xtestutil.MustSucceed(dist.Framer.OpenWriter(
 						b.Context(),
 						writer.Config{
@@ -116,7 +115,7 @@ func BenchmarkOpen(b *testing.B) {
 			b.Run(
 				fmt.Sprintf("%s/channels=%d", path.name, channels),
 				func(b *testing.B) {
-					dist, keys := openVirtual(b, path.leaseholder, channels)
+					dist, keys := openVirtual(b, path.key, channels)
 					cfg := writer.Config{
 						Keys:           keys,
 						Start:          10 * telem.SecondTS,

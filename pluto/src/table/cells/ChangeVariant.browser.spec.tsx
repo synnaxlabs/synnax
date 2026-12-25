@@ -20,7 +20,9 @@ describe("ChangeVariant", () => {
     );
     await clickInPage(c.getByLabelText("Change cell type"));
     await expect.element(c.getByRole("option", { name: "Text" })).toBeInTheDocument();
-    await expect.element(c.getByRole("option", { name: "Value" })).toBeInTheDocument();
+    await expect
+      .element(c.getByRole("option", { name: "Readout" }))
+      .toBeInTheDocument();
   });
 
   it("should call onChange with the picked variant", async () => {
@@ -29,7 +31,7 @@ describe("ChangeVariant", () => {
       <Cell.ChangeVariant value="text" onChange={onChange} />,
     );
     await clickInPage(c.getByLabelText("Change cell type"));
-    await clickInPage(c.getByText("Value"));
-    expect(onChange).toHaveBeenCalledWith("value", expect.anything());
+    await clickInPage(c.getByText("Readout"));
+    expect(onChange).toHaveBeenCalledWith("readout", expect.anything());
   });
 });

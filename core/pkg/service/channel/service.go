@@ -46,7 +46,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel allocator, which assigns local keys.
+	// Channel is the distribution-layer channel allocator, which assigns keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -63,7 +63,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// HostKey is the key of the host node, the default leaseholder of new channels.
+	// HostKey is the key of the host node, the leaseholder of each channel that is not
+	// free.
 	//
 	// [REQUIRED]
 	HostKey node.Key
@@ -154,8 +155,10 @@ type Service struct {
 	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
-	indexes      indexes
-	state        *actions.State[Key, Action]
+	// retiredClocks holds the index channels of v0.62 that no longer time a channel.
+	retiredClocks *gorp.Table[Key, *RetiredClock]
+	indexes       indexes
+	state         *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
@@ -179,6 +182,8 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
+		owedTimes map[Key]owedCopy
 	}
 }
 
@@ -216,6 +221,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
+	if s.retiredClocks, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[Key, *RetiredClock]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.retiredClocks) {
+		return nil, err
+	}
 	keys, err := s.loadKeys(ctx)
 	if !ok(err, nil) {
 		return nil, err
@@ -238,6 +252,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
+	cfg.Framer.SetClocks(clocks{db: s.db})
 	return s, nil
 }
 
@@ -273,11 +288,23 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), indexReference()),
+		References:      s.indexes.references(),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a
+// free channel, and the host for every other one.
+func (s *Service) Leaseholder(key Key) node.Key {
+	if key.Free() {
+		return node.KeyFree
+	}
+	return s.HostKey()
+}
+
+// HostKey returns the key of the host, which leases every channel that is not free.
+func (s *Service) HostKey() node.Key { return s.cfg.HostKey }
 
 // Idempotency returns the idempotency index of channels.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
@@ -291,6 +318,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		host:    s.cfg.HostKey,
 	}
 }
 
@@ -356,6 +384,17 @@ func (r distributionResolver) Resolve(
 		records[ch.Key()] = ch.Distribution()
 	}
 	return records, nil
+}
+
+// clocks tells the distribution layer which clocks a delete of samples can cut.
+type clocks struct{ db *gorp.DB }
+
+// Unheld implements deleter.Clocks.
+func (c clocks) Unheld(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return unheld(ctx, c.db, keys)
 }
 
 // NewWriter returns a Writer scoped to tx.

@@ -11,6 +11,8 @@ import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { access } from "@/access";
+import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { AccessDeniedError } from "@/index";
 import { ranger } from "@/ranger";
 import {
@@ -80,7 +82,15 @@ describe("Granted", () => {
   });
 
   it("answers once the caller gains permission to retrieve policies", async () => {
-    const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
+    const userClient = await createTestClientWithPolicy(client, {
+      ...createRangesPolicy(),
+      // The caller hears of the grant on its change stream.
+      objects: [
+        ranger.TYPE_RESOURCE_ID,
+        channel.TYPE_RESOURCE_ID,
+        framer.TYPE_RESOURCE_ID,
+      ],
+    });
     const { grantee: other } = await createSubjectWithPolicy(createRangesPolicy());
     await expect(
       userClient.access.granted.retrieve(other, RETRIEVE_RANGES),
@@ -89,6 +99,7 @@ describe("Granted", () => {
     const stop = userClient.access.granted
       .watch(other, RETRIEVE_RANGES)
       .onChange(handler);
+    await waitForStreamLive(userClient.connection);
     const { role } = await userClient.users.current.retrieve();
     const grant = await client.access.policies.create({
       role,

@@ -295,7 +295,7 @@ describe("Read", () => {
     expect(args).toEqual({ keys: [float.key] });
   });
 
-  it("should create channels with no index", async () => {
+  it("should create channels", async () => {
     const dev = await createOPCServer(client);
     const chA = createReadChannel();
     const chB = createReadChannel();
@@ -318,7 +318,6 @@ describe("Read", () => {
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
     for (const ch of config.channels) {
       const created = await client.channels.retrieve(ch.channel);
-      expect(created.index).toBe(0);
       expect(created.dataType.toString()).toBe("float32");
     }
     expect(
@@ -681,7 +680,6 @@ describe("Read", () => {
       OPCUA.Task.READ_SCHEMAS,
     );
     const created = await client.channels.retrieve(deployed.config.channels[0].channel);
-    expect(created.index).toBe(0);
     const afterFirst = await retrieveReads(dev.key);
     expect(afterFirst).toEqual([
       expect.objectContaining({ node: data.nodeId, channel: created.key }),

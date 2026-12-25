@@ -147,6 +147,89 @@ func ownerSID(path string) string {
 	return owner.String()
 }
 
+var _ = Describe("OwnerSID", func() {
+	It("Should return the owner of a file, and of a link itself", func(
+		ctx SpecContext,
+	) {
+		target := GinkgoT().TempDir()
+		link := filepath.Join(GinkgoT().TempDir(), "link")
+		LinkDir(ctx, link, target)
+		guest := LocalSID(windows.WinAccountGuestSid)
+		SetOwner(ctx, link, guest)
+		Expect(MustSucceed(xfs.OwnerSID(link)).String()).To(Equal(guest))
+		Expect(MustSucceed(xfs.OwnerSID(target)).String()).To(Equal(ownerSID(target)))
+		Expect(ownerSID(target)).ToNot(Equal(guest))
+	})
+
+	It("Should fail when nothing is at the path", func() {
+		Expect(xfs.OwnerSID(filepath.Join(GinkgoT().TempDir(), "missing"))).
+			Error().To(MatchError(os.ErrNotExist))
+	})
+})
+
+var _ = Describe("WritableByOthers", func() {
+	var (
+		path string
+		sids []string
+	)
+	BeforeEach(func() {
+		path = filepath.Join(GinkgoT().TempDir(), "file")
+		Expect(os.WriteFile(path, nil, xfs.UserRW)).To(Succeed())
+		sids = MustSucceed(xfs.TrustedSIDs())
+	})
+
+	DescribeTable("Should tell whether an entry lets another account change the file",
+		func(sddl string, want bool) {
+			SetDACL(path, sddl)
+			Expect(xfs.WritableByOthers(path, sids)).To(Equal(want))
+		},
+		Entry("full access", "D:(A;;FA;;;WD)", true),
+		Entry("write", "D:(A;;0x2;;;WD)", true),
+		Entry("append", "D:(A;;0x4;;;WD)", true),
+		Entry("change the access", "D:(A;;WD;;;WD)", true),
+		Entry("take the ownership", "D:(A;;WO;;;WD)", true),
+		Entry("no DACL", "D:NO_ACCESS_CONTROL", true),
+		Entry("read", "D:(A;;FR;;;WD)", false),
+		Entry("no access", "D:(D;;FA;;;BG)", false),
+		Entry("full access for SYSTEM", "D:(A;;FA;;;SY)", false),
+	)
+
+	It("Should report a file that another account owns", func(ctx SpecContext) {
+		SetOwner(ctx, path, LocalSID(windows.WinAccountGuestSid))
+		Expect(xfs.WritableByOthers(path, sids)).To(BeTrue())
+	})
+
+	It("Should report the file that a link leads to", func() {
+		SetDACL(path, "D:(A;;FA;;;WD)")
+		link := path + "-link"
+		Expect(os.Symlink(path, link)).To(Succeed())
+		Expect(xfs.WritableByOthers(link, sids)).To(BeTrue())
+	})
+
+	It("Should fail when nothing is at the path", func() {
+		Expect(xfs.WritableByOthers(path+"-missing", sids)).
+			Error().To(MatchError(os.ErrNotExist))
+	})
+})
+
+var _ = Describe("OwnByAdmins", func() {
+	It("Should change the owner of a file, and not its access", func(ctx SpecContext) {
+		file := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		SetDACL(file, "D:P(A;;FA;;;BA)(A;;FR;;;WD)")
+		SetOwner(ctx, file, LocalSID(windows.WinAccountGuestSid))
+		access := AllowedSIDs(file)
+		Expect(xfs.OwnByAdmins(file)).To(Succeed())
+		Expect(ownerSID(file)).To(Equal(adminsSID))
+		Expect(AllowedSIDs(file)).To(Equal(access))
+	})
+
+	It("Should fail when nothing is at the path", func() {
+		Expect(xfs.OwnByAdmins(filepath.Join(GinkgoT().TempDir(), "missing"))).
+			To(MatchError(os.ErrNotExist))
+	})
+})
+
 var _ = Describe("RestrictFile", func() {
 	var file string
 	BeforeEach(func() {

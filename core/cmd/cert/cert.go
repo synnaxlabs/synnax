@@ -12,20 +12,23 @@
 package cert
 
 import (
+	"cmp"
+
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
 
-// BuildLoaderConfig builds a cert.LoaderConfig using the viper configuration.
-func BuildLoaderConfig(ins alamos.Instrumentation) cert.LoaderConfig {
+// BuildLoaderConfig builds a cert.LoaderConfig from the settings in v. An empty
+// certificates folder means the default one.
+func BuildLoaderConfig(v *viper.Viper, ins alamos.Instrumentation) cert.LoaderConfig {
 	return cert.LoaderConfig{
 		Instrumentation: ins,
-		CertsDir:        viper.GetString(FlagCertsDir),
-		CAKeyPath:       viper.GetString(FlagCAKey),
-		CACertPath:      viper.GetString(FlagCACert),
-		NodeKeyPath:     viper.GetString(FlagNodeKey),
-		NodeCertPath:    viper.GetString(FlagNodeCert),
+		CertsDir:        cmp.Or(v.GetString(FlagCertsDir), defaultDir()),
+		CAKeyPath:       v.GetString(FlagCAKey),
+		CACertPath:      v.GetString(FlagCACert),
+		NodeKeyPath:     v.GetString(FlagNodeKey),
+		NodeCertPath:    v.GetString(FlagNodeCert),
 	}
 }
 
@@ -35,7 +38,7 @@ func BuildCertFactoryConfig(
 	hosts ...string,
 ) cert.FactoryConfig {
 	return cert.FactoryConfig{
-		LoaderConfig:  BuildLoaderConfig(ins),
+		LoaderConfig:  BuildLoaderConfig(viper.GetViper(), ins),
 		AllowKeyReuse: new(viper.GetBool(FlagAllowKeyReuse)),
 		KeySize:       viper.GetInt(FlagKeySize),
 		KeyAlgorithm:  cert.KeyAlgorithm(viper.GetString(FlagKeyAlgorithm)),
