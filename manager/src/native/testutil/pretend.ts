@@ -51,7 +51,7 @@ export const PRETEND_SHARED: Partial<installation.State> = {
 };
 
 /** Like PRETEND_SHARED, with a certificate that ends soon. */
-export const PRETEND_EXPIRING: Partial<installation.State> = {
+const PRETEND_EXPIRING: Partial<installation.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
 };

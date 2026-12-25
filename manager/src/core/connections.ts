@@ -54,8 +54,8 @@ const SOON = TimeSpan.days(60);
 const REPLACE = 'To replace it, see "Replace the CA" at docs.synnaxlabs.com.';
 
 /**
- * @returns what is wrong at now with the dates of the certificate, and what a person can
- * do, or undefined while they are good.
+ * @returns what is wrong at now with the dates of the certificate, and what a person
+ * can do, or undefined while they are good.
  */
 export const describeDates = (
   { starts, expires }: installation.Authority,
