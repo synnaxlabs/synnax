@@ -72,12 +72,12 @@ describe("Input.DateTime near a clock change", () => {
 
   it("should offer the last millisecond of a typed day as an end", () => {
     const { onChange } = edit("yesterday", "end");
-    fireEvent.click(screen.getByText("end of yesterday"));
+    fireEvent.click(screen.getByText(/^end of yesterday/));
     expect(onChange).toHaveBeenCalledWith(at("2026-11-03T04:59:59.999Z"));
   });
 
   it("should offer one reading for a phrase that names an instant", () => {
     edit("in 2 hours", "end");
-    expect(screen.queryByText("end of in 2 hours")).toBeNull();
+    expect(screen.getAllByText(/in 2 hours/)).toHaveLength(1);
   });
 });
