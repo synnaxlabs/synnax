@@ -147,8 +147,8 @@ describe("LinePlot tab content", () => {
       const selection = () =>
         documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection.box;
       await waitFor(() => expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(false));
-      const openMenu = (at: xy.XY) =>
-        fireEvent.contextMenu(viewport, { button: 2, clientX: at.x, clientY: at.y });
+      const openMenu = (at: xy.XY, target: Element = viewport) =>
+        fireEvent.contextMenu(target, { button: 2, clientX: at.x, clientY: at.y });
       return { openMenu, selection };
     };
 
@@ -161,6 +161,16 @@ describe("LinePlot tab content", () => {
     it("should clear the selection on a right click outside it", async () => {
       const { openMenu, selection } = await select();
       openMenu(OUTSIDE);
+      expect(screen.getByText("Reload Console")).toBeDefined();
+      expect(screen.queryByText(CREATE_RANGE)).toBeNull();
+      expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);
+    });
+
+    it("should clear the selection on a right click outside the plot area", async () => {
+      const { openMenu, selection } = await select();
+      const frame = document.querySelector(".pluto-line-plot");
+      if (frame == null) throw new Error("no plot rendered");
+      openMenu({ x: 50, y: 110 }, frame);
       expect(screen.getByText("Reload Console")).toBeDefined();
       expect(screen.queryByText(CREATE_RANGE)).toBeNull();
       expect(box.areaIsZero(selection() ?? box.ZERO)).toBe(true);

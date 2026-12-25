@@ -20,6 +20,7 @@ import {
   expect,
   it,
   type Mock,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -564,9 +565,42 @@ describe("viewport/use", () => {
       drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
       press(h.canvas, OUTSIDE, RIGHT.button);
       openMenu(h.canvas, OUTSIDE);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
       release(h.canvas, OUTSIDE, RIGHT.button);
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(box.areaIsZero(lastEvent(h.onChange).box)).toBe(true);
+    });
+
+    it("should run a right drag on when the menu opens on its press", () => {
+      const h = setup();
+      drag(h.canvas, { x: 10, y: 20 }, { x: 50, y: 80 }, { held: ALT });
+      press(h.canvas, { x: 60, y: 20 }, RIGHT.button);
+      openMenu(h.canvas, { x: 60, y: 20 });
       expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      move(h.canvas, { x: 95, y: 80 });
+      release(h.canvas, { x: 95, y: 80 }, RIGHT.button);
+      const mask = h.result.current.maskBox;
+      expect(box.left(mask)).toBeCloseTo(60);
+      expect(box.right(mask)).toBeCloseTo(95);
+    });
+
+    it("should clear the selection on a right click in the frame around the canvas", () => {
+      const frame = document.createElement("div");
+      const h = setup({ frameRef: { current: frame } });
+      document.body.appendChild(frame);
+      onTestFinished(() => frame.remove());
+      frame.appendChild(h.canvas);
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      openMenu(frame, { x: 50, y: 110 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+    });
+
+    it("should keep the selection on a right click outside the frame", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      openMenu(document.body, { x: 50, y: 110 });
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(false);
     });
 
     it("should cancel a selection when the menu opens after the release", () => {
