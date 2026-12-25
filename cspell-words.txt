@@ -659,6 +659,7 @@ swiftshader
 symboltest
 symboltestutil
 symbolv
+symtestutil
 syncdir
 syncer
 synchron
