@@ -9,15 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-control-state.lyra--direction-x {
-    padding: 0;
-    max-width: 12rem;
-}
-
-.pluto-control-state.lyra--direction-y {
-    padding: 0 1rem 1rem;
-}
-
 .pluto-grid__bounds {
     position: absolute;
     inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)

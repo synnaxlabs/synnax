@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Types returns the data types of the segments of key that hold a stamp in tr, each
@@ -30,24 +29,8 @@ func (db *DB) Types(
 	tr telem.TimeRange,
 ) ([]telem.DataType, error) {
 	db.guard.check()
-	if err := ctx.Err(); err != nil {
+	if err := db.checkRange(ctx, tr); err != nil {
 		return nil, err
-	}
-	if !tr.Valid() {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"time range start %d cannot be after time range end %d",
-			tr.Start,
-			tr.End,
-		)
-	}
-	select {
-	case <-db.engine.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if db.closed.Load() {
-		return nil, ErrDBClosed
 	}
 	if tr.Start == tr.End {
 		return nil, nil

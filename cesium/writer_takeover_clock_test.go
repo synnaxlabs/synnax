@@ -335,10 +335,10 @@ var _ = Describe("Takeover", func() {
 			Expect(source.Sync(ctx)).To(Succeed())
 			next = 10
 			from := DeferCloseContext(open(ctx, cesium.Group{Keys: moving, TimeOf: d3}))
-			mustWrite(ctx, from, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10)))
+			step(ctx, from, d1)
 			g := cesium.Group{Keys: moving}
 			if sameSource {
-				g.TimeOf = d3
+				g.TimeOf, next = d3, 10
 			} else {
 				next = 20
 			}
@@ -346,7 +346,7 @@ var _ = Describe("Takeover", func() {
 			Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
 				MatchError(errors.ErrUnsupported),
 				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", d1))),
-				Not(beMarked(cesium.ErrHandoffRefused)),
+				Not(beMarked(cesium.ErrTakeoverRefused)),
 			))
 			mustCommit(ctx, from)
 			Expect(stored(ctx, d1)).To(Equal([]int64{10}))
@@ -363,7 +363,7 @@ var _ = Describe("Takeover", func() {
 		start(ctx, xfs.NewMem())
 		from, to := arrange(ctx)
 		Expect(db.Takeover(ctx, from, to, d1)).
-			To(SatisfyAll(matcher, beMarked(cesium.ErrHandoffRefused)))
+			To(SatisfyAll(matcher, beMarked(cesium.ErrTakeoverRefused)))
 	},
 		Entry("because it is bounded", func(ctx SpecContext) (from, to *cesium.Writer) {
 			// A later writer holds d1, so to does not claim it at its open.
@@ -438,11 +438,11 @@ var _ = Describe("Takeover", func() {
 		Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("store samples on two clocks")),
-			Not(beMarked(cesium.ErrHandoffRefused)),
+			Not(beMarked(cesium.ErrTakeoverRefused)),
 		))
 		Expect(db.Takeover(ctx, from, from, d1)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			beMarked(cesium.ErrHandoffRefused),
+			beMarked(cesium.ErrTakeoverRefused),
 		))
 		step(ctx, from, both...)
 		mustCommit(ctx, from)

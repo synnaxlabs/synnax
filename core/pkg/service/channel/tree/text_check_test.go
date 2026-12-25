@@ -68,7 +68,6 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		idx := channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		if g != nil {
@@ -79,7 +78,6 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			if err := w.Create(ctx, &idx); err != nil {
 				return err
 			}
-			data.LocalIndex = idx.LocalKey
 			return w.Create(ctx, &data)
 		})).To(Succeed())
 		return data
@@ -896,14 +894,13 @@ var _ = Describe("Check: text index after a restart", func() {
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Group:    &f.Key,
 			}
 			w := first.Channel.NewWriter(tx)
 			if err := w.Create(ctx, &idx); err != nil {
 				return err
 			}
-			ch.LocalIndex, ch.Group = idx.LocalKey, &f.Key
+			ch.Group = &f.Key
 			return w.Create(ctx, &ch)
 		})).To(Succeed())
 		before := createArc(first, fn(f.Name+"."+ch.Name))

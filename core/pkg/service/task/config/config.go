@@ -19,8 +19,10 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
@@ -128,6 +130,7 @@ type Decoded struct {
 		ctx context.Context,
 		tx gorp.Tx,
 		name string,
+		opts imex.ImportOptions,
 	) (msgpack.EncodedJSON, error)
 }
 
@@ -141,14 +144,15 @@ func (d Decoded) Normalize(
 }
 
 // Import returns the config as Normalize does, for a file whose task takes the name
-// name. It also makes the changes that only an import needs, and it can report them to
-// the user through tx.
+// name, with its targets moved by opts.Move first (gorp.Table.MoveTargets). It makes
+// the changes that only an import needs, and it can report them to the user through tx.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
+	opts imex.ImportOptions,
 ) (msgpack.EncodedJSON, error) {
-	return d.importAs(ctx, tx, name)
+	return d.importAs(ctx, tx, name, opts)
 }
 
 // Record is a validated configuration record that is not written yet. Only a Store
@@ -272,7 +276,9 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// MigrateEntry finishes the change of an entry that Decode decoded from a version
 	// older than Ladder.Latest, where the change needs resources read through tx. old
 	// is the entry before the change, in the shape of a version that Ladder decodes.
-	// Normalize and Import run it before ReconcileEntry.
+	// Normalize and Import run it before ReconcileEntry. They move or drop each
+	// reference with no target after all the steps of such an entry, so the steps can
+	// read its key.
 	//
 	// [OPTIONAL] - nil when Ladder makes the whole change.
 	MigrateEntry func(
@@ -288,17 +294,31 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
-	// ImportEntry changes an entry that Decode decoded from a file of a version older
-	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task.
-	// Import runs it. Normalize does not, since a stored config takes the same change
-	// from a migration.
+	// ImportEntry changes an entry that Decode decoded from a file, after
+	// ReconcileEntry. name is the name of the imported task, and opts.Report tells a
+	// person of a change that they must know. older is true for a file of a version
+	// older than Ladder.Latest. Import runs it. Normalize does not, since a stored
+	// config takes the same change from a migration.
 	//
 	// [OPTIONAL] - nil when an import needs no change of its own.
-	ImportEntry func(ctx context.Context, tx gorp.Tx, name string, e E) error
+	ImportEntry func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+		opts imex.ImportOptions,
+		older bool,
+		e E,
+	) error
 	// ValidateEntry checks a decoded entry before it is stored.
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// InlineReads returns the fields of an entry that hold a channel whose samples the
+	// task reads, and that no reference covers, since ResolveEntry moves them to a
+	// field that has one. An import moves them as it moves a reference.
+	//
+	// [OPTIONAL] - nil when the entry has no such field.
+	InlineReads func(E) []*channel.Key
 	// Rates returns the rate fields of an entry that the schema bounds at
 	// telem.MaxRate. Opening the service lowers each stored rate above the bound to it.
 	// Decode does the same to an entry older than Ladder.Latest, before UpgradeEntry.
@@ -330,6 +350,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -759,50 +780,104 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	return Decoded{
-		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			if err := s.normalize(ctx, tx, e, data, older); err != nil {
+	migrate := older && s.cfg.MigrateEntry != nil
+	// convert returns e in its stored form, after change when change is not nil. It
+	// moves the targets of e as move says before it drops those that do not exist.
+	convert := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		move gorp.MoveFunc,
+		change func() error,
+	) (msgpack.EncodedJSON, error) {
+		settle := func() error {
+			if err := s.moveTargets(ctx, tx, e, move); err != nil {
+				return err
+			}
+			_, err := s.table.DropDangling(ctx, tx, e)
+			return err
+		}
+		if migrate {
+			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
 				return nil, err
 			}
-			return encode(e)
+		} else if err := settle(); err != nil {
+			return nil, err
+		}
+		if s.cfg.ReconcileEntry != nil {
+			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
+				return nil, err
+			}
+		}
+		if change != nil {
+			if err := change(); err != nil {
+				return nil, err
+			}
+		}
+		if migrate {
+			if err := settle(); err != nil {
+				return nil, err
+			}
+		}
+		return encode(e)
+	}
+	return Decoded{
+		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
+			return convert(ctx, tx, nil, nil)
 		},
 		importAs: func(
 			ctx context.Context,
 			tx gorp.Tx,
 			name string,
+			opts imex.ImportOptions,
 		) (msgpack.EncodedJSON, error) {
-			if err := s.normalize(ctx, tx, e, data, older); err != nil {
-				return nil, err
+			if s.cfg.ImportEntry == nil {
+				return convert(ctx, tx, opts.Move, nil)
 			}
-			if older && s.cfg.ImportEntry != nil {
-				if err := s.cfg.ImportEntry(ctx, tx, name, e); err != nil {
-					return nil, err
-				}
-			}
-			return encode(e)
+			return convert(ctx, tx, opts.Move, func() error {
+				return s.cfg.ImportEntry(ctx, tx, name, opts, older, e)
+			})
 		},
 	}, nil
 }
 
-// normalize drops the dangling references of e, decoded from data, and runs the hooks
-// that need a transaction. older reports whether data came from an older version.
-func (s *Service[T, E]) normalize(
+// moveTargets moves the targets of the references of e and the channels of its
+// InlineReads as move says.
+func (s *Service[T, E]) moveTargets(
 	ctx context.Context,
 	tx gorp.Tx,
 	e E,
-	data msgpack.EncodedJSON,
-	older bool,
+	move gorp.MoveFunc,
 ) error {
-	if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
+	if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
 		return err
 	}
-	if older && s.cfg.MigrateEntry != nil {
-		if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
-			return err
-		}
+	if move == nil || s.cfg.InlineReads == nil {
+		return nil
 	}
-	if s.cfg.ReconcileEntry != nil {
-		return s.cfg.ReconcileEntry(ctx, tx, e)
+	fields := lo.Filter(s.cfg.InlineReads(e), func(k *channel.Key, _ int) bool {
+		return *k != 0
+	})
+	if len(fields) == 0 {
+		return nil
+	}
+	targets := lo.Map(fields, func(k *channel.Key, _ int) gorp.Target {
+		return gorp.NewTarget(string(resource.TypeChannel), *k)
+	})
+	moves, err := move(ctx, tx, channel.DirectionRead.Tag(), lo.Uniq(targets))
+	if err != nil {
+		return err
+	}
+	for i, field := range fields {
+		to, ok := moves[targets[i]]
+		if !ok {
+			continue
+		}
+		*field = 0
+		if to != (gorp.Target{}) {
+			if *field, err = channel.ParseKey(to.Key); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
@@ -62,11 +63,10 @@ func joinNames(names []string, conjunction string) string {
 const (
 	// maxUnzipSize bounds the uncompressed size of an XLSX workbook.
 	maxUnzipSize = 64 << 20
-	utf8BOM      = "\ufeff"
 )
 
 func parseCSV(data []byte) ([]Message, error) {
-	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte(utf8BOM))))
+	r := csv.NewReader(bytes.NewReader(encoding.TrimBOM(data)))
 	r.FieldsPerRecord = -1
 	var rows []tableRow
 	for {

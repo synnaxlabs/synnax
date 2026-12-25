@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -45,11 +46,11 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
 		rackKey = env.Rack.EmbeddedKey
-		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		svc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
-		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		devices = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -105,17 +106,17 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*chassis.ServiceConfig)) {
-				cfg := chassis.ServiceConfig{DB: env.DB, Status: env.Status}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: env.DB, Status: env.Status}
 				unset(&cfg)
 				Expect(chassis.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *chassis.ServiceConfig) { c.DB = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
 			Entry(
 				"status",
 				"status",
-				func(c *chassis.ServiceConfig) { c.Status = nil },
+				func(c *hardware.Config) { c.Status = nil },
 			),
 		)
 	})
@@ -431,7 +432,7 @@ var _ = Describe("Service", func() {
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
-			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+			MustOpen(chassis.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))

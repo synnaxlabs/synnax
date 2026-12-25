@@ -502,10 +502,9 @@ class TestTimeRange:
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.Timestamp.now()
-        one_sec_ago = now - 1 * sy.TimeSpan.SECOND
-        assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
-        assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        elapsed = sy.TimeSpan.since(start)
+        assert sy.TimeSpan.SECOND <= elapsed <= start.span(sy.Timestamp.now())
 
     @pytest.mark.parametrize(
         ("crude", "expected"),
