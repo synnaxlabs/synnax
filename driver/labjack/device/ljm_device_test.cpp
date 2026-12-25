@@ -178,6 +178,14 @@ TEST(LJMDeviceTest, testReadWarnsOfDefaultCalibration) {
     EXPECT_TRUE(dev.calibration_invalid());
 }
 
+/// @brief it should pass the value to the library, and return the error of a write
+/// that fails.
+TEST(LJMDeviceTest, testWriteName) {
+    const LJMDevice dev(open_fake_api(), WORKING_HANDLE);
+    ASSERT_NIL(dev.e_write_name("DAC0", WRITE_VALUE));
+    ASSERT_OCCURRED_AS(dev.e_write_name("DAC0", WRITE_VALUE + 1), FAKE_FAILURE);
+}
+
 /// @brief it should open a device whose open warns of a default calibration, and report
 /// the calibration as invalid.
 TEST(LJMManagerTest, testOpenWarnsOfDefaultCalibration) {
