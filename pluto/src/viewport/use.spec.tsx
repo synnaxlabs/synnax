@@ -345,6 +345,17 @@ describe("viewport/use", () => {
       expect(box.left(b)).toBeCloseTo(0);
     });
 
+    it("should keep the view on the cursor when a pan comes back to its start", () => {
+      const h = setup();
+      press(h.canvas, { x: 50, y: 50 }, LEFT_BUTTON, SHIFT);
+      move(h.canvas, { x: 80, y: 50 }, SHIFT);
+      move(h.canvas, { x: 51, y: 50 }, SHIFT);
+      const { box: b, mode, stage } = lastEvent(h.onChange);
+      expect(mode).toEqual("pan");
+      expect(stage).toEqual("during");
+      expect(box.left(b)).toBeCloseTo(-0.01);
+    });
+
     it("should report a press that does not move the view as a click", () => {
       const h = setup();
       drag(h.canvas, { x: 50, y: 50 }, { x: 51, y: 50 }, { held: SHIFT });

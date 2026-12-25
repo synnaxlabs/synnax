@@ -456,11 +456,11 @@ export const use = ({
     }
 
     setMaskBox((prev) => (!box.areaIsZero(prev) ? box.ZERO : prev));
-    // A pan moves the view only once the drag leaves the click box, so a click never
-    // moves it.
+    // A pan starts to move the view only once the drag leaves the click box, so a
+    // click never moves it.
     if (
       stage === "during" &&
-      (isClick(box_) ||
+      ((!pannedRef.current && isClick(box_)) ||
         xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
     )
       return;
