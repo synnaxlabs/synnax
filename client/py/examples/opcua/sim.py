@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import argparse
 import asyncio
 import datetime
 import math
@@ -607,3 +608,23 @@ class OPCUATLSAuthSim(OPCUASim):
                 security=secured(client),
             ),
         )
+
+
+def parse_device_name(description: str, verb: str = "Target") -> str:
+    """Parses the --tls and --tls-auth flags of an example script and returns the name
+    of the Synnax device for the test server they select."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument(
+        "--tls", action="store_true", help=f"{verb} the TLS-encrypted server"
+    )
+    parser.add_argument(
+        "--tls-auth",
+        action="store_true",
+        help=f"{verb} the TLS-encrypted server with username/password (port 4843)",
+    )
+    args = parser.parse_args()
+    if args.tls_auth:
+        return OPCUATLSAuthSim.device_name
+    if args.tls:
+        return OPCUATLSSim.device_name
+    return OPCUASim.device_name

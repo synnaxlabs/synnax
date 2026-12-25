@@ -38,10 +38,10 @@ jobs:
         run: |
           base=https://github.com
           actionlint="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSLo "$RUNNER_TEMP/actionlint.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/actionlint.tar.gz" \
             "$base/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$actionlint"
           shellcheck="shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
-          curl -fsSLo "$RUNNER_TEMP/shellcheck.tar.xz" \
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/shellcheck.tar.xz" \
             "$base/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/$shellcheck"
           sha256sum -c - <<EOF
           $ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz

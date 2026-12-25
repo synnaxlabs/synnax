@@ -70,7 +70,7 @@ func (s *Committed) readVectored(v *vecRead, r io.ReaderAt, p []byte, off int64)
 // vecRead holds the iovecs of a preadv and its result. A Reader keeps one across its
 // reads, so later reads of the same file reuse its iovec list and its RawConn.
 type vecRead struct {
-	scratch [variableTrailer]byte
+	scratch [maxTrailer]byte
 	// iovs is cleared after each preadv, so a kept vecRead holds no bytes of a caller.
 	iovs [][]byte
 	sys  sysPreadv

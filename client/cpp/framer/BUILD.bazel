@@ -128,9 +128,11 @@ cc_test(
     deps = [
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/api/channel:channel_grpc",
         "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

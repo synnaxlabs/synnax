@@ -27,10 +27,9 @@ import (
 func createChannel(ctx context.Context, n testutil.Node, name string) channel.Channel {
 	GinkgoHelper()
 	return MustSucceed(n.CreateChannels(ctx, []channel.Channel{{
-		Name:        name,
-		DataType:    telem.Float64T,
-		Virtual:     true,
-		Leaseholder: 1,
+		Name:     name,
+		DataType: telem.Float64T,
+		Virtual:  true,
 	}}))[0]
 }
 
