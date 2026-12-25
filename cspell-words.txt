@@ -72,6 +72,7 @@ arctypes
 arcversions
 argjson
 armhf
+arraydimensions
 asname
 assetsv
 asyncua
@@ -348,6 +349,7 @@ headerless
 healthpb
 hectosecond
 hectoseconds
+historizing
 historyless
 hitl
 hklm
@@ -458,6 +460,7 @@ microfortnight
 microfortnights
 milliday
 millihertz
+minimumsamplinginterval
 minisign
 mjson
 mldsa
@@ -574,6 +577,7 @@ prerenders
 pressurant
 projectv
 projectversions
+prosys
 protowire
 prrt
 pymodbus
@@ -761,6 +765,7 @@ thrmstr
 timegroup
 timespan
 timestamppb
+timestampstoreturn
 timetestutil
 tlsoverlay
 tobytes
