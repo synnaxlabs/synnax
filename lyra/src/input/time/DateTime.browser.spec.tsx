@@ -15,6 +15,7 @@ import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
+import { Tooltip } from "@/tooltip";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
 
@@ -596,20 +597,28 @@ describe("Input.DateTime", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    it("should disable only the actions that fail", () => {
+    it("should disable only the actions that fail, and say why", async () => {
       const onChange = vi.fn();
       const { container } = render(
-        <Input.DateTime
-          value={VALUE}
-          onChange={onChange}
-          anchors={{ parent }}
-          check={check}
-        />,
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            anchors={{ parent }}
+            check={check}
+          />
+        </Tooltip.Config>,
       );
       open(container);
-      fireEvent.click(screen.getByText("Parent start"));
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      const end = screen.getByRole("menuitem", { name: /^Parent end/ });
+      expect(start.getAttribute("aria-disabled")).toBe("true");
+      expect(end.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.pointerOver(start, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Too early");
+      fireEvent.click(start);
       expect(onChange).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText("Parent end"));
+      fireEvent.click(end);
       expect(onChange).toHaveBeenCalledWith(parent.end);
     });
 
