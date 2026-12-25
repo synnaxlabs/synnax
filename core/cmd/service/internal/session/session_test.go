@@ -34,7 +34,7 @@ import (
 // The configs start a Core that touches no other Core on the computer.
 const (
 	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-		"password: test-password\n"
+		"password: synnax-test-password\n"
 	valid = onDisk + "mem: true\n"
 )
 
