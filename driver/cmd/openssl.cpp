@@ -13,7 +13,7 @@
 extern "C" int openssl_main(int argc, char *argv[]);
 
 namespace driver::cmd::sub {
-void openssl(const int argc, char *argv[]) {
+[[noreturn]] void openssl(const int argc, char *argv[]) {
 #ifdef _WIN32
     // With this variable, OpenSSL parses the whole command line of the process again,
     // and takes "openssl" for the name of the command to run.

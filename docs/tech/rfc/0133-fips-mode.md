@@ -207,13 +207,14 @@ set to an empty file.
 - **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
   Several Drivers can share the folder, so file names hold a hash of the module, and
   each file is written under a temporary name and renamed, as `extractBinary` does
-  (`core/pkg/driver/driver.go:1089`). The setup runs again when the checksum does not
+  (`core/pkg/driver/driver.go:1105`). The setup runs again when the checksum does not
   match. The cleanup of old binaries treats the files as one set.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
-  say whether another program with the same code may run the setup, so an assessor must
-  confirm it. If the answer is no, the Driver embeds the `openssl` program, unpacks it
-  beside the module, and runs that.
+  say whether another program with the same code may run the setup, or whether that code
+  may be newer than the module (3.5.10 for the 3.5.9 module today). An assessor must
+  confirm both. If another program may not, the Driver embeds the `openssl` program,
+  unpacks it beside the module, and runs that.
 
 The Driver ignores system OpenSSL settings, and exits when the module is missing or
 fails its self-test.
@@ -236,11 +237,11 @@ which does not run in FIPS mode.
   works. The Console bundles the module and the setup tool, and runs the setup into its
   app data folder when the checksum does not match. The proxy starts before the
   single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
-  can run the setup at once: as in the embedded Driver, file names hold a hash of the
-  module, and each file is written under a temporary name and renamed. Like the Driver,
-  the Console links its own OpenSSL 3.5 statically (the `vendored` feature of
-  `openssl-sys`), loads the provider from its app data folder, and ignores system
-  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
+  can run the setup at once: as in the Driver, file names hold a hash of the module, and
+  each file is written under a temporary name and renamed. Like the Driver, the Console
+  links its own OpenSSL 3.5 statically (the `vendored` feature of `openssl-sys`), loads
+  the provider from its app data folder, and ignores system OpenSSL settings, so a
+  system OpenSSL 3.0 or Red Hat's module never takes its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.

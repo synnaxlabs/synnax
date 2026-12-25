@@ -278,6 +278,8 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+fipsinstall
+fipsmodule
 flatnonzero
 flowmeters
 fmock
