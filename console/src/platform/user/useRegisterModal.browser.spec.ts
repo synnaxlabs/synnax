@@ -60,6 +60,15 @@ describe("User.useRegisterModal", () => {
     );
   });
 
+  it("should mark only the name and the role as required", async () => {
+    await openModal(User.useRegisterModal, { client: createTestClient() });
+    await screen.findByText("Username");
+    const marked = screen
+      .getAllByText("*")
+      .map((mark) => mark.closest("label")?.textContent);
+    expect(marked).toEqual(["Name *", "Role *"]);
+  });
+
   it("should reject a username with no password", async () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
