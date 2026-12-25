@@ -457,6 +457,7 @@ memtable
 microfortnight
 microfortnights
 milliday
+millidays
 millihertz
 minisign
 mjson
@@ -473,6 +474,7 @@ modicon
 monostate
 mosquitto
 mqttbroker
+mqtts
 mqttv
 msgpcode
 multiedit
