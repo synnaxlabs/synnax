@@ -28,8 +28,7 @@ import (
 )
 
 // Paths returns the folders of the archive of the tool, and the paths of the program
-// and
-// the version in it.
+// and the version in it.
 func Paths() (folders []string, program, version string) {
 	if runtime.GOOS == "windows" {
 		return nil, "synnax-manager.exe", "version"

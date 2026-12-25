@@ -300,8 +300,8 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	binary, err := core().Binary()
 	if errors.Is(err, scm.ErrNotInstalled) {
 		// An uninstall that failed can have deleted the service, and Windows forgets
-		// the
-		// path of the binary with it. That uninstall was a command of the same binary.
+		// the path of the binary with it. That uninstall was a command of the same
+		// binary.
 		binary, err = os.Executable()
 	}
 	if err != nil {
