@@ -167,14 +167,13 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return ungrouping{}, err
-	}
 	var entries []impact.Entry
-	if entries, u.text, err = mergeTexts(
+	if entries, u.text, err = s.mergeTexts(
+		ctx,
+		snap,
+		c,
+		pass,
 		slices.Concat(drops, u.heals.entries),
-		holders,
 		nil,
 	); err != nil {
 		return ungrouping{}, err

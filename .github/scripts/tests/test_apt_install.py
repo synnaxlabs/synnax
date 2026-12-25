@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+# cspell:words libasound libnss libsystemd ELIFECYCLE
+
 import re
 import shutil
 import subprocess
@@ -18,8 +20,6 @@ from scripts_common import stub_env, write_stubs
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / ".github" / "scripts" / "apt_install.sh"
 BOUND = "timeout -k 10 120"
-# The one file that still lets Playwright run apt with no time limit.
-UNBOUNDED = REPO / ".github" / "actions" / "setup-browsers" / "action.yaml"
 
 # Prints the status abbreviation stored in $STATUS_DIR/<package>, or fails as dpkg-query
 # does for a package it does not know.
@@ -327,8 +327,6 @@ class TestPlaywright:
         ]
         bounded = 0
         for file in files:
-            if file == UNBOUNDED:
-                continue
             lines = file.read_text().splitlines()
             code = " ".join(li for li in lines if not li.lstrip().startswith("#"))
             text = " ".join(code.replace("\\", " ").split())
