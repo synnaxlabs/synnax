@@ -239,8 +239,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 }
 
 // resolveInputs sets the state index, data type, and arrival of each input of n from
-// cfg
-// and values, the values of its params, and returns the inputs of the join.
+// cfg and values, the values of its params, and returns the inputs of the join.
 func (n *joinNode) resolveInputs(
 	cfg node.Config,
 	values map[string]any,

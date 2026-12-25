@@ -346,8 +346,7 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 
 // registerActivations puts each activation of state, a gated scope (an entry point or
 // an anonymous body's trigger), on the source node's per-output table, so markChanged
-// needs
-// zero scheduler-wide lookups.
+// needs zero scheduler-wide lookups.
 func (b *builder) registerActivations(state *scope) {
 	for _, a := range state.ir.Activations {
 		src, ok := b.nodes[a.On.Node]

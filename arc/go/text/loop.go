@@ -325,8 +325,7 @@ func (r loopReporter) report(kind diagnostics.Kind, format string, loop []int) {
 }
 
 // reportChains reports each loop of group whose nodes are in one chain of nested
-// scopes,
-// so they always run together. It returns the nodes of those loops.
+// scopes, so they always run together. It returns the nodes of those loops.
 func (r loopReporter) reportChains(group []int) set.Set[int] {
 	g, looped := r.g, make(set.Set[int], len(group))
 	for _, context := range g.contextsOf(group) {
