@@ -4019,24 +4019,11 @@ type resourceData struct {
 }
 
 func primitiveZeroValue(primitive string) string {
-	switch primitive {
-	case "uuid", "string":
-		return `""`
-	case "bool":
-		return "false"
-	case "int8",
-		"int16",
-		"int32",
-		"int64",
-		"uint8",
-		"uint12",
-		"uint16",
-		"uint20",
-		"uint32",
-		"uint64",
-		"float32",
-		"float64":
+	switch primitiveToTS(primitive) {
+	case "number":
 		return "0"
+	case "boolean":
+		return "false"
 	default:
 		return `""`
 	}
