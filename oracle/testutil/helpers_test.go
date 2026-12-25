@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 type mockPlugin struct {
@@ -413,8 +414,7 @@ var _ = Describe("MustGenerateRequest", func() {
 		req := MustGenerateRequest(source, "ref", loader)
 		form, ok := formOf(req, "ref.Child").(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		parent, ok := form.Field("parent")
-		Expect(ok).To(BeTrue())
+		parent := xtestutil.MustBeOK(form.Field("parent"))
 		Expect(parent.Type.Name).To(Equal("ref.Parent"))
 	})
 })
