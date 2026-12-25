@@ -76,10 +76,13 @@ func archiveVersion(fsys fs.FS) (string, error) {
 			return false, err
 		},
 	)
-	if err == nil && version == "" {
-		err = errors.New("the archive of the management tool has no version")
+	if err != nil {
+		return "", err
 	}
-	return version, err
+	if version == "" {
+		return "", errors.New("the archive of the management tool has no version")
+	}
+	return version, nil
 }
 
 // unpack writes the archive of fsys to the folder dir. It sets the permissions of each
