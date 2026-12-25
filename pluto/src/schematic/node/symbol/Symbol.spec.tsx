@@ -21,12 +21,13 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
-import { click, createControl, TestProvider } from "@/schematic/control/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { click, createControl } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";

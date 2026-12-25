@@ -138,6 +138,17 @@ const (
 	// ReadoutCellConfigType is the configuration for a cell that shows the value of a
 	// channel.
 	ReadoutCellConfigType CellConfigType = "readout"
+	// ButtonCellConfigType is the configuration for a cell that sends a command on a
+	// press.
+	ButtonCellConfigType CellConfigType = "button"
+	// SwitchCellConfigType is the configuration for a cell that turns a device on and
+	// off.
+	SwitchCellConfigType CellConfigType = "switch"
+	// SetpointCellConfigType is the configuration for a cell that sends a number.
+	SetpointCellConfigType CellConfigType = "setpoint"
+	// SelectCellConfigType is the configuration for a cell that sends one of several
+	// states.
+	SelectCellConfigType CellConfigType = "select"
 )
 
 // CellConfigVariant is implemented by every CellConfig variant.
@@ -223,6 +234,92 @@ func (r ReadoutCellConfig) Validate() error {
 	return v.Error()
 }
 
+// ButtonCellConfig is the configuration for a cell that sends a command on a press.
+type ButtonCellConfig struct {
+	vis.ButtonConfig
+	// Label is the text on the button.
+	Label string `json:"label" msgpack:"label"`
+}
+
+func (ButtonCellConfig) isCellConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *ButtonCellConfig) SetDefaults() {
+	b.ButtonConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b ButtonCellConfig) Validate() error {
+	v := validate.New()
+	v.Exec(b.ButtonConfig.Validate)
+	return v.Error()
+}
+
+// SwitchCellConfig is the configuration for a cell that turns a device on and off.
+type SwitchCellConfig struct {
+	vis.SettableConfig
+}
+
+func (SwitchCellConfig) isCellConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SwitchCellConfig) SetDefaults() {
+	s.SettableConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SwitchCellConfig) Validate() error {
+	v := validate.New()
+	v.Exec(s.SettableConfig.Validate)
+	return v.Error()
+}
+
+// SetpointCellConfig is the configuration for a cell that sends a number.
+type SetpointCellConfig struct {
+	vis.SetpointConfig
+	// Level is the typography level of the value.
+	Level text.Level `json:"level" msgpack:"level"`
+}
+
+func (SetpointCellConfig) isCellConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SetpointCellConfig) SetDefaults() {
+	s.SetpointConfig.SetDefaults()
+	s.Level = text.LevelH5
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SetpointCellConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
+	v.Exec(s.SetpointConfig.Validate)
+	return v.Error()
+}
+
+// SelectCellConfig is the configuration for a cell that sends one of several states.
+type SelectCellConfig struct {
+	vis.SelectConfig
+}
+
+func (SelectCellConfig) isCellConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SelectCellConfig) SetDefaults() {
+	s.SelectConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SelectCellConfig) Validate() error {
+	v := validate.New()
+	v.Exec(s.SelectConfig.Validate)
+	return v.Error()
+}
+
 // CellConfig is the configuration of one cell. The variant selects which Pluto cell
 // component renders the cell.
 type CellConfig struct {
@@ -244,6 +341,26 @@ func (u CellConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type CellConfigType `json:"variant"`
 			ReadoutCellConfig
 		}{Type: ReadoutCellConfigType, ReadoutCellConfig: v})
+	case ButtonCellConfig:
+		return json.MarshalEncode(enc, struct {
+			Type CellConfigType `json:"variant"`
+			ButtonCellConfig
+		}{Type: ButtonCellConfigType, ButtonCellConfig: v})
+	case SwitchCellConfig:
+		return json.MarshalEncode(enc, struct {
+			Type CellConfigType `json:"variant"`
+			SwitchCellConfig
+		}{Type: SwitchCellConfigType, SwitchCellConfig: v})
+	case SetpointCellConfig:
+		return json.MarshalEncode(enc, struct {
+			Type CellConfigType `json:"variant"`
+			SetpointCellConfig
+		}{Type: SetpointCellConfigType, SetpointCellConfig: v})
+	case SelectCellConfig:
+		return json.MarshalEncode(enc, struct {
+			Type CellConfigType `json:"variant"`
+			SelectCellConfig
+		}{Type: SelectCellConfigType, SelectCellConfig: v})
 	default:
 		return errors.Newf("CellConfig: unknown variant %T", v)
 	}
@@ -289,6 +406,46 @@ func (u *CellConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.ReadoutCellConfig
+	case ButtonCellConfigType:
+		var v struct {
+			Type CellConfigType `json:"variant"`
+			ButtonCellConfig
+		}
+		v.ButtonCellConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ButtonCellConfig
+	case SwitchCellConfigType:
+		var v struct {
+			Type CellConfigType `json:"variant"`
+			SwitchCellConfig
+		}
+		v.SwitchCellConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SwitchCellConfig
+	case SetpointCellConfigType:
+		var v struct {
+			Type CellConfigType `json:"variant"`
+			SetpointCellConfig
+		}
+		v.SetpointCellConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SetpointCellConfig
+	case SelectCellConfigType:
+		var v struct {
+			Type CellConfigType `json:"variant"`
+			SelectCellConfig
+		}
+		v.SelectCellConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SelectCellConfig
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -308,6 +465,14 @@ func (u CellConfig) Validate() error {
 	case TextCellConfig:
 		v.Exec(variant.Validate)
 	case ReadoutCellConfig:
+		v.Exec(variant.Validate)
+	case ButtonCellConfig:
+		v.Exec(variant.Validate)
+	case SwitchCellConfig:
+		v.Exec(variant.Validate)
+	case SetpointCellConfig:
+		v.Exec(variant.Validate)
+	case SelectCellConfig:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()

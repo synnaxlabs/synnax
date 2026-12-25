@@ -396,8 +396,22 @@ var _ = Describe("Calculation clock upgrade", func() {
 				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
 			},
 		}
+		var toggle table.SwitchCellConfig
+		toggle.SetDefaults()
+		toggle.StateChannel, toggle.CommandChannel = tempFTime.Key(), tempFTime.Key()
+		tbl := table.Table{
+			Name:    "heaters",
+			Project: &proj.Key,
+			Columns: []table.Column{{Key: "col", Size: 72}},
+			Rows: []table.Row{{Key: "row", Size: 36, Cells: []table.Cell{
+				{Key: "switch", Config: table.CellConfig{Variant: toggle}},
+			}}},
+		}
 		write(ctx, func(tx gorp.Tx) error {
 			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+				return err
+			}
+			if err := old.layer.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
 				return err
 			}
 			for _, a := range []*arc.Arc{&readArc, &writeArc} {
@@ -483,17 +497,34 @@ var _ = Describe("Calculation clock upgrade", func() {
 				HaveField("CommandChannel", tempFTime.Key()),
 			),
 		))
+		var gotTbl table.Table
+		Expect(l.layer.Table.NewRetrieve().
+			Where(table.MatchKeys(tbl.Key)).
+			Entry(&gotTbl).
+			Exec(ctx, l.node.DB)).To(Succeed())
+		Expect(gotTbl.Rows[0].Cells).To(HaveExactElements(
+			HaveField("Config.Variant", And(
+				HaveField("StateChannel", clock),
+				HaveField("CommandChannel", tempFTime.Key()),
+			)),
+		))
 
 		for _, use := range []string{
 			"Arc \"source\" in input \"channel\" of a node of type \"on\"",
 			"Arc \"sink\" in input \"channel\" of a node of type \"write\"",
 			"schematic \"pid\" (nodes.config.command channel)",
+			"table \"heaters\" (rows.cells.config.command channel)",
 			"task \"deployed\" (reads)",
 			"task \"deployed\" (writes)",
 		} {
 			Expect(description).To(ContainSubstring(use))
 		}
-		for _, view := range []string{"lineplot", "log ", "nodes.config.channel"} {
+		for _, view := range []string{
+			"lineplot",
+			"log ",
+			"nodes.config.channel",
+			"rows.cells.config.state channel",
+		} {
 			Expect(description).ToNot(ContainSubstring(view))
 		}
 		Expect(description).ToNot(ContainSubstring("Its times can differ"))

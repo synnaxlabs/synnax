@@ -1048,7 +1048,9 @@ The writer reads the end of its channel and goes on after it.
   on the failure path (§5.4 step 4). Past the commit limit the failure path seals in
   memory, and a delete's entry, the next log, or a Restart logs the Seal later. The file
   is not written.
-- **Delete of a time range**: One Tombstone per key. The delete is refused, with the
+- **Delete of a time range**: One Tombstone per key. In a key with keyframes, the range
+  can end early, at the keyframe of the first sample that stays (RFC 0098 §4.2), and the
+  claim and the Tombstone of the key end there too. The delete is refused, with the
   claim error, while the claim of an open writer holds part of the range (RFC 0095
   §4.0), or while a pointer in the range is visible and not durable, which also covers a
   Commit that extends a pointer; a pointer outside the range never blocks it. The state

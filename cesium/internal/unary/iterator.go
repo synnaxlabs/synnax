@@ -1384,6 +1384,13 @@ func (i *Iterator) readSamples(
 		return i.readReduced(r, series, offset, size)
 	}
 	if factor := i.stride; factor > 1 {
+		if series.DataType.HasKeyframes() {
+			return segmentRead{}, errors.Wrapf(
+				validate.ErrValidation,
+				"a stride cannot read %s samples: each can need the ones before it",
+				series.DataType,
+			)
+		}
 		skip := (factor - series.Alignment.SampleIndex()%factor) % factor
 		series.Alignment = series.Alignment.AddSamples(skip)
 		series.AlignmentMultiple = factor

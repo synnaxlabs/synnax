@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -99,6 +100,22 @@ var _ = Describe("Service", func() {
 			))
 			setType(ctx, ch, telem.VideoT)
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
+		})
+
+		It("Should report a bound channel that stores its samples", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.VideoT}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			st := taskStatus(ctx, create(ctx, ch, livePath))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Channel %s stores its samples, but a camera needs a virtual channel",
+				ch.Name,
+			))
 		})
 
 		It("Should report nothing for a path that the camera does not bind", func(

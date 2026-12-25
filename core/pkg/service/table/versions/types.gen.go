@@ -46,6 +46,17 @@ const (
 	// ReadoutCellConfigType is the configuration for a cell that shows the value of a
 	// channel.
 	ReadoutCellConfigType CellConfigType = v7.ReadoutCellConfigType
+	// ButtonCellConfigType is the configuration for a cell that sends a command on a
+	// press.
+	ButtonCellConfigType CellConfigType = v7.ButtonCellConfigType
+	// SwitchCellConfigType is the configuration for a cell that turns a device on and
+	// off.
+	SwitchCellConfigType CellConfigType = v7.SwitchCellConfigType
+	// SetpointCellConfigType is the configuration for a cell that sends a number.
+	SetpointCellConfigType CellConfigType = v7.SetpointCellConfigType
+	// SelectCellConfigType is the configuration for a cell that sends one of several
+	// states.
+	SelectCellConfigType CellConfigType = v7.SelectCellConfigType
 )
 
 // TextCellConfig is the configuration for static text cells.
@@ -53,6 +64,18 @@ type TextCellConfig = v7.TextCellConfig
 
 // ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
 type ReadoutCellConfig = v7.ReadoutCellConfig
+
+// ButtonCellConfig is the configuration for a cell that sends a command on a press.
+type ButtonCellConfig = v7.ButtonCellConfig
+
+// SwitchCellConfig is the configuration for a cell that turns a device on and off.
+type SwitchCellConfig = v7.SwitchCellConfig
+
+// SetpointCellConfig is the configuration for a cell that sends a number.
+type SetpointCellConfig = v7.SetpointCellConfig
+
+// SelectCellConfig is the configuration for a cell that sends one of several states.
+type SelectCellConfig = v7.SelectCellConfig
 
 // Cell is one cell of a row, with its key and config.
 type Cell = v7.Cell

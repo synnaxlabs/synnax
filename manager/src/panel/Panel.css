@@ -50,3 +50,11 @@
 .manager-panel__stop > svg {
     color: var(--pluto-error-z);
 }
+
+.manager-panel__update > svg {
+    color: var(--pluto-secondary-z);
+}
+
+.manager-panel__progress {
+    padding: 0.5rem 0;
+}

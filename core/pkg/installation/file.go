@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // Package installation holds what a Core that runs as a service tells its own
-// computer: its state in core.json, and the hold of an administrator in hold.json. Both
-// are files in the state folder, which every user of the computer can read and only
-// administrators can write. No file holds a secret or a sample.
+// computer: its state in core.json, the hold of an administrator in hold.json, and the
+// last update in update.json. They are files in the state folder, which every user of
+// the computer can read and only administrators can write. No file holds a secret or a
+// sample.
 package installation
 
 import (
@@ -22,11 +23,13 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 )
 
 const (
-	stateFile = "core.json"
-	holdFile  = "hold.json"
+	stateFile  = "core.json"
+	holdFile   = "hold.json"
+	updateFile = "update.json"
 )
 
 // ReadState returns the last state that the Core wrote to the state folder dir, or nil
@@ -38,25 +41,29 @@ func ReadState(dir string) (*State, error) { return read[State](dir, stateFile) 
 func ReadHold(dir string) (*Hold, error) { return read[Hold](dir, holdFile) }
 
 // WriteHold stores h in the state folder dir, which it creates if it does not exist.
-func WriteHold(dir string, h Hold) error {
-	if err := h.Validate(); err != nil {
-		return err
-	}
-	if err := secureDir(dir); err != nil {
-		return err
-	}
-	return write(dir, holdFile, h)
-}
+func WriteHold(dir string, h Hold) error { return secureAndWrite(dir, holdFile, h) }
 
 // RemoveHold removes the hold from the state folder dir. It does nothing when dir holds
 // none.
-func RemoveHold(dir string) error {
-	err := os.Remove(filepath.Join(dir, holdFile))
-	return errors.Skip(err, os.ErrNotExist)
+func RemoveHold(dir string) error { return remove(dir, holdFile) }
+
+// ReadUpdate returns the last update in the state folder dir, or nil when it holds
+// none. The process that wrote it can be gone.
+func ReadUpdate(dir string) (*Update, error) { return read[Update](dir, updateFile) }
+
+// WriteUpdate stores u in the state folder dir, which it creates if it does not exist.
+// It names this process as the one of the updater, and sets the time of the write.
+func WriteUpdate(dir string, u Update) error {
+	var err error
+	if u.Process, u.Started, err = thisProcess(); err != nil {
+		return err
+	}
+	u.Updated = telem.NewTimeStamp(time.Now())
+	return secureAndWrite(dir, updateFile, u)
 }
 
 type content interface {
-	State | Hold
+	State | Hold | Update
 	Validate() error
 }
 
@@ -98,6 +105,21 @@ func readFile(path string) ([]byte, error) {
 		time.Sleep(readInterval)
 	}
 	return os.ReadFile(filepath.Clean(path))
+}
+
+func remove(dir, name string) error {
+	return errors.Skip(os.Remove(filepath.Join(dir, name)), os.ErrNotExist)
+}
+
+// secureAndWrite is write for a process that did not secure the folder dir before.
+func secureAndWrite[T content](dir, name string, v T) error {
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	if err := secureDir(dir); err != nil {
+		return err
+	}
+	return write(dir, name, v)
 }
 
 // filePerm lets all users read a file.

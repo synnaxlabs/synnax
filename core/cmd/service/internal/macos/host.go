@@ -164,8 +164,8 @@ func (h Host) Update() error {
 	return h.updateControl()
 }
 
-// Uninstall stops the Core and removes the service, its binary, and a hold. It keeps
-// the config, the data, and the logs.
+// Uninstall stops the Core and removes the service, its binaries, a hold, and the last
+// update. It keeps the config, the data, and the logs.
 func (h Host) Uninstall() error {
 	if installed, err := h.Installed(); err != nil {
 		return err
@@ -186,12 +186,26 @@ func (h Host) Uninstall() error {
 	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
+	if err := h.removeUpdate(); err != nil {
+		return err
+	}
 	if target, err := os.Readlink(h.linkPath()); err == nil && target == h.Binary() {
 		if err = os.Remove(h.linkPath()); err != nil {
 			return err
 		}
 	}
 	return errors.Combine(os.Remove(h.jobPath(coreLabel)), os.Remove(h.Binary()))
+}
+
+// removeUpdate removes the last update, and each binary that an update keeps beside the
+// one of the service.
+func (h Host) removeUpdate() error {
+	inst := installation.Installation{Binary: h.Binary()}
+	err := inst.RemoveUpdate(h.StateDir())
+	for _, path := range []string{inst.Old(), inst.New()} {
+		err = errors.Combine(err, errors.Skip(os.Remove(path), os.ErrNotExist))
+	}
+	return err
 }
 
 var errNotInstalled = errors.New(

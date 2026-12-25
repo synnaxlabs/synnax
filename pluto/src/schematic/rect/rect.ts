@@ -25,6 +25,37 @@ export const construct = (b: box.Box, margin = 0): Rect => ({
   bottom: box.bottom(b) + margin,
 });
 
+/** bounds returns the edges around points[from] up to points[to - 1], grown by margin
+ * on each side. */
+export const bounds = (
+  points: xy.XY[],
+  margin = 0,
+  from = 0,
+  to = points.length,
+): Rect => {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = from; i < to; i++) {
+    const { x, y } = points[i];
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  return {
+    left: left - margin,
+    right: right + margin,
+    top: top - margin,
+    bottom: bottom + margin,
+  };
+};
+
+/** overlaps returns whether the insides of two rects meet. */
+export const overlaps = (a: Rect, b: Rect): boolean =>
+  a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+
 /** ofLine returns the edges of each part of a line of the given width. */
 export const ofLine = (points: xy.XY[], width: number): Rect[] =>
   points.slice(1).map((q, i) => {

@@ -41,13 +41,10 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import {
-  createControl,
-  type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
+import { TestProvider } from "@/schematic/control/testutil";
 import { PartsMenu, srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
+import { createControl, type TestControl } from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -6508,7 +6505,7 @@ describe("Schematic editing", () => {
         ...config,
       },
     });
-    const FLOATING = ".pluto-control-icon--floating";
+    const FLOATING = ".pluto-symbol-control-icon--floating";
 
     describe("while a live value changes", () => {
       it("should place again only the icon of the symbol whose readout grew", async () => {
@@ -6900,7 +6897,7 @@ describe("Schematic editing", () => {
       );
       await control.hold({ channel: command.key, key: "purge" });
       const boxOf = (selector: string): box.Box => box.construct(query(selector));
-      const icon = (): box.Box => boxOf(".pluto-control-icon--floating");
+      const icon = (): box.Box => boxOf(".pluto-symbol-control-icon--floating");
       const a = boxOf('.react-flow__node[data-id="a"]');
       const under = await waitFor(icon);
       expect(box.top(under)).toBeGreaterThan(box.bottom(a));

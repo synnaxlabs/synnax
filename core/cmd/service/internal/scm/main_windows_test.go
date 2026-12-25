@@ -20,7 +20,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/windows/svc"
@@ -50,13 +52,17 @@ func TestMain(m *testing.M) {
 	); err != nil {
 		os.Exit(1)
 	}
-	if err = svc.Run(os.Args[1], scm.Handler{
-		Ready: func(context.Context) error {
-			return scm.Service{Name: os.Args[1]}.Configure()
+	service := scm.Service{Name: os.Args[1]}
+	if err = svc.Run(service.Name, scm.Handler{Session: session.Config{
+		Path:     os.Args[2],
+		StateDir: os.Args[3],
+		Starting: service.RestartAfterError,
+		Ready:    func(context.Context) error { return service.Configure() },
+		GoBack: func(context.Context, string) (*installation.GoBack, error) {
+			return nil, nil
 		},
-		ConfigPath: os.Args[2],
-		StateDir:   os.Args[3],
-	}); err != nil {
+		Resume: func(context.Context) error { return nil },
+	}}); err != nil {
 		os.Exit(1)
 	}
 }

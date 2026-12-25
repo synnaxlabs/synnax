@@ -32,6 +32,26 @@ type StartTypeZSchema = typeof startTypeZSchema;
 export interface StartTypeZ extends StartTypeZSchema {}
 export const startTypeZ: StartTypeZ = startTypeZSchema;
 export type StartType = z.infer<typeof startTypeZ>;
+
+export const UPDATE_PHASES = ["waiting", "running", "done", "failed"] as const;
+const updatePhaseZSchema = z.enum(UPDATE_PHASES);
+type UpdatePhaseZSchema = typeof updatePhaseZSchema;
+export interface UpdatePhaseZ extends UpdatePhaseZSchema {}
+export const updatePhaseZ: UpdatePhaseZ = updatePhaseZSchema;
+export type UpdatePhase = z.infer<typeof updatePhaseZ>;
+
+export const UPDATE_STEPS = [
+  "download",
+  "stop",
+  "install",
+  "start",
+  "restore",
+] as const;
+const updateStepZSchema = z.enum(UPDATE_STEPS);
+type UpdateStepZSchema = typeof updateStepZSchema;
+export interface UpdateStepZ extends UpdateStepZSchema {}
+export const updateStepZ: UpdateStepZ = updateStepZSchema;
+export type UpdateStep = z.infer<typeof updateStepZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -68,6 +88,27 @@ export interface AddressZ extends AddressZSchema {}
 /** Address is one address that the Core serves. */
 export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
+const goBackZSchema = z.object({
+  /** version is the version of the Core before the last update. */
+  version: z.string(),
+  /**
+   * created is when that update backed up the settings, users, and channels. The Core
+   * loses what changed in them since then when it goes back.
+   */
+  created: telem.timeStampZ,
+  /** losesTelemetry is whether the Core also loses the telemetry written since then. */
+  losesTelemetry: z.boolean(),
+  /**
+   * removesTool is whether the undo removes the management tool, because the older
+   * version does not have it.
+   */
+  removesTool: z.boolean(),
+});
+type GoBackZSchema = typeof goBackZSchema;
+export interface GoBackZ extends GoBackZSchema {}
+/** GoBack is the undo of the last update of a Core. */
+export const goBackZ: GoBackZ = goBackZSchema;
+export interface GoBack extends z.infer<typeof goBackZ> {}
 const holdZSchema = z.object({
   /** user is the name of the administrator that stopped the Core. */
   user: z.string(),
@@ -81,6 +122,36 @@ export interface HoldZ extends HoldZSchema {}
 /** Hold is a stop by an administrator that also blocks a start. */
 export const holdZ: HoldZ = holdZSchema;
 export interface Hold extends z.infer<typeof holdZ> {}
+const updateZSchema = z.object({
+  /** from is the version of the Core before the update. */
+  from: z.string(),
+  /**
+   * to is the version that the update installs, once the updater knows it. It does not
+   * know the version of a file before it has read and checked the file.
+   */
+  to: z.string().optional(),
+  /** phase is where the update is between its request and its result. */
+  phase: updatePhaseZ,
+  /** step is the last step that the updater reached. */
+  step: updateStepZ,
+  /** whenIdle is whether the update waits until nothing records. */
+  whenIdle: z.boolean(),
+  /** undo is whether the Core goes back to the version before an update. */
+  undo: z.boolean(),
+  /** process is the ID of the process of the updater. */
+  process: z.uint32(),
+  /** started is when that process started. */
+  started: telem.timeStampZ,
+  /** updated is when the updater last wrote this update. */
+  updated: telem.timeStampZ,
+  /** error is why the update failed. */
+  error: z.string().optional(),
+});
+type UpdateZSchema = typeof updateZSchema;
+export interface UpdateZ extends UpdateZSchema {}
+/** Update is the last update or undo of an installed Core, or the update that waits. */
+export const updateZ: UpdateZ = updateZSchema;
+export interface Update extends z.infer<typeof updateZ> {}
 
 const portInUseCauseZSchema = baseCauseZ.extend({
   type: z.literal("port_in_use"),
@@ -288,6 +359,8 @@ const stateZSchema = z.object({
    * keeps it until it serves.
    */
   cause: zod.nullToUndefined(causeZ),
+  /** goBack is the undo of the last update, when this computer can do it. */
+  goBack: goBackZ.optional(),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}

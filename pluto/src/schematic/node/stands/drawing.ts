@@ -367,17 +367,25 @@ const plume = (x0: number, r: number, length: number): string => {
 /**
  * thrust draws a regeneratively cooled thrust chamber firing along +x: the injector
  * head, the chamber, the throat, and the bell. Fuel enters a manifold past the throat,
- * through a port on each side, and cools the walls on its way to the head. The plume
- * and the burning gas show while it fires.
+ * through a port on each side, and cools the walls on its way to the head. One port
+ * feeds the whole manifold, so once a pipe holds either port, the other one closes when
+ * it holds none. The plume and the burning gas show while it fires.
  */
-const thrust = (width: Sketch.Width): Sketch.Sketch => {
+const thrust = (
+  width: Sketch.Width,
+  _: number,
+  tubes?: Custom.Tubes,
+): Sketch.Sketch => {
   const g = ENGINE;
   const w = profile(g);
   const throat = g.lc + g.conv;
   const exit = throat + g.bell;
   const M = throat + g.manifold;
   const t = g.jacket;
-  const pipe = (k: number) => (width(k < 0 ? "3" : "4") - WALL) / 2;
+  const keyOf = (k: number): string => (k < 0 ? "3" : "4");
+  const pipe = (k: number) => (width(keyOf(k)) - WALL) / 2;
+  const spare = (k: number): boolean =>
+    tubes != null && tubes.has(keyOf(-k)) && !tubes.has(keyOf(k));
   const jout = offset(w, t, M);
   const top = jout[jout.length - 1][1] + 5;
   const [m0, m1] = [M - g.lobe, M + g.lobe];
@@ -395,6 +403,11 @@ const thrust = (width: Sketch.Width): Sketch.Sketch => {
     const left = n(M - outer);
     const right = n(M + outer);
     const shoulder = n(k * radius(jout, m0));
+    if (spare(k))
+      return (
+        `${sidePath}L${m0} ${shoulder}V${corner}Q${m0} ${y} ${m0 + 3} ${y}` +
+        `H${m1 - 3}Q${m1} ${y} ${m1} ${corner}V${bottom}`
+      );
     return (
       `${sidePath}L${m0} ${shoulder}V${corner}Q${m0} ${y} ${m0 + 3} ${y}` +
       `H${n(M - inner - Sketch.FILLET)}C${n(M - inner)} ${y} ${left} ${reach} ${left} ${end}` +
@@ -1464,7 +1477,10 @@ const FIXED = {
   chiller,
   electric,
   dyno,
-} as const satisfies Record<string, (width: Sketch.Width) => Sketch.Sketch>;
+} as const satisfies Record<
+  string,
+  (width: Sketch.Width, px: number, tubes?: Custom.Tubes) => Sketch.Sketch
+>;
 
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
@@ -1601,7 +1617,7 @@ export const drawFixed = (
   kind: FixedKindName,
   behavior: Behavior,
 ): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]((_, fallback = Tube.DEFAULT_WIDTH) => fallback);
+  const sketch = FIXED[kind]((_, fallback = Tube.DEFAULT_WIDTH) => fallback, 1);
   return build(Sketch.layout(sketch), sketch.shapes, behavior);
 };
 

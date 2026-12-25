@@ -582,7 +582,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         )
         .map((p) => p.key),
     );
-    lines.commit(laid, meets, unrouted);
+    lines.commit(laid, meets, unrouted, bodies);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);

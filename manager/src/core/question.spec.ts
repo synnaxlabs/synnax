@@ -12,7 +12,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot } from "@/native/testutil";
+import { PRETEND_GO_BACK, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 const task = (name: string, autoStart: boolean): installation.Activity => ({
   type: "task",
@@ -74,6 +74,72 @@ describe("questions", () => {
         "only an administrator can start it again",
       );
     });
+
+    it("should name both versions of an update, and what the backup leaves out", () => {
+      const update = pretendUpdate({ phase: "waiting", to: "0.65.0" });
+      const snapshot = pretendSnapshot("running", {
+        snapshot: { latest: "0.64.0", update },
+      });
+      const { message, detail } = Core.describeQuestion("update", snapshot);
+      expect(message).toBe("Update from 0.63.0 to 0.64.0?");
+      expect(detail).toBe(
+        "The Core backs up its settings, users, and channels first. If the update fails, 0.63.0 comes back by itself. The backup does not include recorded data, which stays where it is.",
+      );
+      expect(Core.describeQuestion("resume_update", snapshot).message).toBe(
+        "Update from 0.63.0 to 0.65.0?",
+      );
+    });
+
+    it("should name the file of an update, and that it needs a signature", () => {
+      const snapshot = pretendSnapshot("running", { snapshot: { file: "core.exe" } });
+      expect(Core.describeQuestion("update_file", snapshot).detail).toMatch(
+        /^`core\.exe` installs only with the signature of Synnax\./,
+      );
+    });
+
+    describe("go back", () => {
+      const askGoBack = (goBack: Partial<installation.GoBack>): Core.Prompt =>
+        Core.describeQuestion(
+          "go_back",
+          pretendSnapshot("running", {
+            state: { goBack: { ...PRETEND_GO_BACK, ...goBack } },
+          }),
+        );
+      const time = PRETEND_GO_BACK.created.toString("dateTime", "local");
+
+      it("should say which changes are lost, and that recorded data stays", () => {
+        expect(askGoBack({})).toEqual({
+          message: "Go back to 0.62.1?",
+          detail: `The changes to settings, users, and channels since the update on ${time} are lost. Recorded data stays where it is.`,
+        });
+      });
+
+      it("should say when recorded data is lost too", () => {
+        const { detail } = askGoBack({ losesTelemetry: true });
+        expect(detail).toBe(
+          `Everything recorded since the update on ${time} is lost, and so are the changes to settings, users, and channels.`,
+        );
+      });
+
+      it("should say when the earlier version does not have the tool", () => {
+        expect(askGoBack({ removesTool: true }).detail).toContain(
+          "Version 0.62.1 does not have this tool, so the icon and this window go away.",
+        );
+      });
+    });
+  });
+
+  describe("Core.listInterrupted", () => {
+    it("should list the recordings of a Core that runs", () => {
+      const running = pretendSnapshot("running", { state: { activities: [writer] } });
+      expect(Core.listInterrupted("update", running)).toEqual([writer]);
+      expect(Core.listInterrupted("port", running)).toEqual([]);
+    });
+
+    it("should list nothing for a Core that does not run", () => {
+      const crashed = pretendSnapshot("crashed", { state: { activities: [writer] } });
+      expect(Core.listInterrupted("update", crashed)).toEqual([]);
+    });
   });
 
   describe("Core.canAsk", () => {
@@ -92,6 +158,29 @@ describe("questions", () => {
       const full = pretendSnapshot("failed", { state: { cause } });
       expect(Core.canAsk("port", full)).toBe(false);
       expect(Core.canAsk("port", pretendSnapshot("running"))).toBe(false);
+    });
+
+    it("should offer an update only with a newer release", () => {
+      const latest = { snapshot: { latest: "0.64.0" } };
+      expect(Core.canAsk("update", pretendSnapshot("running", latest))).toBe(true);
+      expect(Core.canAsk("update", pretendSnapshot("held", latest))).toBe(false);
+      expect(Core.canAsk("update", pretendSnapshot("running"))).toBe(false);
+      expect(Core.canAsk("update_file", pretendSnapshot("running"))).toBe(true);
+      expect(Core.canAsk("update_file", pretendSnapshot("held"))).toBe(false);
+    });
+
+    it("should offer to install an update now only while it waits", () => {
+      const update = pretendUpdate({ phase: "waiting" });
+      const waiting = pretendSnapshot("running", { snapshot: { update } });
+      expect(Core.canAsk("resume_update", waiting)).toBe(true);
+      expect(Core.canAsk("resume_update", pretendSnapshot("running"))).toBe(false);
+    });
+
+    it("should offer to go back only when the Core can", () => {
+      const goBack = PRETEND_GO_BACK;
+      const can = pretendSnapshot("failed", { state: { goBack } });
+      expect(Core.canAsk("go_back", can)).toBe(true);
+      expect(Core.canAsk("go_back", pretendSnapshot("failed"))).toBe(false);
     });
   });
 });
