@@ -154,6 +154,7 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": cert,
+						"automatic":   false,
 					},
 				},
 			)))
@@ -193,6 +194,7 @@ var _ = Describe("Actions", func() {
 					"server_trust": map[string]any{
 						"type":        "pinned",
 						"certificate": uuid.New(),
+						"automatic":   false,
 					},
 				},
 			))).Error().To(
