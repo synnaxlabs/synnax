@@ -284,6 +284,16 @@ describe("Cell.Readout kinds", () => {
       expect(s.renders()).toBe(0);
     });
 
+    it("should stay gray on a dark fill with no text color", async () => {
+      const s = await setup({
+        channel: await createChannel(),
+        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
+      });
+      await s.send(12);
+      await expectShown(s, { number: "12.00" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
+    });
+
     it("should hide the units of a deleted channel", async () => {
       const channel = await createChannel();
       await client.channels.delete(channel);
@@ -360,6 +370,17 @@ describe("Cell.Readout kinds", () => {
       await s.send(7);
       await expectShown(s, { number: "7.00" });
       expect(s.numberColor()).toEqual(white);
+    });
+
+    it("should keep a number with no text color gray on a dark fill", async () => {
+      const s = await setup({
+        channel: await createChannel(DataType.UINT8),
+        enumeration: await createNames(createEntry("Open", 1)),
+        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
+      });
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
     it("should show no units, redline, or sparkline", async () => {
