@@ -241,10 +241,11 @@ describe("Window", () => {
           (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
         );
         expect(cut).not.toHaveLength(0);
-        const dismiss = getByRole("button", { name: "Dismiss" });
-        for (let i = 0; i < 10 && document.activeElement !== dismiss.element(); i++)
-          await userEvent.tab();
-        expect(document.activeElement).toBe(dismiss.element());
+        const dismiss = getByRole("button", { name: "Dismiss" }).element();
+        if (!(dismiss instanceof HTMLElement)) throw new Error("not an element");
+        // On macOS, WebKit skips a button on Tab until a person changes a setting.
+        dismiss.focus();
+        expect(document.activeElement).toBe(dismiss);
         await userEvent.keyboard("{End}");
         await expect
           .poll(() => measureOverflow(groups) - groups.scrollTop)

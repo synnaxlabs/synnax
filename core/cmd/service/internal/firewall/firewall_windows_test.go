@@ -16,8 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"uuid"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -61,7 +61,7 @@ var _ = Describe("Rules", func() {
 			Skip("Only an administrator can change the firewall")
 		}
 		rules = firewall.Rules{
-			Name:    "Synnax spec " + uuid.NewString(),
+			Name:    "Synnax spec " + uuid.New().String(),
 			Program: filepath.Join(GinkgoT().TempDir(), "b\u00fcro", "synnax.exe"),
 		}
 		DeferCleanup(func(ctx SpecContext) {
