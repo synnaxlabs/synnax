@@ -124,6 +124,17 @@ core_pid() {
 # Reads a field of a state file, which every user can read.
 state() { jq -r "$2" "$DIR/state/$1.json"; }
 
+# Waits until the state names the user $1 that a first setup is left for, or null. The
+# Core finds that out after it serves.
+wait_setup() {
+    local deadline=$((SECONDS + 30))
+    until [ "$(state core .setup.username)" = "$1" ]; do
+        [ $SECONDS -lt $deadline ] \
+            || fail "after 30 s, the first setup in the state is not for '$1'"
+        sleep 1
+    done
+}
+
 # Waits until the management tool of a Core is in place. After an update, the new Core
 # installs it once it serves.
 wait_tool() {
@@ -185,8 +196,7 @@ fresh_install() {
 
 first_setup() {
     local code=0
-    [ "$(state core .setup.username)" = synnax ] \
-        || fail "the state does not say that the first setup is left"
+    wait_setup synnax
     # The password is new for each test and only opens this throwaway Core.
     openssl rand -hex 16 | tr -d "\n" > "$WORK/password"
     "$LINK" service setup < "$WORK/password" && fail "a user with no sudo did the setup"
@@ -196,11 +206,7 @@ first_setup() {
     sudo "$LINK" service setup < "$WORK/password"
     log_in "$WORK/password" | jq -e .token > /dev/null || fail "the login failed"
     sudo test ! -e "$DATA/root-password" || fail "the file with the password is left"
-    local deadline=$((SECONDS + 30))
-    until [ "$(state core .setup)" = null ]; do
-        [ $SECONDS -lt $deadline ] || fail "the state still says that a setup is left"
-        sleep 1
-    done
+    wait_setup null
     # shellcheck disable=SC2024 # Any user can read this file.
     sudo "$LINK" service setup < "$WORK/password" || code=$?
     [ "$code" != 0 ] || fail "a second setup exited with 0"

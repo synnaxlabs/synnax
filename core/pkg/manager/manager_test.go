@@ -319,8 +319,8 @@ var _ = Describe("Tool", func() {
 			Expect(string(out.Contents())).To(SatisfyAll(
 				HavePrefix("Warning: the management tool can still be in the list of "+
 					"programs that start at a login: the management tool did not "+
-					"unregister itself: no rights: "),
-				HaveSuffix("\n"),
+					"unregister itself: no rights"),
+				HaveSuffix(": exit status 1\n"),
 			))
 			Expect(tool.Installed()).To(BeFalse())
 			Expect(tool.Dir).ToNot(BeADirectory())
@@ -335,7 +335,7 @@ var _ = Describe("Tool", func() {
 			GinkgoT().Setenv(envFail, "deleted")
 			out := gbytes.NewBuffer()
 			Expect(tool.Remove(ctx, out)).To(Succeed())
-			Expect(out).To(gbytes.Say("did not unregister itself: deleted: "))
+			Expect(out).To(gbytes.Say("did not unregister itself: deleted"))
 			Expect(program).ToNot(BeAnExistingFile())
 			Expect(tool.Installed()).To(BeFalse())
 			Expect(tool.Dir).ToNot(BeADirectory())
