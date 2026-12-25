@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot } from "@/native/testutil";
+import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
 const renderPanel = (snapshot: Core.Snapshot) => {
@@ -52,6 +52,7 @@ describe("Panel", () => {
     ],
     ["starting", ["Open Synnax Core", "Hide this icon"]],
     ["stopping", ["Open Synnax Core", "Hide this icon"]],
+    ["updating", ["Open Synnax Core", "Hide this icon"]],
     ["held", ["Start Core", "Open Synnax Core", "Hide this icon"]],
     ["stopped", ["Start Core", "Open Synnax Core", "Hide this icon"]],
     ["crashed", ["Start Core", "Open Synnax Core", "Hide this icon"]],
@@ -141,6 +142,44 @@ describe("Panel", () => {
     );
     expect(screen.getByText("Failed to stop the Core")).toBeTruthy();
     expect(screen.queryByText("raw")).toBeNull();
+  });
+
+  describe("updates", () => {
+    it("should offer a new version, and ask in the window before it installs", () => {
+      const { change, openWindow } = renderPanel(
+        pretendSnapshot("running", { snapshot: { latest: "0.64.0" } }),
+      );
+      expect(itemNames().slice(0, 2)).toEqual(["Open Console", "Update to 0.64.0…"]);
+      fireEvent.click(item("Update to 0.64.0…"));
+      expect(openWindow).toHaveBeenCalledExactlyOnceWith("update");
+      expect(change).not.toHaveBeenCalled();
+    });
+
+    it("should cancel an update that waits, and offer no second one", () => {
+      const { change } = renderPanel(
+        pretendSnapshot("running", {
+          snapshot: { latest: "0.65.0", update: pretendUpdate({ phase: "waiting" }) },
+        }),
+      );
+      expect(screen.queryByText(/Update to/)).toBeNull();
+      fireEvent.click(item(/^Cancel update to 0\.64\.0…/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "cancel_update" });
+    });
+
+    it("should show how far an update is", () => {
+      renderPanel(pretendSnapshot("updating"));
+      expect(screen.getByText("Updating to 0.64.0")).toBeTruthy();
+      expect(screen.getByText("Step 3 of 4: installing")).toBeTruthy();
+      const bar = screen.getByRole("progressbar");
+      expect(bar.getAttribute("aria-valuenow")).toBe("62.5");
+    });
+
+    it("should say that an update failed, with no detail", () => {
+      const update = pretendUpdate({ phase: "failed", error: "raw" });
+      renderPanel(pretendSnapshot("running", { snapshot: { update } }));
+      expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
+      expect(screen.queryByText(/raw/i)).toBeNull();
+    });
   });
 
   it("should start with no item in focus each time that it opens", () => {

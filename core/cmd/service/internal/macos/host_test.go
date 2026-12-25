@@ -377,6 +377,41 @@ var _ = Describe("Host", func() {
 			Expect(host.Start()).To(Succeed())
 		})
 
+		It("Should remove the last update", func() {
+			Expect(host.Install(core)).To(Succeed())
+			Expect(installation.WriteUpdate(host.StateDir(), installation.Update{
+				Phase: installation.UpdatePhaseWaiting,
+				Step:  installation.UpdateStepDownload,
+			})).To(Succeed())
+			Expect(host.Uninstall()).To(Succeed())
+			Expect(installation.ReadUpdate(host.StateDir())).To(BeNil())
+		})
+
+		DescribeTable("Should remove each binary of an update",
+			func(path func(installation.Installation) string) {
+				Expect(host.Install(core)).To(Succeed())
+				binary := path(installation.Installation{Binary: host.Binary()})
+				Expect(os.WriteFile(binary, nil, 0o755)).To(Succeed())
+				Expect(host.Uninstall()).To(Succeed())
+				Expect(binary).ToNot(BeAnExistingFile())
+			},
+			Entry("the replaced one", installation.Installation.Old),
+			Entry("the one that it checks", installation.Installation.New),
+			Entry("the one that waits", installation.Installation.Waiting),
+		)
+
+		It("Should keep the service when the last update stays", func() {
+			Expect(host.Install(core)).To(Succeed())
+			// No system removes a folder that is not empty.
+			path := filepath.Join(host.StateDir(), "update.json")
+			Expect(os.MkdirAll(filepath.Join(path, "x"), 0o700)).To(Succeed())
+			Expect(host.Uninstall()).To(MatchError(HavePrefix("remove " + path + ": ")))
+			Expect(host.Installed()).To(BeTrue())
+			Expect(os.RemoveAll(path)).To(Succeed())
+			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Installed()).To(BeFalse())
+		})
+
 		It("Should keep a synnax command that is not of the service", func() {
 			Expect(host.Install(core)).To(Succeed())
 			Expect(os.Remove(link)).To(Succeed())

@@ -115,3 +115,40 @@ var _ = Describe("Restart", func() {
 		Expect(g.off).To(BeTrue())
 	})
 })
+
+var _ = Describe("Start", func() {
+	var (
+		dir    string
+		g      *gate
+		starts int
+		cfg    launch.Config
+	)
+	BeforeEach(func() {
+		dir = GinkgoT().TempDir()
+		g = &gate{start: installation.StartTypeAutomatic}
+		starts = 0
+		cfg = launch.Config{
+			Dir:   dir,
+			Gate:  g,
+			Start: func() error { starts++; return nil },
+			Look: func(*installation.State) (launch.Progress, error) {
+				return launch.ProgressServes, nil
+			},
+			Interval: time.Millisecond,
+		}
+	})
+
+	It("Should start the Core", func(ctx SpecContext) {
+		Expect(launch.Start(ctx, &bytes.Buffer{}, cfg)).To(Succeed())
+		Expect(starts).To(Equal(1))
+	})
+
+	It("Should not end a hold", func(ctx SpecContext) {
+		Expect(launch.Hold(dir, g)).To(Succeed())
+		Expect(launch.Start(ctx, &bytes.Buffer{}, cfg)).
+			To(MatchError(ContainSubstring(" stopped the Core on ")))
+		Expect(starts).To(BeZero())
+		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(g.off).To(BeTrue())
+	})
+})

@@ -187,6 +187,32 @@ var _ = Describe("FormatStatus", func() {
 		))
 	})
 
+	Describe("Update", func() {
+		update := func(phase installation.UpdatePhase) string {
+			return format(
+				service.StatusInfo{Installed: true, Update: &installation.Update{
+					From:  "0.63.0",
+					To:    new("0.64.0"),
+					Phase: phase,
+				}},
+			)
+		}
+
+		It("Should show an update that waits, and how to end the wait", func() {
+			Expect(update(installation.UpdatePhaseWaiting)).To(ContainSubstring(
+				"Update:  Core 0.64.0 waits until nothing records. `synnax update " +
+					"cancel` ends the wait.\n",
+			))
+		})
+
+		It("Should not show an update that ended", func() {
+			Expect(update(installation.UpdatePhaseDone)).
+				ToNot(ContainSubstring("Update:"))
+			Expect(update(installation.UpdatePhaseFailed)).
+				ToNot(ContainSubstring("Update:"))
+		})
+	})
+
 	Describe("Configuration", func() {
 		It("Should show the settings", func() {
 			Expect(format(service.StatusInfo{

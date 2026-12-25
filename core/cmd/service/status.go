@@ -43,11 +43,13 @@ type StatusInfo struct {
 	// Core is the last state that the Core wrote. It is nil when there is none, and
 	// when the service runs another process than the one that wrote it.
 	Core *installation.State
-	// CoreError is the error from reading Core, if any. Another version of the Core can
-	// have written it.
+	// CoreError is the error from reading Core or Update, if any. Another version of
+	// the Core can have written them.
 	CoreError error
 	// Hold is the hold of an administrator, or nil when there is none.
 	Hold *installation.Hold
+	// Update is the last update that `synnax update` wrote, or nil when there is none.
+	Update *installation.Update
 	// ConfigPath is the path of the config file of the service.
 	ConfigPath string
 	// DataDir is the data directory in the config file.
@@ -79,12 +81,16 @@ func (i *StatusInfo) readFiles(dir string) (err error) {
 	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
+	var updateErr error
 	i.Core, i.CoreError = installation.ReadState(dir)
+	i.Update, updateErr = installation.ReadUpdate(dir)
+	i.CoreError = errors.Combine(i.CoreError, updateErr)
 	if i.Core == nil || i.ProcessID == 0 {
 		return nil
 	}
-	var live bool
-	if live, i.CoreError = i.Core.Live(); !live || i.Core.Process != i.ProcessID {
+	live, err := i.Core.Live()
+	i.CoreError = errors.Combine(i.CoreError, err)
+	if !live || i.Core.Process != i.ProcessID {
 		i.Core = nil
 	}
 	return nil
@@ -107,6 +113,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	}
 	if info.Installed {
 		formatHold(c, info.Hold)
+		formatUpdate(c, info.Update)
 		if info.CoreError != nil {
 			c.Printf("Details: Not available: %v\n", info.CoreError)
 		} else if info.Core != nil {
@@ -135,6 +142,19 @@ func formatHold(c *cobra.Command, hold *installation.Hold) {
 		"Hold:    %s stopped the Core on %s. Only an administrator can start it.\n",
 		hold.User,
 		formatTime(hold.Created),
+	)
+}
+
+// formatUpdate prints an update that waits. Every other update tells its result itself.
+func formatUpdate(c *cobra.Command, update *installation.Update) {
+	if update == nil || update.Phase != installation.UpdatePhaseWaiting ||
+		update.To == nil {
+		return
+	}
+	c.Printf(
+		"Update:  Core %s waits until nothing records. `synnax update cancel` ends "+
+			"the wait.\n",
+		launch.Printable(*update.To),
 	)
 }
 
