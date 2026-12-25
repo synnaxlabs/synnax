@@ -29,6 +29,7 @@ namespace sub {
 int clear(x::args::Parser &args);
 int internal_start(x::args::Parser &args);
 int log_in(x::args::Parser &args);
+[[noreturn]] void openssl(int argc, char *argv[]);
 int service_install(x::args::Parser &args);
 int service_restart(x::args::Parser &args);
 int service_start(x::args::Parser &args);
@@ -64,6 +65,9 @@ void print_usage() {
 }
 
 int exec(const int argc, char *argv[]) {
+    // Runs OpenSSL's own code, which parses its arguments and ends the process.
+    // Omitted from the usage text.
+    if (argc > 1 && std::string(argv[1]) == "openssl") sub::openssl(argc - 1, argv + 1);
     x::crash::install("synnax-driver");
     std::vector<std::string> argv_vec(argv, argv + argc);
     // The service reads the state of the computer. While it is installed, and during
