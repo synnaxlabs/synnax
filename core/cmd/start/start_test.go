@@ -225,11 +225,45 @@ var _ = Describe("Root password", func() {
 		viper.SetConfigFile(config)
 		Expect(viper.ReadInConfig()).To(Succeed())
 		viper.Set(start.FlagMem, false)
-		core := newCore()
+		dir := filepath.Join(GinkgoT().TempDir(), "state")
+		reporter := MustSucceed(installation.OpenReporter(installation.ReporterConfig{
+			Dir:      dir,
+			Version:  "0.63.0",
+			Data:     data,
+			Interval: time.Millisecond,
+		}))
+		DeferCleanup(func() { reporter.Close(nil) })
+		log := &installation.LogBuffer{}
+		service := MustSucceed(installation.NewService(installation.ServiceConfig{
+			Reporter:   reporter,
+			ConfigPath: config,
+			LogBuffer:  log,
+			Restart:    func() error { return nil },
+		}))
+		core := newCore(start.CoreConfig{
+			Instrumentation: logTo(log),
+			Reporter:        reporter,
+			Installation:    service,
+		})
 		errs := runCore(ctx, core)
 		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 		file := filepath.Clean(filepath.Join(data, "root-password"))
-		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
+		password := MustSucceed(os.ReadFile(file))
+		Expect(password).To(HaveLen(26))
+
+		By("Keeping it out of the log and the support file")
+		Eventually(installation.ReadState).WithArguments(dir).
+			Should(HaveField("Setup", HaveValue(HaveField("Username", "synnax"))))
+		files := MustSucceed(service.SupportFile())
+		Expect(files).To(And(
+			HaveLen(4),
+			HaveKey("config.yaml"),
+			HaveKey("summary.json"),
+			HaveKeyWithValue("logs/synnax.log",
+				ContainSubstring("generated the root password")),
+			HaveKeyWithValue("state/core.json", ContainSubstring(`"setup"`)),
+			HaveEach(Not(ContainSubstring(string(password)))),
+		))
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})

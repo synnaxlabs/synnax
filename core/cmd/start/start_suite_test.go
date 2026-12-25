@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // coreEnv makes the test binary run as the Core instead of running the specs.
@@ -179,6 +180,18 @@ func newCore(cfgs ...start.CoreConfig) *start.Core {
 	ins := alamos.New("start", alamos.WithLogger(logger))
 	cfg := MustSucceed(start.GetCoreConfigFromViper(ins, ""))
 	return MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
+}
+
+// logTo returns an instrumentation that writes each log entry to w as JSON.
+func logTo(w io.Writer) alamos.Instrumentation {
+	GinkgoHelper()
+	return alamos.New("start", alamos.WithLogger(MustSucceed(
+		alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(zapcore.NewCore(
+			zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()),
+			zapcore.AddSync(w),
+			zap.DebugLevel,
+		))}),
+	)))
 }
 
 // createData creates the data of a Core 0.63.0 in dir, with one key.

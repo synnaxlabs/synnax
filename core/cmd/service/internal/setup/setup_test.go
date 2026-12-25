@@ -30,6 +30,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/types"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
@@ -47,6 +48,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // matchInvalid matches an error with the mark of validate.ErrValidation.
@@ -198,6 +201,7 @@ var _ = Describe("Finish", func() {
 		db       *gorp.DB
 		router   http.Handler
 		reporter *installation.Reporter
+		out      *gbytes.Buffer
 	)
 
 	// serve makes the state folder say that the Core serves at the address of server.
@@ -239,11 +243,20 @@ var _ = Describe("Finish", func() {
 			},
 		}
 		file = filepath.Join(cfg.DataDir, start.RootPasswordFilename)
+		out = gbytes.NewBuffer()
+		ins := alamos.New("setup", alamos.WithLogger(MustSucceed(
+			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(zapcore.NewCore(
+				zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()),
+				zapcore.AddSync(out),
+				zap.DebugLevel,
+			))}),
+		)))
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		// A new Core has no license.
 		core = MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-			Distribution: node.Layer,
+			Instrumentation: ins,
+			Distribution:    node.Layer,
 			Security: MustSucceed(security.NewProvider(security.ProviderConfig{
 				Insecure: new(true),
 			})),
@@ -258,11 +271,15 @@ var _ = Describe("Finish", func() {
 		}))
 		made = string(MustSucceed(os.ReadFile(filepath.Clean(file))))
 		errs := api.NewErrorCodec()
-		app := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
+		app := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+			Instrumentation: ins,
+			Errors:          errs,
+		}))
 		thttp.Bind(MustSucceed(api.NewLayer(api.LayerConfig{
-			Service:      core,
-			Distribution: node.Layer,
-			Errors:       errs,
+			Instrumentation: ins,
+			Service:         core,
+			Distribution:    node.Layer,
+			Errors:          errs,
 		})), app)
 		router = app
 		reporter = MustSucceed(installation.OpenReporter(installation.ReporterConfig{
@@ -285,6 +302,40 @@ var _ = Describe("Finish", func() {
 		Expect(sessions).To(BeEmpty())
 		Expect(logIn(ctx, "mine")).To(Succeed())
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
+	})
+
+	It("Should keep both passwords out of the log and the support file", func(
+		ctx SpecContext,
+	) {
+		const password = "only-the-person-knows-it"
+		serve(httptest.NewServer(router), "")
+		reporter.Setup(&installation.Setup{Username: username})
+		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+			Should(HaveField("Setup", Not(BeNil())))
+		expectNone := func() {
+			GinkgoHelper()
+			files := MustSucceed(
+				installation.SupportFile(installation.SupportFileConfig{
+					ReadLog:  func(int) ([]byte, error) { return out.Contents(), nil },
+					StateDir: cfg.StateDir,
+					Data:     cfg.DataDir,
+				}),
+			)
+			Expect(files).To(And(
+				HaveLen(3),
+				HaveKey("summary.json"),
+				HaveKey("state/core.json"),
+				HaveKeyWithValue("logs/synnax.log", ContainSubstring(file)),
+				HaveEach(Not(ContainSubstring(made))),
+				HaveEach(Not(ContainSubstring(password))),
+			))
+		}
+		expectNone()
+		Expect(setup.Finish(ctx, cfg, ask(password))).To(Succeed())
+		expectNone()
+		// A login that fails can also say what it got.
+		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
+		expectNone()
 	})
 
 	It("Should reach only this computer, whatever the host of the Core is", func(
