@@ -12,47 +12,51 @@
     python3 check_spelling.py <base>
 
 CSpell reads whole files, so on its own it also reports the words that a file had before
-the change. This script lints each file that differs between <base> and HEAD, and keeps
-the issues on added lines. It prints them, and exits with status 1 when there are any.
+the change. This script lints each file with added lines between <base> and HEAD, and
+keeps the issues on those lines. It prints them, and exits with status 1 when there are
+any.
 """
 
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
-HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 ISSUE = re.compile(r"^(.+?):(\d+):\d+ - ")
 
 Lint = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
-def added_lines(base: str, path: str) -> set[int]:
-    """Returns the numbers of the lines of path in HEAD that base does not have."""
+def added_lines(base: str) -> dict[str, set[int]]:
+    """Returns the numbers of the lines that HEAD adds to each file since base. A moved
+    file has only its edited lines."""
     diff = subprocess.run(
-        ["git", "diff", "--unified=0", "--no-color", base, "HEAD", "--", path],
+        [
+            *("git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color"),
+            *("--find-renames", "--src-prefix=a/", "--dst-prefix=b/", base, "HEAD"),
+        ],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
         check=True,
     ).stdout
-    lines: set[int] = set()
-    for line in diff.splitlines():
-        if match := HUNK.match(line):
-            start = int(match[1])
-            lines.update(range(start, start + int(match[2] or 1)))
-    return lines
-
-
-def changed_files(base: str) -> list[str]:
-    """Returns the files of HEAD that differ from base."""
-    out = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=d", "-z", base, "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return [path for path in out.split("\0") if path]
+    files: dict[str, set[int]] = {}
+    path = ""
+    # The lines left in the current hunk, whose text can look like a header.
+    left = 0
+    for line in diff.split("\n"):
+        if left > 0:
+            # The marker of a missing newline at the end of a file is not a line.
+            left -= not line.startswith("\\")
+        elif line.startswith("+++ b/"):
+            # Git ends a path that has a space with a tab.
+            path = line.removeprefix("+++ b/").rstrip("\t")
+        elif match := HUNK.match(line):
+            start, count = int(match[2]), int(match[3] or 1)
+            left = int(match[1] or 1) + count
+            files.setdefault(path, set()).update(range(start, start + count))
+    return {path: lines for path, lines in files.items() if lines}
 
 
 def cspell(paths: list[str]) -> subprocess.CompletedProcess[str]:
@@ -65,32 +69,21 @@ def cspell(paths: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def new_issues(base: str, output: Iterable[str]) -> list[str]:
-    """Returns the lines of a CSpell report that are on lines added since base."""
-    added: dict[str, set[int]] = {}
-    issues = []
-    for line in output:
-        if not (match := ISSUE.match(line)):
-            continue
-        path = match[1]
-        if path not in added:
-            added[path] = added_lines(base, path)
-        if int(match[2]) in added[path]:
-            issues.append(line)
-    return issues
-
-
 def check(base: str, lint: Lint = cspell) -> list[str]:
     """Returns the spelling issues on the lines added since base."""
-    paths = changed_files(base)
-    if not paths:
+    added = added_lines(base)
+    if not added:
         return []
-    result = lint(paths)
-    output = result.stdout.splitlines()
+    result = lint(list(added))
+    issues = [
+        (match, line)
+        for line in result.stdout.splitlines()
+        if (match := ISSUE.match(line))
+    ]
     # CSpell also exits with 1 when it cannot run, and then it reports no issue.
-    if result.returncode != 0 and not any(ISSUE.match(line) for line in output):
+    if result.returncode != 0 and not issues:
         raise RuntimeError(f"cspell exited with status {result.returncode}")
-    return new_issues(base, output)
+    return [line for match, line in issues if int(match[2]) in added[match[1]]]
 
 
 def main() -> int:

@@ -85,6 +85,24 @@ def test_reports_each_line_of_a_new_file(base: str) -> None:
     assert check(base, lint) == ["b c.md:1:1 - Unknown word (bad new)"]
 
 
+def test_leaves_out_the_old_lines_of_a_moved_file(base: str) -> None:
+    """It should report only the edited lines of a file that the change moves."""
+    lines = "".join(f"line {number}\n" for number in range(20))
+    Path("a.md").write_text(f"bad old\n{lines}")
+    moved = commit()
+    git("mv", "a.md", "[id] b.md")
+    Path("[id] b.md").write_text(f"bad old\n{lines}bad new\n")
+    commit()
+    assert check(moved, lint) == ["[id] b.md:22:1 - Unknown word (bad new)"]
+
+
+def test_reads_an_added_line_that_looks_like_a_header(base: str) -> None:
+    """It should not take the text of a line for the header of another file."""
+    Path("a.md").write_text("++ b/other.md\none\nbad old\nthree\nbad new")
+    commit()
+    assert check(base, lint) == ["a.md:5:1 - Unknown word (bad new)"]
+
+
 def test_does_not_lint_a_removed_file(base: str) -> None:
     """It should not run the linter when the change only removes files."""
     Path("a.md").unlink()
