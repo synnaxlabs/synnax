@@ -11,7 +11,9 @@ package cesium_test
 
 import (
 	"context"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,26 +31,46 @@ import (
 // segmentRoom is the disk space that segment files share.
 type segmentRoom struct {
 	mu sync.Mutex
-	// left is the bytes that the files can still take, and refused the fewest of them
-	// at a write that failed.
-	left, refused int64
+	// left is the bytes that the files can still take.
+	left int64
 	// sizes holds the size of each file.
 	sizes map[string]int64
 	// held is the name of the file whose removal waits for the end of released.
 	held     string
 	released chan struct{}
+	// onRefused is called at each write that failed.
+	onRefused func()
 }
 
-func (r *segmentRoom) set(left int64, held string) {
+func (r *segmentRoom) set(left int64, held string, onRefused func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.left, r.refused, r.held = left, left, held
+	r.left, r.held, r.onRefused = left, held, onRefused
 }
 
-func (r *segmentRoom) fewestRefused() int64 {
+// take takes the bytes that a write of name up to end adds from the room. It returns
+// false when they do not fit.
+func (r *segmentRoom) take(name string, end int64) bool {
+	r.mu.Lock()
+	grow := max(end-r.sizes[name], 0)
+	if grow <= r.left {
+		defer r.mu.Unlock()
+		r.left -= grow
+		r.sizes[name] += grow
+		return true
+	}
+	onRefused := r.onRefused
+	r.mu.Unlock()
+	onRefused()
+	return false
+}
+
+// give gives the bytes of the removed file name back.
+func (r *segmentRoom) give(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.refused
+	r.left += r.sizes[name]
+	delete(r.sizes, name)
 }
 
 // segmentRoomFS fails each write of a segment file past its room with ENOSPC. The
@@ -86,10 +108,7 @@ func (f segmentRoomFS) Remove(name string) error {
 	if err := f.FS.Remove(name); err != nil {
 		return err
 	}
-	f.room.mu.Lock()
-	defer f.room.mu.Unlock()
-	f.room.left += f.room.sizes[full]
-	delete(f.room.sizes, full)
+	f.room.give(full)
 	return nil
 }
 
@@ -100,15 +119,9 @@ type segmentRoomFile struct {
 }
 
 func (f segmentRoomFile) WriteAt(p []byte, off int64) (int, error) {
-	f.room.mu.Lock()
-	defer f.room.mu.Unlock()
-	grow := max(off+int64(len(p))-f.room.sizes[f.name], 0)
-	if grow > f.room.left {
-		f.room.refused = min(f.room.refused, f.room.left)
+	if !f.room.take(f.name, off+int64(len(p))) {
 		return 0, syscall.ENOSPC
 	}
-	f.room.left -= grow
-	f.room.sizes[f.name] += grow
 	return f.File.WriteAt(p, off)
 }
 
@@ -183,29 +196,55 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 	}
 	noRoom := MatchError(syscall.ENOSPC)
 
-	It("Should copy the smallest file first, and the next one once the disk has the "+
-		"space of the first", func(ctx SpecContext) {
-		write(ctx, large, 1, 4*block)
-		write(ctx, small, 8*block, 3*block)
-		var old string
-		for name := range files(small) {
-			old = path.Join(channelKeyToPath(small), name)
-		}
-		// Only the copy of small fits. The copy of large then finds no space while the
-		// old file of small stays.
-		const left = 10_000
-		room.set(copySize+left, old)
-		release := sync.OnceFunc(func() { close(room.released) })
-		DeferCleanup(release)
-		remove(ctx, large, 1, block)
-		Eventually(errs.sent).Should(HaveExactElements(noRoom))
-		remove(ctx, small, 8*block, 2*block)
-		Eventually(room.fewestRefused).Should(BeEquivalentTo(left))
-		release()
-		Eventually(func() map[string]int64 { return files(small) }).
-			Should(ConsistOf(int64(copySize)))
-		Eventually(func() map[string]int64 { return files(large) }).
-			Should(ConsistOf(int64(3 * copySize)))
-		Expect(errs.sent()).To(HaveEach(noRoom))
-	})
+	DescribeTable(
+		"Should copy the smallest file first, and the next one once the disk "+
+			"has the space of the first",
+		func(ctx SpecContext, inPass bool) {
+			write(ctx, large, 1, 4*block)
+			write(ctx, small, 8*block, 3*block)
+			var old string
+			for name := range files(small) {
+				old = path.Join(channelKeyToPath(small), name)
+			}
+			release := sync.OnceFunc(func() { close(room.released) })
+			DeferCleanup(release)
+			var (
+				starved = make(chan int, 1)
+				starve  = sync.OnceFunc(func() { starved <- len(errs.sent()) })
+				before  int
+			)
+			// Only the copy of small fits. The copy of large then finds no space, as
+			// the
+			// old file of small stays until release.
+			room.set(copySize+10_000, old, func() {
+				if !slices.Contains(
+					slices.Collect(maps.Values(files(small))),
+					copySize,
+				) {
+					return
+				}
+				starve()
+				if inPass {
+					release()
+				}
+			})
+			remove(ctx, large, 1, block)
+			Eventually(errs.sent).ShouldNot(BeEmpty())
+			remove(ctx, small, 8*block, 2*block)
+			Eventually(starved).Should(Receive(&before))
+			if !inPass {
+				// The pass hands its error over at its end.
+				Eventually(func() int { return len(errs.sent()) }).
+					Should(BeNumerically(">", before))
+				release()
+			}
+			Eventually(func() map[string]int64 { return files(small) }).
+				Should(ConsistOf(int64(copySize)))
+			Eventually(func() map[string]int64 { return files(large) }).
+				Should(ConsistOf(int64(3 * copySize)))
+			Expect(errs.sent()).To(HaveEach(noRoom))
+		},
+		Entry("after the pass that found none", false),
+		Entry("at the end of the pass that found none", true),
+	)
 })

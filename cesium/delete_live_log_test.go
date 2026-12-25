@@ -228,6 +228,45 @@ var _ = Describe("Delete on the channels of a live writer", func() {
 		r.write(ctx, 2)
 		Expect(r.read(ctx, r.db, telem.TimeRangeMax)[1]).To(Equal(seconds(8, 11)))
 	})
+
+	It("Should take the samples of a source that a writer timed by it did not reach, "+
+		"which refuses a write at them alone", func(ctx SpecContext) {
+		out := GenerateChannelKey()
+		r.open(ctx, 0)
+		r.write(ctx, 9)
+		Expect(r.w.Sync(ctx)).To(Succeed())
+		w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{TimeOf: r.fast, Keys: []cesium.ChannelKey{out}}},
+			Types:  testutil.Types(testutil.Channel{Key: out, DataType: telem.Int64T}),
+			Start:  telem.SecondTS,
+		}))
+		at := func(second int) cesium.Frame {
+			return telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], out},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(second)),
+					telem.NewSeriesV(int64(second)),
+				},
+			)
+		}
+		MustSucceed2(w.Write(ctx, at(1), nil))
+		Expect(r.delete(ctx, 0, 1000, r.fast)).To(Succeed())
+		_, _, err := w.Write(ctx, at(2), nil)
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", r.fast))),
+			MatchError(ContainSubstring("has no stored sample")),
+		))
+		MustSucceed2(w.Write(ctx, at(8), nil))
+		mustCommit(ctx, w)
+		Expect(w.Close(ctx)).To(Succeed())
+		var got []int64
+		for _, s := range MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, out)).
+			Get(out).Series {
+			got = append(got, s.Unmarshal[int64]()...)
+		}
+		Expect(got).To(Equal([]int64{1, 8}))
+	})
 })
 
 var _ = Describe("Check: a crash at each disk call of a delete beside a live writer",

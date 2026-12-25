@@ -905,6 +905,50 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(reports).ToNot(Receive())
 		})
 
+	It("Should end a video file that a delete left mostly dead when it moves to the "+
+		"next clock", func(ctx SpecContext) {
+		mem, video := xfs.NewMem(), GenerateChannelKey()
+		openDB(ctx, mem)
+		chs = append(chs, testutil.Channel{
+			Key: video, Index: idx, DataType: telem.VideoT,
+		})
+		writeSource(ctx, 10, 11, 12, 13, 14, 15, 16, 17)
+		writePicked(ctx, 20, 21)
+		w := openTimeOf(ctx, 10, video)
+		// add writes a frame of 40 kB at each second of s, with keyframes at 10, 14,
+		// and 20.
+		add := func(s ...telem.TimeStamp) {
+			GinkgoHelper()
+			frames := make([]videoFrame, len(s))
+			for i, x := range s {
+				frames[i] = videoFrame{n: int(x), key: x == 10 || x == 14 || x == 20}
+			}
+			fr := values(w, nil, s).Append(video, telem.Series{
+				DataType: telem.VideoT, Data: encodeVideo(40_000, frames...),
+			})
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		add(10, 11, 12, 13, 14, 15, 16, 17)
+		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{video},
+			nil,
+			sec(10).Range(sec(14)),
+		)).To(Succeed())
+		add(20)
+		Eventually(func() []int {
+			var starts []int
+			for _, f := range videoFiles(mem, video) {
+				starts = append(starts, f[0].n)
+			}
+			return starts
+		}).Should(ConsistOf(14, 20))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(reports).ToNot(Receive())
+	})
+
 	// The commit after a write that skips each key commits nothing. A writer that
 	// stores its samples commits them in that write, before it leaves their clock.
 	DescribeTable("Should commit the samples on the clock that the source leaves in a "+
