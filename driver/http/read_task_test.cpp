@@ -877,7 +877,7 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "The timestamps of time have not increased for 0s or more, so the Driver drops their samples. "
         "Check that the device updates its clock (/api/data)"
     );
 }

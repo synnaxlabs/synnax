@@ -137,9 +137,9 @@ class TimeSpan(int):
             v += f"{millis.milliseconds_int}{TimeSpan.MILLISECOND_UNITS} "
         if micros != 0:
             v += f"{micros.microseconds_int}{TimeSpan.MICROSECOND_UNITS} "
-        if nanos != 0 or len(v) == 0:
+        if nanos != 0:
             v += f"{nanos.nanoseconds}{TimeSpan.NANOSECOND_UNITS}"
-        return v.strip()
+        return v.strip() or f"0{TimeSpan.SECOND_UNITS}"
 
     @staticmethod
     def from_seconds(span: CrudeTimeSpan) -> TimeSpan:

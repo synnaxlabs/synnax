@@ -218,7 +218,7 @@ TEST(TimeSpanTests, testToString) {
     ASSERT_EQ(str, "1d 1h 1m 1s 1ms 1us 1ns");
 
     const auto zero = TimeSpan(0);
-    ASSERT_EQ(zero.to_string(), "0ns");
+    ASSERT_EQ(zero.to_string(), "0s");
 }
 
 /// @brief it should convert a timespan to a std::chrono duration.

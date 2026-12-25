@@ -1551,7 +1551,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
         warning->description,
-        "The time.wait node failed: The wait duration must be positive, not 0ns."
+        "The time.wait node failed: The wait duration must be positive, not 0s."
     );
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
