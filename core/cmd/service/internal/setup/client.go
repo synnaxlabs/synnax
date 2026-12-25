@@ -61,11 +61,11 @@ func connect(ctx context.Context, cfg Config) (client, error) {
 	ip, err := findLocal(ctx, host)
 	if err != nil {
 		return client{}, errors.Newf(
-			"The address of the Core, %s, does not lead to this computer: %w. The "+
+			"The address of the Core, %s, does not lead to this computer: %s. The "+
 				"setup sends no password to another one. Log in to the Console with "+
 				"the password in %s, and change it there.",
 			host,
-			err,
+			err.Error(),
 			filepath.Join(cfg.DataDir, start.RootPasswordFilename),
 		)
 	}

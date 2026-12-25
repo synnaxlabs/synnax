@@ -290,6 +290,15 @@ var _ = Describe("Finish", func() {
 	})
 
 	Describe("The address of the Core", func() {
+		// at starts a server of handler that listens only on lis.
+		at := func(lis net.Listener, handler http.Handler) *httptest.Server {
+			GinkgoHelper()
+			server := httptest.NewUnstartedServer(handler)
+			Expect(server.Listener.Close()).To(Succeed())
+			server.Listener = lis
+			server.Start()
+			return server
+		}
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
@@ -301,24 +310,18 @@ var _ = Describe("Finish", func() {
 			}
 			addr, ok := lis.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
+			serve(at(lis, router), ip)
 			var asked atomic.Bool
-			other := &httptest.Server{
-				Listener: MustSucceed(net.Listen(
+			other := at(
+				MustSucceed(net.Listen(
 					"tcp",
 					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
 				)),
-				Config: &http.Server{Handler: http.HandlerFunc(
-					func(http.ResponseWriter, *http.Request) { asked.Store(true) },
-				)},
-			}
-			other.Start()
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					asked.Store(true)
+				}),
+			)
 			DeferCleanup(other.Close)
-			core := &httptest.Server{
-				Listener: lis,
-				Config:   &http.Server{Handler: router},
-			}
-			core.Start()
-			serve(core, ip)
 			return &asked
 		}
 		// network returns an address of this computer on a network.
