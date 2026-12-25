@@ -528,9 +528,9 @@ const boundKeys = ({ naming, message }: CommandTarget): string[] =>
 
 /**
  * @returns a function that gives the keys of the channels that record holds at an
- * address for fields that no target has. A channel that a field or a binding of a target holds is
- * never one, and nor is one that a binding of another task on the device holds or reads
- * at its key.
+ * address for fields that no target has. A channel that a field or a binding of a
+ * target holds is never one, and nor is one that a binding of another task on the
+ * device holds or reads at its key.
  */
 const formerChannels = (
   record: Record<string, channel.Key>,

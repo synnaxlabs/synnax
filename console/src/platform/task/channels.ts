@@ -399,9 +399,9 @@ export interface CommandChannelSpec {
    */
   former?: channel.Key[];
   /**
-   * The key in the write properties of a channel that sets the whole message, when it is
-   * free and no other field of the message has a channel. The target takes that channel,
-   * under any name, when it suits, and the entry of the key goes.
+   * The key in the write properties of a channel that sets the whole message, when it
+   * is free and no other field of the message has a channel. The target takes that
+   * channel, under any name, when it suits, and the entry of the key goes.
    */
   wholeKey?: string;
 }

@@ -18,8 +18,8 @@ const NAMESPACE = "spBv1.0/";
 /**
  * The channels that a broker binds, in the shape that the task forms plan with: reads
  * by the key of a topic and message, or of a tag, then by pointer; and command channels
- * by the key of a topic and field, or of a tag. The whole message of a topic has the key
- * of an empty field.
+ * by the key of a topic and field, or of a tag. The whole message of a topic has the
+ * key of an empty field.
  */
 export interface StoredProperties {
   read: Record<string, Task.ReadChannelProps>;
