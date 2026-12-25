@@ -150,6 +150,7 @@ describe("Native.tauri", () => {
     bridge.checkRelease();
     bridge.chooseFile();
     bridge.dismissUpdate();
+    bridge.change({ type: "setup" }, "a Secret_word");
     expect(calls).toEqual([
       ["change", { change: { type: "set_port", port: 9091 } }],
       ["open_window", { question: "restart" }],
@@ -159,6 +160,7 @@ describe("Native.tauri", () => {
       ["check_release", {}],
       ["choose_file", {}],
       ["dismiss_update", {}],
+      ["change", { change: { type: "setup" }, password: "a Secret_word" }],
     ]);
   });
 });

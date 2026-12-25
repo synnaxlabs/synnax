@@ -24,10 +24,15 @@ Var ServiceCheckbox
 Var AutoStartCheckbox
 Var DataDirText
 Var DataDirLabel
+Var FinishText
+
+; The management tool, which comes with the service.
+!define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
 !insertmacro MUI_PAGE_WELCOME
 Page custom ServiceOptionsPage ServiceOptionsPageLeave
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TEXT "$FinishText"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -116,6 +121,16 @@ Function InstallWebView2
     SetOutPath "$INSTDIR"
 FunctionEnd
 
+; Opens the management tool as the person clicks Finish. This installer has the rights of
+; an administrator, who can be another user. Explorer hands a program to the desktop, so
+; the tool starts as the logged in user, without those rights.
+Function .onInstSuccess
+    ${IfNot} ${Silent}
+    ${AndIf} ${FileExists} "${TOOL}"
+        Exec '"$WINDIR\explorer.exe" "${TOOL}"'
+    ${EndIf}
+FunctionEnd
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
@@ -143,6 +158,11 @@ Section "MainSection" SEC01
             StrCpy $1 $1 -1
         ${EndIf}
         ${GetParent} $1 $INSTDIR
+        ; An update that lost power between its two renames leaves a service with no Core.
+        ${IfNot} ${FileExists} "$1"
+            SetOutPath "$INSTDIR"
+            File "/oname=$1" "synnax-server.exe"
+        ${EndIf}
         DetailPrint "Updating the Synnax service in $INSTDIR..."
         InitPluginsDir
         SetOutPath "$PLUGINSDIR"
@@ -234,18 +254,62 @@ Section "MainSection" SEC01
                      "Publisher" "Synnax Labs"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax" \
                      "DisplayVersion" "${VERSION}"
+
+    StrCpy $FinishText "Synnax ${VERSION} is on this computer."
+    ${IfNot} ${Silent}
+    ${AndIf} $InstallService == ${BST_CHECKED}
+        ; After an update from a Core with no tool, the new Core adds it once it serves.
+        ${For} $0 1 20
+            ${If} ${FileExists} "${TOOL}"
+                StrCpy $FinishText "$FinishText Click Finish to open the Synnax Core window. It shows the state of the Core and what to do next."
+                ${Break}
+            ${EndIf}
+            Sleep 1000
+        ${Next}
+    ${EndIf}
 SectionEnd
 
 Section "Uninstall"
     DetailPrint "Stopping Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
     Pop $0
+    Pop $1
+    ; $0 is "error" when Windows cannot start the Core program.
+    ${If} $0 == "error"
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
+        Pop $0
+        Pop $1
+    ${EndIf}
     ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
     Sleep 10000
 
     DetailPrint "Uninstalling Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
     Pop $0
+    Pop $1
+    DetailPrint "$1"
+    ${If} $0 == "error"
+        ; Another program can hold the Core for a moment, or the file is damaged. Without
+        ; this, the service stays and has no program.
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
+        Pop $0
+        Pop $1
+        DetailPrint "$1"
+        ; The tool takes itself off the Start menu and the list of programs that start at
+        ; a login.
+        nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
+        Pop $0
+        Pop $1
+        DetailPrint "$1"
+    ${ElseIf} $0 != 0
+        ; The Core and this uninstaller stay, so a person can uninstall again.
+        ${If} ${FileExists} "${TOOL}"
+        ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
+            MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
+            SetErrorLevel 2
+            Abort
+        ${EndIf}
+    ${EndIf}
 
     DetailPrint "Removing $INSTDIR from system PATH..."
     EnVar::SetHKLM

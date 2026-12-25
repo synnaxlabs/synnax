@@ -90,9 +90,11 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
-  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
-  stops motion. The tint eases between values over 250 ms.
+- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
+  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
+  clears the bore and stops motion. The tint eases between values over 250 ms. A
+  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
+  on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks. A
   badge at the middle of the line says why: stale, unknown, or "Deleted channel".
@@ -109,8 +111,9 @@
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
   handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
   a signal or connection line, stops at the part's handle.
-- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
-  with the ground, so no flow shows in it.
+- A part draws in the symbol's color. A body that covers its pipe, such as a filter, a
+  vent, or a flame arrestor, fills its inside with the ground, so no flow shows in it,
+  then tints it at 10%, as a pipe at rest.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
   them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
   part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
@@ -170,12 +173,13 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
-  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
-  or stale badge shows that the data is lost. A built-in valve whose state has no source
-  draws hollow in its color, a normally open valve too, so it reads as neither open nor
-  shut. Its Default field shows no entry, and an entry that a person picks there draws
-  instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, and its medium tints its body at
+  10%, as in a pipe at rest. A housing around a valve takes the tint for both. A valve
+  whose channel has no data draws as shut in its color, a custom symbol's too, and its
+  unknown or stale badge shows that the data is lost. A built-in valve whose state has
+  no source draws only that tint in its color, a normally open valve too, so it reads as
+  neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -198,13 +202,13 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
-  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
-  shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color, and
+  its medium tints its casing at 10%, as in a pipe at rest. A pump whose channel has no
+  data draws as stopped. An ejector's jet shows only while it runs.
 - No line or part that takes its user's color turns gray for its state, because gray
-  would replace that color. Filled and empty show open and shut, running and stopped, or
-  on and off. The stale and unknown badges show lost data. A part that never takes the
-  user's color, such as a lamp, may rest in gray.
+  would replace that color. How strongly its body fills shows open and shut, running and
+  stopped, or on and off. The stale and unknown badges show lost data. A part that never
+  takes the user's color, such as a lamp, may rest in gray.
 
 ## Items around a symbol
 
@@ -256,7 +260,7 @@
   points at it. It never blinks without end.
 - Nobody in control draws no icon. The Controls lens shows an empty box there.
 - A symbol whose **Control icon** is off shows it in two cases only: in the Controls
-  lens, and for 3 s after a refused click.
+  lens, and for 3 s after a refused click. It then takes no room, so it moves nothing.
 - An icon that nobody placed goes to the first clear spot next to the readout or the
   body. It never moves another item or a line, and its spot is not stored. A drag places
   it like any other item.
@@ -397,7 +401,8 @@
   tap stays on the wall when the sensor changes size.
 - A differential pressure transmitter has two independent inputs. A pipe ends at its own
   port and narrows into that impulse tube. A connection line meets the tube directly.
-  Either input can take either kind of line, at its own width.
+  Either input can take either kind of line, at its own width. The medium tints both
+  tubes at 10%, as a pipe at rest.
 - A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
   body, in a darker steel than the sensor, with wavy ends where it breaks off.
 - Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
@@ -454,9 +459,10 @@
   A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
   its state and fills while it runs, as a pump's does.
 - A quick disconnect and an axial fan are line parts. A quick disconnect reads the
-  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
-  its poppets stand open. Demated, the halves stand apart and each poppet seals its
-  face.
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet, its
+  poppets stand open, and it fills at 40%, as an open valve does. Demated, the halves
+  stand apart, each poppet seals its face, and its medium tints it at 10%, as in a pipe
+  at rest.
 - A linear actuator holds its position in a number state. Its piston, rod, and rod eye
   move 9 px each way from the middle with it.
 - Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
@@ -468,7 +474,9 @@
 - A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
   vacuum line, around an inside of gray l1, and its flanges take the same gray. The
   node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
-  or the mixture in a dilution unit. A part with two media fills both in it.
+  or the mixture in a dilution unit. A part with two media fills both in it. The coolant
+  tube of a radiation shield and the condensing line of a dilution unit tint at 10%, as
+  a pipe at rest does.
 - Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
   Frost is the theme's brightest ink at 20%.
 - A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port

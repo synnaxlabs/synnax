@@ -76,6 +76,7 @@ export const Icon = ({
         ICON_CLASS,
         CSS.loc(side),
         floating && CSS.BM("symbol-control-icon", spot == null ? "below" : "floating"),
+        !floating && concealed && CSS.BM("symbol-control-icon", "outside"),
         className,
       )}
       style={vars}

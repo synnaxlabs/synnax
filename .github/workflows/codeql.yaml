@@ -161,7 +161,8 @@ jobs:
       PLACEHOLDER:
         ${{ github.event_name == 'pull_request' &&
         needs.changes.outputs[matrix.language] != 'true' }}
-    timeout-minutes: 60
+    # The C++ scan of main takes 38 to 60 minutes.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -302,7 +303,7 @@ jobs:
     permissions:
       contents: read
       security-events: read
-    timeout-minutes: 70
+    timeout-minutes: 100
     steps:
       - name: Pass the merge group
         if: github.event_name == 'merge_group'
