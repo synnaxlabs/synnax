@@ -900,6 +900,7 @@ xmath
 xmsgpack
 xpayload
 xpem
+xslices
 xstg
 xstrconv
 xtce
