@@ -252,13 +252,16 @@ func outputs[P modelPort](
 ) map[P]channel.CommandStatePair {
 	out := make(map[P]channel.CommandStatePair, len(pairs))
 	for port, p := range pairs {
+		if p.Command == 0 {
+			continue
+		}
 		if !P(port).IsValid() {
 			*unknown = append(*unknown, port)
-		} else if p.Command != 0 {
-			out[P(port)] = channel.CommandStatePair{
-				Command: p.Command,
-				State:   optional(p.State),
-			}
+			continue
+		}
+		out[P(port)] = channel.CommandStatePair{
+			Command: p.Command,
+			State:   optional(p.State),
 		}
 	}
 	return out

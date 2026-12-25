@@ -25,6 +25,7 @@ topic: Devices
     own value and sends only that one. A login in the host becomes basic auth, which
     takes the place of an `Authorization` header that a request sets. The login is left
     out beside an API key, or when each request and the health check set that header. A
-    parameter or a user name that is not UTF-8 is left out.
+    login that basic auth does not take, such as one with no user name, becomes an API
+    key in that header. A parameter that is not UTF-8 is left out.
   - **Modbus, OPC UA, and HTTP**: a timeout, retry, or request limit that is out of
     range takes the nearest value.

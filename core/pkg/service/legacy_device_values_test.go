@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
@@ -87,6 +86,13 @@ var _ = Describe("Legacy device values", func() {
 				"connection": map[string]any{
 					"endpoint": "opc.tcp://h:4840", "username": "me", "password": "pw",
 					"client_timeout_ms": 5000,
+				},
+			}),
+			base(id(), "opc", "OPC UA", "opc.tcp://s:4840", msgpack.EncodedJSON{
+				"connection": map[string]any{
+					"endpoint": "opc.tcp://s:4840", "username": "me", "password": "pw",
+					"security_mode": "Sign", "security_policy": "Basic256Sha256",
+					"client_certificate": "/c.der", "client_private_key": "/k.pem",
 				},
 			}),
 			base(id(), "modbus", "Modbus", "h:502", msgpack.EncodedJSON{
@@ -168,10 +174,16 @@ var _ = Describe("Legacy device values", func() {
 
 	DescribeTable(
 		"Should start on any value that a v0.62 store holds",
-		func(ctx SpecContext, mutate func(*device.Device)) {
-			probe := testutil.NewNode(ctx)
-			r := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-			node := testutil.NewNode(ctx)
+		func(ctx SpecContext, mutate func(*device.Device), deleted ...string) {
+			// Only a rack that runs their integration takes brokers, clusters, and
+			// environments.
+			node, r := newCoreRackNode(ctx, broker.Integration)
+			r.Embedded = true
+			r.Integrations = []rack.Integration{
+				broker.Integration, cluster.Integration, environment.Integration,
+			}
+			Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &r)).
+				To(Succeed())
 			chain := lo.Map(
 				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
 				func(m gorp.Migration, _ int) string { return m.Key() },
@@ -184,7 +196,7 @@ var _ = Describe("Legacy device values", func() {
 				types.Name[status.Status[any]](),
 				statusversions.Migrations,
 			)
-			for _, d := range legacyDevices(r) {
+			for _, d := range legacyDevices(r.Key) {
 				mutate(&d)
 				Expect(
 					gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(ctx, &d),
@@ -213,11 +225,22 @@ var _ = Describe("Legacy device values", func() {
 			encodes[uuid.UUID, labjackdevice.Device](ctx, node.DB)
 			encodes[uuid.UUID, httpserver.Server](ctx, node.DB)
 			encodes[status.Key, status.Status[any]](ctx, node.DB)
+			if len(deleted) > 0 {
+				var all []status.Status[any]
+				Expect(gorp.BindValues(
+					gorp.NewRetrieve[status.Key, *status.Status[any]](), &all,
+				).Exec(ctx, node.DB)).To(Succeed())
+				Expect(
+					lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+						return s.Name, s.Message == "Deleted device in the update"
+					}),
+				).To(ConsistOf(deleted))
+			}
 			Expect(gorp.NewRetrieve[device.Key, *device.Device]().Count(ctx, node.DB)).
 				To(BeZero())
 			Expect(layer.Close(ctx)).To(Succeed())
 		},
-		Entry("as the Console stores them", func(*device.Device) {}),
+		Entry("as the Console stores them", func(*device.Device) {}, "Acme"),
 		Entry("texts that are not UTF-8", func(d *device.Device) {
 			d.Name, d.Location, d.Model = "\xff", "h\xff", "\xff"
 		}),

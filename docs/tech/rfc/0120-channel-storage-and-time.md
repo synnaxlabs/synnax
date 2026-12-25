@@ -1241,15 +1241,17 @@ field of its typed device in a new schema version:
    query moves to each request of its tasks and to its health check, and a request keeps
    its own value of a parameter. The login of an HTTP host becomes basic auth. It is
    left out beside an API key, or when each request and the health check set their own
-   `Authorization` header. A parameter or a user name that is not UTF-8 is left out, as
-   no record can hold it. An IPv4 address loses its leading zeros, and a device is
-   dropped when they can mean two addresses, as another address can be other hardware. A
-   limit out of its range takes the nearest value. Every other device is dropped, as
-   decision 9 says, and there is still no quarantine. A value of a device never stops
-   the upgrade. Each of these changes but the NI name and the zeros, and each drop, also
-   raises a warning status with no owner, so the log is not the only record. No status
-   of the upgrade holds a property that can be a password. Rejected: a copy of each
-   dropped record in the store, which no code reads and which can hold a password.
+   `Authorization` header. A login that basic auth does not take, such as one with no
+   user name, becomes an API key in that header. A parameter that is not UTF-8 is left
+   out, as no record can hold it. An IPv4 address loses its leading zeros, and a device
+   is dropped when they can mean two addresses, as another address can be other
+   hardware. A limit out of its range takes the nearest value. Every other device is
+   dropped, as decision 9 says, and there is still no quarantine. A value of a device
+   never stops the upgrade. Each of these changes but the NI name and the zeros, and
+   each drop, also raises a warning status with no owner, so the log is not the only
+   record. No status of the upgrade holds a property that can be a password. Rejected: a
+   copy of each dropped record in the store, which no code reads and which can hold a
+   password.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):

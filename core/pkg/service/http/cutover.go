@@ -182,7 +182,7 @@ func (m *move) run(ctx context.Context) error {
 	}
 	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
-	notes := slices.Concat(loc.notes, setLimits(&next, p))
+	notes := setLimits(&next, p)
 	if p.HealthCheck != nil {
 		var dropped []string
 		next.HealthCheck, dropped = m.healthCheck(*p.HealthCheck)
@@ -304,7 +304,13 @@ func parseLocation(raw string) (location, error) {
 	var loc location
 	if info, after, ok := strings.CutLast(host, "@"); ok {
 		host = after
-		loc.parseLogin(info)
+		loc.login = parseLogin(info)
+	}
+	// curl took the zone of an IPv6 address after a bare percent sign. It read "%25" as
+	// an escape, unless the zone ended there.
+	if ip, zone, ok := strings.Cut(host, "%"); ok && strings.HasPrefix(host, "[") &&
+		(!strings.HasPrefix(zone, "25") || strings.HasPrefix(zone, "25]")) {
+		host = ip + "%25" + zone
 	}
 	u, err := url.Parse("http://" + host + escapePercents(tail))
 	switch {
@@ -326,7 +332,8 @@ func parseLocation(raw string) (location, error) {
 		addr.Port = new(uint16(port))
 	}
 	loc.address, loc.query = addr, parseQuery(u.RawQuery)
-	// The Driver sends the base path as it stands here, as v0.62.1 did.
+	// v0.62.1 sent the base path as it stands here. The Driver escapes what a URL
+	// cannot hold.
 	if end = strings.IndexAny(tail, "?#"); end >= 0 {
 		tail = tail[:end]
 	}
@@ -426,7 +433,7 @@ func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
-// with a warning. It returns a note for each parameter that it leaves out.
+// with a warning. It returns a note for each change.
 func (m *move) healthCheck(h legacyHealthCheck) (server.HealthCheck, []string) {
 	next := server.HealthCheck{
 		Method: xhttp.Method(h.Method),
@@ -458,6 +465,10 @@ func (m *move) healthCheck(h legacyHealthCheck) (server.HealthCheck, []string) {
 		m.warn("replaced the invalid health check of an HTTP device with the default")
 		next = server.HealthCheck{}
 		next.SetDefaults()
+		notes = []string{
+			"The health check is not valid, so the server has the default " +
+				"one now.",
+		}
 	}
 	return next, notes
 }

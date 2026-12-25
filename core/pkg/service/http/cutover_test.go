@@ -374,6 +374,15 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		Expect(s.HealthCheck.Path).To(BeEmpty())
 		Expect(s.HealthCheck.Headers).To(BeEmpty())
+		var all []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Message", "Changed server in the update"),
+			HaveField(
+				"Description",
+				ContainSubstring("the server has the default one now"),
+			),
+		)))
 	})
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
@@ -453,7 +462,6 @@ var _ = Describe("DeviceMigration", func() {
 			"version": 1,
 			"auth":    map[string]any{"type": "oauth"},
 		}),
-		Entry("user info with no user name", ":pw@10.0.0.5", map[string]any{}),
 	)
 
 	DescribeTable("Should move the login of a location and send the same header",

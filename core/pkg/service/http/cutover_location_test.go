@@ -10,6 +10,7 @@
 package http_test
 
 import (
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -193,6 +194,66 @@ var _ = Describe("Cutover location", func() {
 		Entry("with a password that is not UTF-8", "me:%FF", "me", "\xff"),
 	)
 
+	// curl sent each of these as basic auth. The Driver sends the key as it is.
+	DescribeTable(
+		"Should make a login that basic auth does not take the API key",
+		func(ctx SpecContext, login, sent, note string) {
+			Expect(upgrade(ctx, login+"@10.0.0.5", nil)).To(Succeed())
+			k := as[auth.APIKeyHeaderAuth](moved(ctx).Auth.Variant)
+			Expect(k.Header).To(Equal("Authorization"))
+			value := string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])
+			encoded, ok := strings.CutPrefix(value, "Basic ")
+			Expect(ok).To(BeTrue())
+			Expect(string(MustSucceed(base64.StdEncoding.DecodeString(encoded)))).
+				To(Equal(sent))
+			Expect(reports(ctx)).To(And(
+				ContainSubstring("The user name of the host "+note),
+				Not(ContainSubstring(encoded)),
+			))
+		},
+		Entry("with no user name", ":pw", ":pw", "is empty"),
+		Entry("with a control character", "h%01:pw", "h\x01:pw",
+			"holds a control character"),
+		Entry(
+			"with a user name that is not UTF-8",
+			"%FF:pw",
+			"\xff:pw",
+			"is not UTF-8",
+		),
+	)
+
+	DescribeTable("Should make a basic auth that a server does not take the API key",
+		func(ctx SpecContext, name, sent string) {
+			Expect(upgrade(ctx, "10.0.0.5", map[string]any{
+				"version": 1,
+				"auth": map[string]any{
+					"type": "basic", "username": name, "password": "hunter",
+				},
+			})).To(Succeed())
+			k := as[auth.APIKeyHeaderAuth](moved(ctx).Auth.Variant)
+			Expect(k.Header).To(Equal("Authorization"))
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])).
+				To(Equal("Basic " + base64.StdEncoding.EncodeToString([]byte(sent))))
+			Expect(reports(ctx)).To(And(
+				ContainSubstring("The user name of the server is empty"),
+				Not(ContainSubstring("hunter")),
+			))
+		},
+		Entry("with no user name", "", ":hunter"),
+		Entry("with a colon first", ":me", ":me:hunter"),
+	)
+
+	DescribeTable("Should move an IPv6 address with a zone, as curl took it",
+		func(ctx SpecContext, host, expected string) {
+			Expect(upgrade(ctx, host+":8080/api", nil)).To(Succeed())
+			Expect(moved(ctx).Address.Host).To(BeEquivalentTo(expected))
+		},
+		Entry("after a bare percent sign", "[fe80::1%eth0]", "fe80::1%eth0"),
+		Entry("after an escape", "[fe80::1%25eth0]", "fe80::1%eth0"),
+		Entry("with the number 25", "[fe80::1%25]", "fe80::1%25"),
+		Entry("with the number 25 after an escape", "[fe80::1%2525]", "fe80::1%25"),
+	)
+
 	DescribeTable("Should start and store a server that JSON can hold",
 		func(ctx SpecContext, location string) {
 			Expect(upgrade(ctx, location, nil)).To(Succeed())
@@ -274,8 +335,7 @@ var _ = Describe("Cutover location", func() {
 	}
 
 	// v0.62.1 sent the header of a request in place of the login of the host. The
-	// Driver
-	// sends the basic auth of the server in place of the header.
+	// Driver sends the basic auth of the server in place of the header.
 	It("Should leave out a login that no request sent", func(ctx SpecContext) {
 		Expect(upgrade(ctx, "me:hunter@10.0.0.5", checked, own())).To(Succeed())
 		Expect(moved(ctx).Auth.Variant).To(Equal(auth.NoneAuth{}))
@@ -309,6 +369,7 @@ var _ = Describe("Cutover location", func() {
 		Expect(moved(ctx).Auth.Variant).To(Equal(auth.NoneAuth{}))
 		Expect(reports(ctx)).To(And(
 			ContainSubstring("The bearer token of the server is empty"),
+			ContainSubstring("left out, as v0.62.1 did not send them"),
 			Not(ContainSubstring("hunter")),
 		))
 	})
@@ -345,7 +406,6 @@ var _ = Describe("Cutover location", func() {
 		Entry("a name", "10.0.0.5?%FF=a&area=1&unit=k",
 			"A parameter of the host is left out", "area", "unit"),
 		Entry("the only name", "10.0.0.5?%FF=a", "A parameter of the host is left out"),
-		Entry("a user name", "%FF:pw@10.0.0.5", "because the user name is not UTF-8"),
 	)
 
 	It("Should make one Latin-1 value the API key", func(ctx SpecContext) {

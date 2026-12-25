@@ -11,11 +11,13 @@ package http
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 	"uuid"
 
@@ -34,8 +36,6 @@ type location struct {
 	// query holds the parameters that v0.62.1 sent with each request.
 	query []xhttp.QueryParam
 	login *url.Userinfo
-	// notes tell what the parse left out.
-	notes []string
 }
 
 // percent matches each percent sign, with the escape that it starts, if any.
@@ -52,26 +52,42 @@ func escapePercents(s string) string {
 	})
 }
 
-// parseLogin sets the login of l from info, the user info of a host. A user name that
-// is not UTF-8 leaves the login out, with a note.
-func (l *location) parseLogin(info string) {
+// parseLogin returns the login in info, the user info of a host, or nil with none.
+func parseLogin(info string) *url.Userinfo {
 	if info == "" {
-		return
+		return nil
 	}
-	name, password, hasPassword := strings.Cut(info, ":")
-	name = unescape(name, url.PathUnescape)
-	password = unescape(password, url.PathUnescape)
+	name, password, _ := strings.Cut(info, ":")
+	return url.UserPassword(
+		unescape(name, url.PathUnescape),
+		unescape(password, url.PathUnescape),
+	)
+}
+
+// basicFault returns why basic auth cannot hold the user name name, or an empty text.
+func basicFault(name string) string {
+	// A colon ends the user name in the header that the Driver sends.
+	user, _, _ := strings.Cut(name, ":")
 	switch {
-	case !utf8.ValidString(name):
-		l.notes = append(
-			l.notes,
-			"The user name and the password of the host are left "+
-				"out, because the user name is not UTF-8.",
-		)
-	case hasPassword:
-		l.login = url.UserPassword(name, password)
-	default:
-		l.login = url.User(name)
+	case user == "":
+		return "is empty"
+	case !utf8.ValidString(user):
+		return "is not UTF-8"
+	case strings.ContainsFunc(user, unicode.IsControl):
+		return "holds a control character"
+	}
+	return ""
+}
+
+// headerLogin returns the API key that sends the same header as basic auth with name
+// and password.
+func headerLogin(name, password string) legacyAuth {
+	return legacyAuth{
+		Type:   "api_key",
+		SendAs: "header",
+		Header: authorization,
+		Key: "Basic " +
+			base64.StdEncoding.EncodeToString([]byte(name+":"+password)),
 	}
 }
 
@@ -104,8 +120,9 @@ func requestName(r icd.HTTPRequest) string {
 
 const authorization = "Authorization"
 
-// loginAuth makes the login of l the basic auth of a. When each request of icds and the
-// health check with the headers checked set their own Authorization header, v0.62.1
+// loginAuth makes the login of l the basic auth of a, or the API key that sends the
+// same header when basic auth cannot hold the user name. When each request of icds and
+// the health check with the headers checked set their own Authorization header, v0.62.1
 // never sent the login, so loginAuth leaves it out. It returns a note for each change.
 func (l *location) loginAuth(
 	a *legacyAuth,
@@ -134,14 +151,20 @@ func (l *location) loginAuth(
 		return []string{"Each request of this server sets its own `Authorization` " +
 			"header, so the user name and the password of the host are left out."}
 	}
+	name := l.login.Username()
 	password, _ := l.login.Password()
-	*a = legacyAuth{
-		Type:     "basic",
-		Username: l.login.Username(),
-		Password: password,
-	}
+	*a = legacyAuth{Type: "basic", Username: name, Password: password}
 	notes := []string{"The user name and the password of the host are now the basic " +
 		"auth of the server."}
+	if fault := basicFault(name); fault != "" {
+		*a = headerLogin(name, password)
+		notes = []string{fmt.Sprintf(
+			"The user name of the host %s, which basic auth does not take. So the "+
+				"login of the host is now the API key of the server, in the header "+
+				"`Authorization`.",
+			fault,
+		)}
+	}
 	if len(own) > 0 {
 		slices.Sort(own)
 		notes = append(notes, fmt.Sprintf(
@@ -174,8 +197,25 @@ func (l *location) mergeAuth(
 		// A secret cannot be empty.
 		if a.Token == "" {
 			a.Type = "none"
-			return []string{"The bearer token of the server is empty, so the server " +
-				"has no auth now."}
+			notes := []string{
+				"The bearer token of the server is empty, so the server " +
+					"sends no token now.",
+			}
+			if l.login != nil {
+				notes = append(notes, "The user name and the password of the host are "+
+					"left out, as v0.62.1 did not send them.")
+			}
+			return notes
+		}
+	case "basic":
+		if fault := basicFault(a.Username); fault != "" {
+			*a = headerLogin(a.Username, a.Password)
+			return []string{fmt.Sprintf(
+				"The user name of the server %s, which basic auth does not take. So "+
+					"its login is now the API key of the server, in the header "+
+					"`Authorization`.",
+				fault,
+			)}
 		}
 	case "api_key":
 		var notes []string
