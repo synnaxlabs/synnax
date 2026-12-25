@@ -2046,7 +2046,7 @@ describe("StreamMultiChannelLog", () => {
             tr.end.valueOf() !== TimeStamp.MAX.valueOf()
           )
             throw new Error("page unavailable");
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const statuses: cstatus.Crude[] = [];
