@@ -56,6 +56,7 @@ import {
 } from "@/platform/task/testutil";
 import {
   captureBrowserDownloads,
+  expectFieldStatus,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -286,13 +287,12 @@ describe("Read", () => {
     });
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText("Array size");
-    const input = getLabeledInput("Array size");
-    commitFieldInput(input, "0");
-    await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
-    const message = "Size must be greater than or equal to 1";
-    expect(screen.queryByText(message)).toBeNull();
-    fireEvent.pointerOver(input, { pointerType: "mouse" });
-    expect((await screen.findByRole("tooltip")).textContent).toBe(message);
+    commitFieldInput(getLabeledInput("Array size"), "0");
+    await expectFieldStatus(
+      "Array size",
+      "error",
+      "Size must be greater than or equal to 1",
+    );
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

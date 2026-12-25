@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
@@ -17,6 +16,7 @@ import {
   findFieldInput,
   renderInTaskForm,
 } from "@/platform/task/testutil";
+import { expectFieldStatus } from "@/testutil";
 
 const { ExecutionRate, SampleRate, StateUpdateRate, StreamRate } = Task.Fields;
 
@@ -32,11 +32,7 @@ describe("fields.Rate", () => {
       values: { config: { [key]: 25 } },
       schema: z.object({ config: z.object({ [key]: z.number().min(0, message) }) }),
     });
-    const input = findFieldInput();
-    commitFieldInput(input, "-3");
-    await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
-    expect(screen.queryByText(message)).toBeNull();
-    fireEvent.pointerOver(input, { pointerType: "mouse" });
-    expect((await screen.findByRole("tooltip")).textContent).toBe(message);
+    commitFieldInput(findFieldInput(), "-3");
+    await expectFieldStatus(label, "error", message);
   });
 });

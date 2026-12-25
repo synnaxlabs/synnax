@@ -181,6 +181,29 @@ export const getInputItem = (labelText: string): HTMLElement => {
 export const getLabeledInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input");
 
+/** @returns the status that the control of a field with no help text shows, if any. */
+export const getFieldStatus = (labelText: string): "error" | "warning" | undefined => {
+  const { classList } = getBySelector(getInputItem(labelText), ".lyra-input");
+  return (["error", "warning"] as const).find((variant) =>
+    classList.contains(`lyra--status-${variant}`),
+  );
+};
+
+/**
+ * Waits for a field with no help text to show variant on its control, then hovers the
+ * control and expects the tooltip to read message.
+ */
+export const expectFieldStatus = async (
+  labelText: string,
+  variant: "error" | "warning",
+  message: string,
+): Promise<void> => {
+  await waitFor(() => expect(getFieldStatus(labelText)).toBe(variant));
+  expect(screen.queryByText(message)).toBeNull();
+  fireEvent.pointerOver(getLabeledInput(labelText), { pointerType: "mouse" });
+  expect((await screen.findByRole("tooltip")).textContent).toBe(message);
+};
+
 /**
  * Hides the name of a collapsible select trigger, as a narrow layout does. jsdom
  * applies no stylesheets, so the trigger otherwise always fits its name.

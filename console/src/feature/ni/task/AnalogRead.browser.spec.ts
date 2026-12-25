@@ -36,8 +36,10 @@ import {
   selectFromDropdown,
 } from "@/platform/task/testutil";
 import {
+  expectFieldStatus,
   findDialogTriggerByText,
   findIconButton,
+  getFieldStatus,
   getIconButton,
   getInputTable,
   getLabeledInput,
@@ -1150,7 +1152,15 @@ describe("AnalogRead ports", () => {
     ).toBeTruthy();
   });
 
-  it.each<[string, (device: string) => NI.Task.AIChannel[], number, string, string]>([
+  it.each<
+    [
+      string,
+      (device: string) => NI.Task.AIChannel[],
+      number,
+      string,
+      "error" | "warning",
+    ]
+  >([
     [
       "an error below the minimum",
       (device) => [createChannel("ai_voltage", 0, { device })],
@@ -1191,8 +1201,7 @@ describe("AnalogRead ports", () => {
         sampleRate: rate,
         channels: channels(dev.key),
       });
-      const text = await screen.findByText(`${dev.model} ${message}`);
-      expect(text.className).toContain(variant);
+      await expectFieldStatus("Sample rate", variant, `${dev.model} ${message}`);
     },
   );
 
@@ -1206,7 +1215,7 @@ describe("AnalogRead ports", () => {
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
     await screen.findByText("Ports");
-    expect(screen.queryByText(/samples at least/)).toBeNull();
+    expect(getFieldStatus("Sample rate")).toBeUndefined();
   });
 
   it("should round the displayed minimum rate up to a rate that passes", async () => {
@@ -1218,7 +1227,11 @@ describe("AnalogRead ports", () => {
       sampleRate: 0.00465661,
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
-    expect(await screen.findByText(/samples at least 0.00465662 Hz/)).toBeTruthy();
+    await expectFieldStatus(
+      "Sample rate",
+      "error",
+      `${dev.model} samples at least 0.00465662 Hz`,
+    );
   });
 
   it("should not mark the sample rate of a device that reports no rates", async () => {
@@ -1236,7 +1249,7 @@ describe("AnalogRead ports", () => {
       ],
     });
     await screen.findByText("Ports");
-    expect(screen.queryByText(/samples at most|may not sample/)).toBeNull();
+    expect(getFieldStatus("Sample rate")).toBeUndefined();
   });
 
   it("should deploy channels on free ports of the device", async () => {
