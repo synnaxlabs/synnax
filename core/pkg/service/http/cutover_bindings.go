@@ -12,7 +12,9 @@ package http
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"uuid"
@@ -39,13 +41,16 @@ type binding struct {
 	channel channel.Key
 	field   *icd.FieldKey
 	write   bool
+	// stored is true for a read from the properties of the device, and for the request
+	// of a read endpoint, which has no channel. Neither is a binding of a task.
+	stored bool
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, by server. A binding takes the method, path, and query of the HTTP request of
-// its ICD message, and a read field takes the pointer of its ICD field. It leaves out a
-// binding to no channel, a read of a field that its ICD lacks, and an endpoint whose
-// ICD lacks its request.
+// tasks, and the request of each read endpoint, by server. A binding takes the method,
+// path, and query of the HTTP request of its ICD message, and a read field takes the
+// pointer of its ICD field. It leaves out a binding to no channel, a read of a field
+// that its ICD lacks, and an endpoint whose ICD lacks its request.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -96,21 +101,24 @@ func taskConfigs(
 	).Exec(ctx, tx)
 }
 
-// readBindings returns the bindings of ep when it is enabled, each with the request of
-// ep in icds and the pointer of its field in pointers.
+// readBindings returns the request of ep in icds, then the bindings of ep when it is
+// enabled, each with that request and the pointer of its field in pointers.
 func readBindings(
 	ep ReadEndpoint,
 	icds map[icd.Key]icd.ICD,
 	pointers map[fieldOf]string,
 ) []binding {
-	if ep.Disabled || ep.ICD == nil || ep.Request == nil {
+	if ep.ICD == nil || ep.Request == nil {
 		return nil
 	}
 	r, ok := requestOf(icds[*ep.ICD], ep.Request.Message, ep.Request.Bindings)
 	if !ok {
 		return nil
 	}
-	var out []binding
+	out := []binding{{method: r.method, path: r.path, query: r.query, stored: true}}
+	if ep.Disabled {
+		return out
+	}
 	for _, msg := range ep.Messages {
 		for _, b := range msg.Bindings {
 			pointer, ok := pointers[fieldOf{
@@ -214,7 +222,8 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 
 // bind adds the bindings of the tasks of the server stored under key to that server. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
-// channel, and a binding that the server refuses.
+// channel, and a binding that the server refuses. The first two drop with no warning
+// for a stored read, and so does one of a request and pointer that another read has.
 func (m *move) bind(ctx context.Context, key server.Key) error {
 	bindings := m.bindings[key]
 	existing, err := m.existing(ctx, bindings)
@@ -222,11 +231,17 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 		return err
 	}
 	reads, writes := make(set.Set[channel.Key]), make(set.Set[channel.Key])
+	places := make(set.Set[string])
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
 		bound := reads
 		if b.write {
 			bound = writes
+		}
+		place := fmt.Sprintln(b.write, b.method, b.path, b.query, b.pointer)
+		if b.stored && (!existing.Contains(b.channel) || bound.Contains(b.channel) ||
+			places.Contains(place)) {
+			continue
 		}
 		var reason string
 		switch {
@@ -242,6 +257,7 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 			}
 			if _, err = w.Apply(ctx, key, act); err == nil {
 				bound.Add(b.channel)
+				places.Add(place)
 				continue
 			}
 			if !errors.Is(err, validate.ErrValidation) {
@@ -322,6 +338,72 @@ func (b binding) action() (server.Action, error) {
 		// No entry has an empty key, so the entry goes last.
 		After: new(""),
 	}), nil
+}
+
+// legacyReads is a frozen copy of the read properties of a legacy HTTP device: the
+// channels that the Console made for each path, by pointer.
+type legacyReads struct {
+	Read map[string]struct {
+		Index    channel.Key            `json:"index"`
+		Channels map[string]channel.Key `json:"channels"`
+	} `json:"read"`
+}
+
+var snakeBreak = regexp.MustCompile("_[a-z]")
+
+// legacyKey returns the path or pointer that the v0.62.1 Console read from the stored
+// key k. It stored the keys in snake_case and read them in camelCase.
+func legacyKey(k string) string {
+	return snakeBreak.ReplaceAllStringFunc(k, func(s string) string {
+		return strings.ToUpper(s[1:])
+	})
+}
+
+// storedReads returns a binding for each channel that the read properties of the legacy
+// device of m hold, in key order. The channel of a disabled field is only there. Its
+// request is the one that bound, the bindings of the tasks, makes to its path. A key
+// that is a path or a pointer of icds, the ICDs of the tasks, is no legacyKey. It
+// leaves out a time channel and a path that no task reads, and drops the properties,
+// with a warning, when they do not decode.
+func (m *move) storedReads(
+	icds map[icd.Key]icd.ICD,
+	bound []binding,
+) []binding {
+	known := set.New(lo.Values(pointersOf(icds))...)
+	for _, msg := range httpMessages(icds) {
+		known.Add(msg.HTTP.Path)
+	}
+	keyOf := func(k string) string {
+		if known.Contains(k) {
+			return k
+		}
+		return legacyKey(k)
+	}
+	var p legacyReads
+	if err := m.d.Properties.Unmarshal(&p); err != nil {
+		m.warn("dropped the stored reads of an HTTP device that do not decode")
+		return nil
+	}
+	var out []binding
+	for _, k := range slices.Sorted(maps.Keys(p.Read)) {
+		path := keyOf(k)
+		b, ok := lo.Find(bound, func(b binding) bool {
+			return !b.write &&
+				strings.TrimLeft(b.path, "/") == strings.TrimLeft(path, "/")
+		})
+		if !ok {
+			continue
+		}
+		b.stored = true
+		src := p.Read[k]
+		for _, pointer := range slices.Sorted(maps.Keys(src.Channels)) {
+			b.pointer, b.channel = keyOf(pointer), src.Channels[pointer]
+			if b.channel != src.Index {
+				out = append(out, b)
+			}
+		}
+	}
+	return out
 }
 
 // legacyWrites returns a write binding for each command channel of p that no binding

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -769,6 +770,114 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(b.Writes).To(BeEmpty())
 			Expect(b.Reads).To(BeEmpty())
 		})
+
+		DescribeTable("Should give the broker the channels that the device stores",
+			func(ctx SpecContext, disabled bool) {
+				idx := createChannels(ctx, telem.TimestampT)[0]
+				off := jsonMessage(
+					"off", nil, jsonField("level", "/level", icd.FloatJSONField{}),
+				)
+				source := func(channels map[string]any) map[string]any {
+					return map[string]any{"index": idx.Key(), "channels": channels}
+				}
+				dev.Properties = map[string]any{"read": map[string]any{
+					"plant/a#" + m.Key.String(): source(map[string]any{
+						"/speed":    data[0].Key(),
+						"/maxLevel": data[1].Key(),
+						"/ts":       idx.Key(),
+						"/gone":     999999,
+					}),
+					// The message has its own key, so this gives nothing.
+					"plant/a": source(map[string]any{"/old": cmd.Key()}),
+					// A second source of the channel of a task.
+					"plant/b#" + off.Key.String(): source(map[string]any{
+						"/speed": data[0].Key(), "/level": virtual.Key(),
+					}),
+					"spBv1.0/g/n//t": source(map[string]any{"": cmd.Key()}),
+				}}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				entry, ok := plainEntry("plant/a", data[0]).
+					Variant.(mqtt.PlainReadEntry)
+				Expect(ok).To(BeTrue())
+				entry.Disabled = disabled
+				storeRead(ctx, &key, mqtt.ReadEntry{Variant: entry})
+				run(ctx)
+				reads := MustSucceed(retrieve(ctx, dev)).Reads
+				got := make([]broker.PlainRead, len(reads))
+				for i, r := range reads {
+					got[i], ok = r.Variant.(broker.PlainRead)
+					Expect(ok).To(BeTrue())
+				}
+				Expect(got).To(ConsistOf(
+					broker.PlainRead{
+						Topic:   "plant/a",
+						Message: m.Key,
+						Pointer: "/speed",
+						Channel: data[0].Key(),
+					},
+					broker.PlainRead{
+						Topic:   "plant/a",
+						Message: m.Key,
+						Pointer: "/maxLevel",
+						Channel: data[1].Key(),
+					},
+					broker.PlainRead{
+						Topic:   "plant/b",
+						Message: off.Key,
+						Pointer: "/level",
+						Channel: virtual.Key(),
+					},
+				))
+			},
+			Entry("for the disabled fields of an enabled entry", false),
+			Entry("for a disabled entry", true),
+		)
+
+		// The v0.61 Console stored the channels of a topic under the bare topic.
+		DescribeTable(
+			"Should give the broker the channels that the device stores by topic",
+			func(ctx SpecContext, disabled, binds bool) {
+				dev.Properties = map[string]any{"read": map[string]any{
+					"plant/a": map[string]any{"index": 0, "channels": map[string]any{
+						"/speed":    data[0].Key(),
+						"/maxLevel": data[1].Key(),
+					}},
+					"spBv1.0/g/n//t": map[string]any{
+						"index": 0, "channels": map[string]any{"": cmd.Key()},
+					},
+				}}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+				entry, ok := plainEntry("plant/a", data[0]).
+					Variant.(mqtt.PlainReadEntry)
+				Expect(ok).To(BeTrue())
+				entry.Disabled = disabled
+				first := icd.ReadMessage{Message: uuid.New()}
+				owner := entry.Messages[0]
+				if !binds {
+					owner = first
+					entry.Messages[0].Bindings = nil
+				}
+				entry.Messages = append([]icd.ReadMessage{first}, entry.Messages...)
+				storeRead(ctx, &key, mqtt.ReadEntry{Variant: entry})
+				run(ctx)
+				read := func(pointer payload.Pointer, ch channel.Channel) broker.Read {
+					return broker.Read{Variant: broker.PlainRead{
+						Topic:   "plant/a",
+						Message: owner.Message,
+						Pointer: pointer,
+						Channel: ch.Key(),
+					}}
+				}
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(ConsistOf(
+					read("/speed", data[0]), read("/maxLevel", data[1]),
+				))
+			},
+			Entry("in the message of an enabled entry that binds one", false, true),
+			Entry("in the message of a disabled entry that binds one", true, true),
+			Entry("in the first message when none binds one", true, false),
+		)
 
 		It("Should copy no read of a config with no broker", func(ctx SpecContext) {
 			storeRead(ctx, nil, plainEntry("plant/a", data[0]))
