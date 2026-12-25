@@ -11,6 +11,7 @@ package series
 
 import (
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -30,7 +31,9 @@ var ErrLimit = errors.New("program made too many series in one cycle")
 // Handles are short-lived references used within a single execution cycle
 // and cleared on each flush.
 type ProgramState struct {
-	series  map[uint32]telem.Series
+	series map[uint32]telem.Series
+	// views holds the handles that StoreView made and no write has copied yet.
+	views   set.Set[uint32]
 	counter uint32
 	bytes   int64
 }
@@ -39,6 +42,7 @@ type ProgramState struct {
 func NewProgramState() *ProgramState {
 	return &ProgramState{
 		series:  make(map[uint32]telem.Series),
+		views:   make(set.Set[uint32]),
 		counter: 1,
 	}
 }
@@ -50,20 +54,27 @@ func (s *ProgramState) Store(series telem.Series) uint32 {
 }
 
 // StoreView stores a series that shares its data with memory held elsewhere, such as
-// a stateful variable. Only its handle counts toward MaxBytes.
+// a stateful variable. Only its handle counts toward MaxBytes. A write through
+// Mutable copies the series first, so the write does not reach that memory.
 func (s *ProgramState) StoreView(series telem.Series) uint32 {
-	return s.store(series, HandleBytes)
+	handle := s.store(series, HandleBytes)
+	s.views.Add(handle)
+	return handle
 }
 
 func (s *ProgramState) store(series telem.Series, cost int64) uint32 {
+	s.charge(cost)
+	handle := s.counter
+	s.counter++
+	s.series[handle] = series
+	return handle
+}
+
+func (s *ProgramState) charge(cost int64) {
 	if s.bytes+cost > MaxBytes {
 		panic(ErrLimit)
 	}
-	handle := s.counter
-	s.counter++
 	s.bytes += cost
-	s.series[handle] = series
-	return handle
 }
 
 // Get retrieves a series by its handle.
@@ -72,9 +83,23 @@ func (s *ProgramState) Get(handle uint32) (telem.Series, bool) {
 	return series, ok
 }
 
+// Mutable retrieves a series by its handle for a write in place. The series of a view
+// becomes a copy, which counts toward MaxBytes.
+func (s *ProgramState) Mutable(handle uint32) (telem.Series, bool) {
+	series, ok := s.series[handle]
+	if ok && s.views.Contains(handle) {
+		s.charge(int64(series.Size()))
+		series = series.DeepCopy()
+		s.series[handle] = series
+		s.views.Remove(handle)
+	}
+	return series, ok
+}
+
 // Clear removes all stored series and resets the counter.
 func (s *ProgramState) Clear() {
 	clear(s.series)
+	clear(s.views)
 	s.counter = 1
 	s.bytes = 0
 }
