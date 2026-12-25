@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/windows"
@@ -63,6 +64,7 @@ var _ = Describe("Service", func() {
 			service  scm.Service
 			inst     installation.Installation
 			stateDir string
+			cleanUp  func(context.Context) error
 			tool     manager.Tool
 		)
 		BeforeEach(func() {
@@ -74,6 +76,7 @@ var _ = Describe("Service", func() {
 			)}
 			inst = installation.Installation{Binary: filepath.Join(dir, "synnax.exe")}
 			stateDir = filepath.Join(dir, "state")
+			cleanUp = func(context.Context) error { return nil }
 			self := MustSucceed(os.Executable())
 			tool = manager.Tool{
 				FS: testutil.PackTool(
@@ -90,7 +93,7 @@ var _ = Describe("Service", func() {
 			Expect(os.WriteFile(inst.Waiting(), nil, 0o600)).To(Succeed())
 		})
 		uninstall := func(ctx context.Context, out io.Writer) error {
-			return service.Uninstall(ctx, out, inst, stateDir, tool)
+			return service.Uninstall(ctx, out, inst, stateDir, cleanUp, tool)
 		}
 
 		It("Should tell when there is neither a service nor a tool", func(
@@ -129,6 +132,15 @@ var _ = Describe("Service", func() {
 			)),
 			Entry("to remove the binary of an update that waits", "synnax.exe.waiting",
 				held(func() string { return inst.Waiting() }),
+			),
+			Entry("to clean up", "the firewall refused",
+				func(ctx SpecContext) (func(), context.Context) {
+					succeed := cleanUp
+					cleanUp = func(context.Context) error {
+						return errors.New("the firewall refused")
+					}
+					return func() { cleanUp = succeed }, ctx
+				},
 			),
 			Entry("to move the tool", "rename", held(
 				func() string { return filepath.Join(tool.Dir, "synnax-manager.exe") },
@@ -174,6 +186,71 @@ var _ = Describe("Service", func() {
 			Expect(uninstall(ctx, out)).To(Succeed())
 			Expect(out).To(gbytes.Say("the record of a hold is still there: remove "))
 			Expect(tool.Installed()).To(BeFalse())
+		})
+
+		Describe("The clean-up", func() {
+			BeforeEach(func(ctx SpecContext) {
+				if !windows.GetCurrentProcessToken().IsElevated() {
+					Skip("only an administrator can install a service")
+				}
+				Expect(tool.Update(ctx)).To(Succeed())
+				Expect(service.Install(
+					MustSucceed(os.Executable()),
+					installation.StartTypeManual,
+				)).To(Succeed())
+			})
+
+			It("Should come after the service and before the tool", func(
+				ctx SpecContext,
+			) {
+				calls := 0
+				cleanUp = func(context.Context) error {
+					calls++
+					Expect(service.Binary()).Error().
+						To(MatchError(scm.ErrNotInstalled))
+					Expect(tool.Installed()).To(BeTrue())
+					return nil
+				}
+				Expect(uninstall(ctx, GinkgoWriter)).To(Succeed())
+				Expect(calls).To(Equal(1))
+			})
+
+			It("Should not come while the service stays", func(ctx SpecContext) {
+				services := MustSucceed(mgr.Connect())
+				DeferCleanup(services.Disconnect)
+				open := MustSucceed(services.OpenService(service.Name))
+				DeferClose(open)
+				protect := func(sddl string) {
+					GinkgoHelper()
+					descriptor := MustSucceed(
+						windows.SecurityDescriptorFromString(sddl),
+					)
+					dacl, _, err := descriptor.DACL()
+					Expect(err).ToNot(HaveOccurred())
+					Expect(windows.SetSecurityInfo(
+						open.Handle,
+						windows.SE_SERVICE,
+						windows.DACL_SECURITY_INFORMATION,
+						nil, nil, dacl, nil,
+					)).To(Succeed())
+				}
+				// Administrators have each right. The first rule keeps everyone from
+				// deleting the service.
+				const administrators = "(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
+				protect("D:(D;;SD;;;WD)" + administrators)
+				calls := 0
+				cleanUp = func(context.Context) error {
+					calls++
+					return nil
+				}
+				Expect(uninstall(ctx, GinkgoWriter)).
+					To(MatchError(windows.ERROR_ACCESS_DENIED))
+				Expect(calls).To(BeZero())
+				Expect(tool.Installed()).To(BeTrue())
+				protect("D:" + administrators)
+				Expect(uninstall(ctx, GinkgoWriter)).To(Succeed())
+				Expect(calls).To(Equal(1))
+			})
 		})
 
 		It("Should finish while Windows still has the deleted service", func(
@@ -243,6 +320,7 @@ var _ = Describe("Service", func() {
 					GinkgoWriter,
 					installation.Installation{Binary: filepath.Join(dir, "synnax.exe")},
 					stateDir,
+					func(context.Context) error { return nil },
 					manager.Tool{FS: fstest.MapFS{}},
 				)
 			})

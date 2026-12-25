@@ -679,6 +679,8 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
+    $on = Invoke-Core "service", "set", "other-computers", "on"
+    Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     Set-Content $synnax "no program"
     # This also waits until the service is gone.
@@ -686,6 +688,9 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (Test-Path $data) "the uninstaller removed the data"
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the uninstaller left the firewall rules"
 }
 
 Test-Check "A fresh silent install does not read the old default config file" {

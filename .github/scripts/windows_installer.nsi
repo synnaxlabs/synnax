@@ -295,6 +295,13 @@ Section "Uninstall"
         Pop $0
         Pop $1
         DetailPrint "$1"
+        ; The rules that `synnax service set other-computers on` adds.
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+        Pop $0
+        Pop $1
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+        Pop $0
+        Pop $1
         ; The tool takes itself off the Start menu and the list of programs that start at
         ; a login.
         nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'

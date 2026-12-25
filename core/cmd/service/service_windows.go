@@ -258,6 +258,7 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 const otherComputersNote = " With on, Windows Firewall lets them in."
 
 // firewallRules returns the rules that let other computers reach the program binary.
+// The uninstaller removes them by their names when Windows cannot start the program.
 func firewallRules(binary string) firewall.Rules {
 	return firewall.Rules{Name: "Synnax Core", Program: binary}
 }
@@ -340,16 +341,14 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err = core().Uninstall(
+	return core().Uninstall(
 		ctx,
 		out,
 		installation.Installation{Binary: binary},
 		installation.StateDir(),
+		firewallRules(binary).Close,
 		manager.System(filepath.Dir(binary)),
-	); err != nil {
-		return err
-	}
-	return firewallRules(binary).Close(ctx)
+	)
 }
 
 // FinishUndo makes this computer fit Core version v, which an undo of an update put
