@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -193,36 +194,30 @@ func (m *move) run(ctx context.Context) error {
 	var dropped []string
 	loc.query, dropped = keepText(loc.query, "host")
 	notes = append(notes, dropped...)
-	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
-	for _, q := range lo.UniqBy(loc.query, parameterOf) {
-		if slices.Contains(own, q.Parameter) {
-			notes = append(
-				notes,
-				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
-			)
-			continue
-		}
-		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
-	}
+	notes = append(notes, addQuery(&next, loc.query)...)
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {
 		return err
 	}
-	if next.Auth, err = m.auth(ctx, p.Auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+	created, err := m.create(ctx, &next, p.Auth)
+	if err != nil || !created {
+		return err
 	}
-	if err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
-			return err
-		}
-		if err := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); err != nil {
-			return err
-		}
-		return m.dropDevice(ctx, err)
-	}
-	moved, err := m.moveQuery(ctx, icds, loc.query)
+	return m.moveUses(ctx, next, p, icds, loc.query, notes)
+}
+
+// moveUses moves the query, the status, and the tasks of the device to next, the server
+// that replaces it, and reports notes and those of the query.
+func (m *move) moveUses(
+	ctx context.Context,
+	next server.Server,
+	p legacyProperties,
+	icds map[icd.Key]icd.ICD,
+	query []xhttp.QueryParam,
+	notes []string,
+) error {
+	moved, err := m.moveQuery(ctx, icds, query)
 	if err != nil {
 		return err
 	}
@@ -241,13 +236,54 @@ func (m *move) run(ctx context.Context) error {
 	}
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
-		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
+		m.legacyWrites(p, m.bindings[next.Key], query)...,
 	)
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
 		m.storedReads(icds, m.bindings[next.Key])...,
 	)
 	return m.bind(ctx, next.Key)
+}
+
+// create creates next with auth. When next is not valid, it drops the device and the
+// secrets of the move, and returns false.
+func (m *move) create(
+	ctx context.Context,
+	next *server.Server,
+	auth legacyAuth,
+) (bool, error) {
+	var err error
+	if next.Auth, err = m.auth(ctx, auth); err == nil {
+		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, next)
+	}
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, validate.ErrValidation) {
+		return false, err
+	}
+	if err := m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...); err != nil {
+		return false, err
+	}
+	return false, m.dropDevice(ctx, err)
+}
+
+// addQuery adds the parameters of query to the health check of next. It keeps each one
+// that the check already has, with a note.
+func addQuery(next *server.Server, query []xhttp.QueryParam) []string {
+	var notes []string
+	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
+	for _, q := range lo.UniqBy(query, parameterOf) {
+		if slices.Contains(own, q.Parameter) {
+			notes = append(
+				notes,
+				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
+			)
+			continue
+		}
+		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+	}
+	return notes
 }
 
 // setLimits gives next the timeout and the request limit of p, or the nearest value
