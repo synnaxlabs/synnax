@@ -233,9 +233,8 @@ type coalescer struct {
 		calculated set.Set[channel.Key]
 		sync.Mutex
 	}
-	// waiting holds the changes to stored channels whose dependents did not publish
-	// yet.
-	// Only run uses it and dependentsDue.
+	// waiting holds the changes to stored channels whose dependents must still publish.
+	// Only run uses waiting and dependentsDue.
 	waiting map[channel.Key]telem.TimeRange
 	// dependentsDue is the earliest time of the next publish of dependents.
 	dependentsDue time.Time
