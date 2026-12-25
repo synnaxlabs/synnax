@@ -454,7 +454,12 @@ describe("table/Toolbar permissions", () => {
       as: await roles.get("Viewer"),
     });
     const header = await screen.findByRole("banner");
-    expect(await within(header).findByText(`${name} is not editable`)).toBeTruthy();
+    const message = await within(header).findByText(`${name} is not editable`);
     expect(screen.queryByText("Enable editing")).toBeNull();
+    // The message sits beside the actions, at the end of the header.
+    const end = message.parentElement;
+    assertDefined(end);
+    expect(end).not.toBe(header);
+    expect(within(end).getAllByRole("button").length).toBeGreaterThan(0);
   });
 });

@@ -45,6 +45,7 @@ const Internal = (): ReactElement => {
   const name = Table.useName();
   const editable = Session.Table.useSelectEditable();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const updateDenied = Access.useUpdateDenied(table.resourceID(key));
   const canEdit = hasUpdatePermission && editable;
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
   const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
@@ -55,8 +56,8 @@ const Internal = (): ReactElement => {
   const variants = new Set(Array.from(cellsByKey.values(), ({ variant }) => variant));
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
   return (
-    <Base.Content compact={!hasUpdatePermission}>
-      <Base.Header bordered={hasUpdatePermission}>
+    <Base.Content compact={updateDenied}>
+      <Base.Header bordered={!updateDenied}>
         <Flex.Box x align="center">
           <Breadcrumb.Breadcrumb>
             <Base.TitleSegment>
@@ -77,10 +78,15 @@ const Internal = (): ReactElement => {
             <Variant value={variant} cells={cellsByKey} />
           )}
         </Flex.Box>
-        {!hasUpdatePermission && <Base.Message>{name} is not editable</Base.Message>}
-        <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
-          <Export.ToolbarButton id={table.resourceID(key)} />
-          <Core.CopyLinkToolbarButton name={name} resourceID={table.resourceID(key)} />
+        <Flex.Box x align="center" empty>
+          {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
+          <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
+            <Export.ToolbarButton id={table.resourceID(key)} />
+            <Core.CopyLinkToolbarButton
+              name={name}
+              resourceID={table.resourceID(key)}
+            />
+          </Flex.Box>
         </Flex.Box>
       </Base.Header>
       {hasUpdatePermission && (

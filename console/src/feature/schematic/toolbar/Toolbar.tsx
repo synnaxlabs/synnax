@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
+import { Access, Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Symbol } from "@/feature/schematic/symbol";
@@ -147,6 +147,7 @@ const Internal = (): ReactElement => {
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
   const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
+  const updateDenied = Access.useUpdateDenied(schematic.resourceID(key));
   const selected = Session.Schematic.useSelectSelected();
   const changeable = useChangeableSymbols(selected);
   // Another client can edit the configs while the confirm asks, so it reads them again.
@@ -195,9 +196,9 @@ const Internal = (): ReactElement => {
     );
   };
   return (
-    <Base.Content compact={!canEdit}>
+    <Base.Content compact={updateDenied}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
-        <Base.Header bordered={canEdit}>
+        <Base.Header bordered={!updateDenied}>
           <Flex.Box
             x
             align="center"
@@ -231,7 +232,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
           <Flex.Box x align="center" empty>
-            {!canEdit && <Base.Message>{name} is not editable</Base.Message>}
+            {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
             <Flex.Box
               x
               gap="small"

@@ -35,6 +35,7 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const activeTab = Session.LinePlot.useSelectActiveToolbarTab();
   const hasUpdatePermission = Access.useUpdateGranted(lineplot.resourceID(key));
+  const updateDenied = Access.useUpdateDenied(lineplot.resourceID(key));
   const handleTabSelect = (tabKey: string): void => {
     dispatch(
       Session.LinePlot.setActiveToolbarTab({
@@ -47,17 +48,15 @@ const Internal = (): ReactElement => {
   const x1 = LinePlot.useXAxis({ axisKey: "x1" });
   const relative = LinePlot.isRelative(x1);
   return (
-    <Base.Content compact={!hasUpdatePermission} className={CSS.B("line-plot-toolbar")}>
+    <Base.Content compact={updateDenied} className={CSS.B("line-plot-toolbar")}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
-        <Base.Header bordered={hasUpdatePermission}>
+        <Base.Header bordered={!updateDenied}>
           <Base.Title>
             <Icon.LinePlot />
             {name}
           </Base.Title>
           <Flex.Box x align="center" empty>
-            {!hasUpdatePermission && (
-              <Base.Message>{name} is not editable</Base.Message>
-            )}
+            {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
             <Flex.Box
               x
               gap="small"
