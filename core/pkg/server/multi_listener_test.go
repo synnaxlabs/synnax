@@ -190,7 +190,9 @@ var _ = Describe("MultiListener", func() {
 				{Address: localhost},
 				{Address: occupiedAddr},
 			},
-		})).Error().To(MatchError(ContainSubstring("bind")))
+		})).Error().To(MatchError(
+			HavePrefix("port %s is in use by ", port(occupiedAddr)),
+		))
 	})
 
 	Describe("Loopback", func() {

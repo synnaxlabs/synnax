@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -44,7 +45,9 @@ type Listener struct {
 	// Loopback binds the Listener to the loopback interface only. A Listener with the
 	// host localhost also binds the IPv6 loopback interface when the machine has one,
 	// because clients can resolve localhost to ::1 first. When false, the Listener
-	// binds the port on every interface.
+	// binds the port on every interface. On macOS and Windows it then binds the
+	// loopback addresses that it serves on their own too, because another program could
+	// take their connections.
 	Loopback bool
 	// PlainLoopback also serves a connection from a loopback address without TLS. The
 	// address of the peer decides, never what the client sends. Every other connection
@@ -214,7 +217,13 @@ func (s *Server) start() (err error) {
 		return err
 	}
 	for i, l := range s.Listeners {
-		bound, err := listen(sCtx, s.Listen, l, taken[i])
+		bound, kept, err := listen(
+			sCtx,
+			s.Listen,
+			l,
+			s.keptAddresses(l),
+			taken[i],
+		)
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.
@@ -233,11 +242,28 @@ func (s *Server) start() (err error) {
 			Port: new(uint16(tcpAddr.Port)),
 		})
 		s.serve(sCtx, l, lis)
+		for _, k := range kept {
+			lis := &sharedListener{Listener: k}
+			s.listeners = append(s.listeners, lis)
+			s.serve(sCtx, l, lis)
+		}
 		if l.bindsIPv6Loopback() {
 			s.bindIPv6Loopback(sCtx, l, tcpAddr.Port)
 		}
 	}
 	return nil
+}
+
+// keptAddresses returns the keptAddresses of l that no other Listener of the Server
+// binds itself.
+func (s *Server) keptAddresses(l Listener) []string {
+	return lo.Filter(l.keptAddresses(), func(address string, _ int) bool {
+		return !slices.ContainsFunc(s.Listeners, func(other Listener) bool {
+			return other.Loopback && (other.bindAddress() == address ||
+				(other.bindsIPv6Loopback() &&
+					ipv6LoopbackAddress(int(*other.Address.Port)) == address))
+		})
+	})
 }
 
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
@@ -287,12 +313,7 @@ func (s *Server) Close() error {
 	return errors.Combine(s.closeListeners(), s.shutdown.Close())
 }
 
-func (s *Server) closeListeners() (err error) {
-	for _, l := range s.listeners {
-		err = errors.Combine(err, l.Close())
-	}
-	return err
-}
+func (s *Server) closeListeners() error { return closeAll(s.listeners) }
 
 // matchTimeout bounds how long a multiplexer waits for a connection to show which
 // Branch it belongs to. A connection that sends no request in this time closes. It is
