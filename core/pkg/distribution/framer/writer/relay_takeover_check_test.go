@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -39,16 +38,13 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 		) (b *writer.Writer, between func(), take func() *writer.Writer)
 		DescribeTable("Should relay the samples of the old holder, whose write is in "+
 			"flight, before the later samples of the new holder",
-			func(ctx SpecContext, concurrency control.Concurrency, sessions takeover) {
+			func(ctx SpecContext, sessions takeover) {
 				r := newTestRelay(10_000)
 				db := mustOpenRelayDB(ctx, r)
-				idx, _ := db.createIndexed(ctx, telem.Int64T)
 				data := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-					Key:         data,
-					Index:       idx,
-					DataType:    telem.Int64T,
-					Concurrency: cesiumtestutil.Concurrency(concurrency),
+					Key:      data,
+					DataType: telem.Int64T,
 				})).To(Succeed())
 				key := channel.Key(data)
 				open := func(
@@ -56,15 +52,14 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					auth control.Authority,
 				) *writer.Writer {
 					GinkgoHelper()
-					return db.openSession(
-						ctx,
-						name,
-						writer.ModePersistStream,
-						[]cesium.ChannelKey{data},
-						start,
-						true,
-						auth,
-					)
+					return MustSucceed(db.svc.Open(ctx, writer.Config{
+						ControlSubject:   control.Subject{Key: name, Name: name},
+						Keys:             channel.Keys{key},
+						Start:            start,
+						Authorities:      []control.Authority{auth},
+						EnableAutoCommit: new(true),
+						Sync:             new(true),
+					}))
 				}
 				next := func() frame.Frame {
 					GinkgoHelper()
@@ -72,23 +67,15 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
 					return res.Frame
 				}
-				// The clock stores and relays every stamp first, so no write below
-				// waits for the relay of a stamp.
-				clock := db.openSession(
-					ctx,
-					"clock",
-					writer.ModePersistStream,
-					[]cesium.ChannelKey{idx},
-					start,
-					true,
-				)
-				Expect(clock.Write(frame.NewUnary(
-					channel.Key(idx),
-					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				))).To(BeTrue())
-				next()
+				// sample is value at the second value of w's clock.
+				sample := func(w *writer.Writer, value int64) frame.Frame {
+					return frame.NewUnary(
+						w.Clocks[key],
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(10+value)),
+					).Append(key, telem.NewSeriesV(value))
+				}
 				b, between, take := sessions(open, key)
-				Expect(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](1)))).
+				Expect(b.Write(sample(b, 1))).
 					To(BeTrue())
 				between()
 				var (
@@ -101,14 +88,14 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					go func() {
 						defer GinkgoRecover()
 						aDone <- MustSucceed(
-							a.Write(frame.NewUnary(key, telem.NewSeriesV[int64](3))),
+							a.Write(sample(a, 3)),
 						)
 					}()
 					// The write of a may go on only after the relay of b, which this
 					// hook holds.
 					Consistently(aDone, 500*time.Millisecond).ShouldNot(Receive())
 				})
-				MustSucceed(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](2))))
+				MustSucceed(b.Write(sample(b, 2)))
 				Eventually(ctx, aDone).Should(Receive(BeTrue()))
 				relayed := make([]int64, 0, 3)
 				alignments := make([]telem.Alignment, 0, 3)
@@ -120,36 +107,15 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				}
 				Expect(b.Close()).To(Succeed())
 				Expect(a.Close()).To(Succeed())
-				Expect(clock.Close()).To(Succeed())
 				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 				Expect(DataOf(stored.Get(data))).
 					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 				Expect(relayed).To(Equal([]int64{1, 2, 3}))
+				// Each session has its own clock, so only the samples of b share one.
 				Expect(alignments).To(HaveLen(3))
 				Expect(alignments[1]).To(BeNumerically(">", alignments[0]))
-				Expect(alignments[2]).To(BeNumerically(">", alignments[1]))
 			},
-			Entry("when both control a shared channel, and the new holder leads it",
-				control.ConcurrencyShared,
-				takeover(func(
-					open func(string, control.Authority) *writer.Writer,
-					key channel.Key,
-				) (*writer.Writer, func(), func() *writer.Writer) {
-					// At one authority, the session that opened first leads. b takes
-					// the storage of data from above, and keeps it once it is level
-					// with a.
-					a := open("a", 100)
-					b := open("b", 200)
-					return b, func() {
-						Expect(b.SetAuthority(writer.Config{
-							Keys:        channel.Keys{key},
-							Authorities: []control.Authority{100},
-						})).To(Succeed())
-					}, func() *writer.Writer { return a }
-				}),
-			),
 			Entry("when the new holder opens above it during the write",
-				control.ConcurrencyExclusive,
 				takeover(func(
 					open func(string, control.Authority) *writer.Writer,
 					_ channel.Key,
@@ -160,7 +126,6 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				}),
 			),
 			Entry("when the new holder raises its authority during the write",
-				control.ConcurrencyExclusive,
 				takeover(func(
 					open func(string, control.Authority) *writer.Writer,
 					key channel.Key,

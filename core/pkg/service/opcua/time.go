@@ -11,7 +11,10 @@ package opcua
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -19,81 +22,57 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
-// readEntry is the part of a read channel that timeEntry reads.
+// readEntry is the part of a read channel that timeParts reads.
 type readEntry struct {
 	channel  channel.Key
 	disabled bool
 }
 
-// timeEntry returns the position of the entry that gives the time of every other
-// entry, or -1 when none does. That entry is enabled, its channel is an index channel,
-// and every other enabled entry whose channel stores data is a data channel of that
-// index. At least one such entry must exist.
-func timeEntry(entries []readEntry, records map[channel.Key]channel.Channel) int {
-	i := slices.IndexFunc(entries, func(e readEntry) bool {
-		idx, ok := records[e.channel]
-		return !e.disabled && ok && idx.IsIndex
-	})
-	if i < 0 {
-		return -1
+// timeParts returns the parts that config.SplitTimes makes of entries, or nil when no
+// entry gives a time.
+func timeParts(
+	entries []readEntry,
+	facts map[channel.Key]channel.IndexFact,
+) []config.TimePart {
+	timed := make([]config.TimedEntry, len(entries))
+	for i, e := range entries {
+		timed[i] = config.TimedEntry{Fact: facts[e.channel], Disabled: e.disabled}
 	}
-	idx := records[entries[i].channel]
-	timed := 0
-	for j, o := range entries {
-		ch, ok := records[o.channel]
-		if j == i || o.disabled || !ok || ch.Virtual {
-			continue
-		}
-		if ch.IsIndex || ch.Index() != idx.Key() {
-			return -1
-		}
-		timed++
+	parts := config.SplitTimes(timed, -1)
+	if parts[0].Time < 0 {
+		return nil
 	}
-	if timed == 0 {
-		return -1
-	}
-	return i
+	return parts
 }
 
-// retrieveRecords returns the records of the channels of entries that exist, keyed by
-// channel.
-func retrieveRecords(
+// entryFacts returns the v0.62 index fact of each channel of entries that exists, or
+// that was an index channel until the upgrade, by key.
+func entryFacts(
 	ctx context.Context,
-	channels *channel.Service,
 	tx gorp.Tx,
 	entries []readEntry,
-) (map[channel.Key]channel.Channel, error) {
-	keys := make([]channel.Key, 0, len(entries))
+) (map[channel.Key]channel.IndexFact, error) {
+	keys := make(channel.Keys, 0, len(entries))
 	for _, e := range entries {
 		if e.channel != 0 {
 			keys = append(keys, e.channel)
 		}
 	}
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	if len(keys) == 0 {
-		return records, nil
-	}
-	var chs []channel.Channel
-	if err := channels.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&chs).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	for _, ch := range chs {
-		records[ch.Key()] = ch
-	}
-	return records, nil
+	return channel.ImportFactsOf(ctx, tx, keys)
 }
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
 // channel record, since a client could leave the flag off an index channel or set it on
-// a data channel. The flag is on only for the entry that timeEntry picks. An entry with
-// no channel, or with a deleted one, keeps its flag. So does a disabled entry.
-func readIndexMigration(channels *channel.Service) gorp.Migration {
+// a data channel. The flag is on only for an entry that gives the one time of the read.
+// An entry with no channel, or with a deleted one, keeps its flag. So does a disabled
+// entry.
+func readIndexMigration() gorp.Migration {
 	return migrate.New(
 		"v63_opcua_read_index_flag",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -110,14 +89,17 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 				for j, ch := range c.Channels {
 					entries[j] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
 				}
-				records, err := retrieveRecords(ctx, channels, tx, entries)
+				facts, err := entryFacts(ctx, tx, entries)
 				if err != nil {
 					return err
 				}
-				timed := timeEntry(entries, records)
+				timed := -1
+				if parts := timeParts(entries, facts); len(parts) == 1 {
+					timed = parts[0].Time
+				}
 				for j := range c.Channels {
 					ch := &c.Channels[j]
-					if _, ok := records[ch.Channel]; ok && !ch.Disabled {
+					if _, ok := facts[ch.Channel]; ok && !ch.Disabled {
 						ch.IsIndex = j == timed
 					}
 				}
@@ -130,33 +112,188 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 	)
 }
 
-// reconcileTime gives c the time node of an entry whose channel gives the time of
-// every other entry, as readIndexMigration and the v3 migration do for stored configs.
-// It covers imports and the configs that tasks held inline, which skip those steps. A
-// config with a time node keeps it.
+// restoreTimeEntry puts the entry that the v3 migration made the time node of c back
+// among its channels, when tx holds the channel of the entry. The channel records then
+// decide the times of c, as readIndexMigration does for stored configs. old is c before
+// that migration.
+func restoreTimeEntry(
+	ctx context.Context,
+	tx gorp.Tx,
+	old msgpack.EncodedJSON,
+	c *ReadConfig,
+) error {
+	if c.Time == nil {
+		return nil
+	}
+	var before struct {
+		Channels []v2.ReadChannel `json:"channels"`
+	}
+	if err := old.Unmarshal(&before); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(before.Channels, func(ch v2.ReadChannel) bool {
+		return ch.IsIndex && !ch.Disabled
+	})
+	if at < 0 {
+		return nil
+	}
+	entry, err := v3.MigrateReadChannel(ctx, before.Channels[at])
+	if err != nil {
+		return err
+	}
+	facts, err := entryFacts(ctx, tx, []readEntry{{channel: entry.Channel}})
+	if err != nil {
+		return err
+	}
+	if _, ok := facts[entry.Channel]; !ok {
+		return nil
+	}
+	c.Time = nil
+	c.Channels = slices.Insert(c.Channels, at, entry)
+	return nil
+}
+
+// reconcileTime gives c the time node of the entry that gives the one time of its read,
+// as readIndexMigration and the v3 migration do for stored configs. It covers imports
+// of v0.62 files and the configs that tasks held inline, which skip those steps. A
+// config with a time node keeps it, and one with more than one time does not change.
 func reconcileTime(
 	ctx context.Context,
-	channels *channel.Service,
 	tx gorp.Tx,
 	c *ReadConfig,
 ) error {
+	parts, err := readParts(ctx, tx, *c)
+	if err != nil || len(parts) != 1 {
+		return err
+	}
+	*c = withPart(*c, parts[0])
+	return nil
+}
+
+// readParts returns the entries of c split by their times, as timeParts does. It
+// returns nil when c has a time node.
+func readParts(
+	ctx context.Context,
+	tx gorp.Tx,
+	c ReadConfig,
+) ([]config.TimePart, error) {
 	if c.Time != nil {
-		return nil
+		return nil, nil
 	}
 	entries := make([]readEntry, len(c.Channels))
 	for i, ch := range c.Channels {
 		entries[i] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
 	}
-	records, err := retrieveRecords(ctx, channels, tx, entries)
+	facts, err := entryFacts(ctx, tx, entries)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	i := timeEntry(entries, records)
-	if i < 0 {
-		return nil
+	return timeParts(entries, facts), nil
+}
+
+// withPart returns c with only the time and the entries of p.
+func withPart(c ReadConfig, p config.TimePart) ReadConfig {
+	entries := c.Channels
+	if p.Time >= 0 {
+		c.Time = timeNodeOf(entries[p.Time])
 	}
-	ch := c.Channels[i]
-	c.Time = &TimeNode{NodeID: ch.NodeID, NodeName: ch.NodeName, Field: ch.Field}
-	c.Channels = append(c.Channels[:i:i], c.Channels[i+1:]...)
-	return nil
+	c.Channels = make([]ReadChannel, len(p.Entries))
+	for i, at := range p.Entries {
+		c.Channels[i] = entries[at]
+	}
+	return c
+}
+
+// timeNodeOf returns the time node of the entry ch.
+func timeNodeOf(ch ReadChannel) *TimeNode {
+	return &TimeNode{NodeID: ch.NodeID, NodeName: ch.NodeName, Field: ch.Field}
+}
+
+// TimeMigration returns the migration that gives each stored read config one time. A
+// config whose entries have more than one time keeps the entries of the first, and each
+// other time goes to a new task that create makes. The Driver stamped the data of each
+// index with no time node, so those entries share one time.
+func (s *Service) TimeMigration(create config.SplitTask) gorp.Migration {
+	return migrate.New(
+		"v63_opcua_read_times",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			var cfgs []ReadConfig
+			if err := gorp.BindValues(
+				gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &cfgs,
+			).Exec(ctx, tx); err != nil {
+				return err
+			}
+			w := gorp.WrapWriter[uuid.UUID, *ReadConfig](tx)
+			for i := range cfgs {
+				parts, err := readParts(ctx, tx, cfgs[i])
+				if err != nil {
+					return err
+				}
+				if len(parts) == 0 {
+					continue
+				}
+				split := make([]ReadConfig, len(parts))
+				for j, p := range parts {
+					split[j] = withPart(cfgs[i], p)
+				}
+				if err = w.Set(ctx, &split[0]); err != nil {
+					return err
+				}
+				if err = create.Store(ctx, tx, cfgs[i].Key, split[1:]); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}
+
+// importTimes gives the config c of an imported task its first time. It disables the
+// entries with another time, and returns a warning that names them. It returns false
+// when all entries have one time.
+func importTimes(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	c *ReadConfig,
+) (status.Status[any], bool, error) {
+	parts, err := readParts(ctx, tx, *c)
+	if err != nil || len(parts) < 2 {
+		return status.Status[any]{}, false, err
+	}
+	var disabled []string
+	disable := func(i int) {
+		ch := &c.Channels[i]
+		if ch.Disabled {
+			return
+		}
+		ch.Disabled = true
+		label := ch.Name
+		if label == "" {
+			label = ch.NodeID
+		}
+		disabled = append(disabled, strconv.Quote(label))
+	}
+	for _, p := range parts[1:] {
+		if p.Time >= 0 {
+			disable(p.Time)
+		}
+		for _, i := range p.Entries {
+			disable(i)
+		}
+	}
+	at := parts[0].Time
+	c.Time = timeNodeOf(c.Channels[at])
+	c.Channels = append(c.Channels[:at:at], c.Channels[at+1:]...)
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported a task with some channels disabled",
+		Description: fmt.Sprintf(
+			"A read now stores all its values at one time. The file gives more than "+
+				"one time to a read, so these channels are disabled: %s. To read "+
+				"them, create a second task that has their time.",
+			strings.Join(disabled, ", "),
+		),
+	}, true, nil
 }

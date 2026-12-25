@@ -13,6 +13,7 @@ import type { connection } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Errors, Synnax } from "@synnaxlabs/pluto";
@@ -30,7 +31,6 @@ import { Access } from "@/platform/access";
 import { Connection } from "@/platform/connection";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 /**
@@ -126,7 +126,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
         gap={8}
         className={CSS.cls(CSS.BE("connection", "body"), revealed && CSS.M("revealed"))}
       >
-        <Status.Orbital core={<PlatformShell.Mark>{core}</PlatformShell.Mark>} />
+        <Status.Orbital core={<Logo.Mark>{core}</Logo.Mark>} />
         {troubled ? (
           <Trouble />
         ) : (

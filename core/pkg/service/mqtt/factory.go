@@ -477,8 +477,11 @@ func (f *Factory) configureRead(
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
 		framer:     f.cfg.Framer,
-		subject:    control.Subject{Key: t.Key.String(), Name: t.Name},
-		ins:        f.cfg.Child(t.Key.String()),
+		subject: control.Subject{
+			Name:   t.Name,
+			Source: framer.SubjectReference(t.ResourceID()),
+		},
+		ins: f.cfg.Child(t.Key.String()),
 	}
 	w := writers{stored: make(map[channel.Key]channel.Keys)}
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -530,19 +533,15 @@ type writers struct {
 	// stored holds the channels whose stored samples hold the times of each group with
 	// a time, by its time key.
 	stored map[channel.Key]channel.Keys
-	// timeGroups holds the groups of stored channels with no index channel.
+	// timeGroups holds the channels of each group with a time.
 	timeGroups []channel.Keys
 }
 
-// add adds keys, the channels of one group with the index channel index, or zero for
-// none. timeKey is the time key of the group, or zero for a virtual group.
-func (w *writers) add(keys channel.Keys, index, timeKey channel.Key) {
+// add adds keys, the channels of one group. timeKey is the time key of the group, or
+// zero for a virtual group.
+func (w *writers) add(keys channel.Keys, timeKey channel.Key) {
 	w.keys = append(w.keys, keys...)
 	if timeKey == 0 {
-		return
-	}
-	if index != 0 {
-		w.stored[timeKey] = channel.Keys{index}
 		return
 	}
 	w.stored[timeKey] = keys
@@ -594,7 +593,7 @@ func (s *readSource) addEntry(
 		}
 		s.topics[topic.topic] = topic
 		for _, g := range topic.groups {
-			w.add(g.Keys(), g.Index, g.TimeKey())
+			w.add(g.Channels, g.TimeKey())
 		}
 		return nil
 	case SparkplugReadEntry:
@@ -617,7 +616,7 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.tags[tag.tagID] = tag
-		w.add(tag.keys(), tag.index, tag.timeKey())
+		w.add(channel.Keys{tag.channel}, tag.timeKey())
 		return nil
 	case nil:
 		return validate.PathedError(

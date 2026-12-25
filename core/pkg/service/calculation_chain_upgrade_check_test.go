@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -56,7 +55,7 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		inner: innerTime, middle: middleTime, outer: outerTime,
 	}
 
-	It("Should pick no primary, and give live values of each level on its clock", func(
+	It("Should pick no primary, and give live values of each level on no clock", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -80,16 +79,15 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			Expect(calculationOf(ctx, n, l.Calculation, key(output)).Primary).
 				To(BeNil(), names[output])
 		}
-		// A calculation of several inputs has a clock of its own, and one of a single
-		// input has the clock of that input.
-		outputClocks := map[channel.Key]channel.Key{
-			key(inner):  compiler.OwnClock(key(inner)),
-			key(middle): compiler.OwnClock(key(inner)),
-			key(outer):  compiler.OwnClock(key(outer)),
-		}
+		// A virtual channel has no time, so nothing is left for its time channel to do.
+		var left []channel.Channel
+		Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths(names[:a]...)).
+			Entries(&left).Exec(ctx, n.DB)).To(Succeed())
+		Expect(left).To(BeEmpty())
+		// Storage holds no sample of the inputs, so nothing holds their stamps.
 		Expect(MustSucceed(l.Calculation.Clocks(
 			ctx, n.DB, channel.Keys{key(inner), key(middle), key(outer)},
-		))).To(Equal(outputClocks))
+		))).To(HaveEach(channel.Key(0)))
 
 		responses := svctestutil.OpenStreamer(
 			ctx,
@@ -97,57 +95,35 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			key(inner),
 			key(middle),
 			key(outer),
-			key(inputTime),
-			key(otherTime),
 		)
 
-		keys := channel.Keys{key(inputTime), key(a), key(b), key(otherTime), key(c)}
+		pair := channel.Keys{key(a), key(b)}
 		w := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:           keys,
+			Keys:           channel.Keys{key(a), key(b), key(c)},
 			Start:          telem.Now().Add(-telem.Minute),
 			ControlSubject: control.Subject{Name: "input"},
 		})))
-		// c has a clock that is 10 seconds behind, so an output at its stamps shows.
-		const behind = 10 * telem.Second
 		got := make(map[int][]float32)
-		// sent holds the stamps that each output can have: those of its inputs.
-		sent := make(map[int][]telem.TimeStamp)
-		// collect adds the values of fr to got, and checks that each has a stamp of an
-		// input.
 		collect := func(fr framer.Frame) {
 			GinkgoHelper()
 			for output := range calculations {
 				for _, s := range fr.Get(key(output)).Series {
 					got[output] = append(got[output], s.Unmarshal[float32]()...)
-					clock := channel.Key(s.Clock)
-					Expect(clock).To(Equal(outputClocks[key(output)]), names[output])
-					bounds := s.AlignmentBounds()
-					var stamps []telem.TimeStamp
-					for _, t := range fr.Get(clock).Series {
-						held := t.AlignmentBounds()
-						if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
-							stamps = t.Unmarshal[telem.TimeStamp]()
-						}
-					}
-					Expect(stamps).ToNot(BeEmpty(), "the stamps of %s", names[output])
-					Expect(sent[output]).To(ContainElements(stamps), names[output])
+					Expect(s.Clock).To(BeZero(), names[output])
 				}
 			}
 		}
 		// A virtual channel stores no sample, so a sample from before a calculation
-		// reads its inputs is lost.
+		// reads its inputs is lost. The sample of c comes in its own frame, and the
+		// inputs still pair, since they pair by arrival.
 		Eventually(func(g Gomega) {
-			now := telem.Now()
-			sent[inner] = append(sent[inner], now)
-			sent[middle] = append(sent[middle], now)
-			sent[outer] = append(sent[outer], now, now.Add(-behind))
-			g.Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesV(now),
+			g.Expect(w.Write(frame.NewMulti(pair, []telem.Series{
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesV[float32](2),
-				telem.NewSeriesV(now.Add(-behind)),
-				telem.NewSeriesV[float32](4),
 			}))).To(BeTrue())
+			g.Expect(w.Write(
+				frame.NewUnary(key(c), telem.NewSeriesV[float32](4)),
+			)).To(BeTrue())
 			for more := true; more; more = len(responses.Outlet()) > 0 {
 				var res framer.StreamerResponse
 				g.Eventually(responses.Outlet(), 200*time.Millisecond).

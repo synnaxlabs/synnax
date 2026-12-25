@@ -126,9 +126,9 @@ describe("Check: cache blocks on more than one clock", () => {
     let now = seconds(30);
     const store = new cacheStore.Store({ now: () => now });
     const payloads = [
-      { key: old, name: "old_clock", dataType: "timestamp", isIndex: true },
-      { key: current, name: "current_clock", dataType: "timestamp", isIndex: true },
-      { key: data, name: "data", dataType: "float32", index: current },
+      { key: old, name: "old_clock", dataType: "timestamp" },
+      { key: current, name: "current_clock", dataType: "timestamp" },
+      { key: data, name: "data", dataType: "float32" },
     ].map((p) => channel.payloadZ.parse({ leaseholder: 1, ...p }));
     const reader = new cacheReader.Reader({
       store,

@@ -13,11 +13,7 @@ import {
   lineplot,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import {
-  createOldChannels,
-  newCalculatedChannel,
-  RoleClients,
-} from "@synnaxlabs/client/testutil";
+import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
   id,
@@ -42,12 +38,7 @@ import { countDownloadSpans } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import {
-  captureBrowserDownloads,
-  getIconButton,
-  getIconButtons,
-  readBlob,
-} from "@/testutil";
+import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -123,26 +114,16 @@ describe("lineplot/toolbar/Toolbar", () => {
       suffix: string,
       offset = 1n,
     ): Promise<{ data: channel.Channel; start: TimeStamp }> => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: `toolbar_csv_time_${suffix}`,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
+      const [data] = await client.channels.create([
         {
           name: `toolbar_csv_data_${suffix}`,
           dataType: DataType.FLOAT64,
-          index: index.key,
         },
       ]);
       const hourAgo = TimeStamp.now().sub(TimeSpan.hours(1)).valueOf();
       const start = new TimeStamp(hourAgo - (hourAgo % 256n) + offset);
       await client.write(start, {
-        [index.key]: Array.from({ length: 5 }, (_, i) =>
-          start.add(TimeSpan.seconds(i)),
-        ),
+        time: Array.from({ length: 5 }, (_, i) => start.add(TimeSpan.seconds(i))),
         [data.key]: [1, 2, 3, 4, 5],
       });
       return { data, start };
@@ -192,7 +173,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -217,7 +198,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const [header, ...rows] = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const [header, ...rows] = (await downloads.blobs[0].text()).trim().split("\n");
       expect(header).toContain(data.name);
       expect(header).not.toContain(removed.data.name);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
@@ -232,7 +213,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -282,18 +263,10 @@ describe("lineplot/toolbar/Toolbar", () => {
 
     it("should give a live window no margin after its newest sample", async () => {
       const suffix = id.create().replace(/-/g, "_");
-      const [index] = await createOldChannels(client, [
-        {
-          name: `toolbar_csv_time_${suffix}`,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
+      const [data] = await client.channels.create([
         {
           name: `toolbar_csv_data_${suffix}`,
           dataType: DataType.FLOAT64,
-          index: index.key,
         },
       ]);
       // The live window ends at the newest sample, 2 minutes from now. A planned range
@@ -302,7 +275,7 @@ describe("lineplot/toolbar/Toolbar", () => {
       const now = TimeStamp.now();
       const at = (minutes: number) => now.add(TimeSpan.minutes(minutes));
       await client.write(at(-30), {
-        [index.key]: [at(-30), at(2)],
+        time: [at(-30), at(2)],
         [data.key]: [1, 2],
       });
       const planned = staticWindow(new TimeRange(at(3), at(63)));

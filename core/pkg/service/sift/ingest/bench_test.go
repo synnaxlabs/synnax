@@ -105,28 +105,22 @@ func openBenchEnv(b *testing.B) benchEnv {
 	}
 }
 
-// createChannels creates an index and n float64 channels on it.
+// createChannels creates n float64 channels.
 func (e benchEnv) createChannels(b *testing.B, n int) channel.Keys {
 	b.Helper()
 	ctx := b.Context()
-	idx := channel.Channel{Name: "time", DataType: telem.TimestampT, IsIndex: true}
-	keys := make(channel.Keys, 0, n+1)
+	keys := make(channel.Keys, n)
 	if err := e.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := e.channel.NewWriter(tx)
-		if err := w.Create(ctx, &idx); err != nil {
-			return err
-		}
-		keys = append(keys, idx.Key())
 		for i := range n {
 			ch := channel.Channel{
-				Name:       fmt.Sprintf("data_%d", i),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
+				Name:     fmt.Sprintf("data_%d", i),
+				DataType: telem.Float64T,
 			}
 			if err := w.Create(ctx, &ch); err != nil {
 				return err
 			}
-			keys = append(keys, ch.Key())
+			keys[i] = ch.Key()
 		}
 		return nil
 	}); err != nil {
@@ -135,9 +129,14 @@ func (e benchEnv) createChannels(b *testing.B, n int) channel.Keys {
 	return keys
 }
 
-// writeFree creates n float64 channels with no index, each on its own clock, and stores
+// sharedClock returns the one clock that times keys in w, then keys.
+func sharedClock(w *framer.Writer, keys channel.Keys) channel.Keys {
+	return append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
+}
+
+// writeClocks creates n float64 channels, each on its own clock, and stores
 // count samples of each, 1 us apart from start. No two channels share a stamp.
-func (e benchEnv) writeFree(
+func (e benchEnv) writeClocks(
 	b *testing.B,
 	n int,
 	start telem.TimeStamp,
@@ -145,22 +144,9 @@ func (e benchEnv) writeFree(
 ) channel.Keys {
 	b.Helper()
 	ctx := b.Context()
-	keys, groups := make(channel.Keys, n), make([]channel.Keys, n)
-	if err := e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		w := e.channel.NewWriter(tx)
-		for i := range n {
-			ch := channel.Channel{
-				Name:     fmt.Sprintf("free_%d", i),
-				DataType: telem.Float64T,
-			}
-			if err := w.Create(ctx, &ch); err != nil {
-				return err
-			}
-			keys[i], groups[i] = ch.Key(), channel.Keys{ch.Key()}
-		}
-		return nil
-	}); err != nil {
-		b.Fatal(err)
+	keys, groups := e.createChannels(b, n), make([]channel.Keys, n)
+	for i, key := range keys {
+		groups[i] = channel.Keys{key}
 	}
 	w := MustSucceed(e.dist.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
@@ -230,8 +216,8 @@ func (e benchEnv) openBenchEngine(
 // BenchmarkUpload measures the send of stored samples, until Sift confirms them.
 func BenchmarkUpload(b *testing.B) {
 	const count = 50_000
-	// writeIndexed stores count samples of n channels on one index.
-	writeIndexed := func(b *testing.B, env benchEnv, n int) channel.Keys {
+	// writeShared stores count samples of n channels on one clock.
+	writeShared := func(b *testing.B, env benchEnv, n int) channel.Keys {
 		b.Helper()
 		keys := env.createChannels(b, n)
 		w := MustSucceed(env.framer.OpenWriter(b.Context(), framer.WriterConfig{
@@ -239,24 +225,24 @@ func BenchmarkUpload(b *testing.B) {
 			Start:          telem.SecondTS,
 			ControlSubject: testSubject,
 		}))
-		MustSucceed(w.Write(benchFrame(keys, telem.SecondTS, count)))
+		MustSucceed(w.Write(benchFrame(sharedClock(w, keys), telem.SecondTS, count)))
 		if err := w.Close(); err != nil {
 			b.Fatal(err)
 		}
-		return keys[1:]
+		return keys
 	}
-	writeFree := func(b *testing.B, env benchEnv, n int) channel.Keys {
+	writeClocks := func(b *testing.B, env benchEnv, n int) channel.Keys {
 		b.Helper()
-		return env.writeFree(b, n, telem.SecondTS, count)
+		return env.writeClocks(b, n, telem.SecondTS, count)
 	}
 	for _, bc := range []struct {
 		name     string
 		channels int
 		write    func(*testing.B, benchEnv, int) channel.Keys
 	}{
-		{name: "channels=1", channels: 1, write: writeIndexed},
-		{name: "channels=10", channels: 10, write: writeIndexed},
-		{name: "channels=10/clocks=10", channels: 10, write: writeFree},
+		{name: "channels=1", channels: 1, write: writeShared},
+		{name: "channels=10", channels: 10, write: writeShared},
+		{name: "channels=10/clocks=10", channels: 10, write: writeClocks},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			env := openBenchEnv(b)
@@ -291,11 +277,11 @@ func BenchmarkStream(b *testing.B) {
 			env := openBenchEnv(b)
 			defer env.close(b)
 			keys := env.createChannels(b, channels)
-			engine, server, closeAll := env.openBenchEngine(b, keys[1:])
+			engine, server, closeAll := env.openBenchEngine(b, keys)
 			defer closeAll()
+			from := engine.Positions(nil, 0)
 			stop := GoRun(b.Context(), func(ctx context.Context) error {
-				from := ingest.Positions{keys[0]: 0}
-				return errors.Skip(engine.Stream(ctx, from, nil), context.Canceled)
+				return errors.Skip(engine.Stream(ctx, from), context.Canceled)
 			})
 			w := MustSucceed(env.framer.OpenWriter(b.Context(), framer.WriterConfig{
 				Keys:             keys,
@@ -303,10 +289,11 @@ func BenchmarkStream(b *testing.B) {
 				ControlSubject:   testSubject,
 				EnableAutoCommit: new(true),
 			}))
+			framed := sharedClock(w, keys)
 			sent := 0
 			send := func() {
 				start := telem.SecondTS + telem.TimeStamp(sent)*telem.MillisecondTS
-				MustSucceed(w.Write(benchFrame(keys, start, 1)))
+				MustSucceed(w.Write(benchFrame(framed, start, 1)))
 				sent++
 				for server.Received() < sent {
 					runtime.Gosched()
@@ -352,8 +339,8 @@ func BenchmarkBacklog(b *testing.B) {
 			defer env.close(b)
 			keys := env.createChannels(b, channels)
 			for i := range sessions {
-				written := channel.Keys{keys[0]}
-				for j, key := range keys[1:] {
+				var written channel.Keys
+				for j, key := range keys {
 					if (i+j)%bc.every == 0 {
 						written = append(written, key)
 					}
@@ -364,17 +351,17 @@ func BenchmarkBacklog(b *testing.B) {
 					Start:          start,
 					ControlSubject: testSubject,
 				}))
-				MustSucceed(w.Write(benchFrame(written, start, count)))
+				MustSucceed(w.Write(benchFrame(sharedClock(w, written), start, count)))
 				gomega.Expect(w.Close()).To(gomega.Succeed())
 			}
 			b.ReportAllocs()
 			for b.Loop() {
 				b.StopTimer()
-				engine, server, closeAll := env.openBenchEngine(b, keys[1:])
+				engine, server, closeAll := env.openBenchEngine(b, keys)
+				from := engine.Positions(nil, 0)
 				b.StartTimer()
 				stop := GoRun(b.Context(), func(ctx context.Context) error {
-					from := ingest.Positions{keys[0]: 0}
-					return errors.Skip(engine.Stream(ctx, from, nil), context.Canceled)
+					return errors.Skip(engine.Stream(ctx, from), context.Canceled)
 				})
 				for server.Received() < total {
 					runtime.Gosched()

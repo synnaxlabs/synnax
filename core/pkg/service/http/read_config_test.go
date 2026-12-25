@@ -11,7 +11,6 @@ package http_test
 
 import (
 	"context"
-	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -193,13 +192,13 @@ var _ = Describe("Read config", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+		idx := createChannel(ctx, telem.TimestampT)
 		return format{
 			ic:    ic,
 			m:     m,
 			other: other,
 			idx:   idx,
-			value: createChannel(ctx, telem.Float64T, idx),
+			value: createChannel(ctx, telem.Float64T),
 		}
 	}
 	createFormat := func(ctx context.Context) format {
@@ -355,23 +354,16 @@ var _ = Describe("Read config", func() {
 		)))
 	})
 
-	It("Should reject two endpoints that write one index channel", func(
+	It("Should save two endpoints whose channels one index timed", func(
 		ctx SpecContext,
 	) {
 		f := createFormat(ctx)
-		level := createChannel(ctx, telem.Float64T, f.idx)
-		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
+		level := createChannel(ctx, telem.Float64T)
+		MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
 			f.ic,
 			readMessage(f.m, binding(f.m, 1, f.value)),
 			readMessage(f.m, binding(f.m, 1, level)),
-		))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(fmt.Sprintf(
-				"endpoints.1.messages.0: channel %d is also written by "+
-					"endpoints.0.messages.0",
-				f.idx.Key(),
-			)),
-		))
+		)))
 	})
 
 	DescribeTable(
@@ -538,14 +530,13 @@ var _ = Describe("Read config", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			endpoints := make([]any, 2)
 			for i, value := range []string{"3", "7"} {
 				read := m
 				if i == broken {
 					read = lacked
 				}
-				ch := createChannel(ctx, telem.Float64T, idx)
+				ch := createChannel(ctx, telem.Float64T)
 				endpoints[i] = map[string]any{
 					"key": uuid.New().String(),
 					"icd": ic.Key,

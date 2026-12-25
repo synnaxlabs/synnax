@@ -17,7 +17,7 @@ import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z
   .partial({ color: true })
-  .omit({ stale: true, received: true, width: true, groupWidth: true })
+  .omit({ stale: true, received: true, width: true, groupWidth: true, missing: true })
   .extend({ level: text.levelZ.optional() });
 
 export interface UseProps extends z.input<typeof basePropsZ> {
@@ -31,6 +31,11 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
+  /**
+   * Why the sparkline has no line after its read: the channel has no samples, or it has
+   * only NaN. Undefined before the read ends, and while a line draws.
+   */
+  missing?: value.Missing;
 }
 
 export const use = ({
@@ -38,10 +43,10 @@ export const use = ({
   box,
   telem,
   color,
+  fill,
   precision,
   minWidth,
   level = "small",
-  backgroundTelem,
   notation,
   location,
   stalenessColor,
@@ -50,17 +55,19 @@ export const use = ({
   borderRadius,
   placeholder,
   group,
+  sparkline,
   faded,
+  footer,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
     telem,
     color,
+    fill,
     precision,
     level,
     minWidth,
     notation,
-    backgroundTelem,
     stalenessColor,
     stalenessTimeout,
     location,
@@ -68,7 +75,9 @@ export const use = ({
     borderRadius,
     placeholder,
     group,
+    sparkline,
     faded,
+    footer,
   });
   const [, state, setState] = Aether.use({
     aetherKey,
@@ -82,5 +91,6 @@ export const use = ({
     groupWidth: state.groupWidth,
     stale: state.stale,
     received: state.received,
+    missing: state.missing,
   };
 };

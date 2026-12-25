@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -32,33 +32,12 @@ const createDevice = async (configured = true) => {
   });
 };
 
-const createIndex = async (): Promise<number> =>
-  (
-    await createOldChannels(client, [
-      {
-        name: uniqueName("ni_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ])
-  )[0].key;
-
-const createData = async (index: number): Promise<number> =>
-  (
-    await createOldChannels(client, [
-      {
-        name: uniqueName("ni_data"),
-        dataType: "float32",
-        index,
-      },
-    ])
-  )[0].key;
+const createData = async (): Promise<number> => (await newStoredChannel(client)).key;
 
 describe("NI.Device read channels with typed devices", () => {
   it("should store analog input channels and the built-in sensor on the device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ai0, ai3, temp] = await Promise.all([1, 2, 3].map(() => createData(index)));
+    const [ai0, ai3, temp] = await Promise.all([1, 2, 3].map(() => createData()));
     const channels = { "0": ai0, "3": ai3, [NI.Device.BUILTIN_TEMP_KEY]: temp };
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
       channels,
@@ -75,8 +54,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should store each counter's channel", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ctr1 = await createData(index);
+    const ctr1 = await createData();
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
       channels: { "1": ctr1 },
     });
@@ -88,8 +66,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should keep the other configuration fields of the device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData()));
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
       channels: { "0": ctr0 },
     });
@@ -104,8 +81,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should keep both kinds when two kinds are written at once", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData()));
     await Promise.all([
       NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
         channels: { "0": ctr0 },
@@ -133,8 +109,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should keep the channels another write stored since the snapshot", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [ai0, ai1] = await Promise.all([1, 2].map(() => createData(index)));
+    const [ai0, ai1] = await Promise.all([1, 2].map(() => createData()));
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
       channels: { "0": ai0 },
     });
@@ -151,8 +126,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should store digital input lines by port", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const [p0l1, p1l2] = await Promise.all([1, 2].map(() => createData(index)));
+    const [p0l1, p1l2] = await Promise.all([1, 2].map(() => createData()));
     const channels = { "0l1": p0l1, "1l2": p1l2 };
     await NI.Device.writeChannels(client, dev.key, "digitalInput", EMPTY, {
       channels,
@@ -169,7 +143,7 @@ describe("NI.Device read channels with typed devices", () => {
   it("should store analog output commands and states", async () => {
     const dev = await createDevice();
     const [command, state] = await Promise.all(
-      [1, 2].map(async () => await createData(await createIndex())),
+      [1, 2].map(async () => await createData()),
     );
     const channels = { "2": { command, state } };
     await NI.Device.writeChannels(
@@ -187,11 +161,10 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should keep a command and state pair another write stored since the snapshot", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
     const [a, b, c] = await Promise.all(
       [1, 2, 3].map(async () => ({
-        command: await createData(await createIndex()),
-        state: await createData(stateIndex),
+        command: await createData(),
+        state: await createData(),
       })),
     );
     const empty: NI.Device.WriteChannels = { channels: {} };
@@ -209,7 +182,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should store a digital output line with a command and no state", async () => {
     const dev = await createDevice();
-    const command = await createData(await createIndex());
+    const command = await createData();
     await NI.Device.writeChannels(
       client,
       dev.key,
@@ -224,7 +197,7 @@ describe("NI.Device read channels with typed devices", () => {
   it("should store digital output lines by port", async () => {
     const dev = await createDevice();
     const [command, state] = await Promise.all(
-      [1, 2].map(async () => await createData(await createIndex())),
+      [1, 2].map(async () => await createData()),
     );
     const channels = { "0l3": { command, state } };
     await NI.Device.writeChannels(
@@ -248,7 +221,7 @@ describe("NI.Device read channels with typed devices", () => {
 
   it("should drop a digital output line with no command channel", async () => {
     const dev = await createDevice();
-    const state = await createData(await createIndex());
+    const state = await createData();
     await NI.Device.writeChannels(
       client,
       dev.key,
@@ -272,8 +245,7 @@ describe("NI.Device.useTargets with typed devices", () => {
 
   it("should map the analog input channels of each typed device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ai2 = await createData(index);
+    const ai2 = await createData();
     const after = { channels: { "2": ai2 } };
     await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });
@@ -287,8 +259,7 @@ describe("NI.Device.useTargets with typed devices", () => {
 
   it("should map the counter input channels of each typed device", async () => {
     const dev = await createDevice();
-    const index = await createIndex();
-    const ctr0 = await createData(index);
+    const ctr0 = await createData();
     const after = { channels: { "0": ctr0 } };
     await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });

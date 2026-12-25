@@ -29,6 +29,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -47,7 +48,6 @@ import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
@@ -591,7 +591,7 @@ export const Login = (): ReactElement => {
               className={CSS.BE("login", "content")}
             >
               <Flex.Box y align="center" gap="medium" full="x">
-                <PlatformShell.Mark />
+                <Logo.Mark />
                 {target != null && (
                   <Flex.Box y align="center" gap="tiny" full="x">
                     <Text.Text level="h5" weight={500} color={11} overflow="fade">

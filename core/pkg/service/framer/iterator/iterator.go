@@ -34,7 +34,6 @@ const (
 	CommandNext         = framer.IteratorCommandNext
 	CommandPrev         = framer.IteratorCommandPrev
 	CommandSetBounds    = framer.IteratorCommandSetBounds
-	CommandSeekKeyframe = framer.IteratorCommandSeekKeyframe
 	ResponseVariantAck  = framer.IteratorResponseVariantAck
 	ResponseVariantData = framer.IteratorResponseVariantData
 	CommandError        = framer.IteratorCommandError

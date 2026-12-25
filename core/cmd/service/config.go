@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build linux || windows
-
 package service
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/set"
 	"go.yaml.in/yaml/v3"
@@ -28,22 +28,34 @@ import (
 // These are either service-specific (not needed at runtime) or internal.
 var configKeysToExclude = set.New("auto-start", "delayed-start")
 
+// configKeysIfSet contains keys whose default depends on the host. With no line in the
+// config file, the Core picks the value at each start: FIPS from the mode of the
+// system, and the disk reserve from the size of the disk.
+var configKeysIfSet = set.New(cmdstart.FlagFIPS, cmdstart.FlagDiskReserve)
+
 // WriteConfig writes the current viper configuration to the config file at path.
 // This captures all the core configuration flags set during service installation,
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
-// only when a flag, an environment variable, or a config file sets it. If a config
-// file already exists, it is preserved to avoid overwriting user-customized settings
-// during reinstallation.
-func WriteConfig(path string) error {
+// and disk-reserve only when a flag, an environment variable, or a config file sets
+// them. If a config file already exists, it is preserved to avoid overwriting
+// user-customized settings during reinstallation.
+//
+// On Windows, only SYSTEM, the local Administrators group, and the user of this process
+// can open the folder of path after WriteConfig, also when the file exists, and the
+// group owns the file. When another account owns the folder or something directly in
+// it, or can change the file, WriteConfig changes nothing and returns an error that
+// says what to do. It writes a warning to out when another account owns something
+// deeper in the folder.
+func WriteConfig(out io.Writer, path string) error {
+	if err := prepareConfig(out, path); err != nil {
+		return err
+	}
 	exists, err := xos.FileExists(path)
 	if err != nil {
 		return err
 	}
 	if exists {
-		return nil
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return xfs.OwnByAdmins(path)
 	}
 
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each
@@ -53,8 +65,7 @@ func WriteConfig(path string) error {
 		if configKeysToExclude.Contains(key) {
 			continue
 		}
-		// The Core follows the system FIPS mode when the file has no fips line.
-		if key == cmdstart.FlagFIPS && !viper.IsSet(key) {
+		if configKeysIfSet.Contains(key) && !viper.IsSet(key) {
 			continue
 		}
 		settings[key] = viper.Get(key)
@@ -65,7 +76,10 @@ func WriteConfig(path string) error {
 		return err
 	}
 	// The file can hold the root password and the license key.
-	return os.WriteFile(path, data, 0o640)
+	if err = os.WriteFile(path, data, 0o640); err != nil {
+		return err
+	}
+	return xfs.OwnByAdmins(path)
 }
 
 // resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths

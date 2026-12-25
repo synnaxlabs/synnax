@@ -16,8 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
-import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
@@ -43,7 +42,6 @@ const REGISTRY = {
   ...stateIndicator.REGISTRY,
   ...stringValue.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const Probe = (): ReactElement => (
@@ -58,7 +56,7 @@ const isFaded = async (
   config: Record<string, unknown>,
 ): Promise<boolean> => {
   const { Node: Symbol } = Node.resolveSpec(variant);
-  const { factory, sources, textSources } = createChannelTelem();
+  const { factory, sources, textSources } = TelemTest.createChannels();
   const Synnax = createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,

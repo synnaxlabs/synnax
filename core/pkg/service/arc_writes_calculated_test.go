@@ -41,17 +41,13 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 			ctx,
 			fmt.Sprintf("Node %d", n.Identity.HostKey),
 		))
-		clock := channel.Channel{
-			Name:     "input_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
+		sent := channel.Channel{Name: "sent", DataType: telem.TimestampT}
 		trigger := channel.Channel{
 			Name:     "trigger",
 			DataType: telem.Uint8T,
 			Virtual:  true,
 		}
-		calc := calculation.Calculation{Expression: "return input_time"}
+		calc := calculation.Calculation{Expression: "return sent"}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "writer",
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
@@ -62,7 +58,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		var tsk *task.Task
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
-			if err := w.Create(ctx, &clock); err != nil {
+			if err := w.Create(ctx, &sent); err != nil {
 				return err
 			}
 			if err := w.Create(ctx, &trigger); err != nil {
@@ -91,15 +87,17 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 
 		responses := svctestutil.OpenStreamer(ctx, l.Framer, output.Key())
 
-		open := func(keys ...channel.Key) *framer.Writer {
+		open := func(arrivalTimed bool, keys ...channel.Key) *framer.Writer {
 			GinkgoHelper()
 			return MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
 				Start:          telem.Now(),
+				ArrivalTimed:   new(arrivalTimed),
 				ControlSubject: control.Subject{Name: "person"},
 			}))
 		}
-		command := open(l.Task.CommandChannelKey())
+		// The command channel is virtual, so it has no stored time.
+		command := open(false, l.Task.CommandChannelKey())
 		send := func(kind string) {
 			GinkgoHelper()
 			Expect(command.Write(frame.NewUnary(
@@ -111,7 +109,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		}
 		send("start")
 		expectStarted(ctx, n, l, tsk)
-		inputs := DeferClose(open(clock.Key(), trigger.Key()))
+		inputs := DeferClose(open(true, sent.Key(), trigger.Key()))
 		// got holds the stamps that the stream gave.
 		var got []telem.TimeStamp
 		collect := func(res framer.StreamerResponse) []telem.TimeStamp {
@@ -123,7 +121,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		for range 10 {
 			now := telem.Now()
 			Expect(inputs.Write(frame.NewMulti(
-				channel.Keys{clock.Key(), trigger.Key()},
+				channel.Keys{sent.Key(), trigger.Key()},
 				[]telem.Series{telem.NewSeriesV(now), telem.NewSeriesV[uint8](1)},
 			))).To(BeTrue())
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(

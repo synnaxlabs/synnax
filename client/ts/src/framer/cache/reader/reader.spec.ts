@@ -10,7 +10,6 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
-  id,
   MultiSeries,
   Rate,
   Series,
@@ -30,7 +29,7 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
-import { createOldChannels, createTestClient, SyntheticCore } from "@/testutil";
+import { createTestClient, newStoredChannel, SyntheticCore } from "@/testutil";
 
 const blockRange = (tile: number): TimeRange =>
   grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
@@ -822,22 +821,9 @@ describe("Reader", () => {
   describe("Core", () => {
     it("should cover a span the Core answers with no data after one fetch", async () => {
       const client = createTestClient();
-      const [time] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "float32",
-          index: time.key,
-        },
-      ]);
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));
-      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      await client.write(start, { time: [start], [data.key]: [1] });
       const fetched: framer.Frame[] = [];
       const store = new cacheStore.Store();
       const reader = new cacheReader.Reader({
@@ -859,27 +845,14 @@ describe("Reader", () => {
 
     it("should seal only the blocks that the channel's samples pass", async () => {
       const client = createTestClient();
-      const [time] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "float32",
-          index: time.key,
-        },
-      ]);
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>
         blockRange(first).start.add(TimeSpan.seconds(5 + i)),
       );
       await client.write(times[0], {
-        [time.key]: times,
+        time: times,
         [data.key]: times.map((_, i) => i),
       });
       const store = new cacheStore.Store();

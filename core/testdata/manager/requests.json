@@ -1,0 +1,39 @@
+{
+  "macos": {
+    "socket": "/var/run/com.synnaxlabs.core.control.sock",
+    "right": "com.synnaxlabs.core.manage",
+    "requests": [
+      "start",
+      "start-held",
+      "stop",
+      "restart",
+      "set port 9091",
+      "update 0.64.0",
+      "update-when-idle 0.64.0",
+      "update-file",
+      "update-file-when-idle",
+      "update-resume",
+      "update-cancel",
+      "undo",
+      "setup",
+      "uninstall"
+    ]
+  },
+  "windows": {
+    "pipe": "\\\\.\\pipe\\synnax-core-",
+    "commands": [
+      "service start",
+      "service stop --hold",
+      "service restart",
+      "service set port 9091",
+      "update 0.64.0",
+      "update 0.64.0 --when-idle",
+      "update --file -",
+      "update --file - --when-idle",
+      "update resume",
+      "update cancel",
+      "update undo --yes",
+      "service setup"
+    ]
+  }
+}
