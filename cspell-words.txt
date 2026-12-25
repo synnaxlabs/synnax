@@ -75,6 +75,7 @@ armhf
 asname
 assetsv
 asyncua
+authorised
 authtestutil
 authv
 autocapture
@@ -221,6 +222,7 @@ devicepb
 devicev
 deviceversions
 dewesoft
+dframes
 diffable
 distchannel
 distframer
@@ -236,6 +238,7 @@ downsampler
 dpanic
 dprinter
 drawout
+dsamples
 dsymutil
 dtestutil
 ecat
