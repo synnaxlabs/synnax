@@ -38,6 +38,9 @@ type result struct {
 	// sample is a whole frame as a sample of a video channel, or nil.
 	sample   []byte
 	keyframe bool
+	// arrived is the time that the last packet of sample came, after the time of the
+	// frame before it.
+	arrived telem.TimeStamp
 }
 
 // assembler turns the RTP packets of one connection into whole frames. A decoder gives

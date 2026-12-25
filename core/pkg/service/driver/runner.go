@@ -428,7 +428,7 @@ func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error)
 	}
 	r.halt(a)
 	<-a.done
-	if err = a.err; err != nil {
+	if err := a.err; err != nil {
 		return err, r.status.Send(
 			ctx,
 			cmdKey,

@@ -153,7 +153,7 @@ func (r Resolver) Hash(
 	}
 	for _, rd := range reads {
 		if rd.Framed {
-			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
 				return err
 			}
 		}

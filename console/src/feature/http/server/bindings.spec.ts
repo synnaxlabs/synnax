@@ -149,6 +149,19 @@ describe("HTTP.Server bindings", () => {
       });
     });
 
+    it("should replace the stored write of the whole message with that of a field", async () => {
+      const [a] = await createPair();
+      const post: HTTP.Server.Request = { ...GET_DATA, method: "POST" };
+      const server = await createHTTPServer(client, {
+        writes: [{ key: String(a.key), request: post, channel: a.key }],
+      });
+      expect(HTTP.Server.storedWrites(server)).toEqual({ "POST /data#": a.key });
+      const write = { request: post, channel: a.key, field: FIELD };
+      await HTTP.Server.bind(client, server, [], [write]);
+      const { writes } = await client.http.servers.retrieve({ key: server.key });
+      expect(writes).toEqual([{ key: String(a.key), ...write }]);
+    });
+
     it("should rebind a channel from a stale copy of the server", async () => {
       const stale = await createHTTPServer(client);
       const [a] = await createPair();

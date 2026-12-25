@@ -13,9 +13,9 @@ import { deep, location, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const createSetpoint = (input: object = {}): Node.Config =>
@@ -205,7 +205,12 @@ describe("Schematic.Node.showsReadout", () => {
 });
 
 describe("Schematic.Node.itemsOf", () => {
-  const specOf: Node.SpecOf = () => undefined;
+  const context = (overrides: Partial<Node.ItemsContext> = {}): Node.ItemsContext => ({
+    specOf: () => undefined,
+    name: "Vent",
+    deleted: new Set(),
+    ...overrides,
+  });
   const itemsOf = (input: object): string[] =>
     Node.itemsOf(
       schematic.symbolNodeConfigZ.parse({
@@ -213,7 +218,7 @@ describe("Schematic.Node.itemsOf", () => {
         spec: { type: "builtin", name: "valve" },
         ...input,
       }),
-      specOf,
+      context(),
     ).map(({ itemKey, location }) => `${itemKey} ${location}`);
   const states = [{ key: "active", source: { type: "channel", key: 7 } }];
 
@@ -236,15 +241,19 @@ describe("Schematic.Node.itemsOf", () => {
     expect(itemsOf(input)).toEqual(expected);
   });
 
-  it("should give the control chip once a command has a channel", () => {
-    const keysOf = (input: object) => {
+  it("should give the control icon once a command has a channel", () => {
+    const keysOf = (input: object, overrides?: Partial<Node.ItemsContext>) => {
       const config = createSetpoint(input);
       if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
-      return Node.itemsOf(config, specOf).map((i) => i.itemKey);
+      return Node.itemsOf(config, context(overrides)).map((i) => i.itemKey);
     };
+    const commandChannel = 9;
     expect(keysOf({})).toEqual(["label"]);
-    expect(keysOf({ commandChannel: 9 })).toEqual(["label", "control"]);
-    expect(keysOf({ commandChannel: 9, control: { hidden: true } })).toEqual(["label"]);
+    expect(keysOf({ commandChannel })).toEqual(["control", "label"]);
+    expect(keysOf({ commandChannel, control: { hidden: true } })).toEqual(["label"]);
+    expect(keysOf({ commandChannel, disabled: true })).toEqual(["label"]);
+    expect(keysOf({ commandChannel }, { deleted: new Set([9]) })).toEqual(["label"]);
+    expect(keysOf({ commandChannel }, { name: "" })).toEqual(["control"]);
   });
 
   it.each(["button", "off_page_reference", "text_box"] as const)(
@@ -252,7 +261,9 @@ describe("Schematic.Node.itemsOf", () => {
     (variant) => {
       const config = schematic.nodeConfigZ.parse({ variant });
       if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
-      expect(Node.itemsOf(config, specOf).map((i) => i.itemKey)).not.toContain("label");
+      expect(Node.itemsOf(config, context()).map((i) => i.itemKey)).not.toContain(
+        "label",
+      );
     },
   );
 });

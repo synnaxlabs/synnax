@@ -311,9 +311,8 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    dt,
-				Leaseholder: node.Identity.HostKey,
+				Name:     UniqueChannelName(),
+				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -984,10 +983,9 @@ var _ = Describe("Service", func() {
 			)
 			ic = icd.ICD{Name: "Plant", Messages: []icd.Message{setpoint}}
 			value = channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
-				Virtual:     true,
-				Leaseholder: node.Identity.HostKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := icds.NewWriter(tx).Create(ctx, &ic); err != nil {

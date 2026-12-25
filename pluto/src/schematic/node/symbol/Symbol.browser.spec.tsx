@@ -23,20 +23,18 @@ import type { z } from "zod";
 
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip, and a valve with a state
+// A node with a command channel mounts the control icon, and a valve with a state
 // channel mounts its readout.
 const REGISTRY = {
   ...symbolNode.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const MARKUP =
@@ -303,7 +301,7 @@ describe("Symbol node", () => {
   });
 
   it("should ask which command to send while its state is unknown", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect.element(page.getByRole("img", { name: "Unknown" })).toBeVisible();
     await clickInPage(button);
@@ -315,7 +313,7 @@ describe("Symbol node", () => {
   });
 
   it("should take a click on a valve's drawing but not beside it in its box", async () => {
-    const { factory } = createChannelTelem();
+    const { factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     const svg = button.querySelector(".pluto-custom-drawing__frame > svg");
     expect(svg).toBeInstanceOf(SVGElement);
@@ -333,7 +331,7 @@ describe("Symbol node", () => {
   });
 
   it("should open a valve with no state channel on its first click", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const button = await renderValve(factory, { type: "channel", command: 7 });
     await vi.waitUntil(() => sinks.has(7));
     await clickInPage(button);
@@ -342,7 +340,7 @@ describe("Symbol node", () => {
   });
 
   it("should ask which command to send while its command channel disagrees", async () => {
-    const { sinks, factory } = createChannelTelem({ 5: 0, 7: 1 });
+    const { sinks, factory } = TelemTest.createChannels({ 5: 0, 7: 1 });
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect
       .element(page.getByRole("img", { name: "Unknown" }))

@@ -47,6 +47,7 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/json",
         "//x/cpp/json:convert",
+        "//x/cpp/json:read",
         "//x/cpp/loop",
         "//x/cpp/payload",
         "//x/cpp/strings",
