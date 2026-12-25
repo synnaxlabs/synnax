@@ -9,7 +9,7 @@
 
 import type { ranger, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -203,5 +203,56 @@ describe("Range.useCreateModal", () => {
       const labels = await created.retrieveLabels();
       expect(labels.map((l) => l.key)).toContain(label.key);
     });
+  });
+});
+
+describe("Range.useCreateChildModal", () => {
+  /** Creates a child of a range with the time, and returns the time of the child. */
+  const childTimeOf = async (timeRange: TimeRange): Promise<TimeRange> => {
+    const parent = await createTestRange(client, { timeRange });
+    const name = createTestRangeName(client, "child");
+    await renderModalOpener(Range.useCreateChildModal, [parent], { client });
+    fireEvent.change(await screen.findByLabelText("Range name"), {
+      target: { value: name },
+    });
+    await clickWhenEnabled("Create");
+    const child = await waitFor(async () => await client.ranges.retrieve(name));
+    expect(child.parent).toEqual(parent.key);
+    return child.timeRange;
+  };
+
+  it("should give the child of a completed range the time of its parent", async () => {
+    const end = TimeStamp.now().sub(TimeSpan.minutes(15));
+    const parent = new TimeRange(end.sub(TimeSpan.HOUR), end);
+    expect(await childTimeOf(parent)).toEqual(parent);
+  });
+
+  it("should start the child of an open range now and leave it open", async () => {
+    const before = TimeStamp.now();
+    const child = await childTimeOf(
+      new TimeRange(before.sub(TimeSpan.HOUR), TimeStamp.MAX),
+    );
+    expect(child.start.afterEq(before)).toBe(true);
+    expect(child.start.beforeEq(TimeStamp.now())).toBe(true);
+    expect(child.end).toEqual(TimeStamp.MAX);
+  });
+
+  it("should end the child of a running range at the planned end of its parent", async () => {
+    const before = TimeStamp.now();
+    const end = before.add(TimeSpan.days(1));
+    const child = await childTimeOf(new TimeRange(before.sub(TimeSpan.HOUR), end));
+    expect(child.start.afterEq(before)).toBe(true);
+    expect(child.end).toEqual(end);
+  });
+
+  it("should plan the child of a planned range for the time of its parent", async () => {
+    const start = TimeStamp.now().add(TimeSpan.days(1));
+    const parent = new TimeRange(start, start.add(TimeSpan.HOUR));
+    expect(await childTimeOf(parent)).toEqual(parent);
+  });
+
+  it("should leave the child of an unscheduled range unscheduled", async () => {
+    const parent = new TimeRange(TimeStamp.MAX, TimeStamp.MAX);
+    expect(await childTimeOf(parent)).toEqual(parent);
   });
 });
