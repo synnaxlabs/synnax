@@ -403,27 +403,29 @@ TEST(FrameTests, testDefaultConstructedReserveThenEmplace) {
     ASSERT_EQ(f.size(), 1);
 }
 
+/// @brief holds a frame f1 that f2 moved from.
+class MovedFromFrame : public ::testing::Test {
+protected:
+    Frame f1 = [] {
+        auto f = Frame(1);
+        f.emplace(65537, Series(std::vector<float>{1.0f}));
+        return f;
+    }();
+    Frame f2 = std::move(this->f1);
+};
+
 /// @brief it should report a moved-from frame as empty.
-TEST(FrameTests, testMovedFromEmpty) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Empty) {
     ASSERT_TRUE(f1.empty());
 }
 
 /// @brief it should report size zero for a moved-from frame.
-TEST(FrameTests, testMovedFromSize) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Size) {
     ASSERT_EQ(f1.size(), 0);
 }
 
 /// @brief it should emplace onto a moved-from frame.
-TEST(FrameTests, testMovedFromEmplace) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Emplace) {
     f1.emplace(65538, Series(std::vector<double>{2.0}));
     ASSERT_EQ(f1.size(), 1);
     ASSERT_EQ(f1.channels->at(0), 65538);
@@ -431,27 +433,18 @@ TEST(FrameTests, testMovedFromEmplace) {
 }
 
 /// @brief it should safely clear a moved-from frame.
-TEST(FrameTests, testMovedFromClear) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Clear) {
     f1.clear();
     ASSERT_TRUE(f1.empty());
 }
 
 /// @brief it should return false for contains on a moved-from frame.
-TEST(FrameTests, testMovedFromContains) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Contains) {
     ASSERT_FALSE(f1.contains(65537));
 }
 
 /// @brief it should produce an empty iteration range for a moved-from frame.
-TEST(FrameTests, testMovedFromIteration) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Iteration) {
     ASSERT_TRUE(f1.begin() == f1.end());
     size_t count = 0;
     for (auto it = f1.begin(); it != f1.end(); ++it)
@@ -460,56 +453,38 @@ TEST(FrameTests, testMovedFromIteration) {
 }
 
 /// @brief it should produce an empty proto from a moved-from frame.
-TEST(FrameTests, testMovedFromToProto) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, ToProto) {
     const auto p = f1.to_proto();
     ASSERT_EQ(p.keys_size(), 0);
     ASSERT_EQ(p.series_size(), 0);
 }
 
 /// @brief it should deep copy a moved-from frame into an empty frame.
-TEST(FrameTests, testMovedFromDeepCopy) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, DeepCopy) {
     auto f3 = f1.deep_copy();
     ASSERT_TRUE(f3.empty());
     ASSERT_EQ(f3.size(), 0);
 }
 
 /// @brief it should report length zero for a moved-from frame.
-TEST(FrameTests, testMovedFromLength) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Length) {
     ASSERT_EQ(f1.length(), 0);
 }
 
 /// @brief it should report capacity zero for a moved-from frame.
-TEST(FrameTests, testMovedFromCapacity) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Capacity) {
     ASSERT_EQ(f1.capacity(), 0);
 }
 
 /// @brief it should produce valid ostream output from a moved-from frame.
-TEST(FrameTests, testMovedFromOstream) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, Ostream) {
     std::stringstream ss;
     ss << f1;
     ASSERT_EQ(ss.str(), "Frame{\n}");
 }
 
 /// @brief it should throw channel not found when calling at on a moved-from frame.
-TEST(FrameTests, testMovedFromAtThrows) {
-    auto f1 = Frame(1);
-    f1.emplace(65537, Series(std::vector<float>{1.0f}));
-    auto f2 = std::move(f1);
+TEST_F(MovedFromFrame, AtThrows) {
     ASSERT_THROW(f1.at<float>(65537, 0), std::runtime_error);
 }
 // NOLINTEND(bugprone-use-after-move)

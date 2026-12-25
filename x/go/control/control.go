@@ -25,7 +25,8 @@ func (s Subject) Override(other Subject) Subject {
 	s.Name = override.String(s.Name, other.Name)
 	s.Key = override.String(s.Key, other.Key)
 	s.Group = override.Numeric(s.Group, other.Group)
-	s.Person = s.Person || other.Person
+	s.Source = override.Nil(s.Source, other.Source)
+	s.Owner = override.Nil(s.Owner, other.Owner)
 	return s
 }
 
@@ -59,11 +60,12 @@ func (t Transfer[R]) assertValid() {
 }
 
 // Occurred returns true when exactly one of From and To is nil, or when they differ in
-// subject or authority.
+// the key of the subject or in authority.
 func (t Transfer[R]) Occurred() bool {
 	t.assertValid()
 	if t.From != nil && t.To != nil {
-		return t.From.Subject != t.To.Subject || t.From.Authority != t.To.Authority
+		return t.From.Subject.Key != t.To.Subject.Key ||
+			t.From.Authority != t.To.Authority
 	}
 	return t.From != nil || t.To != nil
 }

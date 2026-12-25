@@ -174,14 +174,11 @@ const ALONE: Alone[] = [
       }),
   },
   {
-    name: "a clipped value with a background",
+    name: "a clipped value",
     child: () =>
       valueChild("value", telemTest.source("-123456.75"), NARROW, {
         minWidth: 10,
         clip: true,
-        backgroundTelem: telemTest.colorSourceSpec(
-          telemTest.source(color.construct("#3b84e5")),
-        ),
       }),
   },
   {
