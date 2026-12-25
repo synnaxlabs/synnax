@@ -3641,6 +3641,8 @@ var _ = Describe("TS Types Plugin", func() {
 					`, "doc", loader, typesPlugin)
 					ExpectContent(resp, "types.gen.ts").ToContain(
 						"group: zod.nullToUndefined(z.string()),",
+						"name: z.string(),",
+						"title: z.string(),",
 					)
 				},
 			)

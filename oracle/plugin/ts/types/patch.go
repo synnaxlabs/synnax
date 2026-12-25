@@ -76,7 +76,7 @@ func (p patched) addDocument(t resolution.Type, table *resolution.Table) {
 		return
 	}
 	p.documents.Add(t.QualifiedName)
-	// A form that is not a struct extends nothing.
+	// A document is a struct, and a struct extends only structs.
 	form, _ := t.Form.(resolution.StructForm)
 	for _, ref := range form.Extends {
 		if parent, _, ok := resolution.Dealias(ref, table); ok {
