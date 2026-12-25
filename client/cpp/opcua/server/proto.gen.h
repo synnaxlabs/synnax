@@ -642,6 +642,7 @@ inline std::pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Err
 PinnedTrust::to_proto() const {
     ::service::opcua_server::pb::TrustPinnedPayload pb;
     pb.set_certificate(this->certificate.to_string());
+    pb.set_automatic(this->automatic);
     return {pb, x::errors::NIL};
 }
 
@@ -653,6 +654,7 @@ PinnedTrust::from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &p
         if (err) return {{}, err};
         cpp.certificate = v;
     }
+    cpp.automatic = pb.automatic();
     return {cpp, x::errors::NIL};
 }
 

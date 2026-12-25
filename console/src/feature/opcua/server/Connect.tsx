@@ -169,7 +169,11 @@ const Connect = ({
   const { update: trust } = useTrust({
     afterSuccess: async ({ data }) => {
       const prev = form.get(TRUST).value;
-      form.set(TRUST, { type: "pinned", certificate: data.key });
+      form.set(TRUST, {
+        type: "pinned",
+        certificate: data.key,
+        automatic: false,
+      });
       if (await saveAsync()) return;
       form.set(TRUST, prev);
       // The failure stays shown on the connection with the restored trust.

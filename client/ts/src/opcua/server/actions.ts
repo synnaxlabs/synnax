@@ -53,7 +53,18 @@ const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
   // The Core refuses a pin that does not match the stored server, so only an echo of a
   // pin it applied reaches the cache.
-  pin: (state, { certificate }) => setTrust(state, { type: "pinned", certificate }),
+  pin: (state, { certificate, automatic }) => {
+    const { security } = state.connection;
+    // A late automatic pin never undoes the confirmation of a person.
+    if (
+      automatic &&
+      security.mode !== "none" &&
+      security.serverTrust.type === "pinned" &&
+      security.serverTrust.certificate === certificate
+    )
+      return actions.NO_OP_RESULT;
+    return setTrust(state, { type: "pinned", certificate, automatic });
+  },
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
   resolve: (state, { key, from, node, endpoint }) => {

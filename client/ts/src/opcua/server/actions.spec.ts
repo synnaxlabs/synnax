@@ -39,7 +39,32 @@ describe("opcua.server.reduceAll", () => {
       );
       expect(next.connection.security).toMatchObject({
         mode: "sign",
-        serverTrust: { type: "pinned", certificate },
+        serverTrust: { type: "pinned", certificate, automatic: false },
+      });
+    });
+
+    it.each([
+      { name: "confirm an automatic pin", stored: true, automatic: false, want: false },
+      { name: "keep a confirmed pin", stored: false, automatic: true, want: false },
+      { name: "keep an automatic pin", stored: true, automatic: true, want: true },
+    ])("should $name", ({ stored, automatic, want }) => {
+      const { next } = opcua.server.reduceAll(
+        server({
+          mode: "sign",
+          policy: "Basic256Sha256",
+          serverTrust: { type: "pinned", certificate, automatic: stored },
+        }),
+        [
+          opcua.server.pin({
+            endpoint: "opc.tcp://plc:4840",
+            policy: "Basic256Sha256",
+            certificate,
+            automatic,
+          }),
+        ],
+      );
+      expect(next.connection.security).toMatchObject({
+        serverTrust: { type: "pinned", certificate, automatic: want },
       });
     });
 

@@ -289,6 +289,9 @@ x::errors::Error Scanner::check_health(
         return err;
     }
     std::string parked;
+    std::string unconfirmed;
+    if (cfg.server_certificate_automatic && cfg.server_certificate.has_value())
+        unconfirmed = cfg.server_certificate->thumbprint();
     const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
@@ -326,6 +329,7 @@ x::errors::Error Scanner::check_health(
                                       .endpoint = cfg.endpoint,
                                       .policy = cfg.security_policy,
                                       .certificate = certificate,
+                                      .automatic = true,
                                   })}
                               )
                               .second;
@@ -335,6 +339,7 @@ x::errors::Error Scanner::check_health(
                     status.description = err.data();
                     return err;
                 }
+                unconfirmed = cert->thumbprint();
             }
         parked = this->resolve(server, conn);
     } else
@@ -361,6 +366,12 @@ x::errors::Error Scanner::check_health(
         status.variant = synnax::status::VARIANT_WARNING;
         status.message = "Failed to resolve node IDs";
         status.description = parked;
+    } else if (!unconfirmed.empty()) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Server certificate trusted automatically";
+        status.description = "No person has checked the certificate " + unconfirmed +
+                             ". Edit the connection of the device and compare the "
+                             "thumbprint with the one that the server shows.";
     }
     return x::errors::NIL;
 }

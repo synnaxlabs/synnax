@@ -155,11 +155,13 @@ SHA-256 policy if the server supports one."
 | Validate server certificate | A switch, on by default, with a troubleshooting caution    |                      |
 
 Trust saves the rejected certificate to the form and connects again. A changed server
-certificate fails the same way and offers Trust for the new one. Download saves DER
-through `Runtime.useDownload` (`console/src/platform/runtime/useDownload.ts:42`), so it
-works in the browser. For a pinned certificate, the Console computes the SHA-1
-thumbprint over the DER bytes with `@noble/hashes`: Web Crypto exists only in a secure
-context, and a browser Console can use plain HTTP.
+certificate fails the same way and offers Trust for the new one. **Thumbprint matches**,
+beside the thumbprint of a certificate that the Driver pinned, confirms it. Download
+saves DER through `Runtime.useDownload`
+(`console/src/platform/runtime/useDownload.ts:42`), so it works in the browser. For a
+pinned certificate, the Console computes the SHA-1 thumbprint over the DER bytes with
+`@noble/hashes`: Web Crypto exists only in a secure context, and a browser Console can
+use plain HTTP.
 
 ### 3.4 Statuses
 
@@ -176,6 +178,7 @@ applies.
 | The Driver certificate fails    | Error   | Failed to load the Driver certificate      |
 | Validation is off               | Warning | Connected without certificate validation   |
 | The next certificate is waiting | Warning | Server does not trust the next certificate |
+| No person confirmed the pin     | Warning | Server certificate trusted automatically   |
 
 Each description says what to do: compare the thumbprint, approve the Driver on the
 server before a date, or renew the server's certificate. The browse reply carries only
@@ -240,7 +243,11 @@ the trust check must ship in one release, or secured devices stop on upgrade.
    trusts the first certificate, so the trust comes from one connection that pins it,
    not from each task that starts before the pin or while a pin save fails. The trade is
    real: a device made from code trusts its first server without a check by a person,
-   and its tasks wait for the pin.
+   and its tasks wait for the pin. So the pin says that the Driver made it
+   (`automatic`), and the device shows a warning until a person compares the thumbprint
+   and clicks **Thumbprint matches** in the connect dialog. A certificate that a person
+   picks is never automatic. Releases 0.61 and 0.62 recorded no such fact, so the pins
+   that they made get no warning.
 6. **A validation switch, as a troubleshooting tool**: Ignition has one, with a caution.
    The warning status keeps a device with the switch on from looking healthy. The trade
    is real: a user can leave it on.

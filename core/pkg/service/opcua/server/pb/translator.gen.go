@@ -940,22 +940,29 @@ func FirstUseTrustsFromPB(pbs []*TrustFirstUsePayload) ([]server.FirstUseTrust, 
 // PinnedTrustToPB converts PinnedTrust to TrustPinnedPayload.
 func PinnedTrustToPB(r server.PinnedTrust) (*TrustPinnedPayload, error) {
 	pb := &TrustPinnedPayload{
+		Automatic:   r.Automatic,
 		Certificate: r.Certificate.String(),
 	}
 	return pb, nil
 }
 
 // PinnedTrustFromPB converts TrustPinnedPayload to PinnedTrust.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func PinnedTrustFromPB(pb *TrustPinnedPayload) (server.PinnedTrust, error) {
 	var r server.PinnedTrust
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Certificate, err = uuid.Parse(pb.Certificate)
 	if err != nil {
 		return server.PinnedTrust{}, err
 	}
+	r.Automatic = pb.Automatic
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

@@ -29,12 +29,15 @@ export type CreatePayload = z.infer<typeof createPayloadZ>;
 /**
  * Pin trusts only the given server certificate on a connection that trusts the first
  * certificate it receives. The Driver dispatches it with the endpoint and policy that
- * it connected with, and it fails when either differs.
+ * it connected with, and it fails when either differs. A pin of the certificate that
+ * the server already pins confirms it, unless the pin is automatic, which then changes
+ * nothing.
  */
 export const pinPayloadZ = z.object({
   endpoint: z.string(),
   policy: securityPolicyZ,
   certificate: certificate.keyZ,
+  automatic: z.boolean().default(false),
 });
 
 export type PinPayload = z.infer<typeof pinPayloadZ>;

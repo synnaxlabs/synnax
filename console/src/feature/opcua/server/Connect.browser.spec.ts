@@ -166,14 +166,19 @@ const createServerCertificate = async () =>
     pem: CERTIFICATE.pem,
   });
 
-const pinned = (certificate: string): OPCUA.Server.FormValues["connection"] => ({
+const pinned = (
+  certificate: string,
+  automatic: boolean = false,
+): OPCUA.Server.FormValues["connection"] => ({
   ...STORED,
   security: {
     mode: "sign",
     policy: "Basic256Sha256",
-    serverTrust: { type: "pinned", certificate },
+    serverTrust: { type: "pinned", certificate, automatic },
   },
 });
+
+const AUTOMATIC_TRUST_WARNING = /The Driver trusted this certificate automatically/;
 
 const retrieveByName = async (name: string) =>
   await client.certificates.retrieve({ where: { name: { eq: name } } });
@@ -567,7 +572,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should keep the old certificate once a trusted save passes", async () => {
     const old = await createServerCertificate();
-    const { scan, result } = await openStored(async () => pinned(old.key));
+    const { scan, result } = await openStored(async () => pinned(old.key, true));
     await offerCertificate(scan);
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     fireEvent.click(findButton("Trust and connect"));
@@ -576,7 +581,11 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
-      serverTrust: { type: "pinned", certificate: expect.not.stringMatching(old.key) },
+      serverTrust: {
+        type: "pinned",
+        certificate: expect.not.stringMatching(old.key),
+        automatic: false,
+      },
     });
     expect(await client.certificates.retrieve(old.key)).toMatchObject({
       name: old.name,
@@ -691,7 +700,48 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
-      serverTrust: { type: "pinned", certificate: pinned.key },
+      serverTrust: { type: "pinned", certificate: pinned.key, automatic: false },
+    });
+  });
+
+  it("should confirm a certificate that the Driver trusted automatically", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    fireEvent.click(screen.getByText("Thumbprint matches"));
+    await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
+    expect(screen.queryByText("Thumbprint matches")).toBeNull();
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: saved.key, automatic: false },
+    });
+  });
+
+  it("should keep the warning of an automatic trust when another field changes", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    fireEvent.change(screen.getByDisplayValue(STORED.endpoint), {
+      target: { value: "opc.tcp://other:4840" },
+    });
+    fireEvent.click(screen.getByText("Sign and encrypt"));
+    expect(screen.getByText(AUTOMATIC_TRUST_WARNING)).toBeTruthy();
+    expect(await saveSecurity(opened)).toMatchObject({
+      mode: "sign_and_encrypt",
+      serverTrust: { type: "pinned", certificate: saved.key, automatic: true },
+    });
+  });
+
+  it("should not warn about a certificate that a person picked", async () => {
+    const old = await createServerCertificate();
+    const next = await createServerCertificate();
+    const opened = await openStored(async () => pinned(old.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    fireEvent.click(await findDialogTriggerByText(old.name));
+    fireEvent.click(await findOption("certificate", next.name));
+    await findDialogTriggerByText(next.name);
+    await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: next.key, automatic: false },
     });
   });
 

@@ -36,9 +36,10 @@ void apply_channel(Config &cfg, const srv::SecuredChannel &channel) {
         cfg.client_certificate_item = *channel.client_certificate;
     std::visit(
         [&cfg]<typename T>(const T &trust) {
-            if constexpr (std::is_same_v<T, srv::PinnedTrust>)
+            if constexpr (std::is_same_v<T, srv::PinnedTrust>) {
                 cfg.server_certificate_item = trust.certificate;
-            else if constexpr (std::is_same_v<T, srv::ValidationDisabledTrust>)
+                cfg.server_certificate_automatic = trust.automatic;
+            } else if constexpr (std::is_same_v<T, srv::ValidationDisabledTrust>)
                 cfg.certificate_validation_disabled = true;
         },
         channel.server_trust

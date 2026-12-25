@@ -91,6 +91,8 @@ const std::string CREATE_CERTIFICATE_ROUTE = "certificate/create";
 const std::string RETRIEVE_CERTIFICATE_ROUTE = "certificate/retrieve";
 const std::string DISPATCH_SERVER_ROUTE = "opcua/server/dispatch";
 
+const std::string TRUSTED_AUTOMATICALLY = "Server certificate trusted automatically";
+
 /// @brief lets the Core handle the request, then loses its reply.
 std::pair<freighter::Context, x::errors::Error>
 lose_reply(const freighter::Context &context, freighter::Next &next) {
@@ -408,7 +410,7 @@ protected:
         const auto saved = saved_keys(id);
         ASSERT_EQ(saved.size(), 1);
         const auto status = scan(scanner, server);
-        EXPECT_EQ(status.message, "Server connected") << status.description;
+        EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY) << status.description;
         EXPECT_EQ(saved_keys(id), saved);
         EXPECT_EQ(pinned_key(server), saved[0]);
     }
@@ -841,13 +843,14 @@ TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_server(secured_connection());
     auto status = scan(scanner, server);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    EXPECT_EQ(status.message, "Server connected");
+    EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY) << status.description;
+    EXPECT_TRUE(status.details.connected);
     const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
     const auto &channel = std::get<srv::SignAndEncryptSecurity>(
         stored.connection.security
     );
     const auto &trust = std::get<srv::PinnedTrust>(channel.server_trust);
+    EXPECT_TRUE(trust.automatic);
     const auto pinned = std::get<synnax::certificate::StoredCertificate>(
         ASSERT_NIL_P(this->client->certificates.retrieve(trust.certificate))
     );
@@ -856,8 +859,35 @@ TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
     EXPECT_FALSE(pinned.private_key.has_value());
 
     status = scan(scanner, server);
-    EXPECT_EQ(status.message, "Server connected");
+    EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY);
     EXPECT_EQ(conn_pool->size(), 1);
+}
+
+/// @brief it should warn about a server certificate that the Driver trusted
+/// automatically until a person confirms it.
+TEST_F(TestScanTask, testAutomaticTrustWarnsUntilConfirmed) {
+    const auto id = start_new_secured_server();
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server(secured_connection());
+    for (int i = 0; i < 2; i++) {
+        const auto status = scan(scanner, server);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+        EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY);
+        EXPECT_TRUE(status.description.contains(id.certificate.thumbprint()))
+            << status.description;
+        EXPECT_TRUE(status.details.connected);
+    }
+    ASSERT_NIL_P(client->opcua.servers.dispatch(
+        server.key,
+        {srv::pin({
+            .endpoint = secured_endpoint,
+            .policy = srv::SECURITY_POLICY_BASIC_256_SHA_256,
+            .certificate = pinned_key(server),
+        })}
+    ));
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.message, "Server connected");
 }
 
 /// @brief it should keep the pinned certificate when the reply of the pin is lost.
@@ -931,7 +961,7 @@ TEST_F(TestScanTask, testServerCertificateChangesBeforePin) {
     ));
 
     const auto status = scan(scanner, server);
-    EXPECT_EQ(status.message, "Server connected") << status.description;
+    EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY) << status.description;
     const auto saved = saved_keys(new_id);
     ASSERT_EQ(saved.size(), 1);
     EXPECT_EQ(pinned_key(server), saved[0]);
@@ -948,7 +978,7 @@ TEST_F(TestScanTask, testPinSkipsCertificateWithPrivateKey) {
     );
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_server(secured_connection());
-    EXPECT_EQ(scan(scanner, server).message, "Server connected");
+    EXPECT_EQ(scan(scanner, server).message, TRUSTED_AUTOMATICALLY);
     const auto pinned = pinned_key(server);
     EXPECT_FALSE(pinned.is_nil());
     EXPECT_NE(pinned, keyed.key);
@@ -1029,7 +1059,7 @@ TEST_F(TestScanTask, testPinWaitsForCertificateRead) {
     const auto saved = saved_keys(id);
     ASSERT_EQ(saved.size(), 1);
     for (const auto &server: servers) {
-        EXPECT_EQ(stored_status(server).message, "Server connected");
+        EXPECT_EQ(stored_status(server).message, TRUSTED_AUTOMATICALLY);
         EXPECT_EQ(pinned_key(server), saved[0]);
     }
 }
@@ -1039,7 +1069,7 @@ TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}});
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto status = scan(scanner, create_password_server());
-    EXPECT_EQ(status.message, "Server connected") << status.description;
+    EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY) << status.description;
 }
 
 /// @brief it should report a server whose password secret it cannot read.
@@ -1085,7 +1115,7 @@ TEST_F(TestScanTask, testServerCommandsReadPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}}, 1);
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_password_server();
-    ASSERT_EQ(scan(scanner, server).message, "Server connected");
+    ASSERT_EQ(scan(scanner, server).message, TRUSTED_AUTOMATICALLY);
     const std::vector<std::tuple<std::string, std::string, std::string>> cases{
         {BROWSE_CMD_TYPE, "i=85", "Browsed nodes"},
         {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated", "Found variables"},
@@ -1451,7 +1481,7 @@ TEST_F(TestScanTask, testRenewalWaitsForPin) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto status = scan(scanner, create_server(secured_connection()));
-    EXPECT_EQ(status.message, "Server connected");
+    EXPECT_EQ(status.message, TRUSTED_AUTOMATICALLY);
     const auto current = ASSERT_NIL_P(store->current());
     EXPECT_EQ(current.certificate, old.certificate);
     const auto next = ASSERT_NIL_P(store->next());

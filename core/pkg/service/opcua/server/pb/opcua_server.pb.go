@@ -1153,7 +1153,10 @@ func (*TrustFirstUsePayload) Descriptor() ([]byte, []int) {
 type TrustPinnedPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// certificate is the only server certificate that the Driver trusts.
-	Certificate   string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	Certificate string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// automatic is true when the Driver pinned the certificate itself and no person has
+	// confirmed it yet.
+	Automatic     bool `protobuf:"varint,2,opt,name=automatic,proto3" json:"automatic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1193,6 +1196,13 @@ func (x *TrustPinnedPayload) GetCertificate() string {
 		return x.Certificate
 	}
 	return ""
+}
+
+func (x *TrustPinnedPayload) GetAutomatic() bool {
+	if x != nil {
+		return x.Automatic
+	}
+	return false
 }
 
 type TrustValidationDisabledPayload struct {
@@ -2003,9 +2013,10 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\t_password\":\n" +
 	"\x16AuthCertificatePayload\x12 \n" +
 	"\vcertificate\x18\x01 \x01(\tR\vcertificate\"\x16\n" +
-	"\x14TrustFirstUsePayload\"6\n" +
+	"\x14TrustFirstUsePayload\"T\n" +
 	"\x12TrustPinnedPayload\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\tR\vcertificate\" \n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\x12\x1c\n" +
+	"\tautomatic\x18\x02 \x01(\bR\tautomatic\" \n" +
 	"\x1eTrustValidationDisabledPayload\"\x15\n" +
 	"\x13SecurityNonePayload\"\xe4\x01\n" +
 	"\x13SecuritySignPayload\x12?\n" +

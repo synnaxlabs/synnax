@@ -47,11 +47,14 @@ type CreatePayload struct {
 
 // PinPayload trusts only the given server certificate on a connection that trusts the
 // first certificate it receives. The Driver dispatches it with the endpoint and policy
-// that it connected with, and it fails when either differs.
+// that it connected with, and it fails when either differs. A pin of the certificate
+// that the server already pins confirms it, unless the pin is automatic, which then
+// changes nothing.
 type PinPayload struct {
 	Endpoint    string          `json:"endpoint" msgpack:"endpoint"`
 	Policy      SecurityPolicy  `json:"policy" msgpack:"policy"`
 	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Automatic   bool            `json:"automatic" msgpack:"automatic"`
 }
 
 // DisableValidationPayload makes a secured connection accept any server certificate. It

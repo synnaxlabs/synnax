@@ -215,6 +215,9 @@ struct PinnedTrust {
     std::string type = "pinned";
     /// @brief certificate is the only server certificate that the Driver trusts.
     ::synnax::certificate::Key certificate;
+    /// @brief automatic is true when the Driver pinned the certificate itself and no
+    /// person has confirmed it yet.
+    bool automatic = false;
 
     static PinnedTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

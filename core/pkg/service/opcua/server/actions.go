@@ -24,10 +24,12 @@ func (CreatePayload) Handle(Server) (Server, error) {
 	return Server{}, actions.CoreOnlyError("an OPC UA server create")
 }
 
-// Handle trusts only the certificate of p on the server and changes no other field.
-// Pinning the certificate that the server already pins changes nothing. It returns a
-// validation error when the connection is not secured, its endpoint or policy differs
-// from p, or it pins another certificate or disables validation.
+// Handle trusts only the certificate of p on the server and changes no other field. A
+// pin of the certificate that the server already pins confirms it, or changes nothing
+// when p is automatic. It returns a validation error when the connection is not
+// secured,
+// its endpoint or policy differs from p, or it pins another certificate or disables
+// validation.
 func (p PinPayload) Handle(s Server) (Server, error) {
 	channel, ok := securedChannel(s.Connection)
 	if !ok {
@@ -48,20 +50,25 @@ func (p PinPayload) Handle(s Server) (Server, error) {
 	switch v := channel.ServerTrust.Variant.(type) {
 	case FirstUseTrust:
 	case PinnedTrust:
-		if v.Certificate == p.Certificate {
+		if v.Certificate != p.Certificate {
+			return Server{}, trustError(
+				"connection.security.server_trust",
+				"pins another certificate",
+			)
+		}
+		if p.Automatic {
 			return s, nil
 		}
-		return Server{}, trustError(
-			"connection.security.server_trust",
-			"pins another certificate",
-		)
 	default:
 		return Server{}, trustError(
 			"connection.security.server_trust",
 			"does not trust the first certificate",
 		)
 	}
-	return withTrust(s, channel, PinnedTrust{Certificate: p.Certificate}), nil
+	return withTrust(s, channel, PinnedTrust{
+		Certificate: p.Certificate,
+		Automatic:   p.Automatic,
+	}), nil
 }
 
 // Handle makes the secured connection of s accept any server certificate. It returns

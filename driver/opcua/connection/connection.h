@@ -71,6 +71,9 @@ struct Config {
     /// @brief the trusted server certificate, which read_certificates fills in from
     /// server_certificate_item.
     std::optional<x::x509::Certificate> server_certificate;
+    /// @brief whether the Driver pinned the server certificate itself and no person has
+    /// confirmed it.
+    bool server_certificate_automatic = false;
     /// @brief whether the connection accepts any server certificate.
     bool certificate_validation_disabled = false;
     /// @brief the key of the user certificate to log in with. Nil for no certificate

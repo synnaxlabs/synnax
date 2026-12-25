@@ -44,7 +44,10 @@ var _ = Describe("Translator", func() {
 						Policy:            server.SecurityPolicyBasic256Sha256,
 						ClientCertificate: &clientCert,
 						ServerTrust: server.Trust{
-							Variant: server.PinnedTrust{Certificate: uuid.New()},
+							Variant: server.PinnedTrust{
+								Certificate: uuid.New(),
+								Automatic:   true,
+							},
 						},
 					},
 				}},

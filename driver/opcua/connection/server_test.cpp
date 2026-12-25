@@ -73,7 +73,20 @@ TEST(FromServer, SignPinned) {
     ASSERT_EQ(cfg.security_policy, "Basic256Sha256");
     ASSERT_EQ(cfg.client_certificate_item, client);
     ASSERT_EQ(cfg.server_certificate_item, pinned);
+    ASSERT_FALSE(cfg.server_certificate_automatic);
     ASSERT_FALSE(cfg.certificate_validation_disabled);
+}
+
+/// @brief it should say that the Driver pinned the server certificate itself.
+TEST(FromServer, PinnedAutomatically) {
+    srv::SignSecurity security;
+    security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = srv::PinnedTrust{
+        .certificate = x::uuid::create(),
+        .automatic = true,
+    };
+    const srv::Connection conn{.endpoint = "opc.tcp://plc:4840", .security = security};
+    ASSERT_TRUE(from_server(conn).server_certificate_automatic);
 }
 
 /// @brief it should encrypt, trust the first certificate, and present the Driver

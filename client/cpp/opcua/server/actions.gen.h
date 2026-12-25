@@ -35,11 +35,15 @@ struct CreatePayload {
 
 /// @brief PinPayload trusts only the given server certificate on a connection that
 /// trusts the first certificate it receives. The Driver dispatches it with the endpoint
-/// and policy that it connected with, and it fails when either differs.
+/// and policy that it connected with, and it fails when either differs. A pin of the
+/// certificate that the server already pins confirms it, unless the pin is automatic,
+/// which then changes nothing.
 struct PinPayload {
     std::string endpoint;
     std::string policy;
     ::synnax::certificate::Key certificate;
+    /// @brief automatic is true when the Driver pins the certificate with no person.
+    bool automatic = false;
 
     static PinPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -172,6 +176,7 @@ inline PinPayload PinPayload::parse(x::json::Parser parser) {
         .endpoint = parser.field<std::string>("endpoint"),
         .policy = parser.field<std::string>("policy"),
         .certificate = parser.field<::synnax::certificate::Key>("certificate"),
+        .automatic = parser.field<bool>("automatic", false),
     };
 }
 
@@ -180,6 +185,7 @@ inline x::json::json PinPayload::to_json() const {
     j["endpoint"] = this->endpoint;
     j["policy"] = this->policy;
     j["certificate"] = this->certificate.to_json();
+    j["automatic"] = this->automatic;
     return j;
 }
 

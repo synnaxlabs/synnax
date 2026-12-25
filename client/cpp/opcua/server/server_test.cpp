@@ -52,6 +52,7 @@ TEST(Server, RoundTrips) {
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
     PinnedTrust trust;
     trust.certificate = x::uuid::create();
+    trust.automatic = true;
     security.server_trust = trust;
     server.connection.security = security;
     server.reads.push_back(
@@ -73,6 +74,7 @@ TEST(Server, RoundTrips) {
         std::get<PinnedTrust>(parsed_security.server_trust).certificate,
         trust.certificate
     );
+    ASSERT_TRUE(std::get<PinnedTrust>(parsed_security.server_trust).automatic);
     ASSERT_EQ(parsed.reads.at(0).node, "nsu=urn:plc;s=Temp");
     ASSERT_EQ(parsed.writes.at(0).node, "nsu=urn:plc;s=Valve");
 }

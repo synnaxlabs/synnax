@@ -60,7 +60,7 @@ const diff = (base: Edited, next: Edited): opcua.server.Action[] =>
 const trustActions = (
   from: opcua.server.Trust,
   to: opcua.server.Trust,
-  { endpoint, policy }: Omit<opcua.server.PinPayload, "certificate">,
+  { endpoint, policy }: Pick<opcua.server.PinPayload, "endpoint" | "policy">,
 ): opcua.server.Action[] => {
   if (deep.equal(from, to)) return [];
   switch (to.type) {
@@ -69,9 +69,14 @@ const trustActions = (
     case "validation_disabled":
       return [opcua.server.disableValidation({})];
     case "pinned": {
-      // A pin changes only a connection that trusts the first certificate.
-      const pin = opcua.server.pin({ endpoint, policy, certificate: to.certificate });
-      return from.type === "first_use" ? [pin] : [opcua.server.resetTrust({}), pin];
+      const { certificate } = to;
+      const pin = opcua.server.pin({ endpoint, policy, certificate });
+      // A pin of the certificate that the server already pins confirms it. Any other pin
+      // changes only a connection that trusts the first certificate.
+      const direct =
+        from.type === "first_use" ||
+        (from.type === "pinned" && from.certificate === certificate);
+      return direct ? [pin] : [opcua.server.resetTrust({}), pin];
     }
   }
 };

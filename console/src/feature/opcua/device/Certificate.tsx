@@ -24,6 +24,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -409,25 +410,49 @@ export const DriverCertificate = ({ rack }: DriverCertificateProps): ReactElemen
 export interface PinnedThumbprintProps {
   /** The key of the server certificate that the device trusts. */
   certificate: certificate.Key;
+  /** Whether the Driver trusted the certificate and no person has confirmed it. */
+  automatic: boolean;
+  /** Called when the user says that the thumbprint is the one on the server. */
+  onConfirm: () => void;
 }
 
 /**
  * Shows the thumbprint of the server certificate that the device trusts, to compare
- * with the one on the server. Shows nothing until the certificate loads.
+ * with the one on the server. Warns about a certificate that the Driver trusted
+ * automatically, with a button to confirm it. Shows nothing until the certificate loads.
  */
 export const PinnedThumbprint = ({
   certificate: key,
+  automatic,
+  onConfirm,
 }: PinnedThumbprintProps): ReactElement | null => {
   const result = Certificate.useResult(key === "" ? null : { key });
   const thumbprint = result.data?.details?.sha1.toUpperCase();
   if (thumbprint == null) return null;
   return (
     <Form.Aligned>
-      <InlineCard actions={<CopyButton thumbprint={thumbprint} iconOnly />}>
+      <InlineCard
+        actions={
+          <>
+            {automatic && (
+              <Button.Button size="small" variant="outlined" onClick={onConfirm}>
+                Thumbprint matches
+              </Button.Button>
+            )}
+            <CopyButton thumbprint={thumbprint} iconOnly />
+          </>
+        }
+      >
         <Description.List level="small">
           <ThumbprintDetail value={thumbprint} />
         </Description.List>
       </InlineCard>
+      {automatic && (
+        <Input.HelpText variant="warning">
+          The Driver trusted this certificate automatically. Compare its thumbprint with
+          the certificate on the server.
+        </Input.HelpText>
+      )}
     </Form.Aligned>
   );
 };

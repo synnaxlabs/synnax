@@ -344,6 +344,8 @@ func (pt *PinnedTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "certificate":
 		return patch.Value(&pt.Certificate, c.Next())
+	case "automatic":
+		return patch.Value(&pt.Automatic, c.Next())
 	default:
 		return c.UnknownField()
 	}
