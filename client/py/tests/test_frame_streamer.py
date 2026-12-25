@@ -265,7 +265,7 @@ class TestStreamer:
     ) -> None:
         """Should update the list of channels to stream"""
         with client.open_streamer([]) as s:
-            s.update_channels([virtual_channel.key])
+            s.update([virtual_channel.key])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
@@ -275,7 +275,7 @@ class TestStreamer:
     ) -> None:
         """Should read frames after setting the channels the streamer already has"""
         with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([virtual_channel.key])
+            s.update([virtual_channel.key])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
@@ -285,8 +285,8 @@ class TestStreamer:
     ) -> None:
         """Should read frames of the channels set after an empty set of channels"""
         with client.open_streamer(virtual_channel.key) as s:
-            s.update_channels([])
-            s.update_channels([virtual_channel.key])
+            s.update([])
+            s.update([virtual_channel.key])
             frame = read_while_writing(client, s, virtual_channel)
             assert frame is not None
             assert np.array_equal(frame[virtual_channel.key], [1.0])
@@ -317,7 +317,7 @@ class TestStreamer:
                     if i % 50 == 0:
                         c = int((i % 150) / 50) + 1
                         curr_channels = channel_names[:c]
-                        s.update_channels(curr_channels)
+                        s.update(curr_channels)
                     frm = s.read(timeout=1)
                     assert frm is not None
                     for channel in curr_channels:
@@ -518,7 +518,7 @@ class TestAsyncStreamer:
         """Should stream the new channels after an update."""
         with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer([]) as s:
-                await s.update_channels(virtual_channel.key)
+                await s.update(virtual_channel.key)
                 frame: sy.Frame | None = None
                 # The Core applies the update at some time after the call returns.
                 async with asyncio.timeout(READ_TIMEOUT):
@@ -532,7 +532,7 @@ class TestAsyncStreamer:
         """Should raise NotFoundError for a channel that does not exist."""
         async with await client.open_async_streamer([]) as s:
             with pytest.raises(sy.NotFoundError):
-                await s.update_channels([123])
+                await s.update([123])
 
 
 @pytest.mark.framer
@@ -766,7 +766,7 @@ class TestAsyncStreamerOptions:
         running while the channel retrieve waits."""
         unary = SlowUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        await s.update_channels(1)
+        await s.update(1)
         assert unary.answers == [True]
         opened, updated = (r.model_dump() for r in client.sent)
         assert updated == {**opened, "keys": [1], "missed_requested": False}
@@ -776,9 +776,9 @@ class TestAsyncStreamerOptions:
         slower."""
         unary = _BlockedUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        first = asyncio.create_task(s.update_channels(1))
+        first = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
-        second = asyncio.create_task(s.update_channels(2))
+        second = asyncio.create_task(s.update(2))
         # Gives the second update time to overtake the first.
         await asyncio.sleep(0.1)
         unary.release.set()
@@ -790,13 +790,13 @@ class TestAsyncStreamerOptions:
         next update run."""
         unary = _BlockedUnaryClient()
         s, client = await self._open([_EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
+        update = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         update.cancel()
         with pytest.raises(asyncio.CancelledError):
             await update
         async with asyncio.timeout(READ_TIMEOUT):
-            await s.update_channels(2)
+            await s.update(2)
         unary.release.set()
         assert [r.model_dump()["keys"] for r in client.sent] == [[], [2]]
 
@@ -804,7 +804,7 @@ class TestAsyncStreamerOptions:
         """Should read and close while an update waits for its retrieve."""
         unary = _BlockedUnaryClient()
         s, _ = await self._open([_EMPTY, _EMPTY], unary)
-        update = asyncio.create_task(s.update_channels(1))
+        update = asyncio.create_task(s.update(1))
         assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         async with asyncio.timeout(1):
             assert await s.read() is not None
@@ -827,7 +827,7 @@ class TestAsyncStreamerOptions:
             }
         }
         s, _ = await self._open([_EMPTY, late])
-        await s.update_channels(1)
+        await s.update(1)
         frame = await s.read()
         assert frame.channels == [1]
         assert list(frame[1]) == [1]
