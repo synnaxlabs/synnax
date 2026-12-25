@@ -245,7 +245,7 @@ func (m *move) run(ctx context.Context) error {
 	)
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
-		m.storedReads(icds, m.bindings[next.Key], loc.query)...,
+		m.storedReads(icds, m.bindings[next.Key])...,
 	)
 	return m.bind(ctx, next.Key)
 }

@@ -7,8 +7,9 @@ topic: Arc
   until you edit them. The whole automation stops, also a part that controls a valve.
   Look for these automations before you update. In v0.62, open each automation in the
   text editor, press `Ctrl+F` (`Cmd+F` on macOS), and search for the name of each time
-  channel. An automation with no match does not stop for this reason. The update
-  converts most automations with a match, and they go on as before. These can stop:
+  channel. In a graph, look at the channel of each node. An automation that names no
+  time channel does not stop for this reason. The update converts most of the others,
+  and they go on as before. These can stop:
   - **It writes `daq_time` and a data channel that it timed**, such as
     `stamps -> daq_time` beside `trigger -> ai_0`. Remove the line that writes
     `daq_time`. Each sample then has the time of the value that caused it, or of the
@@ -26,7 +27,9 @@ topic: Arc
     function `ai_0`, and read `time.of(c)` in it.
 
   After the update, the status of the automation says "Stopped until you change the
-  text". It names the line and what to write there.
+  text". It names the line and what to write there. For a graph, it says "Stopped until
+  you change the Arc" and names the node. You can no longer edit a graph, so write the
+  automation as text in a new Arc.
 
 - The status "Check a control authority" on an Arc automation means that it can start
   with a higher authority than in v0.62. Before, the default authority of the automation

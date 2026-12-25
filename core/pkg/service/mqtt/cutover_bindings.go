@@ -37,6 +37,8 @@ type bindings struct {
 	reads  []broker.Read
 	writes []broker.Write
 	edge   []broker.EdgeCommand
+	// messages holds the messages that the entries of the read tasks name, by topic.
+	messages map[string][]icd.ReadMessage
 }
 
 func retrieveAll[E gorp.Entry[uuid.UUID]](
@@ -58,7 +60,7 @@ func (s *Service) taskBindings(
 	out := make(map[broker.Key]*bindings)
 	of := func(k broker.Key) *bindings {
 		if out[k] == nil {
-			out[k] = &bindings{}
+			out[k] = &bindings{messages: make(map[string][]icd.ReadMessage)}
 		}
 		return out[k]
 	}
@@ -74,6 +76,11 @@ func (s *Service) taskBindings(
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
 			b.reads = append(b.reads, configReads(*cfg, pointers)...)
+			for _, e := range cfg.Entries {
+				if p, ok := e.Variant.(PlainReadEntry); ok {
+					b.messages[p.Topic] = append(b.messages[p.Topic], p.Messages...)
+				}
+			}
 		}
 	}
 	writes, err := retrieveAll[*WriteConfig](ctx, tx)
@@ -238,7 +245,7 @@ func (s *Service) pointers(
 
 // legacyReads is a frozen copy of the read properties of a legacy MQTT device: the
 // channels that the Console made for each message, by pointer. The key of a message is
-// its topic and message key joined with "#".
+// its topic and message key joined with "#". The v0.61 Console made no message key.
 type legacyReads struct {
 	Read map[string]struct {
 		Index    channel.Key            `json:"index"`
@@ -247,10 +254,12 @@ type legacyReads struct {
 }
 
 // storedReads returns the reads that the read properties of the legacy device of m
-// hold, in key order. The channel of a disabled field is only there. It leaves out a
-// time channel and an entry with no message, such as a Sparkplug B tag, whose channel
-// stays in its task. It drops the properties, with a warning, when they do not decode.
-func (m *move) storedReads() []broker.Read {
+// hold, in key order. The channel of a disabled field is only there. A topic with no
+// message key belongs to the one of messages that binds one of its channels, or else to
+// the first, unless that message has a key of its own. It leaves out a time channel and
+// a topic that messages lacks, such as a Sparkplug B tag, whose channel stays in its
+// task. It drops the properties, with a warning, when they do not decode.
+func (m *move) storedReads(messages map[string][]icd.ReadMessage) []broker.Read {
 	var p legacyReads
 	if err := m.d.Properties.Unmarshal(&p); err != nil {
 		m.ins.L.Warn(
@@ -267,7 +276,20 @@ func (m *move) storedReads() []broker.Read {
 		topic, msg, _ := strings.CutLast(k, "#")
 		message, err := uuid.Parse(msg)
 		if err != nil {
-			continue
+			named := messages[k]
+			if len(named) == 0 {
+				continue
+			}
+			held := append(slices.Collect(maps.Values(src.Channels)), src.Index)
+			owner := slices.IndexFunc(named, func(r icd.ReadMessage) bool {
+				return slices.ContainsFunc(r.Bindings, func(b icd.ReadBinding) bool {
+					return b.Channel != 0 && slices.Contains(held, b.Channel)
+				})
+			})
+			topic, message = k, named[max(owner, 0)].Message
+			if _, own := p.Read[k+"#"+message.String()]; own {
+				continue
+			}
 		}
 		for _, pointer := range slices.Sorted(maps.Keys(src.Channels)) {
 			if ch := src.Channels[pointer]; ch != src.Index {
@@ -294,7 +316,7 @@ func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error)
 		b = *t
 	}
 	tasks := len(b.reads)
-	b.reads = slices.Concat(b.reads, m.storedReads())
+	b.reads = slices.Concat(b.reads, m.storedReads(b.messages))
 	found, err := m.existing(ctx, &b)
 	if err != nil {
 		return bindings{}, err

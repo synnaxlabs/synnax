@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -40,7 +41,8 @@ type binding struct {
 	channel channel.Key
 	field   *icd.FieldKey
 	write   bool
-	// stored is true for a read from the properties of the device, not from a task.
+	// stored is true for a read from the properties of the device, and for the request
+	// of a read endpoint, which has no channel. Neither is a binding of a task.
 	stored bool
 }
 
@@ -99,21 +101,24 @@ func taskConfigs(
 	).Exec(ctx, tx)
 }
 
-// readBindings returns the bindings of ep when it is enabled, each with the request of
-// ep in icds and the pointer of its field in pointers.
+// readBindings returns the request of ep in icds, then the bindings of ep when it is
+// enabled, each with that request and the pointer of its field in pointers.
 func readBindings(
 	ep ReadEndpoint,
 	icds map[icd.Key]icd.ICD,
 	pointers map[fieldOf]string,
 ) []binding {
-	if ep.Disabled || ep.ICD == nil || ep.Request == nil {
+	if ep.ICD == nil || ep.Request == nil {
 		return nil
 	}
 	r, ok := requestOf(icds[*ep.ICD], ep.Request.Message, ep.Request.Bindings)
 	if !ok {
 		return nil
 	}
-	var out []binding
+	out := []binding{{method: r.method, path: r.path, query: r.query, stored: true}}
+	if ep.Disabled {
+		return out
+	}
 	for _, msg := range ep.Messages {
 		for _, b := range msg.Bindings {
 			pointer, ok := pointers[fieldOf{
@@ -218,7 +223,7 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 // bind adds the bindings of the tasks of the server stored under key to that server. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses. The first two drop with no warning
-// for a stored read.
+// for a stored read, and so does one of a request and pointer that another read has.
 func (m *move) bind(ctx context.Context, key server.Key) error {
 	bindings := m.bindings[key]
 	existing, err := m.existing(ctx, bindings)
@@ -226,13 +231,16 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 		return err
 	}
 	reads, writes := make(set.Set[channel.Key]), make(set.Set[channel.Key])
+	places := make(set.Set[string])
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
 		bound := reads
 		if b.write {
 			bound = writes
 		}
-		if b.stored && (!existing.Contains(b.channel) || bound.Contains(b.channel)) {
+		place := fmt.Sprintln(b.write, b.method, b.path, b.query, b.pointer)
+		if b.stored && (!existing.Contains(b.channel) || bound.Contains(b.channel) ||
+			places.Contains(place)) {
 			continue
 		}
 		var reason string
@@ -249,6 +257,7 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 			}
 			if _, err = w.Apply(ctx, key, act); err == nil {
 				bound.Add(b.channel)
+				places.Add(place)
 				continue
 			}
 			if !errors.Is(err, validate.ErrValidation) {
@@ -352,14 +361,13 @@ func legacyKey(k string) string {
 
 // storedReads returns a binding for each channel that the read properties of the legacy
 // device of m hold, in key order. The channel of a disabled field is only there. Its
-// request is the one that bound, the bindings of the tasks, makes to its path, or else
-// a GET with the parameters of query. A key that is a path or a pointer of icds, the
-// ICDs of the tasks, is no legacyKey. It leaves out a time channel, and drops the
-// properties, with a warning, when they do not decode.
+// request is the one that bound, the bindings of the tasks, makes to its path. A key
+// that is a path or a pointer of icds, the ICDs of the tasks, is no legacyKey. It
+// leaves out a time channel and a path that no task reads, and drops the properties,
+// with a warning, when they do not decode.
 func (m *move) storedReads(
 	icds map[icd.Key]icd.ICD,
 	bound []binding,
-	query []xhttp.QueryParam,
 ) []binding {
 	known := set.New(lo.Values(pointersOf(icds))...)
 	for _, msg := range httpMessages(icds) {
@@ -384,11 +392,7 @@ func (m *move) storedReads(
 				strings.TrimLeft(b.path, "/") == strings.TrimLeft(path, "/")
 		})
 		if !ok {
-			b = binding{
-				method: xhttp.MethodGet,
-				path:   path,
-				query:  lo.UniqBy(query, parameterOf),
-			}
+			continue
 		}
 		b.stored = true
 		src := p.Read[k]
