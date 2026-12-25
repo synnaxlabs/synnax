@@ -105,6 +105,7 @@ pin(synnax::Synnax &client,
                 .endpoint = endpoint,
                 .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
                 .certificate = cert,
+                .automatic = true,
             })}
         )
         .second;

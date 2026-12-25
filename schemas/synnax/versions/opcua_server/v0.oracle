@@ -80,7 +80,7 @@ Trust union on type {
         certificate certificate.Key {
             @doc value "is the only server certificate that the Driver trusts."
         }
-        automatic   bool = false    {
+        automatic   bool = false {
             @doc value """
                 is true when the Driver pinned the certificate itself and no person has
                 confirmed it yet.

@@ -27,9 +27,8 @@ func (CreatePayload) Handle(Server) (Server, error) {
 // Handle trusts only the certificate of p on the server and changes no other field. A
 // pin of the certificate that the server already pins confirms it, or changes nothing
 // when p is automatic. It returns a validation error when the connection is not
-// secured,
-// its endpoint or policy differs from p, or it pins another certificate or disables
-// validation.
+// secured, its endpoint or policy differs from p, or it pins another certificate or
+// disables validation.
 func (p PinPayload) Handle(s Server) (Server, error) {
 	channel, ok := securedChannel(s.Connection)
 	if !ok {

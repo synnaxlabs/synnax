@@ -431,28 +431,22 @@ export const PinnedThumbprint = ({
   const thumbprint = result.data?.details?.sha1.toUpperCase();
   if (thumbprint == null) return null;
   return (
-    <Form.Aligned>
-      <InlineCard
-        actions={
-          <>
-            {automatic && (
-              <Button.Button size="small" variant="outlined" onClick={onConfirm}>
-                Thumbprint matches
-              </Button.Button>
-            )}
-            <CopyButton thumbprint={thumbprint} iconOnly />
-          </>
-        }
-      >
+    <Form.Aligned gap={2}>
+      <InlineCard actions={<CopyButton thumbprint={thumbprint} iconOnly />}>
         <Description.List level="small">
           <ThumbprintDetail value={thumbprint} />
         </Description.List>
       </InlineCard>
       {automatic && (
-        <Input.HelpText variant="warning">
-          The Driver trusted this certificate automatically. Compare its thumbprint with
-          the certificate on the server.
-        </Input.HelpText>
+        <Flex.Box x align="center" justify="between" gap="medium">
+          <Input.HelpText variant="warning">
+            The Driver trusted this certificate automatically. Compare its thumbprint
+            with the certificate on the server.
+          </Input.HelpText>
+          <Button.Button size="small" variant="outlined" onClick={onConfirm}>
+            Thumbprint matches
+          </Button.Button>
+        </Flex.Box>
       )}
     </Form.Aligned>
   );

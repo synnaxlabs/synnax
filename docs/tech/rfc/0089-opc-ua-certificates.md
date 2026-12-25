@@ -156,7 +156,7 @@ SHA-256 policy if the server supports one."
 
 Trust saves the rejected certificate to the form and connects again. A changed server
 certificate fails the same way and offers Trust for the new one. **Thumbprint matches**,
-beside the thumbprint of a certificate that the Driver pinned, confirms it. Download
+under the thumbprint of a certificate that the Driver pinned, confirms it. Download
 saves DER through `Runtime.useDownload`
 (`console/src/platform/runtime/useDownload.ts:42`), so it works in the browser. For a
 pinned certificate, the Console computes the SHA-1 thumbprint over the DER bytes with
