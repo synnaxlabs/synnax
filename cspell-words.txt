@@ -251,6 +251,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+firehawk
 flatnonzero
 flowmeters
 fmock
@@ -527,6 +528,7 @@ pymodbus
 pytestmark
 pytypes
 qualifiedname
+qubit
 rackless
 racktask
 racktestutil
