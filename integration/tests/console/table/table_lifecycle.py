@@ -604,7 +604,6 @@ class TableLifecycle(ConsoleCase):
                 (f"table_test_state_{self.suffix}", sy.DataType.UINT8),
             ],
         )
-        self.subscribe([command.name])
         table = self.console.pages.create(Table, f"Control Test {self.suffix}")
         self._cleanup_pages.append(table.page_name)
         try:
@@ -613,19 +612,28 @@ class TableLifecycle(ConsoleCase):
             switch = table.get_cell_switch()
             icon = table.get_own_control_icon()
             expect(icon).to_have_count(0)
+            with (
+                self.client.open_streamer(command.name) as commands,
+                self.client.open_writer(sy.TimeStamp.now(), state.name) as device,
+            ):
 
-            # No state has come back yet, so the click asks which command to send.
-            switch.click()
-            table.choose_command("On")
-            self.wait_for_eq(command.name, 1)
-            expect(icon).to_be_visible()
+                def expect_command(want: int) -> None:
+                    frame = commands.read(timeout=5)
+                    assert frame is not None, f"Expected command {want}, got none"
+                    sent = frame[command.name].to_numpy().tolist()
+                    assert sent == [want], f"Expected command {want}, got {sent}"
 
-            with self.client.open_writer(sy.TimeStamp.now(), state.name) as writer:
-                writer.write(state.name, 1)
-                expect(switch).to_be_checked()
+                # No state has come back yet, so the click asks which command to send.
                 switch.click()
-                self.wait_for_eq(command.name, 0)
-                writer.write(state.name, 0)
+                table.choose_command("On")
+                expect_command(1)
+                expect(icon).to_be_visible()
+                device.write(state.name, 1)
+                expect(switch).to_be_checked()
+
+                switch.click()
+                expect_command(0)
+                device.write(state.name, 0)
                 expect(switch).not_to_be_checked()
 
             icon.click()
