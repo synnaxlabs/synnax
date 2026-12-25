@@ -290,7 +290,7 @@ func (a *Analyzer) AnalyzeExpression(
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
-	if output.LocalKey != 0 {
+	if output.Key().Assigned() {
 		a.resolver.temp.stored[output.Key()] = chanType
 	} else if placeErr := a.placeUnstored(ctx, output, chanType); placeErr != nil {
 		return AnalysisResult{}, placeErr

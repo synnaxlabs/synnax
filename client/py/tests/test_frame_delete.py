@@ -50,6 +50,21 @@ class TestDeleter:
             sy.Timestamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
         )
 
+    def test_delete_keeps_keyframe(self, client: sy.Synnax) -> None:
+        """Should keep the video frames that the first frame after the range needs"""
+        ch = create_stored(client, sy.DataType.VIDEO)
+        frames = [
+            sy.VideoSample(
+                data=bytes([i]), codec=sy.VideoCodec.h264, keyframe=i % 5 == 0
+            ).encode()
+            for i in range(10)
+        ]
+        ch.write(0, frames, time=seconds_linspace(1, count=10))
+
+        client.delete([ch.key], sy.TimeRange(0, 8 * sy.TimeSpan.SECOND))
+
+        assert list(ch.read(sy.TimeRange.MAX)) == frames[5:]
+
     def test_delete_channel_not_found_key(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:

@@ -324,7 +324,7 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 		if g.Scope == "" {
 			g.Scope = scope
 		}
-		if err = checkScope(*g, scope); err != nil {
+		if err := checkScope(*g, scope); err != nil {
 			return err
 		}
 	}
@@ -339,7 +339,7 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
-	if err := checkTopLevel(*g); err != nil {
+	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
@@ -370,18 +370,18 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = checkName(w.rules, &next); err != nil {
+				if err := checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
 			}
 			stored = next.Name
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
 			}
-			if err = checkTopLevel(next); err != nil {
+			if err = checkProjectParent(next); err != nil {
 				return nil, err
 			}
 			var scope resource.Type
@@ -394,7 +394,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if next.Parent != nil {
-				if err = checkScope(next, scope); err != nil {
+				if err := checkScope(next, scope); err != nil {
 					return nil, err
 				}
 			}
@@ -522,9 +522,9 @@ func (w Writer) parentScope(
 	}
 }
 
-// checkTopLevel returns a validation error when g is a project group with no parent, as
-// a project group sits only under a project.
-func checkTopLevel(g Group) error {
+// checkProjectParent returns a validation error when g is a project group with no
+// parent, as a project group sits only under a project.
+func checkProjectParent(g Group) error {
 	if g.Parent != nil || g.Scope != resource.TypeProject {
 		return nil
 	}

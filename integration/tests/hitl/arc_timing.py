@@ -13,8 +13,9 @@ import contextlib
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -45,6 +46,11 @@ _DURATION = 15 * sy.TimeSpan.SECOND
 # The first fires after a start come while the runtime settles.
 _WARMUP = sy.TimeSpan.SECOND
 _STREAM_TIMEOUT = 30 * sy.TimeSpan.SECOND
+# MSR 0x34 of an Intel CPU counts the system management interrupts since boot.
+_COUNT_PAUSES = (
+    "sudo -n modprobe msr && sudo -n dd if=/dev/cpu/0/msr bs=8 count=1 skip=52 "
+    "iflag=skip_bytes status=none | od -An -tu8"
+)
 _LOG_WARNINGS = ("Failed to set SCHED_FIFO", "failed to keep cores out of deep idle")
 
 
@@ -62,7 +68,9 @@ class Bound:
 
     def strays(self, spacing_us: np.ndarray) -> np.ndarray:
         """Returns how far each spacing is from the period."""
-        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
+        period_us = float(self.rate.period / sy.TimeSpan.MICROSECOND)
+        strays: np.ndarray = np.abs(spacing_us - period_us)
+        return strays
 
     def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
         """Returns whether a fire of spacing_us strays over the worst limit. The seen
@@ -81,6 +89,23 @@ class Bound:
         if not over:
             return None
         return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"
+
+
+def measure_past_pause(
+    measure: Callable[[], str | None], pauses: Callable[[], int | None]
+) -> str | None:
+    """Returns the failure of measure, or None if it passes. Measures once more when the
+    first try fails and the count of firmware pauses rose during it. A pause stops every
+    CPU at once, so no thread can be on time. A count of None is unknown, and never
+    counts as a rise."""
+    before = pauses()
+    failure = measure()
+    if failure is None or before is None:
+        return failure
+    after = pauses()
+    if after is None or after <= before:
+        return failure
+    return measure()
 
 
 class _TimerSpacing(ArcCase):
@@ -110,7 +135,10 @@ class _TimerSpacing(ArcCase):
     def verify_sequence_execution(self) -> None:
         self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'p99.9':>8} {'max':>8} (µs)")
         with self.background_load():
-            results = [self._measure(bound) for bound in self.bounds]
+            results = [
+                measure_past_pause(partial(self._measure, bound), self.pauses)
+                for bound in self.bounds
+            ]
         failures = [f for f in results if f is not None] + self.driver_warnings()
         if failures:
             self.fail("; ".join(failures))
@@ -118,6 +146,11 @@ class _TimerSpacing(ArcCase):
     def driver_warnings(self) -> list[str]:
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
+
+    def pauses(self) -> int | None:
+        """Returns how many times the firmware has stopped the machine since boot, or
+        None when the case cannot tell."""
+        return None
 
     def on_late_fire(self) -> None:
         """Runs as soon as the test sees the first fire of a measurement that strays
@@ -219,6 +252,13 @@ class _OnServer2(Server2Case):
         pattern = "|".join(_LOG_WARNINGS)
         lines = self.driver.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
         return [line for line in lines.splitlines() if line]
+
+    def pauses(self) -> int | None:
+        try:
+            return int(self.driver.ssh(_COUNT_PAUSES))
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            self.log(f"Could not read the count of firmware pauses: {e}")
+            return None
 
 
 class Server2ArcTimer(_OnServer2, _TimerSpacing):

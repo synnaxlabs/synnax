@@ -11,12 +11,19 @@ import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
 import { ContextMenu } from "@/table/contextMenu";
+import { Control } from "@/telem/control";
+import {
+  click,
+  createControl,
+  SELF,
+  TestProvider,
+} from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 const client = createTestClient();
@@ -57,22 +64,82 @@ describe("table ContextMenu.Default", () => {
     await loadTable(wrapper, key);
   });
 
-  const renderMenu = (props: Partial<ContextMenu.DefaultProps> = {}) =>
-    render(
-      <ContextMenu.Default
-        resourceKey={key}
-        targetID={null}
-        selected={[]}
-        editable={false}
-        onAddRow={vi.fn()}
-        onAddCol={vi.fn()}
-        onRemoveRow={vi.fn()}
-        onRemoveCol={vi.fn()}
-        onEraseCells={vi.fn()}
-        {...props}
-      />,
-      { wrapper },
+  const menu = (props: Partial<ContextMenu.DefaultProps> = {}): ReactElement => (
+    <ContextMenu.Default
+      resourceKey={key}
+      targetID={null}
+      selected={[]}
+      editable={false}
+      onAddRow={vi.fn()}
+      onAddCol={vi.fn()}
+      onRemoveRow={vi.fn()}
+      onRemoveCol={vi.fn()}
+      onEraseCells={vi.fn()}
+      {...props}
+    />
+  );
+
+  const renderMenu = (props?: Partial<ContextMenu.DefaultProps>) =>
+    render(menu(props), { wrapper });
+
+  describe("control", () => {
+    // The part that a control cell registers, beside the menu of its table.
+    const Valve = (): null => {
+      Control.Parts.usePart("a", "Button", [1]);
+      return null;
+    };
+
+    const items = (): string[] =>
+      screen.queryAllByRole("menuitem").map((el) => el.textContent ?? "");
+
+    const renderControl = async (props: Partial<ContextMenu.DefaultProps>) => {
+      const control = createControl();
+      const controlled = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: control.registry,
+      });
+      await loadTable(controlled, key);
+      render(
+        <TestProvider>
+          <Valve />
+          <Menu.Menu>{menu(props)}</Menu.Menu>
+        </TestProvider>,
+        { wrapper: controlled },
+      );
+      await act(async () => {});
+      await control.need(1);
+      return control;
+    };
+
+    it("takes only the channels of the cell under the pointer", async () => {
+      const control = await renderControl({ targetID: "a" });
+      expect(items()).toEqual(["Take control", "Take absolute control"]);
+      await click(screen.getByText("Take control"));
+      expect(control.takes).toEqual([{ channels: [1], absolute: false }]);
+      await control.hold({ channel: 1, key: SELF });
+      expect(items()).toEqual(["Take absolute control", "Return control"]);
+    });
+
+    it("offers control of the whole table away from a control cell", async () => {
+      const control = await renderControl({ targetID: "b" });
+      expect(items()).toEqual(["Take control"]);
+      await control.need();
+      expect(items()).toEqual([]);
+    });
+
+    it.each(["a", "b"])(
+      "offers no control over cell %s to a user who cannot command",
+      async (targetID) => {
+        await renderControl({ targetID, canCommand: false });
+        expect(items()).toEqual([]);
+      },
     );
+
+    it("offers no control of one cell in edit mode", async () => {
+      await renderControl({ targetID: "a", editable: true });
+      expect(items()).not.toContain("Take absolute control");
+    });
+  });
 
   it("offers undo and redo to an editor", async () => {
     renderMenu({ editable: true });

@@ -562,7 +562,8 @@ class TestWorkflowSwitch:
         return job
 
     def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
-        return next(s for s in job["steps"] if match in yaml.safe_dump(s))
+        steps: list[dict[str, Any]] = job["steps"]
+        return next(s for s in steps if match in yaml.safe_dump(s))
 
     def test_should_read_the_switch_from_the_variable_or_the_label(
         self, build: dict[str, Any], deploy: dict[str, Any]

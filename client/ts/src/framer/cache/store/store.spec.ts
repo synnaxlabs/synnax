@@ -431,14 +431,16 @@ describe("Store", () => {
   });
 
   describe("clock", () => {
-    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
-      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+    const DATA = new channel.Channel({
+      key: 1,
+      name: "data",
+      dataType: DataType.FLOAT32,
+    }).payload;
 
-    it("should return the clock of the channel's series, not the index it names", () => {
+    it("should return the clock of the channel's series, once it has one", () => {
       const store = new cacheStore.Store();
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       expect(store.clock(1)).toBeUndefined();
-      expect(store.clock(7)).toBeUndefined();
       const block = store.raw(1, 100);
       block.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
       store.set(cacheBlock.rawKey(1, 100), block);
@@ -447,7 +449,7 @@ describe("Store", () => {
 
     it("should return the clock of the samples the stream writes", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       store.append(store.raw(1, 100), createPiece(0, [1], 9));
       expect(store.clock(1)).toBe(9);
     });
@@ -750,7 +752,6 @@ describe("Store", () => {
       key: channel.MIN_KEY + 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const calc = new channel.Channel({
       key: channel.MIN_KEY + 2,
@@ -864,7 +865,6 @@ describe("Store", () => {
         key: channel.MIN_KEY + 900,
         name: "data",
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       store.setChannel(data);
       const keys = [index.key, calc.key, data.key];
@@ -894,7 +894,6 @@ describe("Store", () => {
         key: channel.MIN_KEY + 900,
         name: "data",
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       store.setChannel(data);
       expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
@@ -959,13 +958,11 @@ describe("Store", () => {
       key: 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const data = new channel.Channel({
       key: 2,
       name: "data",
       dataType: DataType.FLOAT32,
-      index: 1,
     }).payload;
 
     // Streams the count samples into raw block 100 of the channels with the keys, in

@@ -97,8 +97,13 @@ const OrphansDir = "orphaned"
 // has no metadata for into the directory orphans in fs, which it creates when needed.
 // It then clears the deletes. Its changes are durable when it returns, and a power loss
 // before then loses no channel. No DB may be open on fs.
-func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
-	if _, err = UndoPointerLog(fs); err != nil {
+func RestoreMeta(
+	fs, backup xfs.FS,
+	orphans string,
+	opts ...UndoOption,
+) (err error) {
+	progress := undoProgress(opts)
+	if _, err = undoPointerLog(fs, progress); err != nil {
 		return err
 	}
 	in, err := openIntents(fs)
@@ -143,10 +148,11 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 			return err
 		}
 	}
-	for _, key := range backedUp {
+	for i, key := range backedUp {
 		if err = copyMeta(backup, fs, keyToDirName(key)); err != nil {
 			return err
 		}
+		progress(i+1, len(backedUp))
 	}
 	if err = fs.SyncDir(""); err != nil {
 		return err
@@ -164,6 +170,10 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 // cuts short reads the same identity again from that file, and takes the same suffix
 // again. No DB may be open on fs.
 func UndoPointerLog(fs xfs.FS) (string, error) {
+	return undoPointerLog(fs, undoProgress(nil))
+}
+
+func undoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	u, err := undoOf(fs)
 	if err != nil {
 		return "", err
@@ -171,7 +181,7 @@ func UndoPointerLog(fs xfs.FS) (string, error) {
 	suffix := undoneSuffixOf(u.id)
 	if err = u.each(fs, func(name string) error {
 		return fs.Rename(name, name+suffix)
-	}); err != nil {
+	}, progress); err != nil {
 		return "", err
 	}
 	return suffix, nil
@@ -192,7 +202,7 @@ func UndoPointerLog(fs xfs.FS) (string, error) {
 // it keeps the files of each earlier undo. It removes the files in the order of
 // UndoPointerLog, so a RemoveConversion that a crash cuts short can run again. No DB
 // may be open on fs.
-func RemoveConversion(fs xfs.FS, id uint64) (bool, error) {
+func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 	u, err := undoOf(fs)
 	if err != nil || u.begun || u.empty() {
 		return false, err
@@ -202,8 +212,30 @@ func RemoveConversion(fs xfs.FS, id uint64) (bool, error) {
 			return false, err
 		}
 	}
-	err = u.each(fs, fs.Remove)
+	err = u.each(fs, fs.Remove, undoProgress(opts))
 	return err == nil, err
+}
+
+// UndoOption is an option of RestoreMeta and RemoveConversion.
+type UndoOption func(*undoOptions)
+
+type undoOptions struct{ progress func(done, total int) }
+
+// WithUndoProgress sets the function that receives the progress of an undo. Each pass
+// over the channel directories calls it after each one, with the count of directories
+// done and their total. A RestoreMeta can make two passes.
+func WithUndoProgress(progress func(done, total int)) UndoOption {
+	return func(o *undoOptions) { o.progress = progress }
+}
+
+// undoProgress returns the function of the last WithUndoProgress in opts, or one that
+// does nothing.
+func undoProgress(opts []UndoOption) func(done, total int) {
+	o := undoOptions{progress: func(int, int) {}}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o.progress
 }
 
 // RootIdentity returns the identity of the database whose files the root of fs holds:
@@ -274,8 +306,13 @@ func (u undo) unwritten(fs xfs.FS) (bool, error) {
 }
 
 // each calls act with the name of each file of u in fs: the files of the channel
-// directories, then root, then source. It syncs each directory after its files.
-func (u undo) each(fs xfs.FS, act func(name string) error) error {
+// directories, then root, then source. It syncs each directory after its files, and
+// calls progress after each channel directory.
+func (u undo) each(
+	fs xfs.FS,
+	act func(name string) error,
+	progress func(done, total int),
+) error {
 	all := func(dir string, names []string) error {
 		for _, name := range names {
 			if err := act(name); err != nil {
@@ -291,6 +328,7 @@ func (u undo) each(fs xfs.FS, act func(name string) error) error {
 		if err := all(keyToDirName(key), u.dirs[i]); err != nil {
 			return err
 		}
+		progress(i+1, len(u.keys))
 	}
 	if err := all("", u.root); err != nil {
 		return err

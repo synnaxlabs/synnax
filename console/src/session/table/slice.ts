@@ -10,7 +10,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
-import { Properties } from "@synnaxlabs/pluto";
+import { type Control, control, Properties } from "@synnaxlabs/pluto";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -23,6 +23,7 @@ const stateZ = z.object({
   centered: z.boolean().default(false),
   /** The last tab selected in a cell's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
+  controlStatus: control.statusZ.default("released"),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -73,9 +74,18 @@ export interface SetPropertiesTabPayload extends KeyedPayload {
   tab: Properties.TabKey;
 }
 
+export interface SetControlStatusPayload extends KeyedPayload {
+  status: Control.Status;
+}
+
 export interface RemovePayload {
   keys: string[];
 }
+
+const clearSelection = (state: State): void => {
+  state.selectedCells = [];
+  state.lastSelected = null;
+};
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -94,10 +104,7 @@ export const { actions, reducer } = createSlice({
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
       (state, { payload: { editable } }) => {
         state.editable = editable ?? !state.editable;
-        if (!state.editable) {
-          state.selectedCells = [];
-          state.lastSelected = null;
-        }
+        if (!state.editable) clearSelection(state);
       },
     ),
     setHideIndicators: withSelectedState<SetHideIndicatorsPayload, SliceState>(
@@ -115,6 +122,14 @@ export const { actions, reducer } = createSlice({
         state.propertiesTab = tab;
       },
     ),
+    setControlStatus: withSelectedState<SetControlStatusPayload, SliceState>(
+      (state, { payload: { status } }) => {
+        state.controlStatus = status;
+        if (status !== "acquired") return;
+        clearSelection(state);
+        state.editable = false;
+      },
+    ),
     remove: (state, { payload }: PayloadAction<RemovePayload>) => {
       Window.removeDocuments(state, payload.keys);
     },
@@ -129,14 +144,15 @@ export const {
   setHideIndicators,
   setCentered,
   setPropertiesTab,
+  setControlStatus,
   remove,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
 
 const purgeState = (state: State): State => {
-  state.selectedCells = [];
-  state.lastSelected = null;
+  state.controlStatus = "released";
+  clearSelection(state);
   return state;
 };
 
@@ -155,5 +171,6 @@ export const MIDDLEWARE = [
     setHideIndicators,
     setCentered,
     setPropertiesTab,
+    setControlStatus,
   ]),
 ];

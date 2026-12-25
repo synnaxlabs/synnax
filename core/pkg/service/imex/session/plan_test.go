@@ -258,7 +258,7 @@ var _ = Describe("Import plans", func() {
 				t := table.Table{Name: "Pressures", Project: &proj.Key}
 				t.Columns = []table.Column{{Key: "column", Size: 72}}
 				for i, k := range keys {
-					var cell table.ValueCellConfig
+					var cell table.ReadoutCellConfig
 					cell.SetDefaults()
 					cell.Channel = k
 					t.Rows = append(t.Rows, table.Row{
@@ -283,7 +283,7 @@ var _ = Describe("Import plans", func() {
 				var keys []channel.Key
 				for _, r := range t.Rows {
 					for _, c := range r.Cells {
-						cfg, ok := c.Config.Variant.(table.ValueCellConfig)
+						cfg, ok := c.Config.Variant.(table.ReadoutCellConfig)
 						Expect(ok).To(BeTrue())
 						keys = append(keys, cfg.Channel)
 					}

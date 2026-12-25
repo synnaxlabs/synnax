@@ -98,6 +98,10 @@ export class BandStrip
   override schema = BandStrip.z;
   readonly passes = PASSES;
 
+  get box(): box.Box {
+    return this.state.box;
+  }
+
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
     i.fade ??= new fade.Fade();

@@ -58,7 +58,7 @@ var _ = Describe("Calculated channel diagnostics check", func() {
 		Expect(err).To(MatchError(ContainSubstring("missing")))
 		_, ok := errors.AsType[*diagnostics.Diagnostics](err)
 		Expect(ok).To(BeTrue(), "%v holds diagnostics", err)
-		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+		pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
 		Expect(MustSucceed(channelSvc.NewRetrieve().
 			Where(channel.MatchNames(name, name+"_time")).
