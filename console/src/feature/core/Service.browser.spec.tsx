@@ -171,6 +171,8 @@ describe("Core.Service", () => {
     retrieve.mockImplementation(() => json(createInfo({ activities: [] })));
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
+    const { className } = dialog.getByRole("button", { name: /^Restart/ });
+    expect(className).toContain("lyra--status-error");
   });
 
   it("should name a recording that starts while the question is open", async () => {

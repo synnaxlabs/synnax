@@ -28,10 +28,7 @@ const ConfirmRestart = ({
       icon={<Icon.Refresh />}
       message={message}
       description={detail}
-      confirm={{
-        label: "Restart",
-        variant: activities.length > 0 ? "error" : "success",
-      }}
+      confirm={{ label: "Restart" }}
       onConfirm={() => close(true)}
       onCancel={() => close(false)}
     >
