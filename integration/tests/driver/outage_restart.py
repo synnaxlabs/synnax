@@ -21,7 +21,7 @@ from tests.driver.outage_counter import (
     CounterCase,
     check_run,
 )
-from tests.driver.task import is_running
+from tests.driver.task import is_running, is_stopped
 
 AUTO = "outage_restart_auto"
 MANUAL = "outage_restart_manual"
@@ -32,10 +32,6 @@ WITHOUT_CORE = 10 * sy.TimeSpan.SECOND
 # The samples of the task with auto start in which the other task could start too.
 AFTER_SAMPLES = 500
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
-
-
-def is_stopped(status: sy.task.Status) -> bool:
-    return status.details is not None and not status.details.running
 
 
 class _OutageRestart(CounterCase):

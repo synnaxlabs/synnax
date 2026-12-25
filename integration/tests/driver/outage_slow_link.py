@@ -14,11 +14,11 @@ from framework import wait
 from framework.proxy import SeverableProxy
 from tests.driver.outage_case import Fault, Outage, eventually, hold_outage
 from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT, CounterCase
-from tests.driver.outage_restart import is_stopped
+from tests.driver.task import is_stopped
 
 ROUND_TRIP = 300 * sy.TimeSpan.MILLISECOND
-# The time in which the Driver reconnects and sends the whole outage. A replay that
-# sends one frame per round trip takes 15 minutes.
+# The time after the outage in which the Driver reconnects and sends all of it. A replay
+# that sends one frame per round trip takes 15 minutes.
 CATCH_UP_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 # The live data after the outage that must reach the Core too.
 AFTER_SAMPLES = 200
@@ -66,7 +66,8 @@ class _SlowLink(CounterCase):
             if (last := sy.Timestamp(int(times[-1]))) < end - SPACING - ROUND_TRIP:
                 raise AssertionError(f"{channel} ends at {last}, before {end}")
 
-        eventually(check, CATCH_UP_TIMEOUT)
+        left = CATCH_UP_TIMEOUT - (sy.Timestamp.now() - outage.end)
+        eventually(check, max(left, sy.TimeSpan(0)))
         self.log(
             f"The Core held {len(counts)} counts {sy.Timestamp.now() - outage.end} "
             "after the outage"
