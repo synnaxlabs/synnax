@@ -1661,7 +1661,8 @@ sequence {
 	}
 	DescribeTable("Should keep the level of each data channel",
 		func(ctx SpecContext, sequence uint64) {
-			const programs = 250
+			// The full sweep checks these programs and more.
+			programs := uint64(Sweep(50, 250))
 			Expect(check(ctx, sequence, programs, false)).
 				To(BeNumerically(">", programs/4))
 		},
@@ -1670,7 +1671,7 @@ sequence {
 	DescribeTable("Should keep the level when expressions make calls",
 		func(ctx SpecContext, sequence uint64) {
 			// Each program holds many runtimes until the end of its spec.
-			const programs = 20
+			programs := uint64(Sweep(4, 20))
 			Expect(check(ctx, sequence, programs, true)).To(BeNumerically(">", 0))
 		},
 		entries,
