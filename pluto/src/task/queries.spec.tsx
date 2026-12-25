@@ -7,13 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, status, task } from "@synnaxlabs/client";
-import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import { access, framer, type rack, status, task, user } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { deep, id, map } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { Task } from "@/task";
@@ -414,6 +418,78 @@ describe("queries", () => {
           [first.key, second.key].sort(),
         ),
       );
+    });
+  });
+
+  describe("useUpdateGranted", () => {
+    const TYPE = "opc_scan";
+
+    const createScanner = async () => {
+      const rack = await client.racks.create({ name: "grantedRack" });
+      const { key } = await rack.createTask({
+        name: "scanner",
+        type: TYPE,
+        config: {},
+      });
+      return { key, rack: rack.key };
+    };
+
+    const renderGranted = async (rack: rack.Key, updatable?: task.Key) => {
+      const limited = await createTestClientWithPolicy(client, [
+        {
+          name: "read",
+          objects: [
+            access.role.TYPE_RESOURCE_ID,
+            access.policy.TYPE_RESOURCE_ID,
+            framer.TYPE_RESOURCE_ID,
+            status.TYPE_RESOURCE_ID,
+            task.TYPE_RESOURCE_ID,
+            user.TYPE_RESOURCE_ID,
+          ],
+          actions: ["retrieve"],
+        },
+        ...(updatable == null
+          ? []
+          : [
+              {
+                name: "update",
+                objects: [task.resourceID(updatable)],
+                actions: ["update" as const],
+              },
+            ]),
+      ]);
+      onTestFinished(async () => await limited.close());
+      return renderHook(
+        () => ({
+          granted: Task.useUpdateGranted({ rack, type: TYPE }),
+          tasks: Task.useResultMultiple({
+            where: { rack: { eq: rack }, type: { eq: TYPE } },
+          }).data,
+        }),
+        { wrapper: await createAsyncSynnaxWrapper({ client: limited }) },
+      );
+    };
+
+    it("should allow a user who can update only the task of the rack", async () => {
+      const scanner = await createScanner();
+      const { result } = await renderGranted(scanner.rack, scanner.key);
+      await waitFor(() => expect(result.current?.granted).toBe(true));
+    });
+
+    it("should refuse a user who can update only a task of another rack", async () => {
+      const [scanner, other] = await Promise.all([createScanner(), createScanner()]);
+      const { result } = await renderGranted(scanner.rack, other.key);
+      await waitFor(() => expect(result.current?.tasks).toHaveLength(1));
+      expect(result.current.granted).toBe(false);
+    });
+
+    it("should allow a user who can update all tasks when the rack has no such task", async () => {
+      const { key } = await client.racks.create({ name: "emptyRack" });
+      const { result } = renderHook(
+        () => Task.useUpdateGranted({ rack: key, type: TYPE }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBe(true));
     });
   });
 

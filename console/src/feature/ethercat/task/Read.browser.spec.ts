@@ -504,7 +504,9 @@ describe("Read", () => {
     expect(
       screen.getByText("Switch it to Synnax before you use it in a task."),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Switch to Synnax" }),
+    ).toBeTruthy();
   });
 
   it("should ask to connect a slave that DewesoftX sets up before the switch", async () => {
@@ -842,7 +844,9 @@ describe("Read", () => {
       expect(
         await screen.findByText("Only DewesoftX can use this device"),
       ).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should say who sets up the slave in an empty picker", async () => {

@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type certificate,
-  type rack,
-  type secret,
-  status,
-  task,
-} from "@synnaxlabs/client";
+import { type certificate, type rack, type secret, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -25,7 +19,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Certificate, Synnax } from "@synnaxlabs/pluto";
+import { Certificate, Synnax, Task } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -139,7 +133,7 @@ const FileFields = ({
   privateKeyRequired,
 }: FileFieldsProps): ReactElement => {
   const browse = FileBrowser.useModal();
-  const canBrowse = Access.useUpdateGranted(task.TYPE_RESOURCE_ID);
+  const canBrowse = Task.useUpdateGranted({ rack, type: FileBrowser.TASK_TYPE });
   const now = useNow(nextMinute);
   return (
     <>

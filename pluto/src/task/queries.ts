@@ -11,6 +11,7 @@ import { type query, rack, task } from "@synnaxlabs/client";
 import { array, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { Access } from "@/access";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
@@ -84,6 +85,25 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
   ...flux.listReads(({ client, query }) => client.tasks.watch(query)),
 });
+
+export interface UseUpdateGrantedParams {
+  rack: rack.Key;
+  type: string;
+}
+
+/**
+ * @returns whether the user can update the task of the type on the rack, such as its
+ * scan task. Without such a task, returns whether the user can update all tasks.
+ */
+export const useUpdateGranted = ({ rack, type }: UseUpdateGrantedParams): boolean => {
+  const { data } = useResultMultiple({
+    where: { rack: { eq: rack }, type: { eq: type } },
+  });
+  const key = data?.[0]?.key;
+  return Access.useUpdateGranted(
+    key == null ? task.TYPE_RESOURCE_ID : task.resourceID(key),
+  );
+};
 
 const createFormSchema = <S extends task.Schemas = task.Schemas>(
   schemas: S,

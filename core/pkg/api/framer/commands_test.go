@@ -231,6 +231,24 @@ var _ = Describe("Task commands", func() {
 			msgpack.EncodedJSON{"interface": "eth0"}),
 	)
 
+	DescribeTable("NeedsTaskUpdate",
+		func(taskType, cmdType string, expected bool) {
+			Expect(apiframer.NeedsTaskUpdate(taskType, task.Command{Type: cmdType})).
+				To(Equal(expected))
+		},
+		Entry("EtherCAT set_standalone", "ethercat_scan", "set_standalone", true),
+		Entry("EtherCAT disable_dewesoft_filter", "ethercat_scan",
+			"disable_dewesoft_filter", true),
+		Entry("OPC UA regenerate_certificate", "opc_scan", "regenerate_certificate",
+			true),
+		Entry("File browser list", "file_browser", "list", true),
+		Entry("another command of the task type", "ethercat_scan", "test_interface",
+			false),
+		Entry("the command name on another task type", "opc_scan", "list", false),
+		Entry("a task type with no such commands", "mqtt_scan", "list", false),
+		Entry("no task type", "", "list", false),
+	)
+
 	DescribeTable("Commands that need update access on the task",
 		func(
 			ctx SpecContext,
