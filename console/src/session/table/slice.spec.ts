@@ -142,6 +142,31 @@ describe("Table Slice", () => {
     });
   });
 
+  describe("setControlStatus", () => {
+    it("should leave edit mode and clear the selection when control is acquired", () => {
+      act(() => {
+        store.dispatch(Table.create({ key: KEY }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"], anchor: "a" }));
+        store.dispatch(Table.setControlStatus({ key: KEY, status: "acquired" }));
+      });
+      expect(doc()).toMatchObject({
+        controlStatus: "acquired",
+        editable: false,
+        selectedCells: [],
+        lastSelected: null,
+      });
+    });
+
+    it("should keep the edit mode and the selection for another status", () => {
+      act(() => {
+        store.dispatch(Table.create({ key: KEY }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
+        store.dispatch(Table.setControlStatus({ key: KEY, status: "released" }));
+      });
+      expect(doc()).toMatchObject({ editable: true, selectedCells: ["a"] });
+    });
+  });
+
   describe("setHideIndicators", () => {
     it("should set the hide indicators flag", () => {
       act(() => {
@@ -243,6 +268,7 @@ describe("Table Slice", () => {
         lastSelected: null,
         hideIndicators: false,
         centered: false,
+        controlStatus: "released",
       });
     });
   });
@@ -275,6 +301,11 @@ describe("persistence", () => {
     });
     expect(purged?.selectedCells).toEqual([]);
     expect(purged?.lastSelected).toBeNull();
+  });
+
+  it("should not store that the table has control", () => {
+    const purged = persist({ ...Table.ZERO_STATE, controlStatus: "acquired" });
+    expect(purged?.controlStatus).toBe("released");
   });
 
   it("should leave the rest of the document alone", () => {

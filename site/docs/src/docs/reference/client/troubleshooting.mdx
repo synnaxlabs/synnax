@@ -753,23 +753,15 @@ Check the spelling. To see the channels of the Core, see
 ## Write overlaps with existing data
 
 ```
-cannot open writer because there is already data in the writer's time range
-```
-
-```
-cannot start writer because there is already data in the writer's time range
-```
-
-```
 write overlaps with existing data in database
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-A channel already has samples in the time range of the write. The first error comes when
-a writer with a `start` opens. The second comes at the first write of a writer with no
-`start`. The third comes when the writer commits.
+A channel already has samples in the time range of the write. The text before the error
+gives the key of the channel and the time range of its samples. The error comes when a
+writer opens with a `start` inside stored samples, or when a write reaches them.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -791,13 +783,13 @@ frame must have the same length for all series
 <Problem.Body>
 <Problem.Cause>
 
-In one write, `time` and each channel that uses it need the same number of samples. The
-client raises a `ValidationError`.
+In one write, `time` and each channel need the same number of samples. The client raises
+a `ValidationError`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give `time` and each of its channels the same number of samples. See
+Give `time` and each channel the same number of samples. See
 [Rule 1](/reference/client/write-data#rule-1).
 
 </Problem.Fix>
@@ -808,19 +800,44 @@ Give `time` and each of its channels the same number of samples. See
 ## Has no time in the write
 
 ```
-channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed or time_of
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-The write holds samples for a channel, but not their timestamps.
+The write holds samples for a channel, but not the time of the samples.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Add the timestamps to the write as `time`, or let the Core make them. See
+Add `time` to the write, or let the Core make the timestamps. See
 [the rules of writes](/reference/client/write-data#the-rules-of-writes).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Time out of order
+
+```
+channel "pressure": time out of order: timestamp 2026-12-23T12:00:04Z at sample 0 must be after 2026-12-23T12:00:05Z
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A time in the write is not later than the one before it, in the same write or in an
+earlier write of the writer. The error names one channel, but the time belongs to all
+channels that share it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write the samples in the order of their times, and give each sample its own time. For
+channels with times that do not depend on each other, set <Client.Var py="time_groups"
+ts="timeGroups" /> on the writer. See [Rule 2](/reference/client/write-data#rule-2).
 
 </Problem.Fix>
 </Problem.Body>

@@ -109,7 +109,9 @@ var _ = Describe("Node", func() {
 	It("Should sign for the host of each address", func() {
 		Expect(run("node", "[::1]:9090", "localhost:9090", "10.0.0.5")).To(Succeed())
 		l := MustSucceed(
-			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+			cert.NewLoader(
+				cmdcert.BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
+			),
 		)
 		c, _ := MustSucceed2(l.LoadNodePair())
 		Expect(c.DNSNames).To(ConsistOf("localhost"))
@@ -121,7 +123,9 @@ var _ = Describe("Node", func() {
 	It("Should sign for a bare IPv6 host", func() {
 		Expect(run("node", "::1")).To(Succeed())
 		l := MustSucceed(
-			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+			cert.NewLoader(
+				cmdcert.BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
+			),
 		)
 		c, _ := MustSucceed2(l.LoadNodePair())
 		Expect(c.DNSNames).To(BeEmpty())

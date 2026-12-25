@@ -21,6 +21,7 @@ import (
 func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
+	w.Bool(rc.DataSavingDisabled)
 	if rc.Device != nil {
 		w.Bool(true)
 		w.Write((*rc.Device)[:])
@@ -38,6 +39,9 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if rc.AutoStart, err = r.Bool(); err != nil {
+		return err
+	}
+	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
 	{

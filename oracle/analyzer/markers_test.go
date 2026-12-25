@@ -155,7 +155,7 @@ var _ = Describe("Create and Output markers", func() {
 		`
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag).To(HaveNoDiagnostics())
-			form, ok := MustBeOk(table.Get("x.New")).Form.(resolution.StructForm)
+			form, ok := MustBeOK(table.Get("x.New")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
 			Expect(form.Extends[0].Name).To(Equal("x.X"))
@@ -169,10 +169,10 @@ var _ = Describe("Create and Output markers", func() {
 		func(source, newBase, unionNew string) {
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag).To(HaveNoDiagnostics())
-			form, ok := MustBeOk(table.Get("x.New")).Form.(resolution.StructForm)
+			form, ok := MustBeOK(table.Get("x.New")).Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends[0].Name).To(Equal(newBase))
-			MustBeOk(table.Get(unionNew))
+			MustBeOK(table.Get(unionNew))
 		},
 		Entry("struct first", `
 			Thing struct {
