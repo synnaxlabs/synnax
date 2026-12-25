@@ -83,11 +83,12 @@ export interface Pipe {
   source: End;
   target: End;
   variant: string;
-  /** bends are the corners of a path a person drew. The legs from each handle to its
-   * nearest corner are routed. */
+  /** bends are the corners of a path a person drew. The leg from a handle to its
+   * nearest corner is straight when the corner lies straight out of the handle, else
+   * routed. */
   bends: xy.XY[];
   /** unfinished is true for a pipe a person is still drawing. Its corners stay where
-   * the pen put them, and the router draws the leg to each handle. */
+   * the pen put them. */
   unfinished?: boolean;
   /** replaced is true for a pipe a person draws again. It draws nothing, but keeps the
    * sides it takes at its tees, so the pull turns no other end. */
@@ -402,8 +403,8 @@ const legOf = (
 
 /**
  * straightLeg is the leg from a handle to a drawn corner that lies straight out of it,
- * or null when the corner lies to a side. It belongs to the path that a person drew, so
- * no symbol beside it pushes it aside.
+ * or null when the corner lies to a side. Like the parts between two drawn corners, it
+ * stays where it is, even beside or through a symbol.
  */
 const straightLeg = (end: End, body: Body, corner: xy.XY): xy.XY[] | null => {
   const from = endOf(end, body);
@@ -685,15 +686,15 @@ const previewJoin = (
 };
 
 /**
- * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
- * router draws the leg from each handle to its nearest corner. A pipe with a dragged
- * path keeps it. The router draws every other pipe clear of every body, keepout, and
- * drawn path. A pipe a person is still drawing routes after the others, so it never
- * moves them, and it never decides where a tee sits. Lines that meet at a center
- * straighten into tees, and each crossing bridges exactly one of its two lines. Where a
- * line passes through the wall of a container, it takes the wall's mark. Labels go
- * where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
- * cannot draw, is left out.
+ * layout turns pipes into drawn lines. A pipe with drawn corners keeps them. The leg
+ * from a handle to its nearest corner is straight when the corner lies straight out of
+ * the handle, else routed. A pipe with a dragged path keeps it. The router draws every
+ * other pipe clear of every body, keepout, and drawn path. A pipe a person is still
+ * drawing routes after the others, so it never moves them, and it never decides where a
+ * tee sits. Lines that meet at a center straighten into tees, and each crossing bridges
+ * exactly one of its two lines. Where a line passes through the wall of a container, it
+ * takes the wall's mark. Labels go where `Labels.place` puts them. A pipe whose symbol
+ * is missing, or that the router cannot draw, is left out.
  */
 export const layout = ({
   bodies,

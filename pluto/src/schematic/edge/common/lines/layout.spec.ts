@@ -272,6 +272,27 @@ describe("Lines.layout", () => {
         { x: 100, y: 20 },
         { x: 402, y: 20 },
       ]);
+      const down = pipe("ab", up.target, up.source, { bends: up.bends });
+      expect(
+        layout([body("a", { x: 80, y: 200 }), B, beside], [down]).get("ab")!.points,
+      ).toEqual(line.points.toReversed());
+    });
+
+    it("should route other lines clear of a leg straight out of its handle", () => {
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const c = body("c", { x: 106, y: 40 }, "around", { width: 40, height: 20 });
+      const d = body("d", { x: 106, y: 170 }, "around", { width: 40, height: 20 });
+      const near = pipe("cd", end("c", 108, 60, "bottom"), end("d", 108, 170, "top"));
+      const { points } = layout(
+        [body("a", { x: 80, y: 200 }), B, c, d],
+        [up, near],
+      ).get("cd")!;
+      const { gap } = Route.DEFAULT_OPTIONS;
+      expect(Math.max(...points.map((p) => p.x))).toBeGreaterThanOrEqual(
+        100 + up.width + gap,
+      );
     });
 
     it("should slide the first corner onto a handle that moved across it", () => {
