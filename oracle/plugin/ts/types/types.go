@@ -1165,11 +1165,16 @@ func (p *Plugin) processExtendingFields(
 		sd.OmittedFields = append(sd.OmittedFields, FieldName(f))
 	}
 	parentFields := make(map[string]resolution.Field)
+	// parentClears holds the fields whose schema in the parent parses null as absent.
+	parentClears := make(set.Set[string])
 	for _, extendsRef := range form.Extends {
 		parentType, _, _ := resolution.Dealias(extendsRef, table)
 		for _, pf := range resolution.UnifiedFields(parentType, table) {
 			if _, exists := parentFields[pf.Name]; !exists {
 				parentFields[pf.Name] = pf // First parent wins
+				if pf.Optional && data.patched.clears(pf, parentType) {
+					parentClears.Add(pf.Name)
+				}
 			}
 		}
 	}
@@ -1179,10 +1184,13 @@ func (p *Plugin) processExtendingFields(
 			// The omit below drops the parent's rules, so restate them.
 			field = resolution.MergeOverrideField(parentField, field)
 		}
-		if existsInParent && isFieldUnchanged(parentField, field) {
+		// The parent's schema refuses the null of a field that only this struct clears.
+		inheritable := existsInParent && (!field.Optional ||
+			!data.patched.clears(field, entry) || parentClears.Contains(field.Name))
+		if inheritable && isFieldUnchanged(parentField, field) {
 			continue
 		}
-		if existsInParent && isOnlyOptionalityChange(parentField, field) {
+		if inheritable && isOnlyOptionalityChange(parentField, field) {
 			sd.PartialFields = append(
 				sd.PartialFields,
 				fieldData{TSName: FieldName(field.Name)},
@@ -1795,7 +1803,9 @@ var typeParamMappings = map[string]typeParamMapping{
 	"int32":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"int64":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint8":     {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint12":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint16":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
+	"uint20":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint32":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"uint64":    {zodType: "z.ZodNumber", zodValue: "z.number()"},
 	"float32":   {zodType: "z.ZodNumber", zodValue: "z.number()"},
@@ -4074,7 +4084,9 @@ func primitiveZeroValue(primitive string) string {
 		"int32",
 		"int64",
 		"uint8",
+		"uint12",
 		"uint16",
+		"uint20",
 		"uint32",
 		"uint64",
 		"float32",

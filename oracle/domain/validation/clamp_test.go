@@ -98,7 +98,7 @@ var _ = Describe("Clamp", func() {
 		})
 
 		get := func(name string) resolution.Type {
-			return MustBeOk(table.Get(name))
+			return MustBeOK(table.Get(name))
 		}
 
 		It("Should return the rules of a struct's own fields", func() {

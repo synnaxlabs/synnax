@@ -181,19 +181,28 @@ var _ = Describe("Legacy device drop", func() {
 		return layer, logs
 	}
 
-	It("Should drop a device whose make has no typed table, and log it", func(
+	It("Should drop and report a device whose make has no typed table", func(
 		ctx SpecContext,
 	) {
-		_, logs := open(ctx)
+		layer, logs := open(ctx)
 		dropped := logs.FilterMessage(
-			"dropped a legacy device that has no typed table",
-		).All()
+			"dropped a legacy device that cannot move to its typed table",
+		).FilterField(zap.String("key", unknown.Key)).All()
 		Expect(dropped).To(HaveLen(1))
 		Expect(dropped[0].ContextMap()).To(Equal(map[string]any{
-			"key":  unknown.Key,
-			"name": unknown.Name,
-			"make": unknown.Make,
+			"key":    unknown.Key,
+			"name":   unknown.Name,
+			"make":   unknown.Make,
+			"reason": "this version does not support its make",
 		}))
+		var all []status.Status[any]
+		Expect(layer.Status.NewRetrieve[any]().
+			Entries(&all).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Name", unknown.Name),
+			HaveField("Message", "Deleted device in the update"),
+		)))
 		tableEmpty(ctx)
 	})
 
@@ -256,7 +265,7 @@ var _ = Describe("Legacy device drop", func() {
 		Expect(layer.Close(ctx)).To(Succeed())
 		_, logs := open(ctx)
 		Expect(logs.FilterMessage(
-			"dropped a legacy device that has no typed table",
+			"dropped a legacy device that cannot move to its typed table",
 		).Len()).To(BeZero())
 		tableEmpty(ctx)
 	})

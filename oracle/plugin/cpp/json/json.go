@@ -328,18 +328,26 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	record, _ := resolution.RecordFields(s, data.table)
 	checked := fields
+	lessThanFields := record
+	var bases map[string]resolution.Field
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
 		checked = resolution.OwnedFields(s, form, data.table)
+		lessThanFields = form.Fields
+		bases = resolution.InheritedFields(form.Extends, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	serializer.Checks = append(
+		lessThans(lessThanFields, record, bases),
+		ruleChecks(checked, data)...,
+	)
 	serializer.Checks = append(serializer.Checks, clamps(s, data.table)...)
 	if check, ok := samplesPerReadCheck(s, data); ok {
 		serializer.Checks = append(serializer.Checks, check)
@@ -462,17 +470,24 @@ func clamps(s resolution.Type, table *resolution.Table) []checkData {
 	)
 }
 
-// lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
-// inherited fields included.
-func lessThans(s resolution.Type, table *resolution.Table) []checkData {
-	fields, _ := resolution.RecordFields(s, table)
+// lessThans returns the checks of the `@cpp validate lt` rules on fields, which compare
+// with the fields of siblings. A field that keeps the rule of its field in bases has no
+// check, since the parse of the base checks it.
+func lessThans(
+	fields, siblings []resolution.Field,
+	bases map[string]resolution.Field,
+) []checkData {
 	var checks []checkData
 	for _, f := range fields {
 		lt := validation.LessThan(f.Domains, "cpp")
 		if lt == nil {
 			continue
 		}
-		other, _ := lo.Find(fields, func(o resolution.Field) bool {
+		inherited := validation.LessThan(bases[f.Name].Domains, "cpp")
+		if inherited != nil && *inherited == *lt {
+			continue
+		}
+		other, _ := lo.Find(siblings, func(o resolution.Field) bool {
 			return o.Name == lt.Field
 		})
 		message := lt.Message
@@ -1389,7 +1404,7 @@ func (f fieldParser) intEnum(enumType string) string {
 // adding the JSON include when union lives in another namespace.
 func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	unionType := domain.GetName(union, "cpp")
-	parseFn := "parse_" + lo.SnakeCase(unionType)
+	parseFn := "parse_" + casing.FieldSnake(unionType)
 	outputPath := f.data.foreignOutputPath(union)
 	if outputPath == "" {
 		return unionType, parseFn
@@ -1401,8 +1416,11 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 func (f fieldParser) union(union resolution.Type) string {
 	unionType, parseFn := f.unionNames(union)
 	if f.field.Optional {
+		// A null value counts as absent, as it does for any other optional field.
 		return fmt.Sprintf(
-			`parser.has("%s") ? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			`parser.has("%s") && !parser.field<x::json::json>("%s").is_null() `+
+				`? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			f.jsonName,
 			f.jsonName,
 			f.cppType,
 			parseFn,
@@ -1911,6 +1929,26 @@ type checkData struct {
 	Message    string
 	Pattern    string
 	PatternVar string
+}
+
+// Self returns the C++ type that the serializer's methods belong to.
+func (s serializerData) Self() string {
+	if !s.IsGeneric {
+		return s.Name
+	}
+	return s.Name + "<" + s.TypeParamNames + ">"
+}
+
+// Prefix returns what comes before the definition of a method of the serializer's
+// type: a template header for a generic type, and inline for any other type.
+func (s serializerData) Prefix() string {
+	if !s.IsGeneric {
+		return "inline "
+	}
+	params := lo.Map(s.TypeParams, func(tp typeParamData, _ int) string {
+		return "typename " + tp.Name
+	})
+	return "template <" + strings.Join(params, ", ") + ">\n"
 }
 
 type parentTypeData struct {

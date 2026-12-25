@@ -1,0 +1,275 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! A tray tool that shows the state of the Core on this computer and controls it.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod copy;
+mod panel;
+mod release;
+mod service;
+mod setup;
+mod snapshot;
+mod tray;
+mod watch;
+#[cfg(windows)]
+mod webview;
+mod window;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
+
+use panel::Panel;
+use snapshot::{Change, Snapshot};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use watch::Watcher;
+
+/// Starts the tool with its icon only, as the login entry does.
+const BACKGROUND: &str = "--background";
+/// The event that carries a question to an open window, and the command that returns the
+/// one from before the window opened.
+const QUESTION: &str = "question";
+
+/// The question before an update to a file.
+const UPDATE_FILE: &str = "update_file";
+
+/// The question that waits for a window that opens.
+#[derive(Default)]
+struct Question(Mutex<Option<String>>);
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The Core starts the tool with a verb and the path of the installed tool.
+    if let [verb, program] = args.as_slice() {
+        let result = match verb.as_str() {
+            "register" => setup::register(Path::new(program)),
+            "unregister" => setup::unregister(),
+            _ => Err(format!("{verb} is not a verb").into()),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    open(args.iter().any(|arg| arg == BACKGROUND));
+    ExitCode::SUCCESS
+}
+
+fn open(background: bool) {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // macOS opens a program only once by itself.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        if !args.iter().any(|arg| arg == BACKGROUND) {
+            show_window(app);
+        }
+    }));
+    builder
+        .invoke_handler(tauri::generate_handler![
+            core,
+            change,
+            check,
+            check_release,
+            choose_file,
+            dismiss_update,
+            question,
+            open_console,
+            open_window,
+            close_panel,
+            resize_panel,
+            show_icon,
+            hide_icon
+        ])
+        .setup(move |app| {
+            let app = app.handle();
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
+            app.manage(copy::Successor::default());
+            app.manage(Question::default());
+            #[cfg(windows)]
+            app.manage(webview::Notice::default());
+            // Only a Windows computer can lack the part that draws the pages.
+            if tauri::webview_version().is_ok() {
+                app.manage(Panel::new(app)?);
+            }
+            tray::open(app)?;
+            Watcher::start(app, hidden_path(app)?.exists(), read_dismissed(app)?);
+            if !background {
+                window::open(app)?;
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to build the tool")
+        .run(|app, event| match event {
+            // The tool stays in the tray after its window closes.
+            RunEvent::ExitRequested {
+                api, code: None, ..
+            } => api.prevent_exit(),
+            RunEvent::Exit => app.state::<copy::Successor>().start(),
+            // A second start from Finder or Spotlight reaches the tool that runs.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_window(app),
+            _ => {}
+        });
+}
+
+fn show_window(app: &AppHandle) {
+    if let Err(e) = window::open(app) {
+        eprintln!("failed to open the window: {e}");
+    }
+}
+
+/// Returns the path of the file that exists while the user hides the icon.
+fn hidden_path(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("icon-hidden"))
+}
+
+/// Returns the path of the file that names the failed update that the user dismissed.
+fn dismissed_path(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("update-dismissed"))
+}
+
+fn read_dismissed(app: &AppHandle) -> tauri::Result<Option<i64>> {
+    // Without the file, or with a broken one, the tool shows the failure again.
+    let text = std::fs::read_to_string(dismissed_path(app)?).unwrap_or_default();
+    Ok(text.parse().ok())
+}
+
+/// Writes a file of this tool, and its folder when there is none.
+fn write_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(path, content)
+}
+
+#[tauri::command]
+fn core(watcher: State<'_, Watcher>) -> Snapshot {
+    watcher.snapshot()
+}
+
+#[tauri::command]
+fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change) {
+    watcher.change(&app, change);
+}
+
+#[tauri::command]
+fn check(watcher: State<'_, Watcher>) {
+    watcher.check();
+}
+
+#[tauri::command]
+fn check_release(watcher: State<'_, Watcher>) {
+    watcher.check_release();
+}
+
+/// Lets the person choose the file for an update, then asks in the window whether to
+/// install it. The page never gets the path.
+#[tauri::command(async)]
+fn choose_file(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose the new version of the Core");
+    #[cfg(windows)]
+    let dialog = dialog.add_filter("Synnax Core", &["exe"]);
+    let Some(file) = dialog.blocking_pick_file() else {
+        return Ok(());
+    };
+    watcher.set_file(&app, file.into_path().map_err(|e| e.to_string())?);
+    window
+        .emit_to(window::LABEL, QUESTION, UPDATE_FILE)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    let Some(failure) = watcher.dismiss_update() else {
+        return Ok(());
+    };
+    let path = dismissed_path(&app).map_err(|e| e.to_string())?;
+    write_file(&path, &failure.to_string()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn question(waiting: State<'_, Question>) -> Option<String> {
+    waiting
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+#[tauri::command(async)]
+fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
+    let url = watcher.console().ok_or("the Core serves no address")?;
+    service::open_url(&url).map_err(|e| e.to_string())
+}
+
+// Windows blocks forever when a command that is not async makes a window.
+#[tauri::command(async)]
+fn open_window(
+    app: AppHandle,
+    waiting: State<'_, Question>,
+    question: Option<String>,
+) -> tauri::Result<()> {
+    if app.get_webview_window(window::LABEL).is_some() {
+        if let Some(question) = question {
+            app.emit_to(window::LABEL, QUESTION, question)?;
+        }
+    } else {
+        *waiting.0.lock().unwrap_or_else(PoisonError::into_inner) = question;
+    }
+    window::open(&app)
+}
+
+#[tauri::command]
+fn close_panel(panel: State<'_, Panel>) {
+    panel.close();
+}
+
+#[tauri::command]
+fn resize_panel(panel: State<'_, Panel>, height: f64) {
+    panel.resize(height);
+}
+
+#[tauri::command]
+fn show_icon(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    let path = hidden_path(&app).map_err(|e| e.to_string())?;
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    watcher.set_icon_hidden(false);
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_icon(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    panel: State<'_, Panel>,
+) -> Result<(), String> {
+    let path = hidden_path(&app).map_err(|e| e.to_string())?;
+    write_file(&path, "").map_err(|e| e.to_string())?;
+    panel.close();
+    watcher.set_icon_hidden(true);
+    Ok(())
+}

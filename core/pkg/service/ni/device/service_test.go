@@ -591,14 +591,14 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
-		It("Should keep a channel that a device binds from being deleted", func(
-			ctx SpecContext,
-		) {
+		It("Should take a deleted channel out of the port maps", func(ctx SpecContext) {
 			d := create(ctx)
 			ch := createChannels(ctx, 1)[0]
 			Expect(bind(ctx, d.Key, ch)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+			got := retrieve(ctx, d.Key)
+			Expect(got.AnalogInput.Channels).To(BeEmpty())
+			Expect(got.DigitalOutput[1].Lines).To(BeEmpty())
 		})
 	})
 

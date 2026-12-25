@@ -91,15 +91,45 @@ Function ServiceOptionsPageLeave
     ${NSD_GetText} $DataDirText $DataDir
 FunctionEnd
 
+; The version of WebView2 for all users, which Windows 11 has and Windows 10 can lack.
+; This installer is a 32-bit program, so Windows reads the key from WOW6432Node.
+!define WEBVIEW2 "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+; Installs WebView2, which the management tool draws with. A Core computer can have no
+; internet, so the installer holds all of it. The Core works without it.
+Function InstallWebView2
+    ReadRegStr $0 HKLM "${WEBVIEW2}" "pv"
+    ${If} $0 != ""
+    ${AndIf} $0 != "0.0.0.0"
+        DetailPrint "WebView2 $0 is installed."
+        Return
+    ${EndIf}
+    DetailPrint "Installing WebView2..."
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "webview2.exe"
+    nsExec::ExecToLog '"$PLUGINSDIR\webview2.exe" /silent /install'
+    Pop $0
+    ${If} $0 != 0
+        DetailPrint "Warning: The WebView2 install returned: $0"
+    ${EndIf}
+    SetOutPath "$INSTDIR"
+FunctionEnd
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
     CreateDirectory "$INSTDIR"
     DetailPrint "Installing to: $INSTDIR"
 
+    ; The tool comes with the service.
+    ${If} $InstallService == ${BST_CHECKED}
+        Call InstallWebView2
+    ${EndIf}
+
     ; An installed service updates through the update of the new Core, which waits
     ; until the new Core commits the update and starts the old Core if it fails.
-    nsExec::ExecToStack 'sc query SynnaxCore'
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" query SynnaxCore'
     Pop $0
     Pop $1
     ${If} $0 == 0
@@ -126,12 +156,9 @@ Section "MainSection" SEC01
         SetOutPath "$INSTDIR"
 
         ; An update to the same version does not start a service that is stopped.
-        nsExec::ExecToStack 'sc start SynnaxCore'
+        nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service start'
         Pop $0
-        Pop $1
-        ; 1056: the service runs already.
         ${If} $0 != 0
-        ${AndIf} $0 != 1056
             DetailPrint "Warning: Service start returned: $0"
             SetErrorLevel 2
         ${EndIf}
@@ -152,12 +179,15 @@ Section "MainSection" SEC01
         ${If} $InstallService == ${BST_CHECKED}
             DetailPrint "Installing Synnax as Windows Service..."
 
+            ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
             ${Else}
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service install --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
             ${EndIf}
             Pop $0
+            Pop $1
+            DetailPrint "$1"
 
             ${If} $0 == 0
                 DetailPrint "Service installed successfully"
@@ -167,6 +197,8 @@ Section "MainSection" SEC01
                 Pop $0
             ${Else}
                 DetailPrint "Warning: Service installation returned: $0"
+                ; The output says what to do. The details show each line cut off.
+                MessageBox MB_ICONEXCLAMATION "The Synnax service is not installed.$\r$\n$\r$\n$1" /SD IDOK
             ${EndIf}
             ${If} $0 != 0
                 ; The exit code is all that a silent install reports.
@@ -179,10 +211,8 @@ Section "MainSection" SEC01
 
     FileOpen $0 "$INSTDIR\synnax.bat" w
     FileWrite $0 "@echo off$\r$\n"
-    FileWrite $0 "synnax-server.exe %*$\r$\n"
+    FileWrite $0 '"$INSTDIR\synnax-server.exe" %*$\r$\n'
     FileClose $0
-
-    CreateDirectory "$DataDir"
 
     # Add to system PATH using EnVar (requires EnVar.dll in x86-unicode folder)
     DetailPrint "Adding $INSTDIR to system PATH..."
@@ -227,6 +257,11 @@ Section "Uninstall"
 
     Delete "$INSTDIR\synnax-server.exe"
     Delete "$INSTDIR\synnax-server.exe.old"
+    Delete "$INSTDIR\synnax-server.exe.new"
+    Delete "$INSTDIR\synnax-server.exe.waiting"
+    ; The service uninstall removes the management tool. This removes what it left.
+    RMDir /r "$INSTDIR\Manager"
+    RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$DESKTOP\Synnax.lnk"

@@ -902,6 +902,33 @@ var _ = Describe("Tombstone", func() {
 			To(Succeed())
 	})
 
+	It("Should refuse a delete that reaches samples of an earlier stretch of a writer "+
+		"that are not durable", func() {
+		a := &appended{}
+		h := head(5, 3)
+		s := MustSucceed(state.Open(config(a), h))
+		a.s, a.seq = s, h.Sequence
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
+			Clock: 5,
+			Start: 1000,
+		}))
+		id := MustSucceed(w.NewSegment(5))
+		first := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(nil, commit(1, first, 0, 1000, 1000, slot(id, 8)))).Error().
+			To(Succeed())
+		second := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(nil, commit(1, second, 0, 2000, 2000, slot(id, 16)))).Error().
+			To(Succeed())
+		Expect(s.BeginDelete([]uint32{5}, s.Drops(), 1000, 1500)).Error().To(MatchError(
+			ContainSubstring(
+				"reaches samples of another writer that are not durable, " +
+					"from 1000",
+			),
+		))
+	})
+
 	It("Should let a writer delete over its own claim, and refuse it over the claim "+
 		"of another writer or a delete", func() {
 		run(s)

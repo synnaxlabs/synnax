@@ -1,0 +1,46 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { describe, expect, it } from "vitest";
+
+import { Core } from "@/core";
+import { pretendSnapshot } from "@/native/testutil";
+
+describe("snapshot", () => {
+  it("should wait while the system works on a change, and not once it failed", () => {
+    const change = { type: "stop" } as const;
+    expect(Core.isWaiting(pretendSnapshot())).toBe(false);
+    const asked = pretendSnapshot("running", { snapshot: { request: { change } } });
+    expect(Core.isWaiting(asked)).toBe(true);
+    const failed = pretendSnapshot("running", {
+      snapshot: { request: { change, error: "raw" } },
+    });
+    expect(Core.isWaiting(failed)).toBe(false);
+  });
+
+  it("should need an administrator for each change except a start without a hold", () => {
+    const start = { type: "start" } as const;
+    expect(Core.needsAdministrator(start, pretendSnapshot("stopped"))).toBe(false);
+    expect(Core.needsAdministrator(start, pretendSnapshot("crashed"))).toBe(false);
+    expect(Core.needsAdministrator(start, pretendSnapshot("failed"))).toBe(false);
+    expect(Core.needsAdministrator(start, pretendSnapshot("held"))).toBe(true);
+    const changes: Core.Change[] = [
+      { type: "stop" },
+      { type: "restart" },
+      { type: "set_port", port: 9091 },
+      { type: "update", version: "0.64.0", whenIdle: true },
+      { type: "update_file", whenIdle: false },
+      { type: "resume_update" },
+      { type: "cancel_update" },
+      { type: "go_back" },
+    ];
+    for (const change of changes)
+      expect(Core.needsAdministrator(change, pretendSnapshot())).toBe(true);
+  });
+});

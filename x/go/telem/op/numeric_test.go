@@ -25,7 +25,7 @@ var numeric = op.Numeric[string]{
 var _ = Describe("Numeric", func() {
 	DescribeTable("Should return the operation of each numeric data type",
 		func(dt telem.DataType, expected string) {
-			Expect(MustBeOk(numeric.For(dt))).To(Equal(expected))
+			Expect(MustBeOK(numeric.For(dt))).To(Equal(expected))
 		},
 		Entry("float64", telem.Float64T, "f64"),
 		Entry("float32", telem.Float32T, "f32"),

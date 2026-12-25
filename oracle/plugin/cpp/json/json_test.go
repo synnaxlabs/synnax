@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
+	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -132,6 +133,136 @@ var _ = Describe("C++ JSON Plugin", func() {
 				`parser.field_err("min", "min must be below max");`,
 				"    return result;\n}",
 			)
+		})
+
+		It("Should check an lt rule of a parent only in the parent's parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Child struct extends Range {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`    static_cast<Range&>(result) = Range::parse(parser);
+    result.name = parser.field<std::string>("name");
+    return result;
+}`,
+			)
+		})
+
+		It("Should refuse a value that breaks an lt rule of an inline variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Shape union on type {
+					span {
+						lower float64 { @cpp validate lt upper }
+						upper float64
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`    result.type = parser.field<std::string>("type");
+    if (!(result.lower < result.upper))
+        parser.field_err("lower", "must be less than upper");
+    return result;
+}`,
+			)
+		})
+
+		It(
+			"Should not check an lt rule that an inline variant keeps from its base",
+			func() {
+				source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Shape union on type extends Range {
+					span {
+						lower float64 { @doc value "is the start." }
+					}
+				}
+			`
+				resp := MustGenerate(source, "thing", loader, jsonPlugin)
+				var content string
+				for _, f := range resp.Files {
+					if strings.HasSuffix(f.Path, "json.gen.h") {
+						content = string(f.Content)
+					}
+				}
+				_, span, found := strings.Cut(content, "SpanShape::parse")
+				Expect(found).To(BeTrue())
+				span, _, _ = strings.Cut(span, "return result;")
+				Expect(span).ToNot(ContainSubstring("result.lower < result.upper"))
+			},
+		)
+
+		It("Should check an lt rule that a child restates with a new target", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+					max float64
+				}
+
+				Child struct extends Range {
+					lower float64 { @cpp validate lt max }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`    static_cast<Range&>(result) = Range::parse(parser);
+    result.lower = parser.field<double>("lower");
+    if (!(result.lower < result.max))
+        parser.field_err("lower", "must be less than max");
+    return result;
+}`,
+			)
+		})
+
+		It("Should check the lt rule of a base that a variant flattens", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+					label string
+				}
+
+				Shape union on type extends Range {
+					span {
+						-label
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, span, found := strings.Cut(content, "SpanShape::parse")
+			Expect(found).To(BeTrue())
+			Expect(span).To(ContainSubstring(
+				`    if (!(result.lower < result.upper))
+        parser.field_err("lower", "must be less than upper");`,
+			))
 		})
 
 		It("Should refuse a value that breaks a pattern rule on parse", func() {
@@ -1249,6 +1380,32 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should parse and write the parent of a generic struct", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Base struct { name string }
+					Gen struct<T> extends Base { value T }
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(
+						`template <typename T>
+Gen<T> Gen<T>::parse(x::json::Parser parser) {
+    Gen<T> result;
+    static_cast<Base&>(result) = Base::parse(parser);
+    result.value = parser.field<T>("value");
+    return result;
+}`,
+						`template <typename T>
+x::json::json Gen<T>::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
+    j["value"] = x::json::to_json(this->value);
+    return j;
+}`,
+					)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"
@@ -2701,6 +2858,42 @@ var _ = Describe("C++ JSON Union Generation", func() {
 	)
 
 	It(
+		"Should name the parse function as the types header declares it",
+		func() {
+			source := `
+			@cpp output "out"
+
+			Plain struct { port uint16 }
+			Tls struct { host string }
+
+			SetXValue union on type {
+				plain Plain
+				tls Tls
+			}
+
+			Holder struct {
+				value  SetXValue
+				values SetXValue[]
+			}
+		`
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`inline SetXValue parse_set_x_value(x::json::Parser parser) {`,
+				`.value = parse_set_x_value(parser.child("value")),`,
+				`result.push_back(parse_set_x_value(p));`,
+			)
+			typesResp := MustGenerate(
+				source,
+				"ni",
+				loader,
+				cpptypes.New(cpptypes.DefaultOptions()),
+			)
+			ExpectContent(typesResp, "types.gen.h").
+				ToContain(`SetXValue parse_set_x_value(x::json::Parser parser);`)
+		},
+	)
+
+	It(
 		"Should fall back to the defaulted variant when the field is absent",
 		func() {
 			source := `
@@ -2831,7 +3024,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 	)
 
 	It(
-		"Should parse an optional union-typed field as std::optional",
+		"Should parse an optional union field as std::optional, null as absent",
 		func() {
 			source := `
 			@cpp output "out"
@@ -2851,7 +3044,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
-					`parser.has("custom_scale") ? std::optional<Scale>(parse_scale(parser.child("custom_scale"))) : std::nullopt`,
+					`parser.has("custom_scale") && !parser.field<x::json::json>("custom_scale").is_null() ? std::optional<Scale>(parse_scale(parser.child("custom_scale"))) : std::nullopt`,
 				)
 		},
 	)

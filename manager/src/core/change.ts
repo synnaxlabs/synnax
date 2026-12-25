@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
+
+export const changeZ = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("stop") }),
+  z.object({ type: z.literal("restart") }),
+  z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Installs a release now, or once nothing records. */
+  z.object({
+    type: z.literal("update"),
+    version: z.string(),
+    whenIdle: z.boolean(),
+  }),
+  /** Installs the file that the person chose. */
+  z.object({ type: z.literal("update_file"), whenIdle: z.boolean() }),
+  /** Installs the update that waits now. */
+  z.object({ type: z.literal("resume_update") }),
+  z.object({ type: z.literal("cancel_update") }),
+  /** Undoes the last update. */
+  z.object({ type: z.literal("go_back") }),
+]);
+/** A change of the Core that a person can ask for. */
+export type Change = z.infer<typeof changeZ>;
+
+/** The last change that a person asked for. */
+export const requestZ = z.object({
+  change: changeZ,
+  /** Why the change failed. Absent while the system works on it. */
+  error: z.string().optional(),
+});
+
+const FAILURES: Record<Change["type"], string> = {
+  start: "Failed to start the Core",
+  stop: "Failed to stop the Core",
+  restart: "Failed to restart the Core",
+  set_port: "Failed to change the port",
+  update: "Failed to update the Core",
+  update_file: "Failed to update the Core",
+  resume_update: "Failed to update the Core",
+  cancel_update: "Failed to cancel the update",
+  go_back: "Failed to go back",
+};
+
+/** @returns one short line that says that the change failed. */
+export const describeFailure = ({ type }: Change): string => FAILURES[type];
