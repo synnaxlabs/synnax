@@ -1374,7 +1374,7 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 
 type sealReclaimableRequest struct {
 	w     *Writer
-	keep  []uint32
+	keep  set.Set[uint32]
 	seals []log.Seal
 	kept  []uint32
 }
@@ -1385,7 +1385,7 @@ func (r *sealReclaimableRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		switch {
 		case !s.core.shrinks(seg):
-		case slices.Contains(r.keep, seg.key):
+		case r.keep.Contains(seg.key):
 			r.kept = append(r.kept, seg.key)
 		default:
 			r.seals = append(r.seals, s.sealVisible(r.w, seg))
@@ -1399,8 +1399,9 @@ func (r *sealReclaimableRequest) run(s *State) {
 
 // SealReclaimable seals each open segment that w holds, but not for a key of keep, when
 // deletes left it with no visible pointer, or with enough dead bytes for a rewrite. It
-// returns their Seals, which the caller logs, and the keys of keep with such a segment.
-func (w *Writer) SealReclaimable(keep []uint32) ([]log.Seal, []uint32, error) {
+// returns their Seals, which the caller logs, in rising order of segment, and the keys
+// of keep with such a segment.
+func (w *Writer) SealReclaimable(keep set.Set[uint32]) ([]log.Seal, []uint32, error) {
 	r := &sealReclaimableRequest{w: w, keep: keep}
 	if err := w.call(r); err != nil {
 		return nil, nil, err

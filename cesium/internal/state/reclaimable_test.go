@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -89,7 +90,7 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 	It("Should stay open for a key that its writer keeps", func() {
 		w := open()
 		cut(12)
-		seals, kept := MustSucceed2(w.SealReclaimable([]uint32{7, 6}))
+		seals, kept := MustSucceed2(w.SealReclaimable(set.New[uint32](7, 6)))
 		Expect(seals).To(BeEmpty())
 		Expect(kept).To(HaveExactElements(uint32(6)))
 		_, held := MustSucceed2(w.Held(6))

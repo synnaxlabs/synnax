@@ -2482,11 +2482,11 @@ func (w *logWriter) sealReclaimable(goesOn bool) error {
 	if w.unstored {
 		return nil
 	}
-	var keep []ChannelKey
+	keep := set.New[ChannelKey]()
 	if goesOn {
 		for lk := range w.segments() {
 			if lk.w != nil && !w.canEnd(lk) {
-				keep = append(keep, lk.ch.Key)
+				keep.Add(lk.ch.Key)
 			}
 		}
 	}
@@ -2494,18 +2494,22 @@ func (w *logWriter) sealReclaimable(goesOn bool) error {
 	if err != nil {
 		return err
 	}
+	ends := set.New(kept...)
 	for lk := range w.segments() {
 		if lk.w == nil {
 			continue
 		}
-		i := slices.IndexFunc(
+		i, sealed := slices.BinarySearchFunc(
 			seals,
-			func(s log.Seal) bool { return s.Segment == lk.id },
+			lk.id,
+			func(s log.Seal, id uint64) int {
+				return cmp.Compare(s.Segment, id)
+			},
 		)
-		if i >= 0 {
+		if sealed {
 			w.entry.AddDeleteSeal(&seals[i])
 			w.leaveSegment(lk)
-		} else if slices.Contains(kept, lk.ch.Key) {
+		} else if ends.Contains(lk.ch.Key) {
 			lk.ends = true
 		}
 	}
