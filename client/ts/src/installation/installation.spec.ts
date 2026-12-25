@@ -80,6 +80,14 @@ describe("installation", () => {
     });
   });
 
+  describe("describeDiskFull", () => {
+    it("should say what to do, and name the folder on the full disk", () => {
+      const { message, detail } = installation.describeDiskFull({ data: "/data" });
+      expect(message).toBe("Data is not being saved");
+      expect(detail).toContain("The disk that holds `/data` is full.");
+    });
+  });
+
   describe("describeStop", () => {
     it.each<[installation.Activity[], string]>([
       [[], "Stop the Core?"],

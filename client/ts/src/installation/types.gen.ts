@@ -395,6 +395,11 @@ const stateZSchema = z.object({
   /** activities are the things that a stop of the Core interrupts now. */
   activities: activityZ.array().default(() => []),
   /**
+   * diskFull is whether the disk of the data folder is full, so that the Core saves
+   * nothing.
+   */
+  diskFull: z.boolean().default(false),
+  /**
    * cause is why the last start failed or the Core stopped. A Core that starts again
    * keeps it until it serves.
    */

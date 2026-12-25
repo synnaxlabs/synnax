@@ -135,6 +135,16 @@ impl Snapshot {
             file_vault: false,
         }
     }
+
+    /// Returns the data folder of a Core that works but saves nothing, because the disk
+    /// of that folder is full. None for each other Core.
+    pub fn full_disk(&self) -> Option<&str> {
+        let state = self.state.as_ref()?;
+        if self.condition != Condition::Running || state["disk_full"] != true {
+            return None;
+        }
+        state["data"].as_str()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -629,6 +639,12 @@ mod tests {
         assert_eq!(report.addresses[0].host, "test-cell-2");
         assert_eq!(report.addresses[0].port, 9090);
         assert!(!report.addresses[0].secure);
+        let mut snapshot = Snapshot::new(Condition::Running);
+        snapshot.state = Some(state);
+        assert_eq!(
+            snapshot.full_disk(),
+            Some("/Library/Application Support/synnax-core/data")
+        );
 
         let update: Value =
             serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
@@ -638,6 +654,34 @@ mod tests {
         assert_eq!(update.updated, 1_766_500_360_000_000_000);
         assert_eq!(update.to.as_deref(), Some("0.64.0"));
         assert!(update.is_on());
+    }
+
+    #[test]
+    fn knows_a_full_disk_only_while_the_core_runs() {
+        for (condition, state, disk) in [
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": true }),
+                Some("/data"),
+            ),
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": false }),
+                None,
+            ),
+            // A Core from before the field.
+            (Condition::Running, json!({ "data": "/data" }), None),
+            (
+                Condition::Crashed,
+                json!({ "data": "/data", "disk_full": true }),
+                None,
+            ),
+        ] {
+            let mut snapshot = Snapshot::new(condition);
+            assert_eq!(snapshot.full_disk(), None);
+            snapshot.state = Some(state);
+            assert_eq!(snapshot.full_disk(), disk);
+        }
     }
 
     #[test]

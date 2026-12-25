@@ -117,6 +117,23 @@ describe("Window", () => {
       ).toBeTruthy();
     });
 
+    it("should say that a full disk saves nothing until it has room", () => {
+      const { setCore } = renderWindow(
+        pretendSnapshot("running", { state: { diskFull: true } }),
+      );
+      expect(screen.getByText("Data is not being saved")).toBeTruthy();
+      expect(screen.getByText(/^The disk that holds/).textContent).toContain(
+        "The disk that holds /Library/Application Support/synnax-core/data is full.",
+      );
+      expect(screen.getAllByText("Not saved")).toHaveLength(3);
+      expect(screen.queryByText("Running")).toBeNull();
+      expect(buttonNames().slice(0, 3)).toEqual(["Restart", "Stop", "Open Console"]);
+      setCore(pretendSnapshot());
+      expect(screen.getByText("Running")).toBeTruthy();
+      expect(screen.queryByText(/^The disk that holds/)).toBeNull();
+      expect(screen.queryByText("Not saved")).toBeNull();
+    });
+
     it("should leave out a data folder that the Core does not know", () => {
       renderWindow(pretendSnapshot("running", { state: { data: "" } }));
       expect(screen.getByText("Version")).toBeTruthy();
@@ -233,6 +250,17 @@ describe("Window", () => {
       const items = screen.getAllByRole("listitem").map((el) => el.textContent);
       expect(items[0]).toBe("Load cellsStays stopped");
       expect(items.filter((text) => text.includes("Stays stopped"))).toHaveLength(1);
+    });
+
+    it("should not list what a full disk does not save as a recording", () => {
+      renderWindow(pretendSnapshot("running", { state: { diskFull: true } }));
+      fireEvent.click(button(/^Restart/));
+      const question = within(screen.getByRole("alertdialog"));
+      expect(question.getByText("Not being saved")).toBeTruthy();
+      expect(question.queryByText("Recording now")).toBeNull();
+      const items = question.getAllByRole("listitem").map((el) => el.textContent);
+      expect(items[0]).toBe("Load cellsStays stopped");
+      expect(items[1]).toBe("Tank pressuresNot saved");
     });
 
     it.each([

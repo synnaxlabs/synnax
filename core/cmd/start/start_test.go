@@ -133,6 +133,21 @@ var _ = Describe("Core", func() {
 				Should(HaveField("Phase", installation.PhaseStopping))
 		})
 
+		It("Should report a full disk", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Eventually(installation.ReadState).WithArguments(dir).Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("DiskFull", BeTrue()),
+			))
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		})
+
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
 			// bound on one interface only.

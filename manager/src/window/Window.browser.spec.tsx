@@ -175,6 +175,17 @@ describe("Window", () => {
     });
   });
 
+  it("should show all of what to do about a full disk, with the buttons in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", { state: { diskFull: true } }),
+    );
+    const text = getByText(/^The disk that holds/).element();
+    expect(isInView(text)).toBe(true);
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(isInView(getByRole("button", { name: /^Restart/ }).element())).toBe(true);
+    expect(isInView(getByText("Not saved").first().element())).toBe(true);
+  });
+
   it("should reach every note when the window has no room for all of them", async () => {
     const { getByRole } = await renderWindow(
       pretendSnapshot("running", {

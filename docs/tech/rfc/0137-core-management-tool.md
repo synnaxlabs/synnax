@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                     |
-| ------------- | ---------------- | ----------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                        |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                             |
+| File          | Writer           | Holds                                                                                                |
+| ------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, full disk, first password, go back |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                   |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                        |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -121,6 +121,10 @@ stops the Core. Nothing on the frame path touches it.
   when the config has no such setting: a wrong "starts again" would leave a recording
   off with nobody told. The scans of a Driver have no such setting, and they are
   internal, so they are not in the list.
+- **Full disk**: Whether the Core saves nothing because its disk is full. The storage
+  layer finds that out and reports it as a fault, and the reporter of faults passes it
+  on, so nothing reads the disk a second time. If the full disk has no room for a
+  temporary file, the Core writes this state over the old one.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.

@@ -14,5 +14,6 @@
       "started": "1766500010000000000",
       "auto_start": true
     }
-  ]
+  ],
+  "disk_full": true
 }

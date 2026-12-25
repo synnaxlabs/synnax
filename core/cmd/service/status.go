@@ -186,14 +186,27 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		)
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
-	if core.Phase != installation.PhaseRunning {
-		return
+	if core.Phase == installation.PhaseRunning {
+		formatActivities(c, core)
+	}
+}
+
+// formatActivities prints what the Core records, and whether it saves that.
+func formatActivities(c *cobra.Command, core installation.State) {
+	title := "Recording:"
+	if core.DiskFull {
+		title = "Not saved:"
+		c.Printf(
+			"Disk:    Full. Data is not being saved. Free space on the disk that holds "+
+				"%s.\n",
+			core.Data,
+		)
 	}
 	if len(core.Activities) == 0 {
 		c.Println("Recording: Nothing")
 		return
 	}
-	c.Println("Recording:")
+	c.Println(title)
 	for _, activity := range core.Activities {
 		kind := "Client"
 		if activity.Type() == installation.TaskActivityType {

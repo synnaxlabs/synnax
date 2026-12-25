@@ -164,6 +164,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
       Number(installation.staysStopped(b)) - Number(installation.staysStopped(a)),
   );
   const interrupts = activities.length > 0;
+  const diskFull = Core.isDiskFull(core);
   return (
     <div
       role="alertdialog"
@@ -210,7 +211,12 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
       </Hero>
       {interrupts && (
         <Groups>
-          <Recordings title="Recording now" activities={activities} markStaysStopped />
+          <Recordings
+            title={diskFull ? "Not being saved" : "Recording now"}
+            activities={activities}
+            markStaysStopped
+            diskFull={diskFull}
+          />
         </Groups>
       )}
     </div>

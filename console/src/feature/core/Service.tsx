@@ -11,7 +11,7 @@ import "@/feature/core/Service.css";
 
 import {
   DisconnectedError,
-  type installation,
+  installation,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -55,11 +55,18 @@ interface StateProps {
   state: installation.State;
 }
 
-const State = ({ state: { phase, started } }: StateProps): ReactElement => {
+const State = ({ state }: StateProps): ReactElement => {
+  const { phase, started, diskFull } = state;
   const connection = Synnax.useConnectionStatus();
   if (!useConnected())
     return (
       <Text.Text status={connection.variant}>{Connection.label(connection)}</Text.Text>
+    );
+  if (diskFull)
+    return (
+      <Text.Text status="error">
+        {installation.describeDiskFull(state).message}
+      </Text.Text>
     );
   return (
     <Flex.Box x align="center" gap="small">
@@ -104,8 +111,11 @@ const RestartEntry = (): ReactElement => {
       if (client == null) throw new DisconnectedError();
       // The recordings can be other ones than those of the last read.
       const info = await client.installation.retrieve();
-      const activities = info == null ? [] : info.state.activities;
-      if ((await confirm({ activities })) !== true) return;
+      const { activities, diskFull } = info?.state ?? {
+        activities: [],
+        diskFull: false,
+      };
+      if ((await confirm({ activities, diskFull })) !== true) return;
       await client.installation.restart();
     }, "Failed to restart the Core");
   return (
@@ -127,9 +137,19 @@ interface FactsProps {
 
 const Facts = ({ info }: FactsProps): ReactElement => {
   const { state, lastBackup, freeSpace } = info;
+  const diskFull = useConnected() && state.diskFull;
   return (
     <Page.Card>
-      <PlatformSettings.Entry label="Status">
+      <PlatformSettings.Entry
+        label="Status"
+        description={
+          diskFull && (
+            <Status.Description level="small" color={9}>
+              {installation.describeDiskFull(state).detail}
+            </Status.Description>
+          )
+        }
+      >
         <State state={state} />
       </PlatformSettings.Entry>
       {state.addresses.length > 0 && (
@@ -154,7 +174,12 @@ const Facts = ({ info }: FactsProps): ReactElement => {
       </PlatformSettings.Entry>
       {freeSpace != null && (
         <PlatformSettings.Entry label="Free disk space">
-          <Text.Text color={10}>{freeSpace.gigabytes.toFixed(1)} GB</Text.Text>
+          <Text.Text
+            color={diskFull ? undefined : 10}
+            status={diskFull ? "error" : undefined}
+          >
+            {freeSpace.gigabytes.toFixed(1)} GB
+          </Text.Text>
         </PlatformSettings.Entry>
       )}
       <RestartEntry />

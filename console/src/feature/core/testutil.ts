@@ -36,11 +36,24 @@ export const json = (body: unknown): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
+const ACTIVITIES = [
+  { type: "task", name: "Tank pressures", started: String(STARTED), auto_start: true },
+  { type: "task", name: "Load cells", started: String(STARTED), auto_start: false },
+];
+
+interface InfoOptions {
+  activities?: object[];
+  diskFull?: boolean;
+}
+
 /**
  * Creates the answer of a Core that runs as a service, as the Core sends it: with times
  * as strings.
  */
-export const createInfo = (activities: object[]): object => ({
+export const createInfo = ({
+  activities = ACTIVITIES,
+  diskFull = false,
+}: InfoOptions = {}): object => ({
   installation: {
     state: {
       version: "0.63.0",
@@ -52,16 +65,12 @@ export const createInfo = (activities: object[]): object => ({
       updated: String(STARTED),
       addresses: [{ host: "test-cell-2", port: 9090, secure: true }],
       activities,
+      disk_full: diskFull,
     },
     last_backup: { time: String(STARTED), version: "0.62.1" },
     free_space: 120_500_000_000,
   },
 });
-
-const ACTIVITIES = [
-  { type: "task", name: "Tank pressures", started: String(STARTED), auto_start: true },
-  { type: "task", name: "Load cells", started: String(STARTED), auto_start: false },
-];
 
 const LOG: object[] = [
   {
@@ -87,7 +96,7 @@ const LOG: object[] = [
  * @returns a spy for each endpoint.
  */
 export const answerAsService = ({
-  retrieve = () => json(createInfo(ACTIVITIES)),
+  retrieve = () => json(createInfo()),
   retrieveLog = () => json({ entries: LOG }),
 }: Partial<Record<"retrieve" | "retrieveLog", () => Response>> = {}) => {
   const spies = {

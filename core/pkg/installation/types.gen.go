@@ -606,6 +606,9 @@ type State struct {
 	Addresses []Address `json:"addresses" msgpack:"addresses"`
 	// Activities are the things that a stop of the Core interrupts now.
 	Activities []Activity `json:"activities" msgpack:"activities"`
+	// DiskFull is whether the disk of the data folder is full, so that the Core saves
+	// nothing.
+	DiskFull bool `json:"disk_full" msgpack:"disk_full"`
 	// Cause is why the last start failed or the Core stopped. A Core that starts again
 	// keeps it until it serves.
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`

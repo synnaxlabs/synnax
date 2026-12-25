@@ -187,6 +187,20 @@ func (r *Reporter) Activities(activities []Activity) {
 	}
 }
 
+// DiskFull reports whether the disk of the data is full, so that the Core saves
+// nothing. It writes nothing when that is the same as before.
+func (r *Reporter) DiskFull(full bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	same := r.mu.state.DiskFull == full
+	r.mu.Unlock()
+	if !same {
+		r.update(func(s *State) { s.DiskFull = full })
+	}
+}
+
 // Idle returns how long a stop of the Core has interrupted nothing. It returns 0 while
 // a stop does, and before the first call of Activities.
 func (r *Reporter) Idle() time.Duration {
@@ -235,6 +249,7 @@ func (r *Reporter) Close(cause *Cause) {
 	r.mu.state.Cause = cause
 	r.mu.state.Addresses = []Address{}
 	r.mu.state.Activities = []Activity{}
+	r.mu.state.DiskFull = false
 	r.mu.Unlock()
 	if r.cfg.Dir == "" {
 		return
@@ -307,9 +322,10 @@ func (r *Reporter) writeState(state State, last bool) error {
 		r.writing.secured = true
 	}
 	err := write(r.cfg.Dir, stateFile, state)
-	if err == nil || !last {
+	if err == nil || (!last && !state.DiskFull) {
 		return err
 	}
-	// A full disk has no space for a second file, and the last state tells about it.
+	// A full disk can have no space for a second file, and only these states tell the
+	// person about it.
 	return overwrite(r.cfg.Dir, stateFile, state)
 }

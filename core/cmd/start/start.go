@@ -73,8 +73,8 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
 	Stderr io.Writer
-	// Reporter gets each step of the start, and what a stop interrupts while the Core
-	// serves. The caller closes it with the result of Run.
+	// Reporter gets each step of the start, whether the disk is full, and what a stop
+	// interrupts while the Core serves. The caller closes it with the result of Run.
 	//
 	// [OPTIONAL] - Defaults to nil, which reports nothing.
 	Reporter *installation.Reporter
@@ -649,7 +649,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
-	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.faults = fault.New(fault.Config{
+		Instrumentation: b.cfg.Child("fault"),
+		OnDiskFull:      b.cfg.Reporter.DiskFull,
+	})
 	b.clockLease, err = channel.NewClockLease(channel.ClockLeaseConfig{
 		ErrorHandler: b.faults.Handle,
 	})

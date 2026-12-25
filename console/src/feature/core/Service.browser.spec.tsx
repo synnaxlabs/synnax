@@ -63,6 +63,36 @@ describe("Core.Service", () => {
     expect(screen.getByText("120.5 GB")).toBeTruthy();
   });
 
+  it("should say that a full disk saves nothing until it has room", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => json(createInfo({ diskFull: true })),
+    });
+    const harness = await renderService();
+    expect(await screen.findByText("Data is not being saved")).toBeTruthy();
+    expect(screen.getByText(/^The disk that holds/).textContent).toContain(
+      "The disk that holds /var/lib/synnax is full.",
+    );
+    expect(screen.queryByText("Running")).toBeNull();
+    const dialog = within(await openRestart());
+    const items = dialog.getAllByRole("listitem").map((el) => el.textContent);
+    expect(items).toEqual(["Load cellsStays stopped", "Tank pressuresNot saved"]);
+    retrieve.mockImplementation(() => json(createInfo()));
+    reconnect(harness);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(screen.queryByText("Data is not being saved")).toBeNull();
+    expect(screen.queryByText(/^The disk that holds/)).toBeNull();
+    expect(dialog.queryByText("Not saved")).toBeNull();
+  });
+
+  it("should not say that the disk is full while it cannot know", async () => {
+    answerAsService({ retrieve: () => json(createInfo({ diskFull: true })) });
+    const { setStatus } = await renderService();
+    expect(await screen.findByText("Data is not being saved")).toBeTruthy();
+    act(() => setStatus({ ...connection.DEFAULT_STATUS, variant: "loading" }));
+    expect(screen.getByText("Connecting")).toBeTruthy();
+    expect(screen.queryByText(/^The disk that holds/)).toBeNull();
+  });
+
   it("should say that the Console lost the Core, and offer no action", async () => {
     answerAsService();
     const { setStatus } = await renderService();
@@ -138,18 +168,22 @@ describe("Core.Service", () => {
     const { retrieve } = answerAsService();
     await renderService();
     await screen.findByText("Running");
-    retrieve.mockImplementation(() => json(createInfo([])));
+    retrieve.mockImplementation(() => json(createInfo({ activities: [] })));
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
   });
 
   it("should name a recording that starts while the question is open", async () => {
-    const { retrieve } = answerAsService({ retrieve: () => json(createInfo([])) });
+    const { retrieve } = answerAsService({
+      retrieve: () => json(createInfo({ activities: [] })),
+    });
     const harness = await renderService();
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
     retrieve.mockImplementation(() =>
-      json(createInfo([{ type: "writer", name: "Script", started: "1" }])),
+      json(
+        createInfo({ activities: [{ type: "writer", name: "Script", started: "1" }] }),
+      ),
     );
     reconnect(harness);
     expect(

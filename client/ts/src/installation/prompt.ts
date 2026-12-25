@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Activity } from "@/installation/types.gen";
+import type { Activity, State } from "@/installation/types.gen";
 
 /** @returns whether the activity needs a person to start it after the Core starts. */
 export const staysStopped = (activity: Activity): boolean =>
@@ -24,10 +24,13 @@ const describeLeftStopped = (activities: Activity[]): string => {
 const countRecordings = (activities: Activity[]): string =>
   `${activities.length} recording${activities.length === 1 ? "" : "s"}`;
 
-/** The words of a question before a change of the Core. */
+/** The words of a question before a change of the Core, or of a problem that it has. */
 export interface Prompt {
   message: string;
-  /** What the change does, in full sentences. */
+  /**
+   * What the change does, or what the problem means and how to fix it, in full
+   * sentences, with code in backticks.
+   */
   detail: string;
 }
 
@@ -48,3 +51,9 @@ export const describeRestart = (activities: Activity[]): Prompt =>
         detail: `Recording stops when the Core restarts.${describeLeftStopped(activities)}`,
       }
     : { message: "Restart the Core?", detail: "The Core is away for a moment." };
+
+/** @returns what to say about a Core that saves nothing, because its disk is full. */
+export const describeDiskFull = ({ data }: Pick<State, "data">): Prompt => ({
+  message: "Data is not being saved",
+  detail: `The disk that holds \`${data}\` is full. Live values and control still work. Free space on that disk, but change nothing in the folder. Saving then starts again by itself.`,
+});

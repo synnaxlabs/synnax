@@ -44,6 +44,19 @@ describe("Core.describe", () => {
     expect(Core.describe(pretendSnapshot(condition))).toMatchObject({ variant, title });
   });
 
+  it("should say what to do about a full disk while the Core runs", () => {
+    const state = { data: "/data", diskFull: true };
+    const { variant, title, detail } = Core.describe(
+      pretendSnapshot("running", { state }),
+    );
+    expect(variant).toBe("error");
+    expect(title).toBe("Data is not being saved");
+    expect(detail).toContain("The disk that holds `/data` is full.");
+    expect(Core.describe(pretendSnapshot("crashed", { state })).title).toBe(
+      "Stopped by itself",
+    );
+  });
+
   it("should never call a Core that does not answer stopped", () => {
     const { title, reason, detail } = Core.describe(pretendSnapshot("unknown"));
     expect(`${title} ${reason} ${detail}`).not.toMatch(/stopped/i);

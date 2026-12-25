@@ -179,6 +179,12 @@ State struct {
     activities Activity[]      {
         @doc value "are the things that a stop of the Core interrupts now."
     }
+    disk_full  bool = false {
+        @doc value """
+            is whether the disk of the data folder is full, so that the Core saves
+            nothing.
+        """
+    }
     cause      Cause?          {
         @doc value """
             is why the last start failed or the Core stopped. A Core that starts again

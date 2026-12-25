@@ -222,6 +222,29 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(Equal(1))
 	})
 
+	It("Should write that the disk is full until it has room", func() {
+		r := open()
+		r.DiskFull(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		r.DiskFull(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(false)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeFalse()))
+	})
+
+	It("Should not say after a stop that the disk is full", func() {
+		r := open()
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		r.Close(cause)
+		Expect(read().DiskFull).To(BeFalse())
+	})
+
 	It("Should give a Service its state before it writes the file", func() {
 		r := open()
 		clock.Advance(time.Millisecond)
@@ -335,6 +358,7 @@ var _ = Describe("Reporter", func() {
 		r.Step(installation.StepData)
 		r.Running(nil)
 		r.Activities(nil)
+		r.DiskFull(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Stopping()

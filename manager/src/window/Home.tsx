@@ -51,7 +51,7 @@ const Uptime = ({ host, started }: UptimeProps): ReactElement => {
 const State = (): ReactElement => {
   const core = Native.useCore();
   const { host, condition, state } = core;
-  if (condition === "running" && state != null)
+  if (condition === "running" && state != null && !Core.isDiskFull(core))
     return <Uptime host={host} started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
   return (
@@ -315,7 +315,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         )}
         <UpdateFailure />
         {condition === "running" && state != null && (
-          <Recordings activities={state.activities} />
+          <Recordings activities={state.activities} diskFull={Core.isDiskFull(core)} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
         {condition === "failed" && error == null && state != null && (
