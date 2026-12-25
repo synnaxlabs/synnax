@@ -122,8 +122,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 // Info returns the state of the Core, its newest backup, its free disk space, its
-// update, and why a client cannot update it. encrypted is whether the connection of
-// that client is encrypted up to this Core.
+// update, the version that it undid, and why a client cannot update it. encrypted is
+// whether the connection of that client is encrypted up to this Core.
 func (s *Service) Info(encrypted bool) (Info, error) {
 	info := Info{
 		State:        s.cfg.Reporter.state(),
@@ -139,6 +139,9 @@ func (s *Service) Info(encrypted bool) (Info, error) {
 	}
 	if len(backups) > 0 {
 		info.LastBackup = &backups[len(backups)-1]
+	}
+	if info.UndoneVersion, err = undoneVersion(info.State.Data); err != nil {
+		return Info{}, err
 	}
 	free, err := freeSpace(info.State.Data)
 	if err != nil {

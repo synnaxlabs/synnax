@@ -873,6 +873,10 @@ type Info struct {
 	// UpdateBlocks are the reasons why this Console cannot update the Core now. It is
 	// empty when it can.
 	UpdateBlocks []UpdateBlock `json:"update_blocks" msgpack:"update_blocks"`
+	// UndoneVersion is the version whose update failed after it opened the data, so the
+	// Core undid it. The Core refuses that version until someone runs `synnax update
+	// retry` on its computer. It is absent when there is none.
+	UndoneVersion *string `json:"undone_version,omitzero" msgpack:"undone_version,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

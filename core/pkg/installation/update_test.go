@@ -37,6 +37,7 @@ var _ = Describe("Update", func() {
 	)
 	var (
 		state   string
+		data    string
 		cfg     installation.ServiceConfig
 		updater *installation.Updater
 		// calls are the calls of updater, in order.
@@ -74,12 +75,20 @@ var _ = Describe("Update", func() {
 	}
 	BeforeEach(func() {
 		dir := GinkgoT().TempDir()
-		state, calls = filepath.Join(dir, "state"), nil
+		state, data, calls = filepath.Join(
+			dir,
+			"state",
+		), filepath.Join(
+			dir,
+			"data",
+		), nil
+		Expect(os.Mkdir(data, 0o700)).To(Succeed())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
 		reporter := MustSucceed(installation.OpenReporter(installation.ReporterConfig{
 			Dir:     state,
 			Version: "0.63.0",
+			Data:    data,
 		}))
 		DeferCleanup(func() { reporter.Close(nil) })
 		updater = &installation.Updater{
@@ -246,6 +255,38 @@ var _ = Describe("Update", func() {
 		Entry("one that is too long", "0.64.0-rc.1234567890123456789012345678901",
 			"the version is not one of a release"),
 	)
+
+	Describe("With a version that the Core undid", func() {
+		mark := func() string { return filepath.Join(data, "UPDATE_FAILED") }
+		BeforeEach(func() {
+			Expect(os.WriteFile(mark(), []byte("0.64.0"), 0o600)).To(Succeed())
+		})
+
+		It("Should refuse the version, and keep why it failed", func(ctx SpecContext) {
+			failed := show(installation.UpdatePhaseFailed, "0.64.0")
+			Expect(update(ctx, true)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("run `synnax update retry`")),
+			))
+			Expect(calls).To(BeEmpty())
+			info := MustSucceed(s.Info(true))
+			Expect(info.Update).To(HaveValue(Equal(failed)))
+			Expect(info.UndoneVersion).To(HaveValue(Equal("0.64.0")))
+		})
+
+		It("Should update to another version", func(ctx SpecContext) {
+			Expect(s.Update(ctx, "0.64.1", installation.UpdateOptions{
+				Encrypted: true,
+			})).To(Succeed())
+			Expect(calls).To(Equal([]string{"update 0.64.1"}))
+		})
+
+		It("Should take the version again after a retry", func(ctx SpecContext) {
+			Expect(os.Remove(mark())).To(Succeed())
+			Expect(MustSucceed(s.Info(true)).UndoneVersion).To(BeNil())
+			Expect(update(ctx, true)).To(Succeed())
+		})
+	})
 
 	Describe("With another update", func() {
 		It("Should refuse a new one while one goes on", func(ctx SpecContext) {

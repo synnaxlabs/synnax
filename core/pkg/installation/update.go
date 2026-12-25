@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -67,7 +68,8 @@ type UpdateOptions struct {
 // update.json shows it.
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
-// its own, while another update goes on or waits, and under a hold.
+// its own or that the Core undid, while another update goes on or waits, and under a
+// hold.
 func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
 	release, err := s.acquire(opts.Encrypted)
 	if err != nil {
@@ -75,6 +77,9 @@ func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) err
 	}
 	defer release()
 	if err = s.checkVersion(to); err != nil {
+		return err
+	}
+	if err = s.checkNotUndone(to); err != nil {
 		return err
 	}
 	return s.startUpdater(ctx, s.checkFree, func() (uint32, error) {
@@ -170,6 +175,35 @@ func (s *Service) checkVersion(to string) error {
 	default:
 		return nil
 	}
+}
+
+// checkNotUndone returns an error when the Core undid an update to version to. The
+// updater refuses that too, but it would write its refusal over the cause of the
+// failure in update.json.
+func (s *Service) checkNotUndone(to string) error {
+	undone, err := undoneVersion(s.cfg.Reporter.cfg.Data)
+	if err != nil || lo.FromPtr(undone) != to {
+		return err
+	}
+	return invalid("an update to Core " + to + " failed before. Fix the cause, run " +
+		"`synnax update retry` on the computer of the Core, then update again")
+}
+
+// undoneVersion returns the version whose update of the data in dir failed, or nil when
+// there is none.
+func undoneVersion(dir string) (*string, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	backups, err := storage.NewBackups(storage.BackupsConfig{Dirname: dir})
+	if err != nil {
+		return nil, err
+	}
+	failed, err := backups.FailedVersion()
+	if err != nil || failed == "" {
+		return nil, err
+	}
+	return &failed, nil
 }
 
 func invalid(message string) error {

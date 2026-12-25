@@ -400,28 +400,35 @@ UpdateBlock enum {
 }
 
 Info struct {
-    state         State         {
+    state          State         {
         @doc value "is what the Core reports about itself."
     }
-    last_backup   Backup?       {
+    last_backup    Backup?       {
         @doc value "is the newest backup. It is absent when there is none."
     }
-    free_space    telem.Size?   {
+    free_space     telem.Size?   {
         @doc value """
             is the free space on the disk that holds the data. It is absent for a Core
             that keeps its data in memory.
         """
     }
-    update        Update?       {
+    update         Update?       {
         @doc value """
             is the update that waits or goes on, or that failed. It is absent once the
             Core has the version of the update.
         """
     }
-    update_blocks UpdateBlock[] {
+    update_blocks  UpdateBlock[] {
         @doc value """
             are the reasons why this Console cannot update the Core now. It is empty
             when it can.
+        """
+    }
+    undone_version string?       {
+        @doc value """
+            is the version whose update failed after it opened the data, so the Core
+            undid it. The Core refuses that version until someone runs `synnax update
+            retry` on its computer. It is absent when there is none.
         """
     }
 

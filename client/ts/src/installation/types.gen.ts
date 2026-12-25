@@ -489,6 +489,12 @@ const infoZSchema = z.object({
    * empty when it can.
    */
   updateBlocks: updateBlockZ.array().default(() => []),
+  /**
+   * undoneVersion is the version whose update failed after it opened the data, so the
+   * Core undid it. The Core refuses that version until someone runs `synnax update
+   * retry` on its computer. It is absent when there is none.
+   */
+  undoneVersion: z.string().optional(),
 });
 type InfoZSchema = typeof infoZSchema;
 export interface InfoZ extends InfoZSchema {}

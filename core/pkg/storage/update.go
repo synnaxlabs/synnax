@@ -277,7 +277,7 @@ func (b *Backups) checkUpdate(current string) error {
 			)
 		}
 	}
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil || failed != current {
 		return err
 	}
@@ -316,9 +316,10 @@ func (b *Backups) pendingUpdate() (*pendingUpdate, error) {
 	}, nil
 }
 
-// failedVersion returns the version of the last failed update, or an empty string when
-// none failed.
-func (b *Backups) failedVersion() (string, error) {
+// FailedVersion returns the version of the last failed update, or an empty string when
+// none failed. That Core does not open the data until Retry. FailedVersion takes no
+// lock.
+func (b *Backups) FailedVersion() (string, error) {
 	data, err := xfs.ReadFile(b.fs, failedUpdateFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -330,7 +331,7 @@ func (b *Backups) failedVersion() (string, error) {
 // the data again. It returns the version of the update, and an error when no update
 // failed. The retry stays after a power loss once Retry returns.
 func (b *Backups) Retry() (string, error) {
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil {
 		return "", err
 	}
@@ -378,7 +379,7 @@ func (b *Backups) UpdateState(version string) (UpdateState, error) {
 	if err != nil {
 		return 0, err
 	}
-	failed, err := b.failedVersion()
+	failed, err := b.FailedVersion()
 	if err != nil {
 		return 0, err
 	}
