@@ -451,6 +451,7 @@ nisyscfg
 nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
+nmake
 nmea
 nodesselection
 nodiscard
