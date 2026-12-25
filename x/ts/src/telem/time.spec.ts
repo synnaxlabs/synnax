@@ -1723,7 +1723,7 @@ describe("TimeSpan", () => {
         "1h 1:30",
         "45",
         "2h and 5m",
-        "5 minutesx",
+        "5 minutely",
         "1.h",
       ])
         expect(TimeSpan.parse(text), text).toBeNull();

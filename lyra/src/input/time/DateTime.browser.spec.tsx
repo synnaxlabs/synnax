@@ -571,7 +571,7 @@ describe("Input.DateTime", () => {
     const onChange = vi.fn();
     const { container } = render(<Input.DateTime value={VALUE} onChange={onChange} />);
     const field = open(container);
-    type(field, "tomorow 3pm-ish");
+    type(field, "whenever 3pm-ish");
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByRole("textbox")).toBe(field);
     expect(onChange).not.toHaveBeenCalled();
