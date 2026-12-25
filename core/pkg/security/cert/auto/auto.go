@@ -95,9 +95,10 @@ func NewSource(configs ...Config) (cert.Source, error) {
 var _ cert.Source = (*source)(nil)
 
 // source keeps one certificate in memory. It signs a new one before the certificate
-// ends, and for a connection that reached this computer at an address that it does not
-// cover: a Core can start before the network gives this computer an address, and the
-// address can change later. Nothing that a client says gets into the certificate.
+// ends, when the clock goes back to before its start, and for a connection that reached
+// this computer at an address that it does not cover: a Core can start before the
+// network gives this computer the time or an address, and the address can change later.
+// Nothing that a client says gets into the certificate.
 type source struct {
 	cfg Config
 	// mu guards the fields below. A signature holds it, so handshakes that come
@@ -140,7 +141,9 @@ func (s *source) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, e
 // staleFor reports whether the client of hello needs a new certificate, and returns the
 // hosts for it.
 func (s *source) staleFor(hello *tls.ClientHelloInfo, now time.Time) ([]string, bool) {
-	if s.cached == nil || !now.Before(s.cached.Leaf.NotAfter.Add(-renewBefore)) {
+	if s.cached == nil ||
+		now.Before(s.cached.Leaf.NotBefore) ||
+		!now.Before(s.cached.Leaf.NotAfter.Add(-renewBefore)) {
 		return s.hosts(), true
 	}
 	address := localAddress(hello)
