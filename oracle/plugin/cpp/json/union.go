@@ -12,7 +12,6 @@ package json
 import (
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -55,7 +54,7 @@ func (p *Plugin) processUnion(
 
 	dispatch := unionDispatchData{
 		Name:      name,
-		SnakeName: lo.SnakeCase(name),
+		SnakeName: casing.FieldSnake(name),
 		DiscJSON:  casing.FieldSnake(form.Discriminator),
 	}
 	discField := resolution.Field{

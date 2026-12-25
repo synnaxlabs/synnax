@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
+	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -2694,6 +2695,42 @@ var _ = Describe("C++ JSON Union Generation", func() {
 					`inline x::json::json to_json(const Scale& value) {`,
 					`return std::visit([](const auto& v) { return v.to_json(); }, value);`,
 				)
+		},
+	)
+
+	It(
+		"Should name the parse function as the types header declares it",
+		func() {
+			source := `
+			@cpp output "out"
+
+			Plain struct { port uint16 }
+			Tls struct { host string }
+
+			SetXValue union on type {
+				plain Plain
+				tls Tls
+			}
+
+			Holder struct {
+				value  SetXValue
+				values SetXValue[]
+			}
+		`
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`inline SetXValue parse_set_x_value(x::json::Parser parser) {`,
+				`.value = parse_set_x_value(parser.child("value")),`,
+				`result.push_back(parse_set_x_value(p));`,
+			)
+			typesResp := MustGenerate(
+				source,
+				"ni",
+				loader,
+				cpptypes.New(cpptypes.DefaultOptions()),
+			)
+			ExpectContent(typesResp, "types.gen.h").
+				ToContain(`SetXValue parse_set_x_value(x::json::Parser parser);`)
 		},
 	)
 
