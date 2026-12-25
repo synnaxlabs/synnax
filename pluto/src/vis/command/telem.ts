@@ -1,0 +1,40 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel } from "@synnaxlabs/client";
+
+import { telem } from "@/telem/aether";
+import { control } from "@/telem/control/aether";
+
+/** booleanSink builds the boolean command pipeline for a command channel. */
+export const booleanSink = (channel: channel.Key): telem.BooleanSinkSpec =>
+  telem.sinkPipeline("boolean", {
+    connections: [{ from: "setpoint", to: "setter" }],
+    segments: {
+      setter: control.setChannelValue({ channel }),
+      setpoint: telem.setpoint({ truthy: 1, falsy: 0 }),
+    },
+    inlet: "setpoint",
+  });
+
+/** numberSink builds the numeric command pipeline for a command channel. */
+export const numberSink = (channel: channel.Key): telem.NumberSinkSpec =>
+  telem.sinkPipeline("number", {
+    connections: [],
+    segments: { setter: control.setChannelValue({ channel }) },
+    inlet: "setter",
+  });
+
+/** stringSink builds the string command pipeline for a command channel. */
+export const stringSink = (channel: channel.Key): telem.StringSinkSpec =>
+  telem.sinkPipeline("string", {
+    connections: [],
+    segments: { setter: control.setChannelValue({ channel }) },
+    inlet: "setter",
+  });

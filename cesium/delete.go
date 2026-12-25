@@ -162,7 +162,8 @@ func removeChannelDir(fs xfs.FS, name string) error {
 // old once it returns, and the delete checks it again. A part that it cannot read goes
 // to the error handler, and it leaves out each clock that it could find or prove
 // unused only through that part, so the delete of keys goes on and the clock stays for
-// a later delete. It returns ErrDBClosed after Close, and the error of ctx when ctx
+// a later delete. While the recovery entry of Open is pending, it returns the cause, as
+// the delete does. It returns ErrDBClosed after Close, and the error of ctx when ctx
 // ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
@@ -194,6 +195,11 @@ func (db *DB) Clocks(
 // claim of an open writer, or the range of a DeleteTimeRange in flight on one of its
 // channels, reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight
 // on one of its channels.
+//
+// In a channel of a type with keyframes, the delete can end before tr does: at the
+// keyframe that the first sample after tr needs. The delete of the clock of that
+// channel then ends there too, and a delete with nothing left before that keyframe
+// takes no sample of the channel.
 //
 // DeleteTimeRange also deletes, in the same entry, the parts of tr in the stamps of
 // each of clocks, a clock with no channel, that no key outside keys uses. Clocks

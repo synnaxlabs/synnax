@@ -460,21 +460,7 @@ func (o *Owner) write(h head) error {
 		}
 		return writeError(err, h.generation)
 	}
-	var (
-		parts, kept set.Set[uint64]
-		cleanErr    error
-	)
-	if !o.cfg.CleanDisabled {
-		parts, kept, cleanErr = cleanHeads(o.cfg.FS, h.generation)
-	}
-	if kept == nil {
-		kept = o.older
-	} else if len(o.orphans) > 0 {
-		ids := slices.DeleteFunc(o.orphans, func(id uint64) bool {
-			return !parts.Contains(id)
-		})
-		o.orphans, cleanErr = removeParts(o.cfg.FS, ids)
-	}
+	kept, cleanErr := o.clean(h.generation)
 	live := o.index.ids()
 	dropped := o.older.Difference(live).Difference(pl.index.ids()).Difference(kept).
 		Slice()
@@ -498,6 +484,26 @@ func (o *Owner) write(h head) error {
 		return cleanFailed(cleanErr, h.generation)
 	}
 	return nil
+}
+
+// clean cleans the heads and logs of the root after the switch to generation, and
+// removes the orphan parts that it lists. It returns the parts that recovery may still
+// open, which are those of every older head when the clean cannot tell.
+func (o *Owner) clean(generation uint64) (kept set.Set[uint64], err error) {
+	var parts set.Set[uint64]
+	if !o.cfg.CleanDisabled {
+		parts, kept, err = cleanHeads(o.cfg.FS, generation)
+	}
+	if kept == nil {
+		return o.older, err
+	}
+	if len(o.orphans) > 0 {
+		ids := slices.DeleteFunc(o.orphans, func(id uint64) bool {
+			return !parts.Contains(id)
+		})
+		o.orphans, err = removeParts(o.cfg.FS, ids)
+	}
+	return kept, err
 }
 
 // writeParts writes the parts of pl for the switch of generation, adds them to the

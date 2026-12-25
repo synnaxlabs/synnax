@@ -26,7 +26,7 @@ const mkText = (value?: string): table.CellConfig =>
   );
 const mkValue = (units?: string): table.CellConfig =>
   table.cellConfigZ.parse(
-    units == null ? { variant: "value" } : { variant: "value", units },
+    units == null ? { variant: "readout" } : { variant: "readout", units },
   );
 
 // row builds a row whose cells each hold the config that configs gives under its key.
@@ -126,7 +126,7 @@ describe("Table", () => {
               {
                 key: "a",
                 config: {
-                  variant: "value",
+                  variant: "readout",
                   channel: ch.key,
                   rollingAverage: 5,
                   precision: 3,
@@ -154,8 +154,8 @@ describe("Table", () => {
       });
       const retrieved = await client.tables.retrieve(t.key);
       const cfg = configOf(retrieved, "a");
-      expect(cfg?.variant).toEqual("value");
-      if (cfg?.variant !== "value") return;
+      expect(cfg?.variant).toEqual("readout");
+      if (cfg?.variant !== "readout") return;
       expect(cfg.channel).toEqual(ch.key);
       expect(cfg.rollingAverage).toEqual(5);
       expect(cfg.precision).toEqual(3);
@@ -450,7 +450,7 @@ describe("Table", () => {
             }),
           ],
         );
-        expect(configOf(next, "a")?.variant).toEqual("value");
+        expect(configOf(next, "a")?.variant).toEqual("readout");
         expect(inverse).toHaveLength(1);
         expect(inverse[0].type).toEqual("set_cell");
         if (inverse[0].type === "set_cell")
@@ -901,7 +901,7 @@ describe("Table", () => {
         ]);
         expect(configOf(next, "b")?.variant).toEqual("text");
         expect(configOf(next, "e")?.variant).toEqual("text");
-        expect(configOf(next, "a")?.variant).toEqual("value");
+        expect(configOf(next, "a")?.variant).toEqual("readout");
       });
 
       test("drops the cells of a fully removed row", () => {
@@ -1027,9 +1027,9 @@ describe("store", () => {
   });
 });
 
-describe("valueCellConfigZ", () => {
+describe("readoutCellConfigZ", () => {
   const parse = (fields: object) =>
-    table.valueCellConfigZ.safeParse({ variant: "value", ...fields }).success;
+    table.readoutCellConfigZ.safeParse({ variant: "readout", ...fields }).success;
 
   test.each([0, 17])("accepts a precision of %d", (precision) => {
     expect(parse({ precision })).toBe(true);

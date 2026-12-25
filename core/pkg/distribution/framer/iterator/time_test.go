@@ -92,6 +92,7 @@ func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
 			)),
 		),
 	}
+	store.TS.SetRecordedClocks(nil)
 	StartRun(store.Run)
 	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 }

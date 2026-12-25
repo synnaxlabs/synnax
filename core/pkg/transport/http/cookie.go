@@ -197,16 +197,14 @@ func sessionCookieValue(params freighter.Params, name string) string {
 	if !ok {
 		return ""
 	}
-	cookies, err := nethttp.ParseCookie(line)
+	// A request skips each cookie that does not parse, but ParseCookie fails on one, so
+	// a cookie that another service on the host set would hide the session.
+	r := nethttp.Request{Header: nethttp.Header{"Cookie": {line}}}
+	c, err := r.Cookie(name)
 	if err != nil {
 		return ""
 	}
-	for _, c := range cookies {
-		if c.Name == name {
-			return c.Value
-		}
-	}
-	return ""
+	return c.Value
 }
 
 // sessionCookieHeader clears the cookie for a zero lifetime.

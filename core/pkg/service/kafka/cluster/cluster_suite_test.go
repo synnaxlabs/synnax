@@ -44,9 +44,9 @@ func createChannels(ctx SpecContext) {
 			Name: "channel",
 		}),
 	)
-	for k := range channel.LocalKey(9) {
+	for k := range channel.Key(9) {
 		Expect(table.NewCreate().
-			Entry(&channel.Channel{LocalKey: k + 1, Name: "ch"}).
+			Entry(&channel.Channel{RawKey: k + 1, Name: "ch"}).
 			Exec(ctx, db)).To(Succeed())
 	}
 }
