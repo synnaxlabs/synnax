@@ -876,11 +876,6 @@ type Slave struct {
 	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
 	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
-	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the slave's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
 	// ReadBindings are the channels of the input entries.
 	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
 	// WriteBindings are the channels of the output entries.

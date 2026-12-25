@@ -31,6 +31,7 @@ var _ = Describe("Check: a held tail block", func() {
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
 				w := MustSucceed(segment.NewWriter(h, cfg))
 				committed := func(data []byte) segment.Committed {
+					GinkgoHelper()
 					Expect(w.Write(data)).To(Succeed())
 					length, tail := w.Commit()
 					return segment.Committed{

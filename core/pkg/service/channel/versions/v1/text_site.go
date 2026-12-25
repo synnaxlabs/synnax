@@ -14,10 +14,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
+	"github.com/synnaxlabs/arc/parser"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
 )
 
 // textSitePrefix starts the key of each staged text site. It does not start with
@@ -39,12 +42,84 @@ type TextSite struct {
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"line"`
 	Column int `json:"column"`
-	// Captured is true when a symbol that the text declares takes the old or the new
-	// name at the reference. BesideCapture is true when another reference of the text
-	// is captured, so the upgrade kept this one with it. Both are unset when the text
-	// does not parse or bind.
+	// Captured is true when a symbol that the text declares also takes the old name at
+	// the reference. BesideCapture is true when another reference of the text is
+	// captured, so the upgrade kept this one with it. Both are unset when the text does
+	// not parse or bind.
 	Captured      bool `json:"captured"`
 	BesideCapture bool `json:"beside_capture,omitempty"`
+	// Dash is set on a name with a '-' whose reading the upgrade warns about.
+	Dash Dash `json:"dash,omitempty"`
+}
+
+// Report returns the message and the description of the warning about s, in the text of
+// the resource named holder.
+func (s TextSite) Report(holder string) (message, description string) {
+	noun := "calculated channel"
+	if s.Holder.Type == resource.TypeArc {
+		noun = "Arc"
+	}
+	if s.Function != "" {
+		noun = fmt.Sprintf("function %q of %s", s.Function, noun)
+	}
+	where := fmt.Sprintf("The text of %s %q", noun, holder)
+	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
+	spaced := strings.ReplaceAll(s.Name, "-", " - ")
+	switch s.Dash {
+	case DashName:
+		return "Read a name with a dash as a channel", fmt.Sprintf(
+			"%s holds %q, first at %s. The upgrade read it as the channel, and put it "+
+				"in quotes. It could also be a subtraction, because each part of it "+
+				"names something. If you meant to subtract, write %s there.",
+			where, s.Name, at, spaced,
+		)
+	case DashMinus:
+		return "Read a name with a dash as a subtraction", fmt.Sprintf(
+			"%s holds %q, first at %s. The upgrade read it as the subtraction %s, "+
+				"although a channel has that name. To use the channel, write %s there, "+
+				"or its path when the channel is in a folder.",
+			where, s.Name, at, spaced, parser.QuotePath(s.Name),
+		)
+	case DashGraph:
+		return "Kept a name with a dash in text", fmt.Sprintf(
+			"%s uses %q, a function of the graph or an input or an output of one, "+
+				"first at %s. Arc now reads the dash as a minus, and the upgrade did "+
+				"not change the text. Rename it in the graph without the dash, then "+
+				"write the new name in the text.",
+			where, s.Name, at,
+		)
+	default:
+		return s.reportKept(noun, holder, at)
+	}
+}
+
+// reportKept is Report for a site with no Dash, in the text of the noun named holder.
+func (s TextSite) reportKept(noun, holder, at string) (message, description string) {
+	why, fix := "the text does not parse, or its names do not bind",
+		"Edit the text so that it reads the channel."
+	switch {
+	case s.Captured:
+		why = "a symbol that the text declares later also holds that name"
+		fix = "To use the symbol, declare it above that line. To use the channel, " +
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
+	case s.BesideCapture:
+		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
+			"the name of one of its reads"
+	}
+	if s.Name == s.NewName {
+		return "Kept a channel name without quotes in text", fmt.Sprintf(
+			"The text of %s %q uses channel %q without quotes at %s. The upgrade did "+
+				"not add them, because %s. To use the channel, write %s there, or its "+
+				"path when the channel is in a folder.",
+			noun, holder, s.Name, at, why, parser.QuotePath(s.Name),
+		)
+	}
+	return "Kept an old channel name in text", fmt.Sprintf(
+		"The upgrade renamed channel %q to %q, but the text of %s %q still reads the "+
+			"old name at %s, because %s. %s",
+		s.Name, s.NewName, noun, holder, at, why, fix,
+	)
 }
 
 func textSiteKey(s TextSite) []byte {
@@ -60,7 +135,7 @@ func textSiteKey(s TextSite) []byte {
 	)
 }
 
-// stageTextSite records site for the report of the upgrade.
+// stageTextSite records site for the report and the path pass of the upgrade.
 func stageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	value, err := json.Marshal(site)
 	if err != nil {
@@ -88,6 +163,27 @@ func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 		sites = append(sites, s)
 	}
 	return sites, iter.Error()
+}
+
+// StagedOldNames returns the old names of renamed channels that the staged sites leave
+// in the text of each holder. Another channel can hold such a name after the upgrade.
+func StagedOldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
+	sites, err := StagedTextSites(r)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[resource.ID]set.Set[string])
+	for _, s := range sites {
+		if s.Name == s.NewName {
+			continue
+		}
+		if names, ok := held[s.Holder]; ok {
+			names.Add(s.Name)
+		} else {
+			held[s.Holder] = set.New(s.Name)
+		}
+	}
+	return held, nil
 }
 
 // ClearTextSites deletes each staged text site.

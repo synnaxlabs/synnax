@@ -877,6 +877,14 @@ var _ = Describe("Field", func() {
 			Entry("JSON as a number", telem.JSONT, xjson.Number),
 			Entry("bytes as a number", telem.BytesT, xjson.Number),
 		)
+
+		It("Should reject video, which no JSON value holds", func() {
+			f := xjson.Field{DataType: telem.VideoT, Type: xjson.String}
+			Expect(xjson.NewEncoder(f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot convert video to a JSON value")),
+			))
+		})
 	})
 
 	It("Should round trip bytes through base64", func() {

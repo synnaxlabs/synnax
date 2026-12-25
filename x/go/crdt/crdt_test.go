@@ -210,6 +210,31 @@ var _ = Describe("CRDT", func() {
 			Expect(t.Collectable()).To(HaveLen(5))
 		})
 
+		DescribeTable(
+			"Should never anchor a new insert to a collectable tombstone",
+			func(edit func(t *crdt.Text), index int, expected string) {
+				t := crdt.New(1)
+				edit(t)
+				collectable := set.New(t.Collectable()...)
+				Expect(collectable).ToNot(BeEmpty())
+				ops := t.Insert(index, "N")
+				Expect(ops).To(HaveLen(1))
+				Expect(collectable.Contains(ops[0].Origin)).To(BeFalse())
+				Expect(t.String()).To(Equal(expected))
+			},
+			Entry("between a tombstone and its live parent", func(t *crdt.Text) {
+				t.Insert(0, "R")
+				t.Insert(0, "L")
+				t.Insert(1, "X")
+				t.Delete(1, 1)
+			}, 1, "LNR"),
+			Entry("at the start before a leftmost tombstone", func(t *crdt.Text) {
+				t.Insert(0, "R")
+				t.Insert(0, "X")
+				t.Delete(0, 1)
+			}, 0, "NR"),
+		)
+
 		It("Should not collect a tombstone a live character anchors to", func() {
 			t := crdt.New(1)
 			t.Insert(0, "hi")

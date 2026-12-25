@@ -37,6 +37,47 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 	return nil, context.Canceled
 }
 
+var _ = Describe("Reference", func() {
+	// edited returns src with its last reference changed by edit.
+	edited := func(
+		src string,
+		edit func(text.Reference) (text.Edit, bool),
+	) string {
+		GinkgoHelper()
+		refs := text.References(src, parser.Config{})
+		return text.Rewrite(src, []text.Edit{MustBeOK(edit(refs[len(refs)-1]))})
+	}
+
+	DescribeTable("Edit",
+		func(src, path, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Edit(path, func(s string) bool { return s == "local" })
+			})).To(Equal(want))
+		},
+		Entry("a bare name", "x := pt", "rig.pt", "x := rig.pt"),
+		Entry("a path that needs quotes", "x := pt", "rig.pt 1", "x := 'rig.pt 1'"),
+		Entry("a path that another symbol takes", "x := pt", "local", "x := 'local'"),
+		Entry("a quoted name", "x := 'pt 1'", "pt", "x := 'pt'"),
+	)
+
+	DescribeTable("Replace",
+		func(src, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Replace("time.of(pt)")
+			})).To(Equal(want))
+		},
+		Entry("a name", "x := clock", "x := time.of(pt)"),
+		Entry("a quoted path", "x := 'rig.clock 1'", "x := time.of(pt)"),
+		Entry("a name in a placeholder", `x := f"{clock}"`, `x := f"{time.of(pt)}"`),
+	)
+
+	It("Should refuse text that a raw format string cannot hold", func() {
+		refs := text.References("x := fr\"{clock}\"", parser.Config{})
+		_, ok := refs[len(refs)-1].Replace(`f("a")`)
+		Expect(ok).To(BeFalse())
+	})
+})
+
 var _ = Describe("References", func() {
 	// names returns the name of each reference of src.
 	names := func(src string) []string {
@@ -72,6 +113,9 @@ var _ = Describe("References", func() {
 			"s", "a", "x", "pt", "c", "y"),
 		Entry("no name in a comment", "// pt\nx := 1 /* stand.pt */", "x"),
 		Entry("text that does not parse", "x := := stand.pt +", "x", "stand.pt"),
+		Entry("quoted paths", "'pt-01' -> 'Stand A.pt'", "pt-01", "Stand A.pt"),
+		Entry("a quoted path in a placeholder", `s := f"{'a}b:c'} {pt}"`,
+			"s", "a}b:c", "pt"),
 	)
 
 	It("Should give each reference its span, line, and column in runes", func() {
@@ -220,37 +264,79 @@ var _ = Describe("EditPaths", func() {
 	})
 
 	It(
-		"Should refuse a new path whose head an import alias holds with the member",
+		"Should quote a new path whose head an import alias holds with the member",
 		func(
 			ctx SpecContext,
 		) {
 			src := "import math\n\nfunc f() f64 {\n    return stand.pt + pt\n}"
-			out, refused := edit(ctx, src, rename("math", "inf"))
-			Expect(refused).To(Equal([]string{"stand.pt"}))
-			Expect(out).To(Equal(
-				"import math\n\nfunc f() f64 {\n    return stand.pt + inf\n}",
+			Expect(edit(ctx, src, rename("math", "inf"))).To(Equal(
+				"import math\n\nfunc f() f64 {\n    return 'math.inf' + inf\n}",
 			))
 		},
 	)
 
-	It("Should refuse a new bare name where a variable takes it, and edit it elsewhere",
+	It("Should quote a new bare name only where a variable takes it",
 		func(ctx SpecContext) {
 			src := "func f() f64 {\n    x := 1.0\n    return pt + x\n}\n" +
 				"func g() f64 {\n    return pt\n}"
-			out, refused := edit(ctx, src, rename("stand", "x"))
-			Expect(refused).To(Equal([]string{"pt"}))
-			Expect(
-				out,
-			).To(Equal("func f() f64 {\n    x := 1.0\n    return pt + x\n}\n" +
-				"func g() f64 {\n    return x\n}"))
+			Expect(edit(ctx, src, rename("stand", "x"))).To(Equal(
+				"func f() f64 {\n    x := 1.0\n    return 'x' + x\n}\n" +
+					"func g() f64 {\n    return x\n}",
+			))
 		},
 	)
 
-	It("Should refuse a new path that Arc cannot read", func(ctx SpecContext) {
-		src := "func f() f64 {\n    return stand.pt\n}"
-		out, refused := edit(ctx, src, rename("Stand A", "pt"))
-		Expect(refused).To(Equal([]string{"stand.pt"}))
-		Expect(out).To(Equal(src))
+	It("Should quote a new path with a segment that is not one identifier", func(
+		ctx SpecContext,
+	) {
+		Expect(edit(
+			ctx,
+			"func f() f64 {\n    return stand.pt\n}",
+			rename("Stand A", "pt"),
+		)).To(Equal("func f() f64 {\n    return 'Stand A.pt'\n}"))
+	})
+
+	It("Should keep the quotes of a quoted reference", func(ctx SpecContext) {
+		Expect(edit(
+			ctx,
+			"func f() f64 {\n    pt := 1.0\n    return pt + 'pt' + 'stand.pt'\n}",
+			func(r text.Reference, _ *symbol.Symbol) (string, bool) {
+				return "rig." + r.Name.String(), true
+			},
+		)).To(Equal(
+			"func f() f64 {\n    pt := 1.0\n    return pt + 'rig.pt' + 'rig.stand.pt'\n}",
+		))
+	})
+
+	DescribeTable("Should escape a path for the format string around it",
+		func(ctx SpecContext, literal, want string) {
+			const before, after = "func f() str {\n    return ", "\n}"
+			path := "a\"b`c\\d's"
+			to := func(text.Reference, *symbol.Symbol) (string, bool) {
+				return path, true
+			}
+			out, _ := edit(ctx, before+literal+after, to)
+			Expect(out).To(Equal(before + want + after))
+			refs := text.References(out, parser.Config{})
+			Expect(refs[len(refs)-1].Name.String()).To(Equal(path))
+		},
+		Entry("one line", `f"{pt:.2f}"`, "f\"{'a\\\"b`c\\\\\\\\d\\\\'s':.2f}\""),
+		Entry("several lines", "f`{pt}`", "f`{'a\"b\\`c\\\\\\\\d\\\\'s'}`"),
+	)
+
+	It("Should refuse a path with the quote of the raw string around it", func(
+		ctx SpecContext,
+	) {
+		src := "func f() str {\n    return rf\"{pt}\" + rf`{pt}`\n}"
+		out, refused := edit(
+			ctx,
+			src,
+			func(text.Reference, *symbol.Symbol) (string, bool) { return `6" valve`, true },
+		)
+		Expect(refused).To(Equal([]string{"pt"}))
+		Expect(out).To(Equal(
+			"func f() str {\n    return rf\"{pt}\" + rf`{'6\" valve'}`\n}",
+		))
 	})
 
 	It("Should edit text that does not parse by its tokens against the root alone",
@@ -339,6 +425,33 @@ var _ = Describe("Bind", func() {
 			11,
 		),
 		Entry("a parameter", "func a(pt f64) f64 {\n    return pt\n}", 2, 11),
+		Entry(
+			"a variable in a stage of a sequence that a variable declares",
+			"main := sequence {\n    stage a {\n        pt := 1.0\n"+
+				"        x := pt\n    }\n}",
+			4,
+			13,
+		),
+		Entry(
+			"a variable in a stage that a variable declares",
+			"hold := stage {\n    pt := 1.0\n    x := pt\n}",
+			3,
+			9,
+		),
+		Entry(
+			"a variable in a stage of a sequence in a sequence",
+			"main := sequence {\n    inner := sequence {\n        stage a {\n"+
+				"            pt := 1.0\n            x := pt\n        }\n    }\n}",
+			5,
+			17,
+		),
+		Entry(
+			"a variable in a stage of a declared sequence",
+			"sequence main() {\n    stage a {\n        pt := 1.0\n"+
+				"        x := pt\n    }\n}",
+			4,
+			13,
+		),
 	)
 
 	It("Should not bind a name at which Arc reports another error", func(

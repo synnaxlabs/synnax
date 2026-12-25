@@ -36,8 +36,9 @@ class Writer:
             data = channel_or_data
 
         with self._lock:
-            if not data.keys() <= self._channels:
-                channels = self._channels | data.keys()
+            names = data.keys() - {"time"}
+            if not names <= self._channels:
+                channels = self._channels | names
                 if self._writer is not None:
                     stale, self._writer = self._writer, None
                     self._channels = set()

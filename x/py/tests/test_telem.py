@@ -502,10 +502,9 @@ class TestTimeRange:
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.Timestamp.now()
-        one_sec_ago = now - 1 * sy.TimeSpan.SECOND
-        assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
-        assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        elapsed = sy.TimeSpan.since(start)
+        assert sy.TimeSpan.SECOND <= elapsed <= start.span(sy.Timestamp.now())
 
     @pytest.mark.parametrize(
         ("crude", "expected"),
@@ -1072,6 +1071,7 @@ class TestDataType:
             (sy.DataType.STRING, True),
             (sy.DataType.JSON, True),
             (sy.DataType.BYTES, True),
+            (sy.DataType.VIDEO, True),
             (sy.DataType.BOOLEAN, False),
             (sy.DataType.UUID, False),
             (sy.DataType.TIMESTAMP, False),
@@ -1114,6 +1114,7 @@ class TestDataType:
             sy.DataType.STRING,
             sy.DataType.JSON,
             sy.DataType.BYTES,
+            sy.DataType.VIDEO,
         }
         assert len(sy.DataType.ALL) == len(set(sy.DataType.ALL))
 
@@ -1620,6 +1621,7 @@ class TestDataTypeCode:
             (sy.DataType.BYTES, 14),
             (sy.DataType.JSON, 15),
             (sy.DataType.BOOLEAN, 16),
+            (sy.DataType.VIDEO, 17),
         ],
     )
     def test_code_round_trip(self, data_type: sy.DataType, code: int) -> None:
@@ -1634,7 +1636,7 @@ class TestDataTypeCode:
 
     def test_code_with_no_data_type(self) -> None:
         """Should map a code with no data type to None"""
-        for code in (0, 17, 255):
+        for code in (0, 18, 255):
             assert sy.data_type_of(code) is None
 
     def test_code_of_crude(self) -> None:
@@ -1657,7 +1659,7 @@ _WIDEN_CASES = json.loads(_WIDEN_PATH.read_text())["cases"]
 class TestDataTypeWiden:
     def test_every_pair(self) -> None:
         """Should hold every pair of data types"""
-        assert len(_WIDEN_CASES) == 256
+        assert len(_WIDEN_CASES) == 289
 
     @pytest.mark.parametrize(
         "case", _WIDEN_CASES, ids=[f"{c['a']}-{c['b']}" for c in _WIDEN_CASES]

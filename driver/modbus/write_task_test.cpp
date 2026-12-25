@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <set>
 
 #include "gtest/gtest.h"
 
@@ -80,7 +81,7 @@ protected:
         this->dev = ASSERT_NIL_P(
             testutil::create_server(
                 *client,
-                task.rack,
+                task.rack.value(),
                 device::ConnectionConfig{"127.0.0.1", port}
             )
         );
@@ -216,31 +217,11 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto int16_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("int16"),
-        x::telem::INT16_T,
-        true
-    ));
-    auto uint32_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("uint32"),
-        x::telem::UINT32_T,
-        true
-    ));
-    auto int32_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("int32"),
-        x::telem::INT32_T,
-        true
-    ));
-    auto float32_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("float32"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-    auto float64_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("float64"),
-        x::telem::FLOAT64_T,
-        true
-    ));
+    auto int16_ch = create_virtual_channel(*client, x::telem::INT16_T, "int16");
+    auto uint32_ch = create_virtual_channel(*client, x::telem::UINT32_T, "uint32");
+    auto int32_ch = create_virtual_channel(*client, x::telem::INT32_T, "int32");
+    auto float32_ch = create_virtual_channel(*client, x::telem::FLOAT32_T, "float32");
+    auto float64_ch = create_virtual_channel(*client, x::telem::FLOAT64_T, "float64");
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -418,26 +399,10 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto coil1 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("coil1"),
-        x::telem::UINT8_T,
-        true
-    ));
-    auto coil2 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("coil2"),
-        x::telem::UINT8_T,
-        true
-    ));
-    auto reg1 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("reg1"),
-        x::telem::UINT16_T,
-        true
-    ));
-    auto reg2 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("reg2"),
-        x::telem::UINT16_T,
-        true
-    ));
+    auto coil1 = create_virtual_channel(*client, x::telem::UINT8_T, "coil1");
+    auto coil2 = create_virtual_channel(*client, x::telem::UINT8_T, "coil2");
+    auto reg1 = create_virtual_channel(*client, x::telem::UINT16_T, "reg1");
+    auto reg2 = create_virtual_channel(*client, x::telem::UINT16_T, "reg2");
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -570,21 +535,9 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     // Create three UINT8 channels for sequential holding registers
-    auto holding0 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("holding0"),
-        x::telem::UINT8_T,
-        true
-    ));
-    auto holding1 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("holding1"),
-        x::telem::UINT8_T,
-        true
-    ));
-    auto holding2 = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("holding2"),
-        x::telem::UINT8_T,
-        true
-    ));
+    auto holding0 = create_virtual_channel(*client, x::telem::UINT8_T, "holding0");
+    auto holding1 = create_virtual_channel(*client, x::telem::UINT8_T, "holding1");
+    auto holding2 = create_virtual_channel(*client, x::telem::UINT8_T, "holding2");
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -661,6 +614,43 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     ASSERT_NIL(sink.stop());
 }
 
+/// @brief it should warn about a command that the unit refuses and write the others at
+/// once, so that a failed output never holds them back.
+TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.port = 1502;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
+    this->cfg->props.connection.retries = 0;
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    slave.answer_next(
+        MODBUS_TCP_SLAVE,
+        {MODBUS_TCP_SLAVE,
+         MODBUS_FC_WRITE_MULTIPLE_COILS | 0x80,
+         MODBUS_EXCEPTION_SLAVE_OR_SERVER_FAILURE}
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(7)));
+    ASSERT_NIL(sink.write(fr));
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Failed to write commands");
+    EXPECT_EQ(
+        warning.description,
+        coil_ch.name +
+            " (coils 0): Slave device or server failure. Check the device, then send "
+            "the command again."
+    );
+    EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{coil_ch.key});
+    EXPECT_EQ(slave.get_holding_register(1), 7);
+    ASSERT_NIL(sink.stop());
+}
+
 /// @brief it should reject two holding registers whose addresses overlap.
 TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     this->setup_task_config();
@@ -694,7 +684,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", 1502},
             {.max_write_registers = 1}
         )
@@ -731,21 +721,13 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1, .max_write_bits = 1}
         )
     );
-    auto coil2_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("coil"),
-        x::telem::UINT8_T,
-        true
-    ));
-    auto reg2_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("register"),
-        x::telem::UINT16_T,
-        true
-    ));
+    auto coil2_ch = create_virtual_channel(*client, x::telem::UINT8_T, "coil");
+    auto reg2_ch = create_virtual_channel(*client, x::telem::UINT16_T, "register");
     x::json::json task_cfg{
         {"device", server.key.to_string()},
         {"channels",
@@ -791,7 +773,7 @@ TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1,
              .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}
@@ -848,11 +830,7 @@ TEST_F(ModbusWriteTest, testUnsupportedDataTypeRejected) {
 /// value, a second channel on the same bit, and a bit past 15.
 TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
     this->setup_task_config();
-    auto third = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("bit"),
-        x::telem::UINT8_T,
-        true
-    ));
+    auto third = create_virtual_channel(*client, x::telem::UINT8_T, "bit");
     const auto bit =
         [](const synnax::channel::Key key, const int address, const int b) {
             return x::json::json{
@@ -968,11 +946,11 @@ TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    const auto cmd_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("setpoint"),
+    const auto cmd_ch = create_virtual_channel(
+        *client,
         x::telem::FLOAT64_T,
-        true
-    ));
+        "setpoint"
+    );
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
         {"channels",

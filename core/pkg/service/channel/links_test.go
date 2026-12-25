@@ -288,6 +288,24 @@ var _ = Describe("Links", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should keep the raw key of a retired clock, unless Drop has it",
+			func(ctx SpecContext) {
+				clocks := gorp.WrapWriter[channel.Key, *channel.RetiredClock](db)
+				Expect(clocks.Set(ctx, &channel.RetiredClock{
+					Key: deleted, Path: "daq_time", Users: channel.Keys{root.Key()},
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(clocks.Delete(ctx, deleted)).To(Succeed())
+				})
+				data := `{"list": [4000000, ` + deleted.String() + `]}`
+				r := reader(ctx)
+				Expect(read(r, data).List).To(Equal([]channel.Key{0, deleted}))
+				r.Drop(deleted)
+				Expect(read(r, data).List).To(Equal([]channel.Key{0, 0}))
+			},
+		)
+
 		It("Should refuse a number that is not a channel key", func(ctx SpecContext) {
 			var v linkHolder
 			Expect(json.Unmarshal(
@@ -504,8 +522,6 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
-		// A Core with name checks off stores a name of digits only.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		channels = make(map[string]channel.Channel)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -541,7 +557,7 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(
 				ctx,
 				&channel.Channel{
-					LocalKey: local,
+					RawKey:   channel.Key(local),
 					Name:     "key_" + channel.Key(local).String(),
 					DataType: telem.Float32T,
 					Virtual:  true,

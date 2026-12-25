@@ -15,6 +15,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 
@@ -142,6 +143,12 @@ const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
 };
 
 describe("scale/aether/Scale", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder } = setup({ faded: true });
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
@@ -423,12 +430,74 @@ describe("scale/aether/Scale", () => {
       expect(color.opacity(stroke)).toEqual(0);
     });
 
+    it("should draw the surface in its own color when one is set", () => {
+      const { recorder } = setup({
+        showSurface: true,
+        color: color.construct("#1a3a8a"),
+        surfaceColor: ACCENT,
+      });
+      expect(canvasStyles(recorder, "lower2d", "strokeStyle")).toEqual([
+        color.hex(ACCENT),
+      ]);
+    });
+
     it("should draw the surface lighter than a saturated fill by the full step", () => {
       // Clipping red's lighter tone into sRGB would raise it by only 0.09.
       const fill = color.construct("#ff0000");
       const { recorder } = setup({ showSurface: true, color: fill });
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 1);
+    });
+  });
+
+  describe("background", () => {
+    const BACKGROUND = color.construct("#336699");
+    const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
+
+    it("should paint the whole bar in the background color under the level", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        backgroundColor: BACKGROUND,
+        color: ACCENT,
+      });
+      expect(canvasStyles(recorder, "lower2d", "fillStyle")).toEqual([
+        color.hex(BACKGROUND),
+        color.hex(ACCENT),
+      ]);
+      expect(fillRegions(recorder).map((r) => r.slice(0, 4))).toEqual([
+        [0, 0, 60, 200],
+        [0, 100, 60, 100],
+      ]);
+    });
+
+    it("should paint the background before the source has a value", () => {
+      const { recorder } = setup(
+        { externalScale: true, backgroundColor: BACKGROUND },
+        NaN,
+      );
+      expect(fillRegions(recorder)[0].slice(0, 4)).toEqual([0, 0, 60, 200]);
+    });
+
+    it("should paint the background in the clip of the outline", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        outline: OUTLINE,
+        backgroundColor: BACKGROUND,
+      });
+      expect(
+        recorder.lower2d.calls.filter((c) => c.op === "clipPath").map((c) => c.args),
+      ).toEqual([[OUTLINE, box.topLeft(BOX)]]);
+      expect(fillRegions(recorder)).toEqual([
+        [0, 0, 60, 200],
+        [0, 100, 60, 100],
+      ]);
+    });
+
+    it("should paint no background unless asked", () => {
+      const { recorder } = setup({ externalScale: true });
+      expect(fillRegions(recorder).map((r) => r.slice(0, 4))).toEqual([
+        [0, 100, 60, 100],
+      ]);
     });
   });
 

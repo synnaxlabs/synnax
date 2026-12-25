@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -55,7 +56,8 @@ const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
 // Request represents a streaming call to a Writer.
 type Request struct {
 	// Config sets the configuration to use when opening the writer. CommandSetAuthority
-	// reads its authorities from Config, and CommandEndDomain reads its indexes.
+	// reads its authorities from Config, and CommandEndDomain reads its clocks from
+	// Config.Keys.
 	Config Config
 	// Frame is the telemetry frame. This field is only acknowledged during Write
 	// commands.
@@ -84,4 +86,44 @@ type Response struct {
 	// authorized if the writer lacks control of a channel with samples to commit, or if
 	// a write since the last commit was refused for no control.
 	Authorized bool
+	// Unsaved is true in the response to a CommandCommit when a write since the last
+	// one streamed and stored nothing, since the disk was full. The commit committed
+	// the other writes.
+	Unsaved bool
+	// Late names the samples that a CommandWrite did not stream for their time. A clock
+	// can have an entry for each outcome, and more when its channels differ in the
+	// samples. It leaves out channels that the writer lacks control of. Only a writer
+	// with Config.SkipsLate sets it, and a write that sets it gets a response even when
+	// the writer is not sync.
+	Late []Late
+}
+
+// LateOutcome is what a write did with late samples.
+type LateOutcome uint8
+
+const (
+	// LateOutcomeLeftOut is for samples that are neither stored nor streamed, since
+	// their time does not fit.
+	LateOutcomeLeftOut LateOutcome = iota
+	// LateOutcomeOld is for samples that are not streamed, since each is more than 1 s
+	// older than the last command of another subject on its channel. They are stored
+	// when the writer persists.
+	LateOutcomeOld
+)
+
+// Late describes samples of one clock that a write did not stream for their time.
+type Late struct {
+	// Clock is the clock of the samples.
+	Clock channel.Key `json:"clock"`
+	// Keys are the data channels of the samples.
+	Keys channel.Keys `json:"keys"`
+	// Samples is the number of samples of each channel.
+	Samples int64 `json:"samples"`
+	// Stamp is the last late stamp.
+	Stamp telem.TimeStamp `json:"stamp"`
+	// Last is the stamp that Stamp had to come after, or the time of the last command
+	// of another subject when Outcome is LateOutcomeOld.
+	Last telem.TimeStamp `json:"last"`
+	// Outcome is what the write did with the samples.
+	Outcome LateOutcome `json:"outcome"`
 }

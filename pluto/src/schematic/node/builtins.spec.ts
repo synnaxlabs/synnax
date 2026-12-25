@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, NotFoundError, schematic } from "@synnaxlabs/client";
+import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color } from "@synnaxlabs/x";
+import { color, location } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -59,25 +60,47 @@ describe("Schematic.Node.labelInside", () => {
   });
 });
 
-describe("Schematic.Node.placeLabel", () => {
-  const BUBBLE = { starts: true, holds: true };
-  const TANK = { starts: false, holds: true };
-  const VALVE = { starts: false, holds: false };
-
-  it("should move a label that reads the symbol's name inside a node that starts it there", () => {
-    expect(Node.placeLabel("top", true, BUBBLE)).toBe("center");
+describe("Schematic.Node.labelSide", () => {
+  const bubble = { type: "builtin", name: "instrument_bubble" } as const;
+  const valve = { type: "builtin", name: "gate_valve" } as const;
+  const places = schematic.placesZ.parse({
+    items: [{ item: "label", side: "center" }],
   });
 
-  it("should keep a label that a person wrote where it is", () => {
-    expect(Node.placeLabel("top", false, BUBBLE)).toBe("top");
+  it.each<[location.Location, string, Node.LabeledNodeConfig]>([
+    ["center", "a new bubble", Node.createConfig({ variant: "symbol", spec: bubble })],
+    ["top", "a new valve", Node.createConfig({ variant: "symbol", spec: valve })],
+    ["top", "a new tank", Node.createConfig({ variant: "tank" })],
+    ["center", "a tank that stores it", Node.createConfig({ variant: "tank", places })],
+    [
+      "top",
+      "a valve that stores a center",
+      Node.createConfig({ variant: "symbol", spec: valve, places }),
+    ],
+  ])("should be the %s of %s", (side, _, config) => {
+    expect(Node.labelSide(config)).toBe(side);
   });
 
-  it("should keep a label inside a node that can hold it", () => {
-    expect(Node.placeLabel("center", false, TANK)).toBe("center");
+  it("should be the side that a move puts the label on, also when the body is turned", () => {
+    for (const orientation of location.OUTER_LOCATIONS)
+      for (const mirrored of [false, true])
+        for (const side of location.OUTER_LOCATIONS) {
+          const config = Node.createConfig({
+            variant: "symbol",
+            spec: valve,
+            orientation,
+            mirrored,
+          });
+          const places = Node.moveLabel(config, side);
+          expect(Node.labelSide({ ...config, places })).toBe(side);
+        }
   });
+});
 
-  it("should move a label inside a node that cannot hold it above the node", () => {
-    expect(Node.placeLabel("center", true, VALVE)).toBe("top");
+describe("Schematic.Node.isLabeled", () => {
+  it("should tell a node with a label from one with none", () => {
+    expect(Node.isLabeled(Node.createConfig({ variant: "tank" }))).toBe(true);
+    expect(Node.isLabeled(Node.createConfig({ variant: "group_box" }))).toBe(false);
   });
 });
 
@@ -140,6 +163,14 @@ describe("Schematic.Node.BUILTINS", () => {
       ),
     ).toEqual([]);
   });
+
+  it.each(Node.symbolSetZ.options)(
+    "should list each symbol in one group of the %s set at most",
+    (set) => {
+      const grouped = Node.SET_GROUPS[set].flatMap((g) => g.symbols);
+      expect(grouped.filter((name, i) => grouped.indexOf(name) !== i)).toEqual([]);
+    },
+  );
 
   it("should list no outline in a group of the symbols toolbar", () => {
     const grouped = Node.GROUPS.flatMap((g) => g.symbols);
@@ -231,6 +262,124 @@ describe("Schematic.Node.BUILTINS", () => {
     }
   });
 
+  describe("medium at rest", () => {
+    const REST = `${Flow.TINT.rest}`;
+
+    const drawingOf = (name: string): Element => {
+      const { markup } = Node.BUILTINS.get(name)!.drawing;
+      return new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
+    };
+
+    // The path data of each shape that the medium tints, as it tints a pipe at rest.
+    const tintedOf = (svg: Element): string[] =>
+      [
+        ...svg.querySelectorAll(`[fill-opacity="${REST}"], [stroke-opacity="${REST}"]`),
+      ].map((el) => el.getAttribute("d")!);
+
+    it.each([
+      ["cap", 1],
+      ["filter", 1],
+      ["strainer", 1],
+      ["vent", 1],
+      ["flame_arrestor", 1],
+      ["flame_arrestor_detonation", 1],
+      ["differential_pressure_transmitter", 1],
+      ["gate_valve", 2],
+      ["three_way_valve", 3],
+      ["check_valve", 1],
+      // The housing holds the medium for the valve inside it.
+      ["mass_flow_controller", 1],
+      ["pump", 1],
+      // The casing, and the drum that hides the blades behind it.
+      ["compressor", 2],
+      ["rotary_mixer", 1],
+      ["turbopump", 1],
+      ["axial_fan", 1],
+      ["quick_disconnect", 1],
+      // The room, and the tube that feeds it.
+      ["environmental_chamber", 2],
+      ["radiation_shield", 1],
+      // The condensing line, and the vapor over the liquid in the still.
+      ["dilution_unit", 2],
+    ])("should tint the inside of %s once", (name, count) => {
+      const tinted = tintedOf(drawingOf(name));
+      expect(tinted).toHaveLength(count);
+      expect(new Set(tinted).size).toBe(count);
+    });
+
+    it("should tint each tube in the color of its walls", () => {
+      const tubes = [...Node.BUILTINS].flatMap(([name, { parts, looks }]) => {
+        const walls = looks
+          .filter(({ stroke }) => stroke?.type === "node")
+          .flatMap(({ part }) => parts.find((p) => p.key === part)?.selectors ?? []);
+        return [...drawingOf(name).querySelectorAll(`[stroke-opacity="${REST}"]`)].map(
+          (el) => ({ name, colored: walls.some((w) => el.matches(w)) }),
+        );
+      });
+      expect(tubes.map(({ name }) => name)).toEqual(
+        expect.arrayContaining([
+          "differential_pressure_transmitter",
+          "flowmeter_coriolis",
+          "flowmeter_orifice",
+        ]),
+      );
+      expect(tubes.filter(({ colored }) => !colored)).toEqual([]);
+    });
+
+    it.each(["pump", "compressor", "rotary_mixer", "turbopump", "axial_fan"])(
+      "should tint the casing of %s in the color of its state, as its walls draw",
+      (name) => {
+        const { parts, looks } = Node.BUILTINS.get(name)!;
+        const fills = looks
+          .filter(({ fill, when }) => fill != null && when == null)
+          .map(({ fill, part }) => ({
+            type: fill?.type,
+            selectors: parts.find((p) => p.key === part)?.selectors ?? [],
+          }));
+        const tinted = [
+          ...drawingOf(name).querySelectorAll(`[fill-opacity="${REST}"]`),
+        ];
+        // The last look that fills a shape wins.
+        const types = tinted.map(
+          (el) =>
+            fills.findLast(({ selectors }) => selectors.some((s) => el.matches(s)))
+              ?.type,
+        );
+        expect(new Set(types)).toEqual(new Set(["entry"]));
+      },
+    );
+
+    it("should leave no fluid in a wire, a flange, or a lamp", () => {
+      for (const name of ["flange", "light", "circuit_breaker"])
+        expect({ name, tinted: tintedOf(drawingOf(name)) }).toEqual({
+          name,
+          tinted: [],
+        });
+    });
+
+    it.each([
+      ["gate_valve", ".pluto-valve__body"],
+      ["ball_valve", ".pluto-valve__body"],
+      ["mass_flow_controller", ".pluto-valve__body"],
+      ["pump", ".pluto-pump__casing"],
+      ["compressor", ".pluto-pump__casing"],
+      ["rotary_mixer", ".pluto-agitator__casing"],
+      ["turbopump", ".pluto-stand__fill"],
+      ["axial_fan", ".pluto-stand__fill"],
+    ])(
+      "should draw the body of %s at 40%% over its medium while it is on",
+      (name, selector) => {
+        const svg = drawingOf(name);
+        const [held] = tintedOf(svg);
+        const body = [...svg.querySelectorAll(selector)].find(
+          (el) => el.getAttribute("d") === held,
+        );
+        const open = Number(body?.getAttribute("fill-opacity"));
+        expect(1 - (1 - Flow.TINT.rest) * (1 - open)).toBeCloseTo(0.4, 2);
+      },
+    );
+  });
+
   it("should give each symbol a spec that the Core accepts", async () => {
     const client = createTestClient();
     const symbols = await client.schematics.symbols.create({
@@ -291,21 +440,33 @@ describe("Schematic.Node.BUILTINS", () => {
     };
 
     it.each<[string, number, Custom.Paint[]]>([
-      ["valve", 0, [{ stroke: RED }]],
+      ["valve", 0, [{ stroke: RED }, { selectors: [SOLID], fill: RED }]],
       [
         "valve",
         1,
-        [{ stroke: BANDED_GREEN }, { selectors: [VALVE_BODY], fill: BANDED_GREEN }],
+        [
+          { stroke: BANDED_GREEN },
+          { selectors: [VALVE_BODY], fill: BANDED_GREEN },
+          { selectors: [SOLID], fill: BANDED_GREEN },
+        ],
       ],
       [
         "normally_open_solenoid_valve",
         0,
-        [{ stroke: RED }, { selectors: [VALVE_BODY], fill: RED }],
+        [
+          { stroke: RED },
+          { selectors: [VALVE_BODY], fill: RED },
+          { selectors: [SOLID], fill: RED },
+        ],
       ],
       [
         "normally_open_solenoid_valve",
         1,
-        [{ stroke: BANDED_GREEN }, { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN }],
+        [
+          { stroke: BANDED_GREEN },
+          { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN },
+          { selectors: [SOLID], fill: BANDED_GREEN },
+        ],
       ],
       [
         "solenoid_valve",
@@ -314,14 +475,16 @@ describe("Schematic.Node.BUILTINS", () => {
           { stroke: BANDED_GREEN },
           { selectors: [VALVE_BODY], fill: BANDED_GREEN },
           { selectors: [VALVE_ACTUATOR], fill: BANDED_GREEN },
+          { selectors: [SOLID], fill: BANDED_GREEN },
         ],
       ],
-      ["pump", 0, [{ stroke: RED }]],
+      ["pump", 0, [{ stroke: RED }, { selectors: [SOLID], fill: RED }]],
       [
         "pump",
         1,
         [
           { stroke: BANDED_GREEN },
+          { selectors: [SOLID], fill: BANDED_GREEN },
           { selectors: [PUMP_CASING], fill: BANDED_GREEN },
           { selectors: [PUMP_ROTOR], stroke: KEY },
         ],
@@ -359,7 +522,7 @@ describe("Schematic.Node.BUILTINS", () => {
         ],
       ],
     ])(
-      "should paint %s at %d as its old variant draws",
+      "should paint %s at %d in the color of its entry",
       async (name, value, paints) => {
         await expectPaints(name, value, paints);
       },
@@ -400,6 +563,9 @@ describe("Schematic.Node.BUILTINS", () => {
       const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
       const NORMALLY_OPEN = "18dd0627-e014-4c38-9fc8-cd077bdf3888";
 
+      // The medium in a valve's body, which shows in every state.
+      const MEDIUM: Custom.Paint = { selectors: [SOLID], fill: RED };
+
       const paintsOf = async (
         name: string,
         value: Custom.StateValues,
@@ -415,7 +581,6 @@ describe("Schematic.Node.BUILTINS", () => {
               nodeColor,
               defaulted,
             }),
-            gray: Theming.use().colors.gray.l8,
           }),
           { wrapper },
         );
@@ -428,44 +593,45 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
       });
 
-      it("should draw a valve that reads shut in the theme's line gray, with no fill", async () => {
-        const { paints, gray } = await paintsOf("solenoid_valve", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should draw a valve that reads shut in its color, with only its medium", async () => {
+        const { paints } = await paintsOf("solenoid_valve", 0, RED);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
       });
 
-      it("should draw a valve whose channel has no data in the line gray", async () => {
-        const { paints, gray } = await paintsOf(
+      it("should draw a valve whose channel has no data as shut, in its color", async () => {
+        const { paints } = await paintsOf(
           "solenoid_valve",
           new Map([["active", NaN]]),
           RED,
         );
-        expect(paints).toEqual([{ stroke: gray }]);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
       });
 
       it("should draw a normally open valve whose channel has no data as shut", async () => {
-        const { paints, gray } = await paintsOf(
+        const { paints } = await paintsOf(
           "normally_open_solenoid_valve",
           new Map([["active", NaN]]),
           RED,
         );
         expect(paints).toEqual([
-          { stroke: gray },
-          { selectors: [VALVE_ACTUATOR], fill: gray },
+          { stroke: RED },
+          { selectors: [VALVE_ACTUATOR], fill: RED },
+          MEDIUM,
         ]);
       });
 
-      it("should draw a valve with no source in its color, with no fill", async () => {
+      it("should draw a valve with no source in its color, with only its medium", async () => {
         const { paints } = await paintsOf("solenoid_valve", new Map(), RED);
-        expect(paints).toEqual([{ stroke: RED }]);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
       });
 
-      it("should draw an unbound normally open valve hollow in its color", async () => {
+      it("should draw an unbound normally open valve with only its medium", async () => {
         const { paints } = await paintsOf(
           "normally_open_solenoid_valve",
           new Map(),
           RED,
         );
-        expect(paints).toEqual([{ stroke: RED }]);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
       });
 
       // Every valve reads the valve or the normally open valve enumeration.
@@ -484,11 +650,11 @@ describe("Schematic.Node.BUILTINS", () => {
       });
 
       it.each(VALVES)(
-        "should draw %s with no source hollow in its color",
+        "should draw %s with no source with only its medium",
         async (name) => {
           const { paints } = await paintsOf(name, new Map(), RED);
           expect(paints[0]).toEqual({ stroke: RED });
-          // The mark of a globe or needle valve fills at every state.
+          // The medium, and the mark of a globe or needle valve, fill at every state.
           const filled = paints.filter((p) => p.fill != null).map((p) => p.selectors);
           expect(filled.filter((s) => s?.[0] !== SOLID)).toEqual([]);
         },
@@ -504,6 +670,7 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(paints).toEqual([
           { stroke: RED },
           { selectors: [VALVE_BODY], fill: RED },
+          MEDIUM,
         ]);
       });
 
@@ -511,6 +678,7 @@ describe("Schematic.Node.BUILTINS", () => {
         const { paints } = await paintsOf("ejection_pump", new Map(), RED);
         expect(paints).toEqual([
           { stroke: RED },
+          MEDIUM,
           { selectors: [PUMP_ROTOR], hidden: true },
         ]);
       });
@@ -521,26 +689,34 @@ describe("Schematic.Node.BUILTINS", () => {
           { stroke: RED },
           { selectors: [VALVE_BODY], fill: RED },
           { selectors: [VALVE_ACTUATOR], fill: RED },
+          MEDIUM,
         ]);
       });
 
-      it("should mute a normally open valve when it is shut", async () => {
-        const { paints, gray } = await paintsOf("normally_open_solenoid_valve", 1, RED);
+      it("should draw a shut normally open valve in its color", async () => {
+        const { paints } = await paintsOf("normally_open_solenoid_valve", 1, RED);
         expect(paints).toEqual([
-          { stroke: gray },
-          { selectors: [VALVE_ACTUATOR], fill: gray },
+          { stroke: RED },
+          { selectors: [VALVE_ACTUATOR], fill: RED },
+          MEDIUM,
         ]);
       });
 
-      it("should draw a stopped pump in the theme's line gray, with no fill", async () => {
-        const { paints, gray } = await paintsOf("pump", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should draw a stopped pump with only its medium, in its color", async () => {
+        const { paints } = await paintsOf("pump", 0, RED);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
+      });
+
+      it("should draw a pump whose channel has no data as stopped, in its color", async () => {
+        const { paints } = await paintsOf("pump", new Map([["active", NaN]]), RED);
+        expect(paints).toEqual([{ stroke: RED }, MEDIUM]);
       });
 
       it("should fill a running pump's casing in its color, with a white rotor", async () => {
         const { paints } = await paintsOf("pump", 1, RED);
         expect(paints).toEqual([
           { stroke: RED },
+          MEDIUM,
           { selectors: [PUMP_CASING], fill: RED },
           { selectors: [PUMP_ROTOR], stroke: KEY },
         ]);
@@ -549,12 +725,14 @@ describe("Schematic.Node.BUILTINS", () => {
       it("should show an ejector's jet only while it runs", async () => {
         const stopped = await paintsOf("ejection_pump", 0, RED);
         expect(stopped.paints).toEqual([
-          { stroke: stopped.gray },
+          { stroke: RED },
+          MEDIUM,
           { selectors: [PUMP_ROTOR], hidden: true },
         ]);
         const { paints } = await paintsOf("ejection_pump", 1, RED);
         expect(paints).toEqual([
           { stroke: RED },
+          MEDIUM,
           { selectors: [PUMP_CASING], fill: RED },
           { selectors: [PUMP_ROTOR], hidden: true },
           { selectors: [PUMP_ROTOR], stroke: KEY, hidden: false },
@@ -577,43 +755,51 @@ describe("Schematic.Node.BUILTINS", () => {
 
     describe("ISO set", () => {
       const ISO_BODY = ".pluto-iso__body";
-      // The light theme shows the white of the gray fill as black, at 55%.
-      const GRAY = color.construct("#0000008c");
 
-      it.each<[string, number, Custom.Paint[]]>([
-        ["iso_valve", 0, [{}]],
-        ["iso_valve", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_pump", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        // An agitator is drawn in lines alone, so its strokes take the gray.
-        ["iso_agitator", 1, [{}, { stroke: GRAY }]],
-        ["iso_thruster", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        [
-          "iso_normally_open_solenoid_valve",
-          0,
-          [{}, { selectors: [".pluto-body"], fill: GRAY }],
-        ],
-        [
-          "iso_normally_open_solenoid_valve",
-          1,
-          [{}, { selectors: [".pluto-solenoid-valve__coil"], fill: GRAY }],
-        ],
-      ])(
-        "should show the state of %s at %d in gray, not its entry colors",
-        async (name, value, paints) => {
-          await expectPaints(name, value, paints);
+      // Gray l11 of the light theme, which the strokes of a symbol with no color take.
+      let ink: color.Color;
+      const FILLS: [string, number, string][] = [
+        ["iso_valve", 1, ISO_BODY],
+        ["iso_pump", 1, ISO_BODY],
+        ["iso_agitator", 1, ISO_BODY],
+        ["iso_helical_agitator", 1, ISO_BODY],
+        ["iso_solenoid_valve", 1, ISO_BODY],
+        ["iso_thruster", 1, ISO_BODY],
+        ["iso_normally_open_solenoid_valve", 0, ".pluto-body"],
+        ["iso_normally_open_solenoid_valve", 1, ".pluto-solenoid-valve__coil"],
+      ];
+
+      beforeAll(() => {
+        const { result } = renderHook(() => Theming.use(), { wrapper });
+        ink = Custom.grayOf("key", result.current);
+      });
+
+      it.each(FILLS)(
+        "should fill %s at %d in the node color, not its entry colors",
+        async (name, value, part) => {
+          const selectors = [part];
+          const paints = [
+            { stroke: RED },
+            { selectors, fill: ink },
+            { selectors, fill: RED },
+          ];
+          await expectPaints(name, value, paints, RED);
         },
       );
 
-      it("should stroke an open ISO valve in the node color, body gray", async () => {
-        await expectPaints(
-          "iso_solenoid_valve",
-          1,
-          [{ stroke: RED }, { selectors: [ISO_BODY], fill: GRAY }],
-          RED,
-        );
-      });
+      it.each(FILLS)(
+        "should fill %s at %d in the theme's ink with no node color",
+        async (name, value, part) => {
+          const selectors = [part];
+          await expectPaints(name, value, [
+            {},
+            { selectors, fill: ink },
+            { selectors },
+          ]);
+        },
+      );
 
-      it("should draw a shut ISO valve in the node color, never muted", async () => {
+      it("should draw a shut ISO valve in the node color", async () => {
         await expectPaints("iso_solenoid_valve", 0, [{ stroke: RED }], RED);
       });
 
@@ -653,7 +839,7 @@ describe("Schematic.Node.BUILTINS", () => {
   });
 });
 
-describe("Schematic.Node.changeBuiltin", () => {
+describe("Schematic.Node.changeConfig to a built-in", () => {
   const ACTIVE = schematic.stateBindingZ.parse({
     key: "active",
     source: { type: "channel", key: 12, command: 13 },
@@ -671,12 +857,21 @@ describe("Schematic.Node.changeBuiltin", () => {
     schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { label: Node.builtinLabel(name) },
       ...fields,
     });
 
+  const change = (
+    config: schematic.SymbolNodeConfig,
+    name: string,
+  ): schematic.SymbolNodeConfig =>
+    Node.changeConfig(
+      config,
+      { variant: "symbol", spec: { type: "builtin", name } },
+      Node.BUILTINS.get(name),
+    );
+
   it("should draw the built-in with the name", () => {
-    const next = Node.changeBuiltin(createConfig("gate_valve"), "globe_valve_motor");
+    const next = change(createConfig("gate_valve"), "globe_valve_motor");
     expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
   });
 
@@ -684,20 +879,11 @@ describe("Schematic.Node.changeBuiltin", () => {
     "resets inherited scale when changing to %s",
     (name) => {
       const valve = createConfig("gate_valve", { scale: 1.5 });
-      expect(Node.changeBuiltin(valve, name).scale).toBe(1);
-      expect(
-        Node.changeConfig(valve, { variant: "symbol", spec: { type: "builtin", name } })
-          .scale,
-      ).toBe(1);
-      expect(Node.changeBuiltin(valve, "globe_valve").scale).toBe(1.5);
+      expect(change(valve, name).scale).toBe(1);
+      expect(change(valve, "globe_valve").scale).toBe(1.5);
       expect(valve.scale).toBe(1.5);
     },
   );
-
-  it("keeps a saved fitting scale when the symbol stays the same", () => {
-    const vent = createConfig("vent", { scale: 1.5 });
-    expect(Node.changeBuiltin(vent, "vent").scale).toBe(1.5);
-  });
 
   it("should keep only the dimensions the new built-in uses", () => {
     const original = createConfig("two_impeller_agitator", {
@@ -705,38 +891,33 @@ describe("Schematic.Node.changeBuiltin", () => {
       impellerDiameter: 30,
       impellerSpacing: 20,
     });
-    const single = Node.changeBuiltin(original, "anchor_agitator");
+    const single = change(original, "anchor_agitator");
     expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
     expect(single.impellerSpacing).toBeUndefined();
     expect(original.impellerSpacing).toBe(20);
-    const probe = Node.changeBuiltin(single, "temperature_transmitter");
+    const probe = change(single, "temperature_transmitter");
     expect(probe.shaftLength).toBeUndefined();
     expect(probe.impellerDiameter).toBeUndefined();
-    const humid = Node.changeBuiltin(
-      { ...probe, probeDepth: 8 },
-      "humidity_transmitter",
-    );
+    const humid = change({ ...probe, probeDepth: 8 }, "humidity_transmitter");
     expect(humid.probeDepth).toBe(8);
-    expect(
-      Node.changeBuiltin(humid, "pressure_transmitter").probeDepth,
-    ).toBeUndefined();
+    expect(change(humid, "pressure_transmitter").probeDepth).toBeUndefined();
   });
 
   it("should drop coil settings when changing to a valve", () => {
     const coil = createConfig("immersion_coil", { turns: 5, tubeSize: 3 });
-    const valve = Node.changeBuiltin(coil, "gate_valve");
+    const valve = change(coil, "gate_valve");
     expect(valve.turns).toBeUndefined();
     expect(valve.tubeSize).toBeUndefined();
   });
 
   it("should keep each binding whose state the new symbol has", () => {
     const config = createConfig("solenoid_valve", { states: [ACTIVE] });
-    expect(Node.changeBuiltin(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
+    expect(change(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
   });
 
   it("should drop each binding whose state the new symbol lacks", () => {
     const config = createConfig("valve", { states: [ACTIVE] });
-    expect(Node.changeBuiltin(config, "check_valve").states).toEqual([]);
+    expect(change(config, "check_valve").states).toEqual([]);
   });
 
   it("should keep and drop the bindings of one node by their state keys", () => {
@@ -744,61 +925,10 @@ describe("Schematic.Node.changeBuiltin", () => {
       states: [ACTIVE, LEVEL],
       commands: [RESET],
     });
-    const next = Node.changeBuiltin(config, "globe_valve");
+    const next = change(config, "globe_valve");
     expect({ states: next.states, commands: next.commands }).toEqual({
       states: [ACTIVE],
       commands: [],
     });
-  });
-
-  it("should give a label that reads the old label the label of the new symbol", () => {
-    const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
-    expect(next.label.label).toBe("Solenoid");
-  });
-
-  it("should move a label that reads the old label inside a bubble", () => {
-    const next = Node.changeBuiltin(
-      createConfig("pressure_transmitter"),
-      "instrument_bubble",
-    );
-    expect(next.label).toMatchObject({ label: "PT 101", orientation: "center" });
-  });
-
-  it("should move a label above a symbol that cannot hold it inside", () => {
-    const config = createConfig("instrument_bubble", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
-    });
-    expect(Node.changeBuiltin(config, "gate_valve").label).toMatchObject({
-      label: "OX-PT-01",
-      orientation: "top",
-    });
-  });
-
-  it("should keep a label that a person wrote inside one bubble in the next", () => {
-    const config = createConfig("instrument_bubble", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
-    });
-    expect(Node.changeBuiltin(config, "instrument_bubble_dcs").label).toMatchObject({
-      label: "OX-PT-01",
-      orientation: "center",
-    });
-  });
-
-  it("should keep a label that a person wrote", () => {
-    const config = createConfig("gate_valve", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PV-01" }),
-    });
-    expect(Node.changeBuiltin(config, "solenoid_valve").label.label).toBe("OX-PV-01");
-  });
-
-  it("should keep the config when it already draws the built-in", () => {
-    const config = createConfig("gate_valve", { states: [ACTIVE, LEVEL] });
-    expect(Node.changeBuiltin(config, "gate_valve")).toBe(config);
-  });
-
-  it("should throw a NotFoundError for a name that no built-in has", () => {
-    expect(() => Node.changeBuiltin(createConfig("gate_valve"), "nope")).toThrow(
-      NotFoundError,
-    );
   });
 });

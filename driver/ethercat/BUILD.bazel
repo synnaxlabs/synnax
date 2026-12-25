@@ -170,6 +170,7 @@ cc_test(
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/filter",
+        "//x/cpp/loop",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

@@ -17,7 +17,7 @@ import (
 	"uuid"
 
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	color "github.com/synnaxlabs/x/color/versions/v2"
+	color "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )

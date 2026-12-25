@@ -11,14 +11,18 @@ package ingest
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 
 	typev1 "github.com/sift-stack/sift/go/gen/sift/common/type/v1"
 	ingestionconfigsv2 "github.com/sift-stack/sift/go/gen/sift/ingestion_configs/v2"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -45,26 +49,17 @@ var dataTypes = map[telem.DataType]typev1.ChannelDataType{
 	telem.BytesT:     typev1.ChannelDataType_CHANNEL_DATA_TYPE_BYTES,
 }
 
-// flow is the Sift flow for the channels that share one index. Sift maps each value
-// of a request to a channel by its position in channels.
+// flow is the Sift flow for channels whose samples are on one clock. Sift maps each
+// value of a request to a channel by its position in channels.
 type flow struct {
-	index    channel.Channel
+	// name is the name of the flow in Sift.
+	name     string
 	channels []channel.Channel
-}
-
-// keys returns the keys the engine reads for the flow: the index first.
-func (f flow) keys() channel.Keys {
-	keys := make(channel.Keys, 0, len(f.channels)+1)
-	keys = append(keys, f.index.Key())
-	for _, ch := range f.channels {
-		keys = append(keys, ch.Key())
-	}
-	return keys
 }
 
 func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	cfg := &ingestionconfigsv2.FlowConfig{
-		Name:     f.index.Name,
+		Name:     f.name,
 		Channels: make([]*ingestionconfigsv2.ChannelConfig, len(f.channels)),
 	}
 	for i, ch := range f.channels {
@@ -76,46 +71,114 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	return cfg
 }
 
-// buildFlows groups the data channels in channels into one flow per index, ordered by
-// index key, with each flow's channels ordered by key. indexes holds the index
-// channels of the data channels. It returns a validation error when Sift cannot take a
-// channel.
-func buildFlows(channels, indexes []channel.Channel) ([]flow, error) {
-	byIndex := make(map[channel.Key]*flow)
-	for _, idx := range indexes {
-		byIndex[idx.Key()] = &flow{index: idx}
-	}
+// buildFlows returns one flow for each of groups, named after its first channel. The
+// channels of a flow, and the flows, are in the order of their keys, so that equal
+// groups give equal flows.
+func buildFlows(channels []channel.Channel, groups []channel.Keys) []flow {
+	byKey := make(map[channel.Key]channel.Channel, len(channels))
 	for _, ch := range channels {
-		if ch.IsIndex {
-			continue
-		}
-		if err := validateChannel(ch); err != nil {
-			return nil, err
-		}
-		f := byIndex[ch.Index()]
-		f.channels = append(f.channels, ch)
+		byKey[ch.Key()] = ch
 	}
-	flows := make([]flow, 0, len(byIndex))
-	for _, f := range byIndex {
-		if len(f.channels) == 0 {
-			continue
+	flows := make([]flow, len(groups))
+	for i, keys := range groups {
+		f := flow{channels: make([]channel.Channel, len(keys))}
+		for j, key := range keys {
+			f.channels[j] = byKey[key]
 		}
-		// Sift names each flow after its index.
-		if err := validateName(f.index); err != nil {
-			return nil, err
-		}
-		slices.SortFunc(f.channels, func(a, b channel.Channel) int {
-			return cmp.Compare(a.Key(), b.Key())
-		})
-		flows = append(flows, *f)
-	}
-	if len(flows) == 0 {
-		return nil, validate.Errorf("select at least one channel that is not an index")
+		sortChannels(f.channels)
+		f.name = f.channels[0].Name
+		flows[i] = f
 	}
 	slices.SortFunc(flows, func(a, b flow) int {
-		return cmp.Compare(a.index.Key(), b.index.Key())
+		return cmp.Compare(a.channels[0].Key(), b.channels[0].Key())
 	})
-	return flows, nil
+	return flows
+}
+
+// starts returns the position of each channel of flows: its own in from, else start.
+func starts(flows []flow, from Positions, start telem.TimeStamp) Positions {
+	p := make(Positions)
+	for _, f := range flows {
+		for _, ch := range f.channels {
+			pos, ok := from[ch.Key()]
+			if !ok {
+				pos = start
+			}
+			p[ch.Key()] = pos
+		}
+	}
+	return p
+}
+
+func sortChannels(channels []channel.Channel) {
+	slices.SortFunc(channels, func(a, b channel.Channel) int {
+		return cmp.Compare(a.Key(), b.Key())
+	})
+}
+
+// widen sets the data type of each channel of flows to the one type that holds its
+// declared type and the type of each of its stored samples in tr, by telem.Widen. A
+// channel whose time in since is before tr starts there instead. widen leaves out each
+// channel that has no such type, such as one with text and numbers, and each flow that
+// then has no channel, and returns a validation error that names each channel left out.
+// It returns that error as err when no flow is left.
+func widen(
+	ctx context.Context,
+	svc *channel.Service,
+	flows []flow,
+	tr telem.TimeRange,
+	since Positions,
+) (widened []flow, dropped []error, err error) {
+	widened = make([]flow, 0, len(flows))
+	for _, f := range flows {
+		kept := make([]channel.Channel, 0, len(f.channels))
+		for _, ch := range f.channels {
+			sent := tr
+			sent.Start = min(sent.Start, since[ch.Key()])
+			stored, err := svc.DataTypes(ctx, ch.Key(), sent)
+			if err != nil {
+				return nil, nil, err
+			}
+			dt, ok := ch.DataType, true
+			for _, t := range stored {
+				if dt, err = telem.Widen(dt, t); err != nil {
+					ok = false
+					break
+				}
+			}
+			if _, storable := dataTypes[dt]; !ok || !storable {
+				dropped = append(dropped, validate.Errorf(
+					"channel %s holds samples of the data types %s, which Sift "+
+						"cannot take as one type",
+					ch.Name,
+					typeList(ch.DataType, stored),
+				))
+				continue
+			}
+			ch.DataType = dt
+			kept = append(kept, ch)
+		}
+		if len(kept) > 0 {
+			f.channels = kept
+			widened = append(widened, f)
+		}
+	}
+	if len(widened) == 0 {
+		return nil, nil, errors.Join(dropped...)
+	}
+	return widened, dropped, nil
+}
+
+// typeList returns declared and each type of stored that differs from it, joined by
+// commas.
+func typeList(declared telem.DataType, stored []telem.DataType) string {
+	names := []string{string(declared)}
+	for _, t := range stored {
+		if !slices.Contains(names, string(t)) {
+			names = append(names, string(t))
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func validateChannel(ch channel.Channel) error {
@@ -124,25 +187,55 @@ func validateChannel(ch channel.Channel) error {
 	switch {
 	case ch.Virtual:
 		reason = "is virtual, and the Core stores no data for virtual channels"
-	case ch.Index() == 0:
-		reason = "has no index, so its samples have no timestamps"
 	case !storable:
 		reason = fmt.Sprintf("has data type %s, which Sift cannot store", ch.DataType)
 	default:
-		return validateName(ch)
+		return validateName(ch.Name)
 	}
 	return validate.Errorf("channel %s %s", ch.Name, reason)
 }
 
-func validateName(ch channel.Channel) error {
-	if len(ch.Name) <= maxNameLength {
+func validateName(name string) error {
+	if len(name) <= maxNameLength {
 		return nil
 	}
 	return validate.Errorf(
 		"channel %s has a name longer than the %d characters Sift allows",
-		ch.Name,
+		name,
 		maxNameLength,
 	)
+}
+
+// validateNames returns a validation error that holds the paths of two channels with
+// one name. Sift knows a channel by its name alone, and folders can hold equal names.
+func validateNames(
+	ctx context.Context,
+	db *gorp.DB,
+	channels []channel.Channel,
+) error {
+	byName := make(map[string]channel.Channel, len(channels))
+	for _, ch := range channels {
+		first, taken := byName[ch.Name]
+		if !taken {
+			byName[ch.Name] = ch
+			continue
+		}
+		var paths []channel.Path
+		if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+			paths, err = channel.Paths(ctx, snap, []channel.Channel{first, ch})
+			return err
+		}); err != nil {
+			return err
+		}
+		texts := channel.PathTexts(paths)
+		return validate.Errorf(
+			"channels %s and %s have one name, and Sift would store them as one "+
+				"channel. Rename one of them, or send only one",
+			texts[0],
+			texts[1],
+		)
+	}
+	return nil
 }
 
 // clientKey returns the ingestion config key for flows on asset. Equal flows on the
@@ -155,7 +248,7 @@ func clientKey(asset string, flows []flow) string {
 	}
 	write(asset)
 	for _, f := range flows {
-		write(f.index.Name)
+		write(f.name)
 		for _, ch := range f.channels {
 			write(ch.Name)
 			write(string(ch.DataType))

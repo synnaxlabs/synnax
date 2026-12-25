@@ -18,14 +18,14 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -56,6 +56,9 @@ type Node struct {
 	// Locked is true when the node stays in place. A locked group box also holds its
 	// members in place.
 	Locked bool `json:"locked" msgpack:"locked"`
+	// Name is the name of the node. Its label draws the name unless the label has its
+	// own text.
+	Name string `json:"name" msgpack:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -82,6 +85,9 @@ type Edge struct {
 	// cross, the edge of higher rank passes over. Between edges of equal rank, the
 	// wider edge passes over, then the flatter one.
 	ZIndex int16 `json:"z_index" msgpack:"z_index"`
+	// Name is the name of the edge. Its label draws the name unless the label has its
+	// own text.
+	Name string `json:"name" msgpack:"name"`
 	// Config is the style of the connection and the path it traces.
 	Config EdgeConfig `json:"config" msgpack:"config"`
 }
@@ -97,34 +103,11 @@ func (e Edge) Validate() error {
 // Segment is a single orthogonal run in an edge's connector path.
 type Segment = v13.Segment
 
-// Glow sets when a line lights up.
-type Glow string
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = "off"
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = "flowing"
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = "changing"
-)
-
-// IsValid reports whether g is one of the defined Glow
-// values.
-func (g Glow) IsValid() bool {
-	switch g {
-	case GlowOff, GlowFlowing, GlowChanging:
-		return true
-	default:
-		return false
-	}
-}
-
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
-	StalenessConfig
+	vis.StalenessConfig
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// Segments is a path dragged before bends existed, as orthogonal runs from the
 	// source handle to the target handle. It draws only when bends is empty.
 	Segments []Segment `json:"segments" msgpack:"segments"`
@@ -138,8 +121,6 @@ type SegmentedEdgeConfig struct {
 	Label EdgeLabel `json:"label" msgpack:"label"`
 	// States binds the states of the line to channels.
 	States []StateBinding `json:"states" msgpack:"states"`
-	// Glow sets when the line lights up.
-	Glow Glow `json:"glow" msgpack:"glow"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -147,14 +128,12 @@ func (s *SegmentedEdgeConfig) SetDefaults() {
 	s.StalenessConfig.SetDefaults()
 	s.Label.SetDefaults()
 	s.StrokeWidth = 2
-	s.Glow = GlowChanging
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("glow", !s.Glow.IsValid(), "invalid glow: %v", s.Glow)
 	v.GreaterThanEq("stroke_width", s.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", s.StrokeWidth, 20)
 	v.Exec(s.StalenessConfig.Validate)
@@ -173,8 +152,11 @@ func (s SegmentedEdgeConfig) Validate() error {
 
 // EdgeLabel is the text written along an edge.
 type EdgeLabel struct {
-	// Text is the text of the label. Empty shows no label.
+	// Text is the text that the label draws in place of the edge's name. Empty draws
+	// the name.
 	Text string `json:"text" msgpack:"text"`
+	// Hidden hides the label.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
 	// Level is the typography level, and so the size, of the label text.
 	Level text.Level `json:"level" msgpack:"level"`
 	// Positions are the copies of the label that a person placed. Empty places one copy
@@ -767,71 +749,255 @@ const (
 	ComponentSizeHuge ComponentSize = v13.ComponentSizeHuge
 )
 
-// ButtonMode is the actuation behavior of a button: fire writes once on click,
-// momentary writes on press and clears on release, and pulse writes a one-cycle pulse.
-type ButtonMode = v13.ButtonMode
-
-const (
-	// ButtonModeFire writes once on click.
-	ButtonModeFire ButtonMode = v13.ButtonModeFire
-	// ButtonModeMomentary writes on press and clears on release.
-	ButtonModeMomentary ButtonMode = v13.ButtonModeMomentary
-	// ButtonModePulse writes a one-cycle pulse.
-	ButtonModePulse ButtonMode = v13.ButtonModePulse
-)
-
 // LabelConfig is the text label configuration shared by schematic symbols.
-type LabelConfig = v13.LabelConfig
-
-// LabeledConfig is the base configuration for any symbol that carries a label.
-type LabeledConfig = v13.LabeledConfig
-
-// ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
-type ScaledConfig = v13.ScaledConfig
-
-// StalenessConfig is the staleness detection shared by every symbol that reads a
-// channel.
-type StalenessConfig struct {
-	// StalenessTimeout is the span after which the value is considered stale.
-	StalenessTimeout telem.TimeSpan `json:"staleness_timeout" msgpack:"staleness_timeout"`
+type LabelConfig struct {
+	// Level is the typography level of the label text.
+	Level text.Level `json:"level" msgpack:"level"`
+	// Direction is the axis along which the label text flows.
+	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	// MaxInlineSize is the maximum inline size of the label in pixels before wrapping.
+	MaxInlineSize uint16 `json:"max_inline_size" msgpack:"max_inline_size"`
+	// Align is the alignment of the label text within its box.
+	Align FlexAlignment `json:"align" msgpack:"align"`
+	// Text is the text that the label draws in place of the node's name. Empty draws
+	// the name.
+	Text string `json:"text" msgpack:"text"`
+	// Hidden hides the label.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
-func (s *StalenessConfig) SetDefaults() {
-	s.StalenessTimeout = 5000000000
+func (l *LabelConfig) SetDefaults() {
+	l.Level = text.LevelH5
+	l.Direction = spatial.DirectionX
+	l.MaxInlineSize = 150
+	l.Align = FlexAlignmentCenter
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (l *LabelConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain LabelConfig
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(l))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (l *LabelConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain LabelConfig
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return dec.Decode((*plain)(l))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (s StalenessConfig) Validate() error {
+func (l LabelConfig) Validate() error {
 	v := validate.New()
-	v.GreaterThanEq("staleness_timeout", s.StalenessTimeout, 1000000000)
-	v.LessThanEq("staleness_timeout", s.StalenessTimeout, 9007199254740991)
+	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
+	v.Ternaryf("direction", !l.Direction.IsValid(), "invalid direction: %v", l.Direction)
+	v.Ternaryf("align", !l.Align.IsValid(), "invalid align: %v", l.Align)
+	v.GreaterThanEq("max_inline_size", l.MaxInlineSize, 1)
 	return v.Error()
 }
 
-// NumericTelemConfig is the numeric read and formatting shared by symbols that display
-// a channel's value as a number.
-type NumericTelemConfig = v13.NumericTelemConfig
+// ItemKind names an item that sits around a symbol.
+type ItemKind string
 
-// ControlStateConfig is the control authority and state display configuration for
-// actuated symbols.
-type ControlStateConfig = v13.ControlStateConfig
+const (
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = "label"
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = "readout"
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = "control"
+)
+
+// IsValid reports whether i is one of the defined ItemKind
+// values.
+func (i ItemKind) IsValid() bool {
+	switch i {
+	case ItemKindLabel, ItemKindReadout, ItemKindControl:
+		return true
+	default:
+		return false
+	}
+}
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign string
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = "start"
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = "center"
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = "end"
+)
+
+// IsValid reports whether s is one of the defined SideAlign
+// values.
+func (s SideAlign) IsValid() bool {
+	switch s {
+	case SideAlignStart, SideAlignCenter, SideAlignEnd:
+		return true
+	default:
+		return false
+	}
+}
+
+// PlacedItem places one item around a symbol.
+type PlacedItem struct {
+	// Item is the item that this entry places.
+	Item ItemKind `json:"item" msgpack:"item"`
+	// Side is the side of the symbol that the item sits on, before the symbol flips and
+	// turns.
+	Side spatial.Location `json:"side" msgpack:"side"`
+	// Nudge is how far the item sits from its place on the side in pixels, before the
+	// symbol flips and turns.
+	Nudge spatial.XY `json:"nudge" msgpack:"nudge"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PlacedItem) Validate() error {
+	v := validate.New()
+	v.Ternaryf("item", !p.Item.IsValid(), "invalid item: %v", p.Item)
+	v.Ternaryf("side", !p.Side.IsValid(), "invalid side: %v", p.Side)
+	return v.Error()
+}
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout struct {
+	// Side is the side that this entry lays out, before the symbol flips and turns.
+	Side spatial.Location `json:"side" msgpack:"side"`
+	// Direction is y to stack the items, and x to set them side by side.
+	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	// Align is where the items line up along the side.
+	Align SideAlign `json:"align" msgpack:"align"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SideLayout) SetDefaults() {
+	s.Align = SideAlignCenter
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *SideLayout) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SideLayout
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *SideLayout) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain SideLayout
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SideLayout) Validate() error {
+	v := validate.New()
+	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
+	v.Ternaryf("direction", !s.Direction.IsValid(), "invalid direction: %v", s.Direction)
+	v.Ternaryf("align", !s.Align.IsValid(), "invalid align: %v", s.Align)
+	return v.Error()
+}
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places struct {
+	// Items are the items that a person moved, in the order they sit on their side. An
+	// item with no entry sits at its default place.
+	Items []PlacedItem `json:"items" msgpack:"items"`
+	// Sides are the sides that a person laid out. A side with no entry stacks its items
+	// above and below the symbol, sets them side by side at its left and right, and
+	// centers them.
+	Sides []SideLayout `json:"sides" msgpack:"sides"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Places) Validate() error {
+	v := validate.New()
+	v.Unique("items", "item", len(p.Items), func(i int) any { return p.Items[i].Item })
+	v.Unique("sides", "side", len(p.Sides), func(i int) any { return p.Sides[i].Side })
+	for i := range p.Items {
+		v.Exec(func() error { return validate.PathedError(p.Items[i].Validate(), "items", strconv.Itoa(i)) })
+	}
+	for i := range p.Sides {
+		v.Exec(func() error { return validate.PathedError(p.Sides[i].Validate(), "sides", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// LabeledConfig is the base configuration for any symbol that carries a label.
+type LabeledConfig struct {
+	// Label is the symbol's label configuration.
+	Label LabelConfig `json:"label" msgpack:"label"`
+	// Orientation is the orientation of the symbol's primitive within the diagram.
+	Orientation spatial.OuterLocation `json:"orientation" msgpack:"orientation"`
+	// Places is where the items around the symbol sit.
+	Places Places `json:"places" msgpack:"places"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (l *LabeledConfig) SetDefaults() {
+	l.Label.SetDefaults()
+	l.Orientation = spatial.OuterLocationLeft
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l LabeledConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
+	v.Exec(func() error { return validate.PathedError(l.Label.Validate(), "label") })
+	v.Exec(func() error { return validate.PathedError(l.Places.Validate(), "places") })
+	return v.Error()
+}
+
+// ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
+type ScaledConfig = v13.ScaledConfig
+
+// ControlStateConfig is the display configuration of the control state of a symbol.
+type ControlStateConfig struct {
+	// Hidden hides the control state of the symbol.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+}
+
+// ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+// the symbol. ReadoutNodeConfig is the readout that stands alone.
+type ReadoutConfig struct {
+	// Hidden hides the readout. Absent follows the symbol: the readout of a valve state
+	// or a rate shows, and every other readout hides.
+	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
+}
 
 // ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
 // symbols that show a level against a numeric range.
 type ScaleIndicatorConfig struct {
-	NumericTelemConfig
-	StalenessConfig
+	vis.NumericTelemConfig
+	vis.StalenessConfig
 	// Bounds is the numeric range the indicator maps onto its extent.
 	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
 	// LevelColor is the color of the filled portion, the caret, and the value readout
 	// border, a named color or a fixed color.
-	LevelColor *servicecolor.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
+	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
 	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *servicecolor.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
+	AxisColor *color.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
 	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// Units is the unit suffix displayed after each tick label.
 	Units string `json:"units" msgpack:"units"`
 	// LevelHidden hides the filled portion.
@@ -898,7 +1064,8 @@ type Page = v13.Page
 
 // FormatConfig is how a node shows a number.
 type FormatConfig struct {
-	// Units is the unit suffix shown after the value. Absent shows none.
+	// Units is the unit suffix shown after the value. Absent shows none, or a percent
+	// sign in the readout of a rate from 0 to 100.
 	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
 	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
@@ -1086,6 +1253,180 @@ type CommandBinding struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
 
+// ButtonSymbolConfig is a button on a schematic.
+type ButtonSymbolConfig struct {
+	LabeledConfig
+	vis.ButtonConfig
+	// Size is the rendered size preset of the button.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Control is the control state display configuration.
+	Control ControlStateConfig `json:"control" msgpack:"control"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *ButtonSymbolConfig) SetDefaults() {
+	b.LabeledConfig.SetDefaults()
+	b.ButtonConfig.SetDefaults()
+	b.Size = ComponentSizeMedium
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b ButtonSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("size", !b.Size.IsValid(), "invalid size: %v", b.Size)
+	v.Exec(b.LabeledConfig.Validate)
+	v.Exec(b.ButtonConfig.Validate)
+	return v.Error()
+}
+
+// InputSymbolConfig is a field on a schematic that sends the text a person types.
+type InputSymbolConfig struct {
+	LabeledConfig
+	vis.SettableConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Size is the rendered size preset of the input.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Dimensions is the rendered size of the input in pixels. Zero sizes it to its
+	// content.
+	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	// Control is the control state display configuration.
+	Control ControlStateConfig `json:"control" msgpack:"control"`
+	// InlineSize is the width of the field in pixels, not counting the Set button.
+	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (i *InputSymbolConfig) SetDefaults() {
+	i.LabeledConfig.SetDefaults()
+	i.SettableConfig.SetDefaults()
+	i.Size = ComponentSizeMedium
+	i.InlineSize = 150
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i InputSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("size", !i.Size.IsValid(), "invalid size: %v", i.Size)
+	v.GreaterThanEq("inline_size", i.InlineSize, 1)
+	v.Exec(i.LabeledConfig.Validate)
+	v.Exec(i.SettableConfig.Validate)
+	return v.Error()
+}
+
+// SelectSymbolConfig is a list on a schematic to pick a value from.
+type SelectSymbolConfig struct {
+	LabeledConfig
+	vis.SelectConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Size is the rendered size preset of the select.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Control is the control state display configuration.
+	Control ControlStateConfig `json:"control" msgpack:"control"`
+	// InlineSize is the width of the field in pixels, not counting the Set button.
+	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SelectSymbolConfig) SetDefaults() {
+	s.LabeledConfig.SetDefaults()
+	s.SelectConfig.SetDefaults()
+	s.Size = ComponentSizeMedium
+	s.InlineSize = 100
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SelectSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
+	v.GreaterThanEq("inline_size", s.InlineSize, 1)
+	v.Exec(s.LabeledConfig.Validate)
+	v.Exec(s.SelectConfig.Validate)
+	return v.Error()
+}
+
+// SetpointSymbolConfig is a number on a schematic that a person sets.
+type SetpointSymbolConfig struct {
+	LabeledConfig
+	vis.SetpointConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Size is the rendered size preset of the setpoint.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Dimensions is the rendered size of the setpoint in pixels. Zero sizes it to its
+	// content.
+	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	// Control is the control state display configuration.
+	Control ControlStateConfig `json:"control" msgpack:"control"`
+	// InlineSize is the width of the field in pixels, not counting the Set button.
+	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SetpointSymbolConfig) SetDefaults() {
+	s.LabeledConfig.SetDefaults()
+	s.SetpointConfig.SetDefaults()
+	s.Size = ComponentSizeMedium
+	s.InlineSize = 100
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SetpointSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
+	v.GreaterThanEq("inline_size", s.InlineSize, 1)
+	v.Exec(s.LabeledConfig.Validate)
+	v.Exec(s.SetpointConfig.Validate)
+	return v.Error()
+}
+
+// GaugeSymbolConfig is a gauge on a schematic.
+type GaugeSymbolConfig struct {
+	LabeledConfig
+	vis.NumericTelemConfig
+	vis.StalenessConfig
+	// StrokeColor is the color of the gauge arc, a named color or a fixed color.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// Bounds is the numeric range displayed by the gauge.
+	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
+	// BarWidth is the thickness of the gauge arc in pixels.
+	BarWidth uint16 `json:"bar_width" msgpack:"bar_width"`
+	// Units is the unit suffix displayed after the value.
+	Units string `json:"units" msgpack:"units"`
+	// Level is the typography level of the displayed value.
+	Level text.Level `json:"level" msgpack:"level"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GaugeSymbolConfig) SetDefaults() {
+	g.LabeledConfig.SetDefaults()
+	g.NumericTelemConfig.SetDefaults()
+	g.StalenessConfig.SetDefaults()
+	g.Bounds.Upper = 100
+	g.BarWidth = 10
+	g.Level = text.LevelH5
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GaugeSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
+	v.GreaterThanEq("bar_width", g.BarWidth, 1)
+	v.Exec(g.LabeledConfig.Validate)
+	v.Exec(g.NumericTelemConfig.Validate)
+	v.Exec(g.StalenessConfig.Validate)
+	if g.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
+	}
+	return v.Error()
+}
+
 // NodeConfigType is the "variant" value that selects a variant of NodeConfig.
 type NodeConfigType string
 
@@ -1113,15 +1454,11 @@ const (
 	ScaleNodeConfigType NodeConfigType = "scale"
 	// SetpointNodeConfigType is the configuration for numeric setpoint symbols.
 	SetpointNodeConfigType NodeConfigType = "setpoint"
-	// StateIndicatorNodeConfigType is the configuration for multi-state indicator
-	// symbols.
-	StateIndicatorNodeConfigType NodeConfigType = "state_indicator"
-	// StringDisplayNodeConfigType is the configuration for live string display symbols.
-	StringDisplayNodeConfigType NodeConfigType = "string_display"
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = "text_box"
-	// ValueNodeConfigType is the configuration for live telemetry value symbols.
-	ValueNodeConfigType NodeConfigType = "value"
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel.
+	// ReadoutConfig is the readout of a symbol node.
+	ReadoutNodeConfigType NodeConfigType = "readout"
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = "cylinder"
 	// TankNodeConfigType is the configuration for tank vessel symbols.
@@ -1142,9 +1479,9 @@ type NodeConfigVariant interface {
 type BoxNodeConfig struct {
 	LabeledConfig
 	// StrokeColor is the border color of the box, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the box, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Dimensions is the rendered size of the box in pixels.
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// BorderRadius is the uniform corner radius of the box in pixels. Absent draws 3.
@@ -1181,46 +1518,21 @@ func (b BoxNodeConfig) Validate() error {
 
 // ButtonNodeConfig is the configuration for button symbols.
 type ButtonNodeConfig struct {
-	LabeledConfig
-	// Size is the rendered size preset of the button.
-	Size ComponentSize `json:"size" msgpack:"size"`
-	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
-	// CommandChannel is the channel button presses are written to, or 0 when the symbol
-	// writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
-	// Mode is the actuation behavior of the button.
-	Mode ButtonMode `json:"mode" msgpack:"mode"`
-	// FillColor is the fill color of the button, which its border follows, a named
-	// color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	ButtonSymbolConfig
 }
 
 func (ButtonNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (b *ButtonNodeConfig) SetDefaults() {
-	b.LabeledConfig.SetDefaults()
-	b.Control.SetDefaults()
-	b.Size = ComponentSizeMedium
-	b.Mode = ButtonModeFire
+	b.ButtonSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButtonNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("size", !b.Size.IsValid(), "invalid size: %v", b.Size)
-	v.Ternaryf("mode", !b.Mode.IsValid(), "invalid mode: %v", b.Mode)
-	v.GreaterThanEq("on_click_delay", b.OnClickDelay, 0)
-	v.LessThanEq("on_click_delay", b.OnClickDelay, 2147483647000000)
-	v.Exec(b.LabeledConfig.Validate)
-	if b.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(b.FillColor.Validate(), "fill_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(b.Control.Validate(), "control") })
+	v.Exec(b.ButtonSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -1230,9 +1542,9 @@ type CircleNodeConfig struct {
 	// Radius is the radius of the circle in pixels.
 	Radius uint16 `json:"radius" msgpack:"radius"`
 	// StrokeColor is the border color of the circle, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the circle, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// StrokeWidth is the border stroke width in pixels. Absent draws 2.
 	StrokeWidth *uint8 `json:"stroke_width,omitzero" msgpack:"stroke_width,omitempty"`
 }
@@ -1265,115 +1577,48 @@ func (c CircleNodeConfig) Validate() error {
 
 // GaugeNodeConfig is the configuration for gauge symbols.
 type GaugeNodeConfig struct {
-	LabeledConfig
-	NumericTelemConfig
-	StalenessConfig
-	// Position is the offset of the gauge contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
-	// StrokeColor is the color of the gauge arc, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Bounds is the numeric range displayed by the gauge.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
-	// BarWidth is the thickness of the gauge arc in pixels.
-	BarWidth uint16 `json:"bar_width" msgpack:"bar_width"`
-	// Location is the anchor of the value within the gauge.
-	Location spatial.LocationXY `json:"location" msgpack:"location"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
+	GaugeSymbolConfig
 }
 
 func (GaugeNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (g *GaugeNodeConfig) SetDefaults() {
-	g.LabeledConfig.SetDefaults()
-	g.NumericTelemConfig.SetDefaults()
-	g.StalenessConfig.SetDefaults()
-	g.Bounds.Upper = 100
-	g.BarWidth = 10
-	g.Location.X = spatial.XCenterLocationLeft
-	g.Location.Y = spatial.YCenterLocationCenter
-	g.Level = text.LevelH5
+	g.GaugeSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
-	v.GreaterThanEq("bar_width", g.BarWidth, 1)
-	v.Exec(g.LabeledConfig.Validate)
-	v.Exec(g.NumericTelemConfig.Validate)
-	v.Exec(g.StalenessConfig.Validate)
-	if g.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(g.Location.Validate(), "location") })
+	v.Exec(g.GaugeSymbolConfig.Validate)
 	return v.Error()
 }
 
 // InputNodeConfig is the configuration for free-form input symbols.
 type InputNodeConfig struct {
-	LabeledConfig
-	StalenessConfig
-	// Size is the rendered size preset of the input.
-	Size ComponentSize `json:"size" msgpack:"size"`
-	// CommandChannel is the channel submitted values are written to, or 0 when the
-	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
-	// StateChannel is the channel that reports the value the device holds, or 0 when
-	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// Dimensions is the rendered size of the input in pixels. Zero sizes it to its
-	// content.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// FillColor is the fill color of the Set button, which the input border follows, a
-	// named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Disabled indicates whether the input rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
-	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	InputSymbolConfig
 }
 
 func (InputNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (i *InputNodeConfig) SetDefaults() {
-	i.LabeledConfig.SetDefaults()
-	i.StalenessConfig.SetDefaults()
-	i.Control.SetDefaults()
-	i.Size = ComponentSizeMedium
-	i.InlineSize = 150
+	i.InputSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("size", !i.Size.IsValid(), "invalid size: %v", i.Size)
-	v.GreaterThanEq("inline_size", i.InlineSize, 1)
-	v.GreaterThanEq("on_click_delay", i.OnClickDelay, 0)
-	v.LessThanEq("on_click_delay", i.OnClickDelay, 2147483647000000)
-	v.Exec(i.LabeledConfig.Validate)
-	v.Exec(i.StalenessConfig.Validate)
-	if i.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(i.FillColor.Validate(), "fill_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(i.Control.Validate(), "control") })
+	v.Exec(i.InputSymbolConfig.Validate)
 	return v.Error()
 }
 
 // LineNodeConfig is the configuration for straight line symbols.
 type LineNodeConfig struct {
 	// StrokeColor is the stroke color of the line, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// Start is the first endpoint, offset from the node position.
 	Start spatial.XY `json:"start" msgpack:"start"`
 	// End is the second endpoint, offset from the node position.
@@ -1407,7 +1652,7 @@ type OffPageReferenceNodeConfig struct {
 	LabeledConfig
 	// FillColor is the fill color of a linked reference, a named color or a fixed
 	// color. An unlinked reference draws its outline in this color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Page is the page this reference links to. An empty key links to no page.
 	Page Page `json:"page" msgpack:"page"`
 	// DoubleClickNavigationDisabled stops double-clicking from navigating to the linked
@@ -1449,9 +1694,9 @@ type PolygonNodeConfig struct {
 	// BorderRadius is the corner radius of the polygon in pixels.
 	BorderRadius uint16 `json:"border_radius" msgpack:"border_radius"`
 	// StrokeColor is the border color of the polygon, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the polygon, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// StrokeWidth is the border stroke width in pixels. Absent draws 2.
 	StrokeWidth *uint8 `json:"stroke_width,omitzero" msgpack:"stroke_width,omitempty"`
 }
@@ -1486,56 +1731,21 @@ func (p PolygonNodeConfig) Validate() error {
 
 // SelectNodeConfig is the configuration for select symbols.
 type SelectNodeConfig struct {
-	LabeledConfig
-	StalenessConfig
-	// Size is the rendered size preset of the select.
-	Size ComponentSize `json:"size" msgpack:"size"`
-	// CommandChannel is the channel the selected value is written to, or 0 when the
-	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
-	// StateChannel is the channel that reports the state the device holds, or 0 when
-	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// FillColor is the fill color of the Set button, which the select border follows, a
-	// named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Enumeration is the enumeration whose entries the select offers.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// Disabled indicates whether the select rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
-	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	SelectSymbolConfig
 }
 
 func (SelectNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SelectNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.StalenessConfig.SetDefaults()
-	s.Control.SetDefaults()
-	s.Size = ComponentSizeMedium
-	s.InlineSize = 100
+	s.SelectSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SelectNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
-	v.GreaterThanEq("inline_size", s.InlineSize, 1)
-	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
-	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.StalenessConfig.Validate)
-	if s.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.FillColor.Validate(), "fill_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
+	v.Exec(s.SelectSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -1543,8 +1753,6 @@ func (s SelectNodeConfig) Validate() error {
 type ScaleNodeConfig struct {
 	LabeledConfig
 	ScaleIndicatorConfig
-	// Position is the offset of the scale contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
 	// Dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
 	// to the rendered size.
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
@@ -1573,146 +1781,21 @@ func (s ScaleNodeConfig) Validate() error {
 
 // SetpointNodeConfig is the configuration for numeric setpoint symbols.
 type SetpointNodeConfig struct {
-	LabeledConfig
-	StalenessConfig
-	// Size is the rendered size preset of the setpoint.
-	Size ComponentSize `json:"size" msgpack:"size"`
-	// CommandChannel is the channel submitted setpoints are written to, or 0 when the
-	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
-	// StateChannel is the channel that reports the value the device holds, or 0 when
-	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// Dimensions is the rendered size of the setpoint in pixels. Zero sizes it to its
-	// content.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// FillColor is the fill color of the Set button, which the setpoint border follows,
-	// a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// Disabled indicates whether the setpoint rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
-	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	SetpointSymbolConfig
 }
 
 func (SetpointNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SetpointNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.StalenessConfig.SetDefaults()
-	s.Control.SetDefaults()
-	s.Size = ComponentSizeMedium
-	s.InlineSize = 100
+	s.SetpointSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SetpointNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
-	v.GreaterThanEq("inline_size", s.InlineSize, 1)
-	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
-	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.StalenessConfig.Validate)
-	if s.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.FillColor.Validate(), "fill_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
-	return v.Error()
-}
-
-// StateIndicatorNodeConfig is the configuration for multi-state indicator symbols.
-type StateIndicatorNodeConfig struct {
-	LabeledConfig
-	StalenessConfig
-	// Channel is the channel whose value selects the displayed state, or 0 when none
-	// does.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// StrokeColor is the border color of the indicator, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Enumeration is the enumeration whose entries the indicator shows.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
-	// InlineSize is the inline size of the indicator in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// Size is the rendered size preset of the indicator.
-	Size ComponentSize `json:"size" msgpack:"size"`
-}
-
-func (StateIndicatorNodeConfig) isNodeConfigVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (s *StateIndicatorNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.StalenessConfig.SetDefaults()
-	s.InlineSize = 100
-	s.Size = ComponentSizeMedium
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s StateIndicatorNodeConfig) Validate() error {
-	v := validate.New()
-	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
-	v.GreaterThanEq("inline_size", s.InlineSize, 1)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.StalenessConfig.Validate)
-	if s.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.StrokeColor.Validate(), "stroke_color") })
-	}
-	return v.Error()
-}
-
-// StringDisplayNodeConfig is the configuration for live string display symbols.
-type StringDisplayNodeConfig struct {
-	LabeledConfig
-	StalenessConfig
-	// StrokeColor is the border color of the display, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// TextColor is the color of the displayed text, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// Tooltip is the list of tooltip lines shown on hover.
-	Tooltip []string `json:"tooltip" msgpack:"tooltip"`
-	// InlineSize is the inline size of the display in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// Channel is the channel whose string value the symbol displays, or 0 when it
-	// displays none.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Level is the typography level of the displayed text.
-	Level text.Level `json:"level" msgpack:"level"`
-}
-
-func (StringDisplayNodeConfig) isNodeConfigVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (s *StringDisplayNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.StalenessConfig.SetDefaults()
-	s.InlineSize = 100
-	s.Level = text.LevelH4
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s StringDisplayNodeConfig) Validate() error {
-	v := validate.New()
-	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
-	v.GreaterThanEq("inline_size", s.InlineSize, 1)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.StalenessConfig.Validate)
-	if s.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.StrokeColor.Validate(), "stroke_color") })
-	}
-	if s.TextColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.TextColor.Validate(), "text_color") })
-	}
+	v.Exec(s.SetpointSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -1720,7 +1803,7 @@ func (s StringDisplayNodeConfig) Validate() error {
 type TextBoxNodeConfig struct {
 	LabeledConfig
 	// TextColor is the text color, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// InlineSize is the rendered inline size of the text box in pixels.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 	// Align is the alignment of the text within the box.
@@ -1757,67 +1840,43 @@ func (t TextBoxNodeConfig) Validate() error {
 	return v.Error()
 }
 
-// ValueNodeConfig is the configuration for live telemetry value symbols.
-type ValueNodeConfig struct {
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel.
+// ReadoutConfig is the readout of a symbol node.
+type ReadoutNodeConfig struct {
 	LabeledConfig
-	NumericTelemConfig
-	StalenessConfig
-	// Position is the offset of the value contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
-	// StrokeColor is the color of the value's border and units divider, a named color
+	vis.ReadoutConfig
+	// StrokeColor is the color of the readout's border and units divider, a named color
 	// or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// TextColor is the color of the displayed value, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// FillColor is the fill behind the value where no redline band paints, a named
-	// color or a fixed color. When absent the value paints no fill.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Tooltip is the list of tooltip lines shown on hover.
-	Tooltip []string `json:"tooltip" msgpack:"tooltip"`
-	// Redline is the threshold band mapping applied to the background.
-	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// InlineSize is the inline size of the value in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// Level is the typography level of the displayed value.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// InlineSize is the width inside the border in pixels, units included. Absent takes
+	// the width from the content and its format.
+	InlineSize *uint16 `json:"inline_size,omitzero" msgpack:"inline_size,omitempty"`
+	// Level is the typography level of the displayed content.
 	Level text.Level `json:"level" msgpack:"level"`
-	// Location is the anchor of the value within the symbol.
-	Location spatial.LocationXY `json:"location" msgpack:"location"`
 }
 
-func (ValueNodeConfig) isNodeConfigVariant() {}
+func (ReadoutNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (va *ValueNodeConfig) SetDefaults() {
-	va.LabeledConfig.SetDefaults()
-	va.NumericTelemConfig.SetDefaults()
-	va.StalenessConfig.SetDefaults()
-	va.InlineSize = 70
-	va.Level = text.LevelH4
-	va.Location.X = spatial.XCenterLocationLeft
-	va.Location.Y = spatial.YCenterLocationCenter
+func (r *ReadoutNodeConfig) SetDefaults() {
+	r.LabeledConfig.SetDefaults()
+	r.ReadoutConfig.SetDefaults()
+	r.Level = text.LevelH4
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (va ValueNodeConfig) Validate() error {
+func (r ReadoutNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !va.Level.IsValid(), "invalid level: %v", va.Level)
-	v.GreaterThanEq("inline_size", va.InlineSize, 1)
-	v.Exec(va.LabeledConfig.Validate)
-	v.Exec(va.NumericTelemConfig.Validate)
-	v.Exec(va.StalenessConfig.Validate)
-	if va.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.StrokeColor.Validate(), "stroke_color") })
+	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
+	if r.InlineSize != nil {
+		v.GreaterThanEq("inline_size", *r.InlineSize, 1)
 	}
-	if va.TextColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.TextColor.Validate(), "text_color") })
+	v.Exec(r.LabeledConfig.Validate)
+	v.Exec(r.ReadoutConfig.Validate)
+	if r.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(r.StrokeColor.Validate(), "stroke_color") })
 	}
-	if va.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(va.FillColor.Validate(), "fill_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(va.Location.Validate(), "location") })
 	return v.Error()
 }
 
@@ -1830,9 +1889,9 @@ type CylinderNodeConfig struct {
 	// BorderRadius is the corner radius of the cylinder.
 	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
 	// StrokeColor is the border color of the cylinder, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the cylinder, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 }
 
 func (CylinderNodeConfig) isNodeConfigVariant() {}
@@ -1863,10 +1922,11 @@ func (c CylinderNodeConfig) Validate() error {
 // TankNodeConfig is the configuration for tank vessel symbols.
 type TankNodeConfig struct {
 	LabeledConfig
-	// Channel is the channel whose value the symbol displays, or 0 when it displays
+	// Channel is the channel whose value the visualization shows, or 0 when it shows
 	// none.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// RollingAverage is the number of samples in the rolling average.
+	// RollingAverage is the number of samples in the rolling average. 1 shows each
+	// sample as it arrives.
 	RollingAverage uint16 `json:"rolling_average" msgpack:"rolling_average"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
 	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
@@ -1878,11 +1938,11 @@ type TankNodeConfig struct {
 	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
 	// LevelColor is the color of the filled portion, the caret, and the value readout
 	// border, a named color or a fixed color.
-	LevelColor *servicecolor.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
+	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
 	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *servicecolor.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
+	AxisColor *color.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
 	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// Units is the unit suffix displayed after each tick label.
 	Units string `json:"units" msgpack:"units"`
 	// LevelHidden hides the filled portion.
@@ -1891,12 +1951,10 @@ type TankNodeConfig struct {
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// Level is the typography level of the tick labels.
 	Level text.Level `json:"level" msgpack:"level"`
-	// Position is the offset of the tank contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
 	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the tank body, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Dimensions is the rendered size of the tank in pixels.
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// BorderRadius is the corner radius of the tank, drawn while it has no heads.
@@ -1930,7 +1988,7 @@ func (TankNodeConfig) isNodeConfigVariant() {}
 func (t *TankNodeConfig) SetDefaults() {
 	t.LabeledConfig.SetDefaults()
 	t.RollingAverage = 1
-	t.Notation = "standard"
+	t.Notation = notation.NotationStandard
 	t.StalenessTimeout = 5000000000
 	t.Bounds.Upper = 100
 	t.CaretSide = spatial.OuterLocationRight
@@ -1997,8 +2055,6 @@ func (t TankNodeConfig) Validate() error {
 type GroupBoxNodeConfig struct {
 	// Assembly is true for a tank grouped with its accessories.
 	Assembly *bool `json:"assembly,omitzero" msgpack:"assembly,omitempty"`
-	// Name is the name of the group. Empty shows the default name.
-	Name string `json:"name" msgpack:"name"`
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
 	// box fits its members.
 	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
@@ -2020,7 +2076,7 @@ func (g GroupBoxNodeConfig) Validate() error {
 type SymbolNodeConfig struct {
 	LabeledConfig
 	ScaledConfig
-	StalenessConfig
+	vis.StalenessConfig
 	// ShaftLength is the reach from the mount to the last impeller at unit scale.
 	ShaftLength *float64 `json:"shaft_length,omitzero" msgpack:"shaft_length,omitempty"`
 	// ImpellerDiameter is the impeller diameter in pixels at unit scale.
@@ -2052,12 +2108,12 @@ type SymbolNodeConfig struct {
 	// Ends is how pipes join the symbol's handles. Absent takes the schematic's ends.
 	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Color is the color that node paint reads.
-	Color *servicecolor.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
 	// Disabled is true when the node takes no clicks.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// MotionDisabled is true when the node draws no motion.
 	MotionDisabled bool `json:"motion_disabled" msgpack:"motion_disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// States are how the node reads the states of its symbol.
 	States []StateBinding `json:"states" msgpack:"states"`
@@ -2065,6 +2121,8 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Readout is the configuration of the symbol's readout.
+	Readout ReadoutConfig `json:"readout" msgpack:"readout"`
 	// Mirrored is true when the symbol draws flipped across its vertical axis, before
 	// its orientation turns it.
 	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
@@ -2146,9 +2204,6 @@ func (s SymbolNodeConfig) Validate() error {
 	for i := range s.States {
 		v.Exec(func() error { return validate.PathedError(s.States[i].Validate(), "states", strconv.Itoa(i)) })
 	}
-	if s.Control != nil {
-		v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
-	}
 	return v.Error()
 }
 
@@ -2218,26 +2273,16 @@ func (u NodeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type NodeConfigType `json:"variant"`
 			SetpointNodeConfig
 		}{Type: SetpointNodeConfigType, SetpointNodeConfig: v})
-	case StateIndicatorNodeConfig:
-		return json.MarshalEncode(enc, struct {
-			Type NodeConfigType `json:"variant"`
-			StateIndicatorNodeConfig
-		}{Type: StateIndicatorNodeConfigType, StateIndicatorNodeConfig: v})
-	case StringDisplayNodeConfig:
-		return json.MarshalEncode(enc, struct {
-			Type NodeConfigType `json:"variant"`
-			StringDisplayNodeConfig
-		}{Type: StringDisplayNodeConfigType, StringDisplayNodeConfig: v})
 	case TextBoxNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
 			TextBoxNodeConfig
 		}{Type: TextBoxNodeConfigType, TextBoxNodeConfig: v})
-	case ValueNodeConfig:
+	case ReadoutNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
-			ValueNodeConfig
-		}{Type: ValueNodeConfigType, ValueNodeConfig: v})
+			ReadoutNodeConfig
+		}{Type: ReadoutNodeConfigType, ReadoutNodeConfig: v})
 	case CylinderNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
@@ -2393,26 +2438,6 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.SetpointNodeConfig
-	case StateIndicatorNodeConfigType:
-		var v struct {
-			Type NodeConfigType `json:"variant"`
-			StateIndicatorNodeConfig
-		}
-		v.StateIndicatorNodeConfig.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.StateIndicatorNodeConfig
-	case StringDisplayNodeConfigType:
-		var v struct {
-			Type NodeConfigType `json:"variant"`
-			StringDisplayNodeConfig
-		}
-		v.StringDisplayNodeConfig.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.StringDisplayNodeConfig
 	case TextBoxNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
@@ -2423,16 +2448,16 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.TextBoxNodeConfig
-	case ValueNodeConfigType:
+	case ReadoutNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
-			ValueNodeConfig
+			ReadoutNodeConfig
 		}
-		v.ValueNodeConfig.SetDefaults()
+		v.ReadoutNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.ValueNodeConfig
+		u.Variant = v.ReadoutNodeConfig
 	case CylinderNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
@@ -2510,13 +2535,9 @@ func (u NodeConfig) Validate() error {
 		v.Exec(variant.Validate)
 	case SetpointNodeConfig:
 		v.Exec(variant.Validate)
-	case StateIndicatorNodeConfig:
-		v.Exec(variant.Validate)
-	case StringDisplayNodeConfig:
-		v.Exec(variant.Validate)
 	case TextBoxNodeConfig:
 		v.Exec(variant.Validate)
-	case ValueNodeConfig:
+	case ReadoutNodeConfig:
 		v.Exec(variant.Validate)
 	case CylinderNodeConfig:
 		v.Exec(variant.Validate)

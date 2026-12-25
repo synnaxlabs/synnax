@@ -21,6 +21,11 @@ const FALLBACK_CONTEXT_MENUS: ContextMenus = {
 export interface ProviderProps extends PropsWithChildren {
   items: Items;
   /**
+   * The items that take drops on the empty space below the rows, by the type of the
+   * root. A tree whose root type has none takes no such drop.
+   */
+  rootItems?: Items;
+  /**
    * Defaults to a root menu that holds only the reload of the Console, and a mixed menu
    * that adds Copy.
    */
@@ -29,8 +34,9 @@ export interface ProviderProps extends PropsWithChildren {
 
 export const Provider = ({
   items,
+  rootItems = {},
   contextMenus = FALLBACK_CONTEXT_MENUS,
   ...rest
 }: ProviderProps): ReactElement => (
-  <Context value={{ items, contextMenus }} {...rest} />
+  <Context value={{ items, rootItems, contextMenus }} {...rest} />
 );

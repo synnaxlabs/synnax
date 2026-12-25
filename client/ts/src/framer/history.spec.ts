@@ -11,20 +11,20 @@ import { binary, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { framer } from "@/framer";
-import { createTestClient, newIndexedPair, secondsLinspace } from "@/testutil";
+import { createTestClient, newStoredChannel, secondsLinspace } from "@/testutil";
 
 const client = createTestClient();
 
 describe("history changes", () => {
   it("should decode a published write into the past", async () => {
-    const [index] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const write = async (start: number): Promise<void> => {
       const writer = await client.openWriter({
         start: TimeStamp.seconds(start),
-        channels: index.key,
+        channels: data.key,
       });
       try {
-        await writer.write(index.key, secondsLinspace(start, 2));
+        await writer.write({ time: secondsLinspace(start, 2), [data.key]: [1, 2] });
       } finally {
         await writer.close();
       }
@@ -39,7 +39,7 @@ describe("history changes", () => {
           .get("sy_history_change")
           .toStrings()
           .map((s) => binary.JSON_CODEC.decodeString(s, framer.historyChangeZ.array()));
-        change = lists.flat().find((c) => c.key === index.key);
+        change = lists.flat().find((c) => c.key === data.key);
       }
       expect(change.timeRange).toEqual(
         TimeStamp.seconds(10).range(TimeStamp.seconds(11).add(TimeSpan.nanoseconds(1))),
