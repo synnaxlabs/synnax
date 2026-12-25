@@ -882,6 +882,22 @@ describe("Read ports", () => {
       await deployAndAwaitTask(client, container, draft.key);
     });
 
+    it("should map the enabled channel on a terminal a new disabled channel shares", async () => {
+      const { container, draft, dev } = await renderWith([
+        createAnalogReadChannel("AIN4"),
+        createDigitalReadChannel("DIO4", { disabled: true }),
+      ]);
+      const { config } = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        LabJack.Task.READ_SCHEMAS,
+      );
+      const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+      expect(ports.analogInput).toEqual({ AIN4: config.channels[0].channel });
+      expect(ports.digitalInput).toEqual({});
+    });
+
     it("should deploy and redeploy a disabled channel on a port another channel uses", async () => {
       const dev = await createLabJackDevice(client);
       const firstDraft = await createDraft(

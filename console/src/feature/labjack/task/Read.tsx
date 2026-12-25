@@ -321,7 +321,19 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
         const type = convertReadChannelTypeToPortType(toCreate[i].type);
         dev.properties[type].channels[toCreate[i].port] = c.key;
       });
-      await Device.writeProperties(client, dev.key, before, dev.properties);
+      // A newly stored port takes its terminal from the other ports, so a disabled
+      // channel stores no port where an enabled channel uses the terminal.
+      const enabled = new Set(
+        config.channels
+          .filter(({ disabled }) => !disabled)
+          .map(({ port }) => terminalOf(dev.model, port)),
+      );
+      const stored = deep.copy(dev.properties);
+      toCreate.forEach(({ disabled, port, type }) => {
+        if (disabled && enabled.has(terminalOf(dev.model, port)))
+          delete stored[convertReadChannelTypeToPortType(type)].channels[port];
+      });
+      await Device.writeProperties(client, dev.key, before, stored);
     });
 
   config.channels.forEach(
