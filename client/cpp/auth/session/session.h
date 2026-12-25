@@ -16,25 +16,17 @@
 #include "client/cpp/auth/auth.h"
 #include "x/cpp/errors/errors.h"
 
-#include "core/pkg/transport/grpc/auth/auth.pb.h"
-
 namespace synnax::auth::session {
 /// @brief ends sessions.
 class Client {
     std::unique_ptr<SessionDeleteClient> delete_client;
 
 public:
-    explicit Client(std::unique_ptr<SessionDeleteClient> delete_client):
-        delete_client(std::move(delete_client)) {}
+    explicit Client(std::unique_ptr<SessionDeleteClient> delete_client);
 
     /// @brief ends the given sessions. Unknown keys are ignored. Returns an
     /// access-denied error when the client may not end another subject's sessions.
     /// Ending the client's own session makes the next request log in again.
-    [[nodiscard]] x::errors::Error del(const std::vector<SessionKey> &keys) const {
-        grpc::auth::SessionDeleteRequest req;
-        for (const auto &key: keys)
-            req.add_keys(key.to_string());
-        return this->delete_client->send("/auth/session/delete", req).second;
-    }
+    [[nodiscard]] x::errors::Error del(const std::vector<SessionKey> &keys) const;
 };
 }

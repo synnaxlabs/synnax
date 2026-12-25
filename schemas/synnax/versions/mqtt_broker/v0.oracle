@@ -84,9 +84,6 @@ Read union on type {
         pointer payload.Pointer = "" {
             @doc value "is the JSON Pointer to the value in the message."
         }
-        index   channel.Key     {
-            @doc value "is the index channel of the channel."
-        }
         channel channel.Key     {
             @doc value "is the channel that holds the samples of the value."
         }
@@ -105,9 +102,6 @@ Read union on type {
         }
         tag       string      {
             @doc value "is the name of the tag."
-        }
-        index     channel.Key {
-            @doc value "is the index channel of the channel."
         }
         channel   channel.Key {
             @doc value "is the channel that holds the samples of the tag."
@@ -135,6 +129,18 @@ Write union on type {
         }
 
         @doc value "binds a field of a message published to a topic to a channel."
+    }
+    message {
+        topic   string      {
+            @doc value """
+                is the topic to publish to. It holds no wildcards and no leading $.
+            """
+        }
+        channel channel.Key {
+            @doc value "is the channel whose commands set the whole message."
+        }
+
+        @doc value "binds the whole message published to a topic to a channel."
     }
     sparkplug {
         group     string      {

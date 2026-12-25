@@ -105,7 +105,9 @@ describe("ChangeIdentifierMenuItem", () => {
     await waitFor(() => expect(screen.getByText("Change identifier")).toBeTruthy());
     fireEvent.click(screen.getByText("Change identifier"));
     await screen.findByRole("textbox");
-    act(() => modals.getState()[0].dismiss());
+    await act(async () => {
+      await modals.getState()[0].dismiss();
+    });
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     const unchanged = await client.ni.devices.retrieve(dev.key);
     expect(unchanged.identifier).toEqual("old_id");

@@ -8,26 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, http, type icd, type Synnax } from "@synnaxlabs/client";
-import type { http as xhttp } from "@synnaxlabs/x";
 
+import type { Request } from "@/feature/http/server/request";
 import { ICD } from "@/platform/icd";
 import type { Task } from "@/platform/task";
-
-/** A request that a task sends to a server. */
-export interface Request {
-  method: xhttp.Method;
-  path: string;
-  query: xhttp.QueryParam[];
-}
-
-type Endpoint = Pick<http.ReadEndpoint, "method" | "path" | "queryParams">;
-
-/** @returns the request that an endpoint sends. */
-export const requestOf = ({ method, path, queryParams }: Endpoint): Request => ({
-  method,
-  path,
-  query: queryParams,
-});
 
 // Matches how the Core stores a path: with one leading slash.
 const normalizePath = (path: string): string =>
@@ -41,28 +25,33 @@ export const requestKey = ({ method, path, query }: Request): string =>
     query.map(({ parameter, value }) => JSON.stringify([parameter, value])).sort(),
   ]);
 
+/** A read endpoint, with the request that it sends. */
+export interface StoredEndpoint extends Pick<http.ReadEndpoint, "messages"> {
+  request: Request;
+}
+
 /**
  * @returns the channels that the server binds to the requests of endpoints, in the
  * form of the read properties of a device: by the key of a request and a message, then
- * by pointer. A message gets the reads on the index of the first read that it binds,
- * else on the index of the first read of its request. The first read of a pointer wins.
+ * by pointer. A message gets every read of its request. A read that the message binds
+ * wins its pointer, else the first read of the pointer.
  */
 export const storedOf = (
   { reads }: Pick<http.server.Server, "reads">,
-  endpoints: (Endpoint & Pick<http.ReadEndpoint, "messages">)[],
+  endpoints: StoredEndpoint[],
 ): Record<string, Task.ReadChannelProps> => {
   const stored: Record<string, Task.ReadChannelProps> = {};
   for (const ep of endpoints) {
-    const key = requestKey(requestOf(ep));
+    const key = requestKey(ep.request);
     const held = reads.filter(({ request }) => requestKey(request) === key);
+    if (held.length === 0) continue;
     for (const { message, bindings } of ep.messages) {
       const bound = new Set(bindings.map(({ channel }) => channel));
-      const first = held.find(({ channel }) => bound.has(channel)) ?? held[0];
-      if (first == null) continue;
       const channels: Record<string, channel.Key> = {};
-      for (const { index, pointer, channel } of held)
-        if (index === first.index) channels[pointer] ??= channel;
-      stored[ICD.Stored.key(key, message)] = { index: first.index, channels };
+      for (const { pointer, channel } of held)
+        if (bound.has(channel)) channels[pointer] ??= channel;
+      for (const { pointer, channel } of held) channels[pointer] ??= channel;
+      stored[ICD.Stored.key(key, message)] = { channels };
     }
   }
   return stored;
@@ -88,21 +77,21 @@ export const writeAddress = (method: string, path: string): string =>
 
 /**
  * @returns the command channel that the server stores for each field of a request, by
- * the address of the request and the field, joined by #.
+ * the address of the request and the field, joined by #. A channel that sets the whole
+ * message has the key of an empty field.
  */
 export const storedWrites = ({
   writes,
 }: Pick<http.server.Server, "writes">): Record<string, channel.Key> =>
   Object.fromEntries(
-    writes.flatMap(({ request, field, channel }) =>
-      field == null
-        ? []
-        : [[`${writeAddress(request.method, request.path)}#${field}`, channel]],
-    ),
+    writes.map(({ request, field, channel }) => [
+      `${writeAddress(request.method, request.path)}#${field ?? ""}`,
+      channel,
+    ]),
   );
 
-const readValue = ({ request, pointer, index, channel }: http.server.Read): string =>
-  JSON.stringify([requestKey(request), pointer, index, channel]);
+const readValue = ({ request, pointer, channel }: http.server.Read): string =>
+  JSON.stringify([requestKey(request), pointer, channel]);
 
 const writeValue = ({ request, channel, field }: http.server.Write): string =>
   JSON.stringify([requestKey(request), channel, field]);
@@ -141,9 +130,7 @@ const stage = <B extends http.server.Read | http.server.Write>(
  * Stores the bindings of a task on its server. A binding replaces the stored binding of
  * its channel. A read binding also replaces the stored read of its request and pointer,
  * and a write binding the stored write of its request and field. Only the first binding
- * of a channel, or of a request and pointer or field, counts. The Core stores a read
- * only with an index, so a read of a channel that has none or no longer exists is
- * skipped.
+ * of a channel, or of a request and pointer or field, counts.
  */
 export const bind = async (
   client: Synnax,
@@ -151,25 +138,17 @@ export const bind = async (
   reads: ReadBinding[],
   writes: WriteBinding[],
 ): Promise<void> => {
-  const keys = reads.map(({ channel }) => channel);
-  const indexes = new Map(
-    (keys.length === 0 ? [] : await client.channels.retrieve(keys)).map((ch) => [
-      ch.key,
-      ch.isIndex ? ch.key : ch.index,
-    ]),
-  );
   const seen = new Set<string>();
   const first = (...ids: unknown[]): boolean => {
     const fresh = ids.every((id) => !seen.has(JSON.stringify(id)));
     if (fresh) ids.forEach((id) => seen.add(JSON.stringify(id)));
     return fresh;
   };
-  const wantedReads = reads.flatMap(({ request, pointer, channel }) => {
-    const index = indexes.get(channel) ?? 0;
-    if (index === 0 || !first(["read", channel], [requestKey(request), pointer]))
-      return [];
-    return [{ key: String(channel), request, pointer, index, channel }];
-  });
+  const wantedReads = reads.flatMap(({ request, pointer, channel }) =>
+    first(["read", channel], [requestKey(request), pointer])
+      ? [{ key: String(channel), request, pointer, channel }]
+      : [],
+  );
   const wantedWrites = writes.flatMap(({ request, channel, field }) =>
     first(["write", channel], ["write", requestKey(request), field])
       ? [{ key: String(channel), request, channel, field }]

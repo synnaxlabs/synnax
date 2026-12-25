@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	channelv2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -280,6 +281,22 @@ var _ = Describe("Text holder", func() {
 		})
 	})
 
+	Describe("KeptChannels", func() {
+		It("Should return the channels that a calculation reads", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			Expect(svc.KeptChannels(ctx, db, c.Key)).
+				To(Equal([]channel.Key{data.Key()}))
+		})
+
+		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
+			Expect(svc.KeptChannels(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("ReadText", func() {
 		It("Should return the expression of a calculation", func(ctx SpecContext) {
 			data := createData(ctx)
@@ -356,8 +373,8 @@ var _ = Describe("Text holder", func() {
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
 
-		It("Should bind a bare name to the channel that the reads of the calculation "+
-			"keep in a folder Arc cannot read, for an expression that does not parse",
+		It("Should bind a quoted path to the channel in its folder, for an expression "+
+			"that does not parse",
 			func(ctx SpecContext) {
 				data := createData(ctx)
 				c := create(ctx, "return "+data.Name)
@@ -376,40 +393,42 @@ var _ = Describe("Text holder", func() {
 					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, "return ("),
 				)
 				Expect(parsed).To(BeFalse())
-				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name)).ID).
+				path := folder.Name + "." + data.Name
+				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, path)).ID).
 					To(Equal(int(data.Key())))
 			},
 		)
 
-		It("Should record the path of a kept channel in a folder Arc cannot read, for "+
-			"an expression that parses", func(ctx SpecContext) {
-			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
-			Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
-			folder := group.Group{
-				Name:  "rig " + UniqueChannelName(),
-				Scope: resource.TypeChannel,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := groups.NewWriter(tx).Create(ctx, &folder); err != nil {
-					return err
+		It("Should record the path of a quoted name, for an expression that parses",
+			func(ctx SpecContext) {
+				data := createData(ctx)
+				c := create(ctx, "return "+data.Name)
+				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
+				folder := group.Group{
+					Name:  "rig " + UniqueChannelName(),
+					Scope: resource.TypeChannel,
 				}
-				return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
-			})).To(Succeed())
-			lookups := &resolver.Lookups{}
-			scopeAt, parsed := MustSucceed2(
-				svc.AnalyzeText(ctx, db, lookups, c.Key, "return "+data.Name),
-			)
-			Expect(parsed).To(BeTrue())
-			Expect(MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Name)).ID).
-				To(Equal(int(data.Key())))
-			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).
-					Rename(ctx, folder.Key, "rig "+UniqueChannelName())
-			})).To(Succeed())
-			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
-		})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groups.NewWriter(tx).Create(ctx, &folder); err != nil {
+						return err
+					}
+					return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
+				})).To(Succeed())
+				path := folder.Name + "." + data.Name
+				lookups := &resolver.Lookups{}
+				scopeAt, parsed := MustSucceed2(
+					svc.AnalyzeText(ctx, db, lookups, c.Key, "return '"+path+"'"),
+				)
+				Expect(parsed).To(BeTrue())
+				Expect(MustSucceed(scopeAt(1, 7).Resolve(ctx, path)).ID).
+					To(Equal(int(data.Key())))
+				Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).
+						Rename(ctx, folder.Key, "rig "+UniqueChannelName())
+				})).To(Succeed())
+				Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
+			})
 
 		It("Should fail for a calculation that does not exist", func(
 			ctx SpecContext,
@@ -504,6 +523,57 @@ var _ = Describe("Text holder", func() {
 		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
 			Expect(edit(ctx, uuid.New(), text.Edit{Start: 0, End: 0, Text: " "})).
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Migration", func() {
+		It("Should keep a positive duration and an issued reset channel, and "+
+			"clear the rest", func(ctx SpecContext) {
+			output := createData(ctx)
+			issued := createData(ctx)
+			unissued := createData(ctx)
+			staged := MustSucceed(json.Marshal(channelv2.StagedCalculation{
+				Expression: "return 1.0",
+				Operations: []channelv1.Operation{
+					{Type: channelv1.OperationTypeMin},
+					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
+					{
+						Type:         channelv1.OperationTypeAvg,
+						Duration:     telem.Second,
+						ResetChannel: issued.Key(),
+					},
+					{Type: channelv1.OperationTypeMax, ResetChannel: unissued.Key()},
+				},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return tx.Set(
+					ctx,
+					[]byte(channelv2.CalculationKVPrefix+output.Key().String()),
+					staged,
+				)
+			})).To(Succeed())
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: "Composition",
+				Migrations: []gorp.Migration{svc.Migration(
+					statuses,
+					func(k channel.Key) bool { return k == issued.Key() },
+				)},
+			})).To(Succeed())
+			var c calculation.Calculation
+			Expect(svc.NewRetrieve().
+				Where(calculation.MatchOutputs(output.Key())).
+				Entry(&c).
+				Exec(ctx, db)).To(Succeed())
+			Expect(c.Operations).To(Equal([]calculation.Operation{
+				{Variant: calculation.MinOperation{}},
+				{Variant: calculation.MaxOperation{}},
+				{Variant: calculation.AvgOperation{Window: calculation.Window{
+					Duration: new(telem.Second),
+					Reset:    new(issued.Key()),
+				}}},
+				{Variant: calculation.MaxOperation{}},
+			}))
 		})
 	})
 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { UnexpectedError } from "@synnaxlabs/client";
-import { box, runtime } from "@synnaxlabs/x";
+import { box, type destructor, runtime } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -22,6 +22,8 @@ export const canvasStateZ = z.object({
   bootstrap: z.boolean().default(false),
   bootstrapped: z.boolean().default(false),
   gpuMissing: z.boolean().default(false),
+  // False for a canvas that has only the two 2D canvases, and never asks for WebGL.
+  webgl: z.boolean().default(true),
   // Node.js cannot identify OffscreenCanvas, and a polyfill causes more problems.
   glCanvas: z.any().optional(),
   upper2dCanvas: z.any().optional(),
@@ -31,8 +33,14 @@ export const canvasStateZ = z.object({
   os: runtime.osZ,
 });
 
-const createCanvases = () => ({
-  glCanvas: new OffscreenCanvas(0, 0),
+interface Canvases {
+  glCanvas?: OffscreenCanvas;
+  lower2dCanvas?: OffscreenCanvas;
+  upper2dCanvas?: OffscreenCanvas;
+}
+
+const createCanvases = (webgl: boolean): Canvases => ({
+  glCanvas: webgl ? new OffscreenCanvas(0, 0) : undefined,
   lower2dCanvas: new OffscreenCanvas(0, 0),
   upper2dCanvas: new OffscreenCanvas(0, 0),
 });
@@ -71,6 +79,7 @@ export class Canvas
   override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
   private pointer: render.PointerContext | null = null;
+  private stopListeningRestore?: destructor.Destructor;
 
   renderStats({
     enabled,
@@ -97,24 +106,9 @@ export class Canvas
     if (this.pointer == null) this.pointer = render.PointerContext.create(ctx);
     if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
-      const { os, framePort } = this.state;
-      const { glCanvas, lower2dCanvas, upper2dCanvas } =
-        framePort == null ? this.state : createCanvases();
-      if (glCanvas == null || lower2dCanvas == null || upper2dCanvas == null)
-        throw new UnexpectedError(
-          "[vis.worker.Canvas] - expected render context bootstrap to include all canvases",
-        );
-      this.renderCtx = render.Context.create(
-        ctx,
-        glCanvas as OffscreenCanvas,
-        lower2dCanvas as OffscreenCanvas,
-        upper2dCanvas as OffscreenCanvas,
-        os,
-        framePort,
-      );
-      if (this.renderCtx != null) line.Context.create(ctx, this.renderCtx);
+      this.renderCtx = this.createRenderContext(ctx);
       // Without a render context, no frame will ever use the port.
-      else framePort?.close();
+      if (this.renderCtx == null) this.state.framePort?.close();
       this.setState((p) => ({
         ...p,
         bootstrapped: true,
@@ -125,7 +119,36 @@ export class Canvas
     this.renderCtx?.resize(this.state.region, this.state.dpr);
   }
 
+  private createRenderContext(ctx: aether.Context): render.Context | null {
+    const { os, framePort, webgl } = this.state;
+    const canvases: Canvases = framePort == null ? this.state : createCanvases(webgl);
+    const { glCanvas, lower2dCanvas, upper2dCanvas } = canvases;
+    if (lower2dCanvas == null || upper2dCanvas == null || (webgl && glCanvas == null))
+      throw new UnexpectedError(
+        "[vis.worker.Canvas] - expected render context bootstrap to include all canvases",
+      );
+    const props = { lower2dCanvas, upper2dCanvas, framePort };
+    if (!webgl || glCanvas == null) return this.create2DContext(ctx, props);
+    const renderCtx = render.GLContext.create(ctx, { ...props, glCanvas, os });
+    if (renderCtx != null) line.Context.create(ctx, renderCtx);
+    return renderCtx;
+  }
+
+  // The browser reports the loss of the GPU only to a WebGL canvas, so a canvas with
+  // none restores when the canvas around it does.
+  private create2DContext(
+    ctx: aether.Context,
+    props: render.ContextProps,
+  ): render.Context {
+    const renderCtx = new render.Context(ctx, props);
+    this.stopListeningRestore = render.Context.useOptional(ctx)?.on2DRestore(() =>
+      renderCtx.restore2D(),
+    );
+    return renderCtx;
+  }
+
   override afterDelete(): void {
+    this.stopListeningRestore?.();
     this.renderCtx?.close();
   }
 }

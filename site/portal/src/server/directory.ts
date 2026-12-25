@@ -126,15 +126,21 @@ type Client = ReturnType<typeof clerkClient>;
 
 const PAGE = 100;
 
+/**
+ * paged reads every page of a Clerk list. A record created while it reads shifts the
+ * later pages, so it keeps the first copy of each `key`.
+ */
 const paged = async <T, R>(
   fetch: (offset: number) => Promise<{ data: T[] }>,
   map: (item: T) => R,
+  key: (record: R) => string,
 ): Promise<R[]> => {
-  const all: R[] = [];
+  const all = new Map<string, R>();
   for (let offset = 0; ; offset += PAGE) {
     const { data } = await fetch(offset);
-    all.push(...data.map(map));
-    if (data.length < PAGE) return all;
+    for (const record of data.map(map))
+      if (!all.has(key(record))) all.set(key(record), record);
+    if (data.length < PAGE) return [...all.values()];
   }
 };
 
@@ -208,6 +214,7 @@ export const clerk = (client: Client): Directory => ({
         name: m.organization.name,
         role: m.role,
       }),
+      (t) => t.clerkOrgID,
     ),
   roster: async (clerkOrgID) => {
     const members = await paged(
@@ -224,6 +231,7 @@ export const clerk = (client: Client): Directory => ({
           .join(" ");
         return { userID: data?.userId ?? "", name: name || email, email, role };
       },
+      (m) => m.userID,
     );
     return members.filter((m) => m.userID !== "");
   },
@@ -236,6 +244,7 @@ export const clerk = (client: Client): Directory => ({
           orderBy: "-created_at",
         }),
       toAccount,
+      (a) => a.userID,
     ),
   account: async (userID) => {
     const user = await client.users.getUser(userID).catch((e: unknown) => {
@@ -262,6 +271,7 @@ export const clerk = (client: Client): Directory => ({
           throw new Error(`Clerk listed organization ${o.id} without its member count`);
         return { clerkOrgID: o.id, name: o.name, members: o.membersCount };
       },
+      (t) => t.clerkOrgID,
     ),
   team: async (clerkOrgID) => {
     const org = await client.organizations

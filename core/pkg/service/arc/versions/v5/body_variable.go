@@ -12,25 +12,19 @@ package v5
 import (
 	"context"
 
-	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 )
 
 // BodyVariableArc returns a with v4.DeclareBodyVariables run on its text.
-func BodyVariableArc(a Arc, cfgs ...parser.Config) Arc {
-	return rewriteText(a, func(src string) string {
-		return v4.DeclareBodyVariables(src, cfgs...)
-	})
+func BodyVariableArc(a Arc) Arc {
+	return rewriteText(a, v4.DeclareBodyVariables)
 }
 
-// NewBodyVariableMigration returns the migration that runs BodyVariableArc on each Arc.
-func NewBodyVariableMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewEntry(
-		"v63_body_variables",
-		func(_ context.Context, a Arc) (Arc, error) {
-			return BodyVariableArc(a, cfg), nil
-		},
-	)
-}
+// BodyVariableMigration runs BodyVariableArc on every stored Arc.
+var BodyVariableMigration = migrate.NewEntry(
+	"v63_body_variables",
+	func(_ context.Context, a Arc) (Arc, error) {
+		return BodyVariableArc(a), nil
+	},
+)

@@ -38,13 +38,6 @@ type Channel struct {
 	// DataType is the data type of samples stored in this channel (e.g., float64,
 	// int32, timestamp).
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
-	// IsIndex is true if this is an index channel. Index channels must have int64
-	// values (TIMESTAMP data type) written in ascending order, and are most commonly
-	// Unix nanosecond timestamps.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
-	// Index is the channel used to index this channel's values, associating each value
-	// with a timestamp.
-	Index servicechannel.Key `json:"index" msgpack:"index"`
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`

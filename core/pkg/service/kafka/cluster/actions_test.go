@@ -35,7 +35,6 @@ var _ = Describe("Actions", func() {
 			Reads: []cluster.Read{{
 				Topic:   "plant/temp",
 				Message: uuid.New(),
-				Index:   3,
 				Channel: 4,
 			}},
 		}
@@ -216,7 +215,6 @@ var _ = Describe("Actions", func() {
 				"topic":   "plant/pressure",
 				"message": message.String(),
 				"pointer": "/value",
-				"index":   5,
 				"channel": 6,
 			}},
 		)))
@@ -224,7 +222,6 @@ var _ = Describe("Actions", func() {
 			Topic:   "plant/pressure",
 			Message: message,
 			Pointer: "/value",
-			Index:   5,
 			Channel: 6,
 		}}))
 		Expect(res.Brokers).To(Equal(base.Brokers))
@@ -237,7 +234,7 @@ var _ = Describe("Actions", func() {
 		},
 		Entry("an insert into the reads", cluster.NewInsertAction(cluster.InsertPayload{
 			Path:  []string{"reads"},
-			Value: map[string]any{"topic": "plant/flow", "index": 1, "channel": 3},
+			Value: map[string]any{"topic": "plant/flow", "channel": 3},
 		})),
 		Entry("a move in the brokers", cluster.NewMoveAction(cluster.MovePayload{
 			Path: []string{"brokers"},

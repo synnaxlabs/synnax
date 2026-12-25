@@ -113,8 +113,7 @@ var _ = Describe("Resources", func() {
 	It("Should name each channel by its name", func(ctx SpecContext) {
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
@@ -230,16 +229,23 @@ var _ = Describe("Resource", Ordered, func() {
 		)
 	})
 	Describe("ToPayload", func() {
-		It("Should include the concurrency of the channel", func() {
-			ch := channel.Channel{
-				Name:        "shared",
-				DataType:    telem.Float64T,
-				Virtual:     true,
-				Concurrency: control.ConcurrencyShared,
-			}
-			Expect(ch.ToPayload()).
-				To(HaveKeyWithValue("concurrency", control.ConcurrencyShared))
-		})
+		DescribeTable(
+			"Should include the policy for concurrent writes",
+			func(virtual bool, want control.Concurrency) {
+				ch := channel.Channel{
+					Name:     "payload",
+					DataType: telem.Float64T,
+					Virtual:  virtual,
+				}
+				Expect(ch.ToPayload()).To(HaveKeyWithValue("concurrency", want))
+			},
+			Entry("shared for a virtual channel", true, control.ConcurrencyShared),
+			Entry(
+				"exclusive for a stored channel",
+				false,
+				control.ConcurrencyExclusive,
+			),
+		)
 		It("Should hold neither an expression nor operations", func() {
 			ch := channel.Channel{Name: "payload", DataType: telem.Float64T}
 			Expect(ch.ToPayload()).ToNot(HaveKey("expression"))

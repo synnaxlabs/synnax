@@ -467,8 +467,8 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 }
 
 // BenchmarkCalculator_Clocks steps a live calculator of two stored inputs, fast + slow,
-// on frames of 100 ms. With one clock, both inputs share the index of fast. With two
-// clocks, slow has its own index at 1 Hz, with one sample in every tenth frame.
+// on frames of 100 ms. With one clock, both inputs share that of fast. With two
+// clocks, slow has its own at 1 Hz, with one sample in every tenth frame.
 func BenchmarkCalculator_Clocks(b *testing.B) {
 	for _, bc := range []struct {
 		name      string
@@ -484,38 +484,6 @@ func BenchmarkCalculator_Clocks(b *testing.B) {
 	}
 }
 
-// createClockIndexes creates the index of the fast input, and a second index for the
-// slow input when twoClocks is true. It returns the indexes, and the inputs on them for
-// openCalculator to create.
-func (e *benchEnv) createClockIndexes(
-	b *testing.B,
-	twoClocks bool,
-) ([]channel.Channel, []channel.Channel) {
-	b.Helper()
-	ctx := b.Context()
-	indexes := []channel.Channel{{
-		Name: "fast_time", DataType: telem.TimestampT, IsIndex: true,
-	}}
-	if twoClocks {
-		indexes = append(indexes, channel.Channel{
-			Name: "slow_time", DataType: telem.TimestampT, IsIndex: true,
-		})
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).CreateMany(ctx, &indexes)
-	}); err != nil {
-		b.Fatalf("failed to create index channels: %v", err)
-	}
-	return indexes, []channel.Channel{
-		{Name: "fast", DataType: telem.Float32T, LocalIndex: indexes[0].LocalKey},
-		{
-			Name:       "slow",
-			DataType:   telem.Float32T,
-			LocalIndex: indexes[len(indexes)-1].LocalKey,
-		},
-	}
-}
-
 // clockFrameSpan is the span of the samples of each frame of
 // BenchmarkCalculator_Clocks.
 const clockFrameSpan = 100 * telem.Millisecond
@@ -525,16 +493,22 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	ctx := b.Context()
 	env := newBenchEnv(b)
 	defer env.close(b)
-	indexes, bases := env.createClockIndexes(b, twoClocks)
+	bases := []channel.Channel{
+		{Name: "fast", DataType: telem.Float32T},
+		{Name: "slow", DataType: telem.Float32T},
+	}
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp
 	c := env.openCalculator(b, bases, calctestutil.Calculation{
 		Name:       "sum",
 		DataType:   telem.Float32T,
 		Expression: "return fast + slow",
-	}, calculator.Config{Now: func() telem.TimeStamp { return now }})
+	}, calculator.Config{
+		Now:     func() telem.TimeStamp { return now },
+		Elapsed: func() telem.TimeSpan { return telem.TimeSpan(now) },
+	})
 	defer closeBench(b, c)
-	frames := newClockFrames(indexes, bases, rate, twoClocks)
+	frames := newClockFrames(bases, rate, twoClocks)
 	var (
 		outputFrame frame.Frame
 		outputs     int64
@@ -574,34 +548,37 @@ type clockFrames struct {
 }
 
 func newClockFrames(
-	indexes, bases []channel.Channel,
+	bases []channel.Channel,
 	rate int,
 	twoClocks bool,
 ) clockFrames {
+	const fastClock, slowClock = channel.Key(7<<20 | 1), channel.Key(7<<20 | 2)
+	// on returns n samples on clock.
+	on := func(clock channel.Key, n int) telem.Series {
+		s := telem.NewSeries(make([]float32, n))
+		s.Clock = uint32(clock)
+		return s
+	}
 	var (
 		n        = rate / 10
 		fastTime = telem.NewSeries(make([]telem.TimeStamp, n))
 		slowTime = telem.NewSeries(make([]telem.TimeStamp, 1))
-		keys     = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
+		keys     = []channel.Key{fastClock, bases[0].Key(), bases[1].Key()}
 		series   = []telem.Series{
 			fastTime,
-			telem.NewSeries(make([]float32, n)),
-			telem.NewSeries(make([]float32, n)),
+			on(fastClock, n),
+			on(fastClock, n),
 		}
 	)
 	if twoClocks {
-		keys = []channel.Key{indexes[0].Key(), bases[0].Key()}
+		keys = []channel.Key{fastClock, bases[0].Key()}
 		series = series[:2]
 	}
 	return clockFrames{
 		plain: frame.NewMulti(keys, series),
 		withSlow: frame.NewMulti(
-			append(slices.Clone(keys), indexes[len(indexes)-1].Key(), bases[1].Key()),
-			append(
-				slices.Clone(series),
-				slowTime,
-				telem.NewSeries(make([]float32, 1)),
-			),
+			append(slices.Clone(keys), slowClock, bases[1].Key()),
+			append(slices.Clone(series), slowTime, on(slowClock, 1)),
 		),
 		fastStamp:  unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data),
 		slowStamp:  unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data),

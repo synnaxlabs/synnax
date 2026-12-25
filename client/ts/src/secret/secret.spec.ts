@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -31,6 +31,7 @@ import {
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -300,9 +301,7 @@ describe("Secret", () => {
           { name: "Watched", source: "file", filename: "a", rack: r.key },
           { name: "Unwatched", source: "file", filename: "b", rack: other.key },
         ]);
-        await vi.waitFor(() =>
-          expect(expectLive(list.getCached()).records).toEqual([added]),
-        );
+        await expect.poll(() => expectLive(list.getCached()).records).toEqual([added]);
       } finally {
         off();
       }
@@ -427,9 +426,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
+        await expect
+          .poll(() =>
+            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
+          )
+          .toBe(true);
         release();
         await fetched;
         await client.secrets.create({
@@ -465,9 +466,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
+        await expect
+          .poll(() =>
+            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
+          )
+          .toBe(true);
         await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
@@ -642,15 +645,13 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([
-            task.resourceID(t.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
         await client.tasks.delete(t.key);
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }
@@ -677,11 +678,15 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        // Long enough for the task change to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         held.release();
         await fetched;
-        await vi.waitFor(() => expect(usesOf()).toEqual([task.resourceID(t.key)]));
+        await observe.until(
+          list,
+          () => list.getCached(),
+          () => usesOf()?.length === 1,
+        );
+        expect(usesOf()).toEqual([task.resourceID(t.key)]);
       } finally {
         off();
       }
@@ -708,13 +713,23 @@ describe("Secret", () => {
         });
         await held.responded;
         await client.tasks.delete(t.key);
-        // Long enough for the deletion to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
+        const watch = client.secrets.watch(q);
+        let used = false;
+        const ordered = observe.until(
+          watch,
+          () => watch.getCached(),
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
