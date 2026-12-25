@@ -130,7 +130,7 @@ var _ = Describe("Write task", func() {
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
-			g.Expect(w.Write(fr.ShallowCopy())).To(BeTrue())
+			g.Expect(w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 			check(g)
 		})
 		if len(intervals) > 0 {

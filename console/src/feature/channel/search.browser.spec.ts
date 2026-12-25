@@ -204,15 +204,19 @@ describe("channel/search preview", () => {
   });
 
   it("should hold its room before it draws, and open no WebGL context", async () => {
-    await renderChannelPanes([await newStoredChannel(client)]);
-    await screen.findByText("Data");
-    const { height } = getPreview().getBoundingClientRect();
-    expect(height).toBeGreaterThan(0);
-    expect(getPreview().querySelector("canvas")).toBeNull();
+    const { highlight } = await renderChannelPanes([
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ]);
     await screen.findByText("No data yet");
-    expect(getPreview().getBoundingClientRect().height).toBe(height);
     expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
     expect(getPreview().querySelector(".pluto-canvas--gl")).toBeNull();
+    const { height } = getPreview().getBoundingClientRect();
+    expect(height).toBeGreaterThan(0);
+    // Nothing is awaited from here, so no timer can draw the second preview.
+    highlight(1);
+    expect(getPreview().querySelector("canvas")).toBeNull();
+    expect(getPreview().getBoundingClientRect().height).toBe(height);
   });
 
   it("should draw nothing for a channel that the user passes", async () => {

@@ -14,23 +14,26 @@ import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { createSynnaxWrapper } from "@/testutil";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.valueCellConfigZ>;
+let methods: Form.ContextValue<typeof table.readoutCellConfigZ>;
 
 const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.valueCellConfigZ>({
-    values: table.valueCellConfigZ.parse({ variant: "value" }),
-    schema: table.valueCellConfigZ,
+  methods = Form.use<typeof table.readoutCellConfigZ>({
+    values: table.readoutCellConfigZ.parse({ variant: "readout" }),
+    schema: table.readoutCellConfigZ,
   });
   return (
     <SynnaxWrapper>
-      <Form.Form<typeof table.valueCellConfigZ> {...methods}>{children}</Form.Form>
+      <CreatePromptStub>
+        <Form.Form<typeof table.readoutCellConfigZ> {...methods}>{children}</Form.Form>
+      </CreatePromptStub>
     </SynnaxWrapper>
   );
 };
@@ -38,7 +41,7 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
 const renderTab = (tab: string) => {
   const result = render(
     <FormWrapper>
-      <Cell.ValueForm />
+      <Cell.ReadoutForm />
     </FormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
@@ -47,11 +50,11 @@ const renderTab = (tab: string) => {
 
 const renderTelemetryTab = () => renderTab("Telemetry");
 
-describe("ValueForm", () => {
+describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
       <FormWrapper>
-        <Cell.ValueForm />
+        <Cell.ReadoutForm />
       </FormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");
@@ -186,7 +189,7 @@ describe("ValueForm", () => {
     it("should flash the bar of a flashing band", () => {
       const { getByText, container } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const bar = bars(container)[1];
+      const [bar] = bars(container);
       expect(bar.classList).not.toContain("pluto--flashing");
       fireEvent.click(
         container.querySelector(".pluto-redline-form__bands [aria-pressed]")!,
@@ -202,11 +205,11 @@ describe("ValueForm", () => {
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByText("Add band"));
       expect(
-        bars(container)[1].style.getPropertyValue("--pluto-redline-on"),
+        bars(container)[0].style.getPropertyValue("--pluto-redline-on"),
       ).not.toContain("gradient");
       fireEvent.click(getByText("Smooth"));
       expect(methods.value().redline.smooth).toBe(true);
-      expect(bars(container)[1].style.getPropertyValue("--pluto-redline-on")).toContain(
+      expect(bars(container)[0].style.getPropertyValue("--pluto-redline-on")).toContain(
         "linear-gradient",
       );
     });
@@ -261,29 +264,10 @@ describe("ValueForm", () => {
       expect(flagged()).toEqual([true, true, false]);
     });
 
-    it("should show that values below the lowest band paint no fill", () => {
-      const { getByText, container } = renderTab("Redline");
-      expect(getByText("All values")).toBeDefined();
+    it("should not offer to mark a band as normal, which nothing in a table reads", () => {
+      const { getByText, queryByLabelText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const floor = () =>
-        container.querySelector(".pluto-redline-form__floor-value")?.textContent;
-      expect(floor()).toBe("0");
-      expect(
-        container.querySelector(".pluto-redline-form__floor-value")?.classList,
-      ).not.toContain("lyra--square");
-      expect(container.querySelector(".pluto-redline-form__floor input")).toBeNull();
-      expect(getByText("No fill")).toBeDefined();
-      act(() => methods.set(path.units, "psi"));
-      expect(floor()).toBe("0 psi");
-    });
-
-    it("should show the fill below the lowest band once one is set", () => {
-      const { getByText } = renderTab("Redline");
-      fireEvent.click(getByText("Add band"));
-      act(() =>
-        methods.set(path.fillColor, { type: "fixed", value: [0, 255, 0, 255] }),
-      );
-      expect(getByText("Fill")).toBeDefined();
+      expect(queryByLabelText("Normal")).toBeNull();
     });
   });
 });

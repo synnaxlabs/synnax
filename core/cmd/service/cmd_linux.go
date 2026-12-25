@@ -28,8 +28,8 @@ func NewCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "service",
 		Short: "Manage the Core as a systemd service",
-		Long: "Install, uninstall, start, stop, and show the Core as a systemd " +
-			"service named synnax. The service runs as the synnax system user, " +
+		Long: "Install, uninstall, start, stop, restart, and show the Core as a " +
+			"systemd service named synnax. The service runs as the synnax system user, " +
 			"starts when the computer boots, and starts again after a failure.",
 		Args: cobra.NoArgs,
 	}
@@ -75,6 +75,14 @@ func NewCmd() *cobra.Command {
 			RunE:  runStop,
 		},
 		&cobra.Command{
+			Use:   "restart",
+			Short: "Restart the systemd service",
+			Long: "Stops the systemd service, waits until the Core exits, and starts " +
+				"it again.",
+			Args: cobra.NoArgs,
+			RunE: runRestart,
+		},
+		&cobra.Command{
 			Use:   "status",
 			Short: "Show the status of the systemd service",
 			Long: "Shows whether the service is installed and running, its " +
@@ -89,7 +97,7 @@ func NewCmd() *cobra.Command {
 
 func runInstall(c *cobra.Command, _ []string) error {
 	c.SilenceUsage = true
-	if err := install(viper.GetBool(flagAutoStart)); err != nil {
+	if err := install(c.OutOrStderr(), viper.GetBool(flagAutoStart)); err != nil {
 		return err
 	}
 	c.Printf("Installed service %s.\n", name)

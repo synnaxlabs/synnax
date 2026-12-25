@@ -23,7 +23,6 @@ import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { ReadAdapter } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
@@ -103,49 +102,6 @@ describe("tile", () => {
         pointLimit: 100,
       });
       expect(Array.from(series)).toEqual([1, 1, 1, 1]);
-      reader.close();
-    });
-
-    it("should give the samples of a channel whose time the caller may not read", async () => {
-      const payload = (key: channel.Key): channel.Payload =>
-        ({ key, name: `ch_${key}`, dataType: DataType.FLOAT64 }) as channel.Payload;
-      let reads = 0;
-      const { reader } = createReader({
-        readRemote: async (tr, keys) => {
-          reads++;
-          const adapter = await ReadAdapter.open(
-            async () => keys.map(payload),
-            keys,
-            async () => {
-              throw new AccessDeniedError("no access");
-            },
-          );
-          return await adapter.adaptStored(
-            new framer.Frame(
-              keys,
-              keys.map(
-                (key) =>
-                  new Series({
-                    data: new Float64Array([key]),
-                    timeRange: tr,
-                    clock: key === 2 ? 9 : 0,
-                  }),
-              ),
-            ),
-          );
-        },
-      });
-      const [open, refused] = await Promise.all([
-        reader.read(createSpec({ key: 1 })),
-        reader.read(createSpec({ key: 2 })),
-      ]);
-      expect(open.denial).toBeUndefined();
-      expect(Array.from(refused.series)).toEqual([2]);
-      expect(refused.time).toBeUndefined();
-      expect(refused.denial?.message).toContain("the time of ch_2. Its times are");
-      // A later read asks again, since the caller can get access.
-      await reader.read(createSpec({ key: 2 }));
-      expect(reads).toBe(2);
       reader.close();
     });
 
@@ -579,6 +535,36 @@ describe("tile", () => {
         // Channels drawn as a pair need one read, so they share one group size.
         expect(calls.at(-1)).toEqual([1, 3]);
         expect(calls).toHaveLength(5);
+        reader.close();
+      });
+
+      it("should give the other channels their time", async () => {
+        const start = TimeStamp.seconds(1_000_000);
+        const core = new SyntheticCore({
+          rate: Rate.hz(100),
+          start,
+          now: start.add(TimeSpan.minutes(10)),
+          channels: 2,
+        });
+        const [allowed, refused] = core.data.map(({ key }) => key);
+        const { reader } = createReader({
+          readRemote: async (tr, keys, reduction) => {
+            if (keys.includes(refused)) throw new AccessDeniedError("no read access");
+            return await core.readTimed(tr, keys, reduction);
+          },
+        });
+        const level = 18;
+        const tile = grid.tileAt(start, level) + 1;
+        const [data] = await Promise.all([
+          reader.read(createSpec({ key: allowed, level, tile })),
+          expect(
+            reader.read(createSpec({ key: refused, level, tile })),
+          ).rejects.toThrow("no read access"),
+        ]);
+        expect(data.series.length).toBeGreaterThan(0);
+        expect(data.time?.series.map((t) => t.length)).toEqual(
+          data.series.series.map((s) => s.length),
+        );
         reader.close();
       });
 

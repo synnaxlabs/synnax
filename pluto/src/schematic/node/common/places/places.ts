@@ -97,6 +97,9 @@ export interface Placeable {
   location: location.Location;
   /** fixed keeps the item in its location, after every other item there. */
   fixed?: boolean;
+  /** floating keeps the item off the sides until a person places it, so it takes no
+   * room there and moves no other item. */
+  floating?: boolean;
 }
 
 export interface Arranged<I extends Placeable> {
@@ -131,7 +134,7 @@ export const isLaidOut = ({ side, direction, align }: Side): boolean =>
 /**
  * arrange returns the items on each side of the screen. An item that the places do not
  * list sits at its own location, before the first listed item that comes later in the
- * order of items.
+ * order of items. A floating item that the places do not list is on no side.
  * @param items - The items of the body, in their default order.
  * @param allowCenter - Whether the body can hold its label.
  */
@@ -164,7 +167,7 @@ export const arrange = <I extends Placeable>(
     sides[loc].items.push({ item, nudge: turnNudge(nudge, frame) });
   }
   movable.forEach((item, i) => {
-    if (listed.has(item)) return;
+    if (listed.has(item) || item.floating === true) return;
     const on = sides[item.location].items;
     const next = on.findIndex((o) => listed.has(o.item) && movable.indexOf(o.item) > i);
     on.splice(next === -1 ? on.length : next, 0, { item, nudge: xy.ZERO });
@@ -174,6 +177,12 @@ export const arrange = <I extends Placeable>(
   });
   return sides;
 };
+
+/** @returns whether a side holds the item, which is false while the item floats. */
+export const holds = (sides: Sides, itemKey: string): boolean =>
+  Object.values(sides).some(({ items }) =>
+    items.some(({ item }) => item.itemKey === itemKey),
+  );
 
 /** @returns a text that changes when the place of an item on the screen changes. */
 export const layoutKey = (sides: Sides): string =>

@@ -278,7 +278,7 @@ func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 // drops a read of an index channel, since the time node of a task needs no binding. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses.
-func (m move) bind(
+func (m *move) bind(
 	ctx context.Context,
 	d device.Device,
 	p legacyProperties,

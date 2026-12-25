@@ -14,7 +14,9 @@ package start
 import (
 	"os"
 	"path/filepath"
+	"slices"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -24,28 +26,34 @@ import (
 // DisablePermissionBits does nothing on Windows.
 func DisablePermissionBits() {}
 
-// restrictServiceDirs lets only SYSTEM, the local Administrators group, and the account
-// of the service open the config folder and the data folder of a Windows service, and
-// each folder in them that is a link to another folder. It does nothing for a Core that
-// no service runs. It logs a warning when it cannot restrict a folder, because the Core
-// can still run.
-func restrictServiceDirs(cfg CoreConfig) {
-	if cfg.serviceConfigPath == "" {
+// RestrictConfigDir lets only SYSTEM, the local Administrators group, and the account
+// of the service open the folder of the config file at path, and the folders of the
+// certificates and the logs in it when they are links to other folders. It logs a
+// warning when it cannot restrict a folder, and when another account owns the config
+// file, because the Core can still run.
+func RestrictConfigDir(ins alamos.Instrumentation, path string) {
+	dir := filepath.Dir(path)
+	restrictDirs(ins, dir, filepath.Join(dir, "certs"), filepath.Join(dir, "logs"))
+	warnConfigOwner(ins, path)
+}
+
+// restrictDataDir does the same as RestrictConfigDir for the data folder of a Windows
+// service. It does nothing for a Core that no service runs.
+func restrictDataDir(cfg CoreConfig) {
+	if cfg.serviceConfigPath == "" || *cfg.memBacked {
 		return
 	}
-	configDir := filepath.Dir(cfg.serviceConfigPath)
-	dirs := []string{configDir}
-	nested := []string{
-		filepath.Join(configDir, "certs"),
-		filepath.Join(configDir, "logs"),
-	}
-	if !*cfg.memBacked {
-		dirs = append(dirs, cfg.dataPath)
-		nested = append(nested, storage.Dirs(cfg.dataPath)...)
-	}
+	restrictDirs(cfg.Instrumentation, cfg.dataPath, storage.Dirs(cfg.dataPath)...)
+}
+
+// restrictDirs restricts the folder at path, and each folder of nested in it that is a
+// link to another folder.
+func restrictDirs(ins alamos.Instrumentation, path string, nested ...string) {
+	dirs := []string{path}
 	for _, dir := range nested {
-		// The two folders cover a folder in them that is not a link. RestrictDir would
-		// make a missing one, which storage uses to detect a disk that is not mounted.
+		// The folder at path covers a folder in it that is not a link. RestrictDir
+		// would make a missing one, which storage uses to detect a disk that is not
+		// mounted.
 		info, err := os.Lstat(dir)
 		if errors.Is(err, os.ErrNotExist) || (err == nil && info.IsDir()) {
 			continue
@@ -56,7 +64,7 @@ func restrictServiceDirs(cfg CoreConfig) {
 		path := zap.String("path", dir)
 		restriction, err := xfs.RestrictDir(dir)
 		if err != nil {
-			cfg.L.Warn(
+			ins.L.Warn(
 				"could not restrict access to a folder of the service",
 				path,
 				zap.Error(err),
@@ -64,17 +72,17 @@ func restrictServiceDirs(cfg CoreConfig) {
 			continue
 		}
 		if restriction.Changed {
-			cfg.L.Info("restricted access to a folder of the service", path)
+			ins.L.Info("restricted access to a folder of the service", path)
 		}
 		if restriction.Explicit {
-			cfg.L.Warn(
+			ins.L.Warn(
 				"the own access entries of a folder of the service give access to "+
 					"other accounts",
 				path,
 			)
 		}
 		if restriction.Foreign != "" {
-			cfg.L.Warn(
+			ins.L.Warn(
 				"another account owns at least one file or folder in a folder of the "+
 					"service, and can change the access to it: check all files in the "+
 					"folder, then make the Administrators group their owner",
@@ -82,5 +90,33 @@ func restrictServiceDirs(cfg CoreConfig) {
 				zap.String("first", restriction.Foreign),
 			)
 		}
+	}
+}
+
+// warnConfigOwner logs a warning when an account other than SYSTEM, the local
+// Administrators group, and the account of the service owns the config file.
+func warnConfigOwner(ins alamos.Instrumentation, config string) {
+	path := zap.String("path", config)
+	owner, err := xfs.OwnerSID(config)
+	if err != nil {
+		ins.L.Warn(
+			"could not read the owner of the config file of the service",
+			path,
+			zap.Error(err),
+		)
+		return
+	}
+	trusted, err := xfs.TrustedSIDs()
+	if err != nil {
+		ins.L.Warn("could not read the account of the service", zap.Error(err))
+		return
+	}
+	if !slices.Contains(trusted, owner.String()) {
+		ins.L.Warn(
+			"another account owns the config file of the service, and can change the "+
+				"access to it: check the file, then make the Administrators group its "+
+				"owner",
+			path,
+		)
 	}
 }

@@ -157,7 +157,7 @@ func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 			Segment:  pl.id,
 			Key:      pl.key,
 			Clock:    pl.cfg.Clock,
-			Version:  segmentVersion,
+			Version:  segment.VersionOf(pl.cfg.DataType),
 			DataType: pl.cfg.DataType,
 		})
 	}
