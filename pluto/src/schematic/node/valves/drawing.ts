@@ -10,7 +10,6 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location, xy } from "@synnaxlabs/x";
 
-import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
@@ -123,10 +122,6 @@ const SHUT_CLASS = "pluto-valve__shut";
 /** OPEN is how strong a valve's fill draws while it is open. */
 const OPEN = 0.4;
 
-/** OPEN_BODY is how strong an open body's fill draws over the medium's tint, so the two
- * together draw at OPEN. */
-const OPEN_BODY = Sketch.round(1 - (1 - OPEN) / (1 - Flow.TINT.rest));
-
 /** opened fills d at opacity while the valve is open. */
 const opened = (d: string, opacity: number, seated: boolean): string =>
   `<path class="${BODY}" d="${d}" fill-opacity="${opacity}"${
@@ -135,7 +130,7 @@ const opened = (d: string, opacity: number, seated: boolean): string =>
 
 /** body tints d with the medium, and fills it over that while the valve is open. */
 const body = (d: string, seated = false): string =>
-  Sketch.tint(d) + opened(d, OPEN_BODY, seated);
+  Sketch.tint(d) + opened(d, Sketch.overTint(OPEN), seated);
 const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
@@ -584,12 +579,6 @@ const ACTUATOR_PART: schematic.symbol.Part = {
   selectors: [`.${ACTUATOR}`],
 };
 
-const SOLID_PART: schematic.symbol.Part = {
-  key: "solid",
-  name: "Solid",
-  selectors: [`.${Custom.SOLID}`],
-};
-
 const OPEN_PART: schematic.symbol.Part = {
   key: "open",
   name: "Open",
@@ -633,7 +622,7 @@ const looksOf = (
   const parts = [
     BODY_PART,
     ...(actuator ? [ACTUATOR_PART] : []),
-    SOLID_PART,
+    Custom.SOLID_PART,
     ...(travel ? [OPEN_PART, SHUT_PART] : []),
   ];
   if (family == null)
@@ -641,7 +630,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        { key: "solid", part: SOLID_PART.key, fill: Custom.NODE },
+        Custom.createSolidLook(Custom.NODE),
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -652,7 +641,7 @@ const looksOf = (
       Custom.STROKE_LOOK,
       Custom.createFillLook(open, BODY_PART.key),
       ...(actuator ? [Custom.createFillLook(1, ACTUATOR_PART.key)] : []),
-      { key: "solid", part: SOLID_PART.key, fill: Custom.ENTRY },
+      Custom.createSolidLook(Custom.ENTRY),
       ...(travel
         ? open === 1
           ? travelLooks(SHUT_PART.key, OPEN_PART.key)

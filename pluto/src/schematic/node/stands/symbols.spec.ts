@@ -351,6 +351,14 @@ describe("Test stands", () => {
         fill: { type: "entry", state: "active" },
       });
     });
+
+    it("should fill its medium in its state's color, as its casing draws", () => {
+      expect(lookOf(spec, "rest")).toEqual({
+        key: "rest",
+        part: "rest",
+        fill: { type: "entry", state: "active" },
+      });
+    });
   });
 
   describe.each(["turbopump"])("%s", (name) => {

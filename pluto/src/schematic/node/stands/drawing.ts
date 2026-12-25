@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -43,6 +44,8 @@ const WALL_CLASS = "pluto-stand__wall";
 const CASING = "pluto-stand__casing";
 /** FILL marks the inside of a casing that fills while its machine runs. */
 const FILL = "pluto-stand__fill";
+/** REST marks the medium in a casing. It takes the color of the casing's walls. */
+const REST = "pluto-stand__rest";
 /** ROTOR marks the part of a machine that moves, which is lit while it runs. */
 const ROTOR = "pluto-stand__rotor";
 /** HEATER marks a heater, which is lit while its machine runs. */
@@ -100,10 +103,16 @@ const tint = (d: string, opacity: number): string =>
   Sketch.fill(d, Sketch.GROUND) +
   Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
 
-/** casingFill is the inside of a casing that is its pipe. It has no fill until its
- * machine runs. */
-const casingFill = (d: string): string =>
-  `<path class="${FILL}" d="${d}" fill-opacity="${CASING_FILL}" stroke="none" />`;
+/** casingFill paints the inside d of a casing that is its pipe with the medium, and
+ * fills it over that while its machine runs. */
+const casingFill = (d: string): string => {
+  const opacity = ` fill-opacity="${Flow.TINT.rest}"`;
+  const rest = Sketch.fill(d, Sketch.COLOR, `${Custom.SOLID} ${REST}`, opacity);
+  return (
+    `${Sketch.fill(d, Sketch.GROUND)}${rest}<path class="${FILL}" d="${d}" ` +
+    `fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`
+  );
+};
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
@@ -607,7 +616,6 @@ const turbopump = (width: Sketch.Width): Sketch.Sketch => {
   const disc = (x: number, r: number): string =>
     `M${n(x)} ${n(-r + 1.2)}V${n(r - 1.2)}`;
   const shapes =
-    Sketch.fill(pumps, Sketch.GROUND) +
     casingFill(pumps) +
     Sketch.stroke(ox.walls + fuel.walls, Sketch.COLOR, WALL, {
       className: CASING,
@@ -1418,7 +1426,6 @@ const fan: LineKind = (a, px, tubes) => {
   const [left, right] = [Part.flange(-e - half, inlet), Part.flange(e - half, outlet)];
   return {
     shapes:
-      Sketch.fill(inside, Sketch.GROUND) +
       casingFill(inside) +
       F(
         Sketch.member(-8, -5, -8, -Rc + 0.8, 2.4),
@@ -1491,16 +1498,21 @@ const looksOf = (
   const has = (className: string): boolean => shapes.includes(className);
   if (has(Custom.SOLID)) {
     parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
+    looks.push(Custom.createSolidLook(Custom.NODE));
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
     looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   }
   if (has(CASING)) {
-    parts.push(part("casing", "Casing", CASING), part("fill", "Fill", FILL));
+    parts.push(
+      part("casing", "Casing", CASING),
+      part("rest", "Medium at rest", REST),
+      part("fill", "Fill", FILL),
+    );
     looks.push(
       { key: "casing", part: "casing", stroke: Custom.ENTRY },
+      { key: "rest", part: "rest", fill: Custom.ENTRY },
       { key: "fill", part: "fill", when: Custom.whenActive(1), fill: Custom.ENTRY },
     );
   }
