@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { screen } from "@testing-library/react";
+import { List } from "@synnaxlabs/lyra/list";
+import { compare } from "@synnaxlabs/x";
+import { act, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { COMMANDS } from "@/app/command/commands";
 import { renderCommands } from "@/app/command/testutil";
 
 describe("app/command/List", () => {
@@ -17,5 +20,15 @@ describe("app/command/List", () => {
     await renderCommands("lo");
     expect(await screen.findByText("Log out")).toBeTruthy();
     expect(screen.queryByText("Show logs")).toBeNull();
+  });
+
+  it("should find each command first by its exact name", () => {
+    const sort = compare.by((c: (typeof COMMANDS)[number]) => c.commandName);
+    const { result } = renderHook(() => List.useStaticData({ data: COMMANDS, sort }));
+    const first = COMMANDS.map(({ commandName }) => {
+      act(() => result.current.search(commandName));
+      return result.current.getItem(result.current.data[0])?.commandName;
+    });
+    expect(first).toEqual(COMMANDS.map(({ commandName }) => commandName));
   });
 });

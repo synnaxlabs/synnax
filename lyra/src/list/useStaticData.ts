@@ -29,6 +29,9 @@ export interface UseStaticDataParams<
   data: readonly E[];
   /** Drops any item this rejects, before search and sort. */
   filter?: (item: E) => boolean;
+  /**
+   * Orders the data. A search puts the closest match first, and this order breaks a tie.
+   */
   sort?: compare.Comparator<E>;
 }
 
@@ -71,15 +74,7 @@ export const useStaticData = <
     }
     return filteredData.find((d) => d.key === key);
   }) as GetItem<K, E>;
-  let keys = filteredData.map((d) => d.key);
-  if (term.length > 0) {
-    const found = index.search(term);
-    // keys are in sort order already, so a sort wins over the match rank.
-    if (sort == null) keys = found;
-    else {
-      const foundSet = new Set(found);
-      keys = keys.filter((k) => foundSet.has(k));
-    }
-  }
+  const keys =
+    term.length > 0 ? index.search(term) : filteredData.map(({ key }) => key);
   return { getItem, data: keys, search: setTerm };
 };
