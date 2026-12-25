@@ -23,6 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/firewall"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
@@ -241,6 +242,26 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	}
 }
 
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = " With on, Windows Firewall lets them in."
+
+// firewallRules returns the rules that let other computers reach the program binary.
+func firewallRules(binary string) firewall.Rules {
+	return firewall.Rules{Name: "Synnax Core", Program: binary}
+}
+
+// firewallSetter returns the function that adds the firewall rules of the Core, or
+// removes them, as setting.Config calls it.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return func(ctx context.Context, open bool) (func() error, error) {
+		binary, err := core().Binary()
+		if err != nil {
+			return nil, err
+		}
+		return firewallRules(binary).Set(ctx, open)
+	}
+}
+
 // trustEnvironment sets the ProgramData variable to the folder that Windows has. A user
 // can set the variable for each process that Windows starts for them, also for one with
 // the rights of an administrator, and that process must not follow it.
@@ -309,7 +330,7 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err = core().Uninstall(); err != nil {
 		return err
 	}
-	err = tool.Remove(ctx)
+	err = errors.Combine(tool.Remove(ctx), firewallRules(binary).Close(ctx))
 	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
 		// A record with no service holds nothing.
 		_, writeErr := fmt.Fprintf(

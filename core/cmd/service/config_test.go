@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -93,6 +94,55 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(Equal(map[string]any{
 			"listen": "localhost:9091",
 		}))
+	})
+
+	Describe("--encrypt", func() {
+		// encrypted is what the installers ask for.
+		encrypted := func(args ...string) map[string]any {
+			GinkgoHelper()
+			viper.Set("encrypt", true)
+			return install(args...)
+		}
+
+		It("Should serve TLS to programs on this computer only", func() {
+			settings := encrypted()
+			Expect(settings).To(And(
+				HaveKeyWithValue(cmdstart.FlagInsecure, false),
+				HaveKeyWithValue("listen", []any{map[string]any{
+					"address":        "localhost:9090",
+					"loopback":       true,
+					"plain-loopback": true,
+					"cert":           map[string]any{"source": "auto"},
+				}}),
+				Not(HaveKey("encrypt")),
+			))
+		})
+
+		It("Should keep the port that the operator gives", func() {
+			Expect(encrypted("--listen=localhost:9191")["listen"]).
+				To(ConsistOf(HaveKeyWithValue("address", "localhost:9191")))
+		})
+
+		It("Should write nothing for a host that is not this computer", func() {
+			cmd := &cobra.Command{}
+			cmdstart.AddFlags(cmd)
+			Expect(cmd.ParseFlags([]string{"--listen=core.example.com:9090"})).
+				To(Succeed())
+			Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+			viper.Set("encrypt", true)
+			Expect(service.WriteConfig(GinkgoWriter, path)).
+				To(MatchError(validate.ErrValidation))
+			Expect(path).ToNot(BeAnExistingFile())
+		})
+
+		It("Should keep a config file that exists, byte for byte", func() {
+			const config = "# Ask Ana before a change.\nlisten:   localhost:9091\n" +
+				"insecure: true\n"
+			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
+			Expect(os.WriteFile(path, []byte(config), 0o600)).To(Succeed())
+			encrypted()
+			Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo(config))
+		})
 	})
 
 	Describe("File system errors", func() {

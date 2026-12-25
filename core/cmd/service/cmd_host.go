@@ -67,7 +67,7 @@ func newInstallCmd() *cobra.Command {
 		Long: "Installs the Core as a " + system + " service. Run the command as an " +
 			"administrator. It writes the start flags to " + ConfigPath() + ", where " +
 			"you can change them later. It keeps a config file that exists.",
-		Example: "synnax service install --listen localhost:9090 --insecure",
+		Example: "synnax service install --encrypt",
 		Args:    cobra.NoArgs,
 		PreRunE: syncFlagsToViper,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -82,6 +82,15 @@ func newInstallCmd() *cobra.Command {
 		},
 	}
 	cmdstart.AddFlags(cmd)
+	cmd.Flags().Bool(
+		flagEncrypt,
+		false,
+		"Encrypt connections with a certificate that the Core makes, and let only "+
+			"programs on this computer connect. `synnax service set other-computers on` "+
+			"lets other computers connect",
+	)
+	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cmdstart.FlagInsecure)
+	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cert.FlagAutoCert)
 	return cmd
 }
 
@@ -172,19 +181,25 @@ func newSetCmd() *cobra.Command {
 		Use:   "set <setting> <value>",
 		Short: "Change a setting of the Core service",
 		Long: "Changes a setting in " + ConfigPath() + " and restarts the Core with " +
-			"it. The one setting is port, the port of the Core. The command refuses a " +
-			"port that the Core cannot use. When the Core does not start with the new " +
-			"port, the command puts the old one back. It does nothing while a stop " +
-			"with --hold is on.",
-		Example: "synnax service set port 9091",
-		Args:    cobra.ExactArgs(2),
+			"it. The settings are:\n\n" +
+			"  port             The port of the Core.\n" +
+			"  encryption       on or off. With on, clients on other computers must " +
+			"use TLS.\n" +
+			"  other-computers  on or off. With off, only programs on this computer " +
+			"can connect." + otherComputersNote + "\n\n" +
+			"The command refuses a value that the Core cannot use. When the Core does " +
+			"not start with the new value, the command puts the old one back. It does " +
+			"nothing while a stop with --hold is on.",
+		Example: "synnax service set port 9091\n" +
+			"synnax service set other-computers on",
+		Args: cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			c.SilenceUsage = true
 			err := changeSetting(c.Context(), c.OutOrStdout(), args[0], args[1])
 			if err != nil {
 				return err
 			}
-			c.Printf("Changed %s to %s and restarted %s.\n", args[0], args[1], name)
+			c.Printf("%s serves with %s %s.\n", name, args[0], args[1])
 			return nil
 		},
 	}

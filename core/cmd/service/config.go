@@ -13,10 +13,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xos "github.com/synnaxlabs/x/os"
@@ -26,7 +30,11 @@ import (
 
 // configKeysToExclude contains keys that should not be written to the config file.
 // These are either service-specific (not needed at runtime) or internal.
-var configKeysToExclude = set.New("auto-start", "delayed-start")
+var configKeysToExclude = set.New("auto-start", "delayed-start", flagEncrypt)
+
+// flagEncrypt makes WriteConfig write the settings of a new Core that serves TLS to
+// programs on this computer. No key of the config file has that name.
+const flagEncrypt = "encrypt"
 
 // configKeysIfSet contains keys whose default depends on the host. With no line in the
 // config file, the Core picks the value at each start: FIPS from the mode of the
@@ -37,8 +45,10 @@ var configKeysIfSet = set.New(cmdstart.FlagFIPS, cmdstart.FlagDiskReserve)
 // This captures all the core configuration flags set during service installation,
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
 // and disk-reserve only when a flag, an environment variable, or a config file sets
-// them. If a config file already exists, it is preserved to avoid overwriting
-// user-customized settings during reinstallation.
+// them. With --encrypt, the Core serves TLS with a certificate that it makes, and only
+// to programs on this computer, which can also connect without TLS. If a config file
+// already exists, it is preserved to avoid overwriting user-customized settings during
+// reinstallation.
 //
 // On Windows, only SYSTEM, the local Administrators group, and the user of this process
 // can open the folder of path after WriteConfig, also when the file exists, and the
@@ -75,6 +85,11 @@ func WriteConfig(out io.Writer, path string) error {
 	if err != nil {
 		return err
 	}
+	if viper.GetBool(flagEncrypt) {
+		if data, err = setting.Encrypt(data); err != nil {
+			return err
+		}
+	}
 	// The file can hold the root password and the license key.
 	if err = os.WriteFile(path, data, 0o640); err != nil {
 		return err
@@ -102,4 +117,20 @@ func resolvePaths() error {
 		}
 	}
 	return nil
+}
+
+// listenAddress returns the listen address in v, or each address of a listen list.
+func listenAddress(v *viper.Viper) string {
+	list, ok := v.Get(listener.FlagListen).([]any)
+	if !ok {
+		return v.GetString(listener.FlagListen)
+	}
+	return strings.Join(lo.FilterMap(list, func(item any, _ int) (string, bool) {
+		l, ok := item.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		address, ok := l["address"].(string)
+		return address, ok
+	}), ", ")
 }

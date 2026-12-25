@@ -97,9 +97,10 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 		return err
 	}
 	return change.Apply(ctx, setting.Config{
-		Path:    ConfigPath(),
-		Save:    saveConfig,
-		Restart: func() error { return restart(ctx, w) },
+		Path:         ConfigPath(),
+		OpenFirewall: firewallSetter(),
+		Save:         saveConfig,
+		Restart:      func() error { return restart(ctx, w) },
 	})
 }
 

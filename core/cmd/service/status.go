@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -76,7 +75,7 @@ func (i *StatusInfo) readFiles(dir string) (err error) {
 		i.DataDir = v.GetString(cmdstart.FlagData)
 		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 		i.CertsDir = v.GetString(cert.FlagCertsDir)
-		i.Listen = v.GetString(listener.FlagListen)
+		i.Listen = listenAddress(v)
 		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
 	}
 	if i.Hold, err = launch.Held(dir, core()); err != nil {

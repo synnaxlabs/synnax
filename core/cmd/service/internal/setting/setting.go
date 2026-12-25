@@ -12,44 +12,84 @@
 package setting
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
-	"github.com/synnaxlabs/synnax/cmd/listener"
-	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/validate"
-	"go.yaml.in/yaml/v3"
 )
 
-// portName is the name of the setting that holds the port of the Core.
-const portName = "port"
+const (
+	// portName is the name of the setting that holds the port of the Core.
+	portName = "port"
+	// encryptionName is the name of the setting that turns on TLS.
+	encryptionName = "encryption"
+	// otherComputersName is the name of the setting that lets other computers connect.
+	otherComputersName = "other-computers"
+
+	on  = "on"
+	off = "off"
+)
 
 // Change is a new value for one setting.
-type Change struct{ port uint16 }
+type Change struct {
+	name, value string
+	// edit makes the change in f, and returns the value that the setting had.
+	edit func(ctx context.Context, f *file) (string, error)
+}
 
 // Parse returns the change of the setting name to value. It returns an error that wraps
 // validate.ErrValidation for another name, and for a value that the setting cannot
 // have. The error does not repeat the name or the value.
 func Parse(name, value string) (Change, error) {
-	if name != portName {
-		return Change{}, errors.Mark(
-			errors.New("the setting is not known. The one setting is "+portName),
-			validate.ErrValidation,
+	switch name {
+	case portName:
+		port, err := strconv.ParseUint(value, 10, 16)
+		if err != nil || port == 0 {
+			return Change{}, invalid("a port is a number from 1 to 65535")
+		}
+		return Change{
+			name:  portName,
+			value: format(uint16(port)),
+			edit:  setPort(uint16(port)),
+		}, nil
+	case encryptionName:
+		return parseSwitch(encryptionName, value, setEncryption)
+	case otherComputersName:
+		return parseSwitch(otherComputersName, value, setOtherComputers)
+	default:
+		return Change{}, invalid(
+			"the setting is not known. The settings are " + portName + ", " +
+				encryptionName + ", and " + otherComputersName,
 		)
 	}
-	port, err := strconv.ParseUint(value, 10, 16)
-	if err != nil || port == 0 {
-		return Change{}, errors.Mark(
-			errors.New("a port is a number from 1 to 65535"),
-			validate.ErrValidation,
-		)
+}
+
+func parseSwitch(
+	name, value string,
+	set func(bool) func(context.Context, *file) (string, error),
+) (Change, error) {
+	if value != on && value != off {
+		return Change{}, invalid(name + " is " + on + " or " + off)
 	}
-	return Change{port: uint16(port)}, nil
+	return Change{name: name, value: value, edit: set(value == on)}, nil
+}
+
+func switchValue(isOn bool) string {
+	if isOn {
+		return on
+	}
+	return off
+}
+
+func invalid(message string) error {
+	return errors.Mark(errors.New(message), validate.ErrValidation)
 }
 
 // Config is how a Change reaches the Core.
@@ -58,6 +98,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Path string
+	// OpenFirewall lets other computers reach the Core through the firewall of this
+	// computer, or ends that. The function that it returns puts the firewall back as it
+	// was.
+	//
+	// [OPTIONAL] - Defaults to no change of a firewall.
+	OpenFirewall func(ctx context.Context, open bool) (undo func() error, err error)
 	// Save replaces the config file with data.
 	//
 	// [REQUIRED]
@@ -71,46 +117,92 @@ type Config struct {
 // Apply saves the change and restarts the Core with it. It changes nothing when the
 // Core cannot use the new value. When the Core does not start with the new value, Apply
 // puts the old file back, restarts the Core with that, and returns an error.
+//
+// When other computers can connect already, Apply still opens the firewall for them,
+// without a restart. A Core from before 0.63 did not do that.
 func (c Change) Apply(ctx context.Context, cfg Config) error {
 	old, err := os.ReadFile(filepath.Clean(cfg.Path))
 	if err != nil {
 		return err
 	}
-	var doc yaml.Node
-	if err = yaml.Unmarshal(old, &doc); err != nil {
+	f, err := parse(old)
+	if err != nil {
 		return errors.Wrapf(err, "failed to read %s", cfg.Path)
 	}
-	l, err := findListener(&doc)
+	before, err := c.edit(ctx, f)
 	if err != nil {
-		return errors.Wrapf(err, "failed to change the port in %s", cfg.Path)
-	}
-	before := *l.Address.Port
-	if before == c.port {
-		return errors.Mark(
-			errors.Newf("the Core has port %d already", before),
-			validate.ErrValidation,
+		return errors.Wrapf(
+			err,
+			"failed to change the setting %s in %s",
+			c.name,
+			cfg.Path,
 		)
 	}
-	l.Address.Port = &c.port
-	if err = l.CheckPort(ctx); err != nil {
-		return err
+	if before == c.value {
+		return c.applyAgain(ctx, cfg)
 	}
-	l.address.Value = net.HostPort(l.Address, 0)
-	data, err := yaml.Marshal(&doc)
+	data, err := f.bytes()
+	if err != nil {
+		return errors.Wrapf(
+			err,
+			"failed to change the setting %s in %s",
+			c.name,
+			cfg.Path,
+		)
+	}
+	if c.name == encryptionName && c.value == on {
+		if err = certify(data); err != nil {
+			return errors.Wrap(err, "failed to make the certificates")
+		}
+	}
+	closeFirewall, err := c.openFirewall(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	if err = cfg.Save(data); err != nil {
-		return errors.Wrapf(err, "failed to save port %d", c.port)
+		return errors.Combine(
+			errors.Wrapf(err, "failed to save %s %s", c.name, c.value),
+			closeFirewall(),
+		)
 	}
 	if err = cfg.Restart(); err == nil {
 		return nil
 	}
-	err = errors.Wrapf(err, "the restart with port %d failed", c.port)
+	return errors.Combine(c.goBack(cfg, before, old, err), closeFirewall())
+}
+
+// applyAgain handles a change to the value that the setting has.
+func (c Change) applyAgain(ctx context.Context, cfg Config) error {
+	if c.name == otherComputersName && c.value == on && cfg.OpenFirewall != nil {
+		_, err := cfg.OpenFirewall(ctx, true)
+		return errors.Wrap(err, "failed to open the firewall")
+	}
+	return invalid("the Core has " + c.name + " " + c.value + " already")
+}
+
+// openFirewall makes the firewall fit the change, and returns how to put it back.
+func (c Change) openFirewall(ctx context.Context, cfg Config) (func() error, error) {
+	if c.name != otherComputersName || cfg.OpenFirewall == nil {
+		return func() error { return nil }, nil
+	}
+	undo, err := cfg.OpenFirewall(ctx, c.value == on)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to change the firewall")
+	}
+	return func() error {
+		return errors.Wrap(undo(), "failed to put the firewall back")
+	}, nil
+}
+
+// goBack puts the content old of the config file back after the restart with the change
+// failed with cause, and returns an error that says what the Core has now.
+func (c Change) goBack(cfg Config, before string, old []byte, cause error) error {
+	err := errors.Wrapf(cause, "the restart with %s %s failed", c.name, c.value)
 	if saveErr := cfg.Save(old); saveErr != nil {
 		return errors.Wrapf(
 			err,
-			"failed to put port %d back in %s: %s. Before that",
+			"failed to put %s %s back in %s: %s. Before that",
+			c.name,
 			before,
 			cfg.Path,
 			saveErr.Error(),
@@ -119,65 +211,32 @@ func (c Change) Apply(ctx context.Context, cfg Config) error {
 	if backErr := cfg.Restart(); backErr != nil {
 		return errors.Wrapf(
 			err,
-			"port %d is back, but the Core does not start with it: %s. Before that",
+			"%s %s is back, but the Core does not start with it: %s. Before that",
+			c.name,
 			before,
 			backErr.Error(),
 		)
 	}
-	return errors.Wrapf(err, "the Core has port %d again", before)
+	return errors.Wrapf(err, "the Core has %s %s again", c.name, before)
 }
 
-// listenerNode is the listener in a config file, with the node that holds its address.
-type listenerNode struct {
-	server.Listener
-	address *yaml.Node
-}
-
-// findListener returns the one listener in the config file doc.
-func findListener(doc *yaml.Node) (listenerNode, error) {
-	if len(doc.Content) == 0 {
-		return listenerNode{}, errors.New("the file is empty")
-	}
-	var loopback bool
-	address := find(doc.Content[0], listener.FlagListen)
-	if address != nil && address.Kind == yaml.SequenceNode {
-		if len(address.Content) != 1 {
-			return listenerNode{}, errors.Newf(
-				"the file has %d listeners. Change their ports in the file",
-				len(address.Content),
-			)
-		}
-		item := address.Content[0]
-		if node := find(item, "loopback"); node != nil {
-			if err := node.Decode(&loopback); err != nil {
-				return listenerNode{}, err
-			}
-		}
-		address = find(item, "address")
-	}
-	if address == nil || address.Kind != yaml.ScalarNode {
-		return listenerNode{}, errors.New("the file has no listen address")
-	}
-	parsed, err := net.Parse(address.Value)
+// certify makes the CA and the node certificate of the Core with the config data, where
+// they are missing. A Core from before 0.63 does not start without them, and an undo of
+// an update can put one back.
+func certify(data []byte) error {
+	v, err := readConfig(data)
 	if err != nil {
-		return listenerNode{}, err
+		return err
 	}
-	if parsed.Port == nil {
-		return listenerNode{}, errors.New("the listen address in the file has no port")
+	cfg := cert.BuildCertFactoryConfig(v, alamos.Instrumentation{}, "localhost")
+	if err = cert.CheckDir(cfg.LoaderConfig); err != nil {
+		return err
 	}
-	return listenerNode{Address: parsed, Loopback: loopback, address: address}, nil
+	return cert.GenerateAuto(cfg)
 }
 
-// find returns the value of key in the mapping node, or nil when there is none. The
-// Core ignores the case of a key as well.
-func find(node *yaml.Node, key string) *yaml.Node {
-	if node.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if strings.EqualFold(node.Content[i].Value, key) {
-			return node.Content[i+1]
-		}
-	}
-	return nil
+func readConfig(data []byte) (*viper.Viper, error) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	return v, v.ReadConfig(bytes.NewReader(data))
 }
