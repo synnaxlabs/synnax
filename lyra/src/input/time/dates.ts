@@ -80,7 +80,7 @@ const instantOf = (iso: string, wall: number, zone: string | null): TimeStamp =>
     return instantIn(zone, wall);
   } catch {
     // Intl refuses some names that the parser knows, such as `America/Indiana`.
-    return new TimeStamp(new Date(iso));
+    return new TimeStamp(new Date(Date.parse(iso) + wall - wallOf(iso)));
   }
 };
 

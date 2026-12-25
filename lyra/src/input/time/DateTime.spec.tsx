@@ -1,0 +1,83 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeStamp } from "@synnaxlabs/x";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Input } from "@/input";
+import { preloadTimeLanguage } from "@/testutil";
+
+const at = (iso: string): string => String(new TimeStamp(new Date(iso)).valueOf());
+
+// A browser spec cannot set the time zone, so these run in jsdom.
+describe("Input.DateTime near a clock change", () => {
+  preloadTimeLanguage();
+
+  beforeEach(() => {
+    vi.stubEnv("TZ", "America/New_York");
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(new Date("2026-11-03T20:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  const edit = (text: string, bound?: Input.Bound) => {
+    const onChange = vi.fn();
+    render(
+      <Input.DateTime
+        value={at("2026-11-03T19:00:00Z")}
+        onChange={onChange}
+        bound={bound}
+        aria-label="Time"
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("Time"));
+    // jsdom keeps a shown popover hidden.
+    const field = screen.getByRole("textbox", { hidden: true });
+    fireEvent.change(field, { target: { value: text } });
+    return { field, onChange };
+  };
+
+  const commit = (text: string): unknown => {
+    const { field, onChange } = edit(text);
+    fireEvent.keyDown(field, { key: "Enter" });
+    return onChange.mock.calls[0]?.[0];
+  };
+
+  it("should commit a typed time of day in local time", () => {
+    expect(commit("yesterday at 1pm")).toBe(at("2026-11-02T18:00:00Z"));
+  });
+
+  it("should commit a typed day at its local midnight", () => {
+    expect(commit("yesterday")).toBe(at("2026-11-02T05:00:00Z"));
+  });
+
+  it("should commit a typed count of hours as elapsed time", () => {
+    expect(commit("2 hours ago")).toBe(at("2026-11-03T18:00:00Z"));
+  });
+
+  it("should commit a time in a zone the text names", () => {
+    expect(commit("yesterday 1pm pacific time")).toBe(at("2026-11-02T21:00:00Z"));
+  });
+
+  it("should offer the last millisecond of a typed day as an end", () => {
+    const { onChange } = edit("yesterday", "end");
+    fireEvent.click(screen.getByText("end of yesterday"));
+    expect(onChange).toHaveBeenCalledWith(at("2026-11-03T04:59:59.999Z"));
+  });
+
+  it("should offer one reading for a phrase that names an instant", () => {
+    edit("in 2 hours", "end");
+    expect(screen.queryByText("end of in 2 hours")).toBeNull();
+  });
+});

@@ -305,6 +305,22 @@ describe("clock changes", () => {
       );
     });
 
+    it("should count days from the local date of the user", () => {
+      vi.stubEnv("TZ", "America/New_York");
+      // 01:00 on November 3 in New York, 22:00 on November 2 in Los Angeles.
+      const early = "2026-11-03T06:00:00Z";
+      expect(read("yesterday 1pm eastern time", early)).toEqual(
+        utc("2026-11-02T18:00:00Z"),
+      );
+      expect(read("yesterday 1pm pacific time", early)).toEqual(
+        utc("2026-11-02T21:00:00Z"),
+      );
+      // 23:00 on November 3 in New York, 13:00 on November 4 in Tokyo.
+      expect(read("yesterday 1pm jst", "2026-11-04T04:00:00Z")).toEqual(
+        utc("2026-11-02T04:00:00Z"),
+      );
+    });
+
     it("should read UTC and GMT apart from local time", () => {
       vi.stubEnv("TZ", "America/New_York");
       for (const zone of ["utc", "gmt"])
@@ -317,6 +333,10 @@ describe("clock changes", () => {
       vi.stubEnv("TZ", "UTC");
       expect(read("yesterday 1pm etc/gmt+13", "2026-11-03T20:00:00Z")).toEqual(
         utc("2026-11-03T02:00:00Z"),
+      );
+      const now = utc("2026-11-03T20:00:00Z");
+      expect(Input.suggestTimeRange("yesterday etc/gmt+13", language, now)).toEqual(
+        range("2026-11-02T13:00:00Z", "2026-11-03T13:00:00Z"),
       );
     });
   });
