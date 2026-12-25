@@ -32,11 +32,7 @@ var _ = Describe("Resources", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
 		channels := openChannels(ctx, node)
-		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
+		svc := openCalculations(ctx, node, channels)
 		provider = svc.Resources()
 		creator = calctestutil.Creator{DB: node.DB, Channel: channels, Calculation: svc}
 	})

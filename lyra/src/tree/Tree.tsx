@@ -15,7 +15,7 @@ import {
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import type { FocusEvent, KeyboardEvent, ReactElement } from "react";
+import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from "react";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";
@@ -49,8 +49,9 @@ export interface HandleExpandProps<K extends record.Key = string> {
 }
 
 /**
- * What folds and unfolds a node: a click anywhere on its row, which also selects it,
- * or a click on its caret alone, which leaves the selection as it is.
+ * What folds and unfolds a node: a click with no modifier key anywhere on its row,
+ * which also selects it, or a click on its caret alone, which leaves the selection as
+ * it is.
  */
 export type ToggleOn = "row" | "caret";
 
@@ -135,7 +136,12 @@ export const use = <K extends record.Key = string>({
       if (keys.length === 0 && p.length > 0) return p.slice(0, 1);
       return keys;
     });
-    if (toggleOn === "caret" || clicked == null || modifiers.current.shiftKey) return;
+    if (
+      toggleOn === "caret" ||
+      clicked == null ||
+      Select.hasModifier(modifiers.current)
+    )
+      return;
     handleToggle(clicked);
   };
 
@@ -182,6 +188,8 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
   children: Component.RenderProp<ItemRenderProps<K>>;
   showRules?: boolean;
   shape: Shape<K>;
+  /** Renders after the items, inside the scroll area. */
+  footer?: ReactNode;
 }
 
 const ITEM_HEIGHT = 27;
@@ -247,6 +255,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   autoSelectOnNone,
   emptyContent,
   pinned,
+  footer,
   ...rest
 }: TreeProps<K, E>): ReactElement => {
   const { keys, nodes } = shape;
@@ -301,6 +310,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
           {...rest}
         >
           <List.Items<K, E> emptyContent={emptyContent}>{children}</List.Items>
+          {footer}
         </Scroll>
       </Select.Frame>
     </Context>

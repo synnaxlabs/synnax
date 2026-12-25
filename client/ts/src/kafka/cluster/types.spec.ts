@@ -32,7 +32,7 @@ describe("clusterZ", () => {
   it("should apply the defaults of a read", () => {
     const cluster = kafka.cluster.clusterZ.parse({
       ...CLUSTER,
-      reads: [{ topic: "plant", message: SECRET, index: 1, channel: 2 }],
+      reads: [{ topic: "plant", message: SECRET, channel: 2 }],
     });
     expect(cluster.reads[0].recordKey).toBeUndefined();
     expect(cluster.reads[0].pointer).toEqual("");
@@ -59,9 +59,7 @@ describe("clusterZ", () => {
   it("should parse a read of one record key", () => {
     const cluster = kafka.cluster.clusterZ.parse({
       ...CLUSTER,
-      reads: [
-        { topic: "plant", recordKey: "pump", message: SECRET, index: 1, channel: 2 },
-      ],
+      reads: [{ topic: "plant", recordKey: "pump", message: SECRET, channel: 2 }],
     });
     expect(cluster.reads[0].recordKey).toEqual("pump");
   });
@@ -84,12 +82,8 @@ describe("clusterZ", () => {
     [
       "a read with an empty record key",
       {
-        reads: [{ topic: "a", recordKey: "", message: SECRET, index: 1, channel: 2 }],
+        reads: [{ topic: "a", recordKey: "", message: SECRET, channel: 2 }],
       },
-    ],
-    [
-      "a read with no index",
-      { reads: [{ topic: "a", message: SECRET, index: 0, channel: 2 }] },
     ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {

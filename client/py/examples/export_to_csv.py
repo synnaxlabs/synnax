@@ -21,19 +21,10 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# Create an index channel that will be used to store our timestamps.
-time_channel = client.channels.create(
-    name="export_to_csv_time",
-    data_type=sy.DataType.TIMESTAMP,
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
-# Create a data channel that will be used to store our data.
+# Create a channel that will be used to store our data.
 data_channel = client.channels.create(
     name="export_to_csv_data",
     data_type=sy.DataType.FLOAT32,
-    index=time_channel.key,
     retrieve_if_name_exists=True,
 )
 
@@ -42,11 +33,11 @@ data_channel = client.channels.create(
 RATE = 10 * sy.Rate.HZ
 SAMPLE_COUNT = 1000
 
-# We'll start our write at the current time. A second run reuses the same channels, so
+# We'll start our write at the current time. A second run reuses the same channel, so
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest(time_channel.key)
+latest = client.read_latest([data_channel.name]).time(data_channel.name)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
@@ -58,20 +49,15 @@ end = sy.Timestamp(int(timestamps[-1]) + int(RATE.period))
 # Generate linearly spaced data with some noise
 data = np.linspace(0, 100, SAMPLE_COUNT) + np.random.randn(SAMPLE_COUNT) * 5
 
-# Write the data to the Synnax cluster through the channels.
-client.write(
-    start,
-    {
-        time_channel.key: timestamps,
-        data_channel.key: data,
-    },
-)
+# Write the data to the Synnax cluster. "time" gives the time of each sample.
+client.write(start, {"time": timestamps, data_channel.name: data})
 
 # Create a time range for reading data.
 time_range = sy.TimeRange(start, end)
 
 # Read the data back from the Synnax cluster.
-frame = client.read(time_range, [time_channel.name, data_channel.name])
+frame = client.read(time_range, [data_channel.name])
 
-# Convert the data to a pandas DataFrame and export to a CSV file.
+# Convert the data to a pandas DataFrame and export to a CSV file. The time of each
+# sample is the index of the DataFrame, so it is the first column of the file.
 frame.to_df().to_csv("exported_data.csv")

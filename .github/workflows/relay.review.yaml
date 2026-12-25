@@ -9,9 +9,9 @@
 
 # Tells Check - Review that a pull request got a review, starts Merge - Auto for a
 # person's verdict on a bot pull request, and wakes Agent - Shepherd. A person's edit of
-# a review only wakes Agent - Shepherd, since the body can hold new findings. It runs
-# the workflow file of the pull request, so it can only dispatch, and only for a branch
-# of this repository. The run name carries the pull request number.
+# a review starts only Check - Review and Agent - Shepherd, since the body can hold new
+# findings. It runs the workflow file of the pull request, so it can only dispatch, and
+# only for a branch of this repository. The run name carries the pull request number.
 
 name: Relay - Review
 run-name: ${{ github.event.pull_request.number }}
@@ -28,7 +28,7 @@ permissions: {}
 jobs:
   relay:
     name: Relay review
-    if: github.event.action != 'edited'
+    if: github.event.action != 'edited' || github.event.review.user.type == 'User'
     runs-on:
       ${{ github.event.pull_request.head.repo.full_name == github.repository &&
       fromJSON('["self-hosted", "control"]') || 'ubuntu-latest' }}
@@ -38,7 +38,31 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
         if: github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -65,8 +89,8 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.user.login == 'synnax-claude-code[bot]' &&
           github.event.review.user.type == 'User' && (github.event.action == 'dismissed'
-          || github.event.review.state == 'approved' || github.event.review.state ==
-          'changes_requested')
+          || (github.event.action == 'submitted' && (github.event.review.state ==
+          'approved' || github.event.review.state == 'changes_requested')))
         env:
           BODY: ${{ github.event.review.body }}
           GH_REPO: ${{ github.repository }}
@@ -87,6 +111,7 @@ jobs:
     name: Wake Agent - Shepherd
     # Skips reviews from bots other than Sedosaur, so an agent's own replies never wake
     # it. Only a person's approval with a body wakes it, since the body can hold a nit.
+    # The step reads the permission of a person, since only write access counts.
     if:
       (github.event.action == 'submitted' || (github.event.action == 'edited' &&
       github.event.review.user.type == 'User')) &&
@@ -103,6 +128,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -118,6 +167,7 @@ jobs:
           BODY: ${{ github.event.review.body }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          KIND: ${{ github.event.review.user.type }}
           MERGE:
             ${{ github.event.action == 'submitted' && github.event.review.state ==
             'approved' && github.event.pull_request.user.login ==
@@ -140,6 +190,13 @@ jobs:
           }
           if [ "$MERGE" = true ]; then
             trap '[ $? = 0 ] || start merge.auto.yaml' EXIT
+          fi
+          if [ "$KIND" != Bot ]; then
+            writers=$(.github/scripts/writers.sh <<< "$REVIEWER")
+            if [ "$writers" = '[]' ]; then
+              echo "The reviewer has no write access"
+              exit 0
+            fi
           fi
           verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"

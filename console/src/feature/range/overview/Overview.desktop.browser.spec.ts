@@ -24,7 +24,7 @@ describe("range/overview", () => {
     // The exports fold into the More menu in a pane narrower than 56rem.
     await renderOverview(rng.key, client, { width: "40rem" });
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Download as CSV" });
+    await screen.findByRole("menuitem", { name: "Download data" });
     expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull();
   });
 });

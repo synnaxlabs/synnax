@@ -219,12 +219,22 @@ describe("queries", () => {
     });
   });
 
+  describe("VISUALIZATION_TYPES", () => {
+    it("should hold the types that sit in the groups of a project", () => {
+      const grouped = Object.entries(group.MEMBER_RULES)
+        .filter(([, { scope }]) => scope === "project")
+        .map(([type]) => type);
+      expect([...Project.VISUALIZATION_TYPES].sort()).toEqual(grouped.sort());
+    });
+  });
+
   describe("useResultContents", () => {
     it("should count the visualizations of each type in a project", async () => {
       const proj = await client.projects.create({ name: "contents" });
       await client.schematics.create({ project: proj.key, name: "A" });
       await client.schematics.create({ project: proj.key, name: "B" });
       await client.lineplots.create({ project: proj.key, name: "C" });
+      await client.videos.create({ project: proj.key, name: "D" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
         { wrapper },
@@ -235,7 +245,7 @@ describe("queries", () => {
           lineplot: 1,
           log: 0,
           table: 0,
-          panel: 0,
+          video: 1,
         }),
       );
     });
@@ -360,7 +370,7 @@ describe("queries", () => {
           resourceID: { type: "channel", key: "1" },
           types: ["schematic"],
         }),
-      ).rejects.toThrow("a channel does not belong to a project"));
+      ).rejects.toThrow("a channel is not a visualization"));
 
     it("should find siblings inside groups", async () => {
       const proj = await client.projects.create({ name: "grouped_ws" });

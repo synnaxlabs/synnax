@@ -27,20 +27,6 @@ import (
 // diagnostic built from it, so one mistake reports once.
 var ErrReported = errors.New("already reported")
 
-// Advance returns the position reached by walking off bytes of body from pos, resetting
-// the character on each newline. Positions are 0-indexed, matching protocol.Position.
-func Advance(pos protocol.Position, body string, off int) protocol.Position {
-	for i := 0; i < off && i < len(body); i++ {
-		if body[i] == '\n' {
-			pos.Line++
-			pos.Character = 0
-		} else {
-			pos.Character++
-		}
-	}
-	return pos
-}
-
 func severityLabel(s protocol.DiagnosticSeverity) string {
 	switch s {
 	case protocol.DiagnosticSeverityError:

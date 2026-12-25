@@ -35,12 +35,12 @@ import (
 )
 
 // takerAt is the time from the start of a record's second to the sample of the session
-// that takes the clock.
+// that takes the channels.
 const takerAt = 500 * telem.MillisecondTS
 
-// handoffChannels holds the clock and the two data channels of the handoff engine,
-// which the first open of a run creates and each later open makes again in Cesium. kv
-// is the disk of the key-value store of the first open, which no crash reaches.
+// handoffChannels holds the two channels of the handoff engine, which the first open
+// creates. kv is the disk of the key-value store of the
+// first open, which no crash reaches.
 type handoffChannels struct {
 	channels []channel.Channel
 	kv       *vfs.MemFS
@@ -74,10 +74,10 @@ func (h *handoffChannels) Resolve(
 }
 
 func (h *handoffChannels) keys() channel.Keys {
-	return channel.KeysFromChannels(h.channels)
+	return testutil.ChannelKeys(h.channels)
 }
 
-// handoffEngine runs each record as a handoff of one clock between two sessions of a
+// handoffEngine runs each record as a handoff of two channels between two sessions of a
 // node on the pointer log. The holder writes the record at the second of its ID, one
 // stamp per byte, with the bytes on one data channel and their reverse on the other,
 // and commits none of them. The taker takes control, writes one sample after them, and
@@ -107,15 +107,15 @@ func openHandoffEngine(
 			return nil, err
 		}
 		layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-			Instrumentation:   alamos.New("crash", alamos.WithLogger(logger)),
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              channels.disk(),
-			TSFS:              fs,
-			PointerLogEnabled: new(true),
-			Random:            rand.NewPCG(1, 2),
+			Instrumentation: alamos.New("crash", alamos.WithLogger(logger)),
+			Dirname:         "data",
+			Version:         "0.0.0",
+			KVFS:            channels.disk(),
+			TSFS:            fs,
+			Random:          rand.NewPCG(1, 2),
 			// A small log keeps the scan of the log at each recovery short.
 			LogFileSize: 8 << 20,
+			ClockKeys:   newClockKeys,
 		})
 		if err != nil {
 			return nil, err
@@ -130,41 +130,25 @@ func openHandoffEngine(
 			return nil, errors.Join(err, e.Close(ctx))
 		}
 		e.node.Framer.SetChannelResolver(channels)
+		layer.TS.SetRecordedClocks(nil)
 		return e, nil
 	}
 }
 
-// create makes the channels of e on the first open of a run, and makes the storage
-// channels again on a later open when a crash lost them.
+// create makes the channels of e on the first open of a run. A later open makes
+// nothing: the writer takes the type of each channel from the records of e.channels.
 func (e *handoffEngine) create(ctx context.Context) error {
-	if len(e.channels.channels) == 0 {
-		clock, err := e.node.CreateChannels(ctx, []channel.Channel{{
-			Name:     "handoff_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}})
-		if err != nil {
-			return err
-		}
-		data, err := e.node.CreateChannels(ctx, []channel.Channel{
-			{Name: "bytes", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
-			{Name: "mirror", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
-		})
-		if err != nil {
-			return err
-		}
-		e.channels.channels = slices.Concat(clock, data)
+	if len(e.channels.channels) > 0 {
 		return nil
 	}
-	for _, ch := range channel.ToStorage(e.channels.channels) {
-		_, err := e.layer.TS.RetrieveChannel(ctx, ch.Key)
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			err = e.layer.TS.CreateChannel(ctx, ch)
-		}
-		if err != nil {
-			return err
-		}
+	created, err := e.node.CreateChannels(ctx, []channel.Channel{
+		{Name: "bytes", DataType: telem.Uint8T},
+		{Name: "mirror", DataType: telem.Uint8T},
+	})
+	if err != nil {
+		return err
 	}
+	e.channels.channels = created
 	return nil
 }
 
@@ -184,11 +168,11 @@ func (e *handoffEngine) open(
 	})
 }
 
-// write writes fr in w, and returns an error when w does not hold the clock.
+// write writes fr in w, and returns an error when w does not hold a channel of fr.
 func write(w *writer.Writer, fr frame.Frame) error {
 	authorized, err := w.Write(fr)
 	if err == nil && !authorized {
-		err = errors.New("the session does not hold the clock")
+		err = errors.New("the session does not hold a channel of the write")
 	}
 	return err
 }
@@ -203,14 +187,14 @@ func (e *handoffEngine) Commit(
 	if err != nil {
 		return 0, err
 	}
-	if err = write(holder, e.frame(start, r.Payload)); err != nil {
+	if err = write(holder, e.frame(holder, start, r.Payload)); err != nil {
 		return 0, errors.Join(err, holder.Close())
 	}
 	taker, err := e.open(ctx, "taker", 200, start)
 	if err != nil {
 		return 0, errors.Join(err, holder.Close())
 	}
-	err = write(taker, e.frame(start+takerAt, []byte{0xA5}))
+	err = write(taker, e.frame(taker, start+takerAt, []byte{0xA5}))
 	if err == nil {
 		_, _, err = taker.Commit()
 	}
@@ -220,13 +204,22 @@ func (e *handoffEngine) Commit(
 	return want, nil
 }
 
-// frame holds payload on the channels of e, at stamps one nanosecond apart from start.
-func (e *handoffEngine) frame(start telem.TimeStamp, payload []byte) frame.Frame {
-	return frame.NewMulti(e.channels.keys(), []telem.Series{
-		telem.NewSeries(stampsFrom(start, len(payload))),
-		telem.NewSeries(slices.Clone(payload)),
-		telem.NewSeries(reversedBytes(payload)),
-	})
+// frame holds payload on the channels of e for w, at stamps one nanosecond apart from
+// start.
+func (e *handoffEngine) frame(
+	w *writer.Writer,
+	start telem.TimeStamp,
+	payload []byte,
+) frame.Frame {
+	keys := e.channels.keys()
+	return frame.NewMulti(
+		channel.Keys{w.Clocks[keys[0]], keys[0], keys[1]},
+		[]telem.Series{
+			telem.NewSeries(stampsFrom(start, len(payload))),
+			telem.NewSeries(slices.Clone(payload)),
+			telem.NewSeries(reversedBytes(payload)),
+		},
+	)
 }
 
 func reversedBytes(p []byte) []byte {
@@ -235,27 +228,52 @@ func reversedBytes(p []byte) []byte {
 	return out
 }
 
-// read returns the samples of the three channels of e in tr.
+// read returns the samples of the two channels of e in tr, and the time of each sample
+// of the first in rising order.
 func (e *handoffEngine) read(
 	ctx context.Context,
 	tr telem.TimeRange,
 ) (stamps []telem.TimeStamp, data, mirror []byte, err error) {
-	keys := e.channels.keys()
-	fr, err := e.layer.TS.Read(ctx, tr, cesium.ChannelKey(keys[0]),
-		cesium.ChannelKey(keys[1]), cesium.ChannelKey(keys[2]))
+	keys := e.channels.keys().Uint32()
+	stamps, data, err = e.readTimed(ctx, tr, keys[0])
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	for _, s := range fr.Get(cesium.ChannelKey(keys[0])).Series {
-		stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-	}
-	for _, s := range fr.Get(cesium.ChannelKey(keys[1])).Series {
-		data = append(data, s.Data...)
-	}
-	for _, s := range fr.Get(cesium.ChannelKey(keys[2])).Series {
-		mirror = append(mirror, s.Data...)
+	_, mirror, err = e.readTimed(ctx, tr, keys[1])
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	return stamps, data, mirror, nil
+}
+
+// readTimed returns the samples of key in tr, and their times in rising order.
+func (e *handoffEngine) readTimed(
+	ctx context.Context,
+	tr telem.TimeRange,
+	key cesium.ChannelKey,
+) (stamps []telem.TimeStamp, data []byte, err error) {
+	iter, err := e.layer.TS.OpenIterator(cesium.IteratorConfig{
+		Channels: []cesium.ChannelKey{key},
+		Timed:    []cesium.ChannelKey{key},
+		Bounds:   tr,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, iter.Close()) }()
+	for ok := iter.SeekFirst(ctx) && iter.Next(ctx, telem.TimeSpanMax); ok; ok = iter.
+		Next(ctx, telem.TimeSpanMax) {
+		for k, s := range iter.Value().Entries() {
+			if k == key {
+				data = append(data, s.Data...)
+			} else {
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	}
+	// Samples of two sessions have two clocks, whose series come apart.
+	slices.Sort(stamps)
+	return stamps, data, iter.Error()
 }
 
 // Recovered reads each record's samples. A record whose channels do not agree, or whose
@@ -279,6 +297,14 @@ func (e *handoffEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 		if err != nil {
 			return nil, err
 		}
+		mirrored, _, err := e.readTimed(
+			ctx,
+			start.Range(start+takerAt),
+			e.channels.keys().Uint32()[1],
+		)
+		if err != nil {
+			return nil, err
+		}
 		at := start + takerAt
 		taken, takenData, takenMirror, err := e.read(ctx, at.Range(at+1))
 		if err != nil {
@@ -286,6 +312,7 @@ func (e *handoffEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 		}
 		holder := len(data) > 0 &&
 			slices.Equal(stamps, stampsFrom(start, len(data))) &&
+			slices.Equal(mirrored, stamps) &&
 			bytes.Equal(mirror, reversedBytes(data))
 		taker := len(taken)+len(takenData)+len(takenMirror) == 0 ||
 			(slices.Equal(taken, []telem.TimeStamp{at}) &&
@@ -311,7 +338,7 @@ func (e *handoffEngine) Close(ctx context.Context) error {
 	return errors.Join(e.node.Close(), e.stop(), e.layer.Close(ctx))
 }
 
-// Each entry holds on the pointer log when each record's holder hands the clock to a
+// Each entry holds on the pointer log when each record's holder hands its channels to a
 // taker with its samples uncommitted, and a crash comes before or after the commit of
 // the holder's samples at the taker's first write. Reads check no segment byte by
 // default, so Mixed, whose read faults can give back a wrong block, is left out.

@@ -14,7 +14,8 @@ import type { bounds } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { RangeInput } from "@/schematic/node/common/form/Range";
-import { Telem } from "@/schematic/node/common/telem";
+
+const DEFAULT_WITHIN: bounds.Bounds = { lower: 0.9, upper: 1.1 };
 
 export interface MatchInputProps {
   value: schematic.symbol.Matcher;
@@ -30,7 +31,7 @@ export interface MatchInputProps {
 export const MatchInput = ({
   value,
   onChange,
-  within = Telem.DEFAULT_THRESHOLD,
+  within = DEFAULT_WITHIN,
 }: MatchInputProps): ReactElement => (
   <Flex.Box x align="center" gap="small" wrap>
     <Select.Buttons

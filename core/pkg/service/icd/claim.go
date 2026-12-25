@@ -16,6 +16,20 @@ import (
 	xjson "github.com/synnaxlabs/x/json"
 )
 
+// Unclaimed reports whether p has no identifier, prefix, or match rule, so a reader
+// takes its message for each payload that no other message claims.
+func Unclaimed(p Payload) bool {
+	switch p := p.Variant.(type) {
+	case BinaryPayload:
+		return p.Identifier == nil
+	case TextPayload:
+		return p.Prefix == ""
+	case JSONPayload:
+		return p.Match == nil
+	}
+	return false
+}
+
 // JSONClaims maps the values that the value rules of JSON matches meet to their
 // messages. An integer rule also meets the float that it rounds to.
 type JSONClaims struct {
@@ -170,21 +184,22 @@ type canClaim struct {
 // Claim maps the frames that id meets to message. It returns the earliest message whose
 // identifier meets a frame that id also meets, and the identifier of such a frame. ok
 // is false when there is no such message. An id that exceeds the maximum of its kind
-// claims nothing.
+// claims nothing. A J1939 message meets the frames of its group at any priority, since
+// the J1939-21 transport protocol does not carry the priority of a message.
 func (c *CANClaims) Claim(
 	id CANIdentifier,
 	message int,
 ) (taken int, shared uint32, ok bool) {
-	limit := uint32(maxStandardCANID)
-	if id.Extended {
-		limit = maxExtendedCANID
-	}
+	limit := MaxCANID(id)
 	if id.ID > limit {
 		return 0, 0, false
 	}
 	mask := limit
 	if id.Mask != nil {
 		mask = *id.Mask & limit
+	}
+	if _, ok := id.Transport.Variant.(J1939Transport); ok {
+		mask &^= priorityMask
 	}
 	rule := canClaim{
 		id:       id.ID & mask,

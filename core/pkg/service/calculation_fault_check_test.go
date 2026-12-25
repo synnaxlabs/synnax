@@ -10,19 +10,21 @@
 package service_test
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -32,80 +34,145 @@ import (
 )
 
 var _ = Describe("Calculation fault checks", func() {
-	It("Should hand a failed read of a pick to the error handler of the layer", func(
-		ctx SpecContext,
-	) {
-		faulty := fstestutil.WrapFaultyFS(xfs.NewMem())
-		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    vfs.NewMem(),
-			TSFS:    faulty,
-		}))
-		StartRun(store.Run)
-		n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		var (
-			mu      sync.Mutex
-			handled []error
-		)
-		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
-			ErrorHandler: func(err error) {
+	It(
+		"Should hand a failed read of the upgrade to the error handler of the layer",
+		func(
+			ctx SpecContext,
+		) {
+			faulty := fstestutil.WrapFaultyFS(xfs.NewMem())
+			store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname: "data",
+				Version: "0.0.0",
+				KVFS:    vfs.NewMem(),
+				TSFS:    faulty,
+			}))
+			StartRun(store.Run)
+			open := func(cfg service.LayerConfig) (testutil.Node, *service.Layer) {
+				GinkgoHelper()
+				n := testutil.OpenNode(
+					GinkgoT().Context(),
+					distribution.LayerConfig{Storage: store},
+				)
+				return n, MustSucceed(layer.Open(ctx, n, cfg))
+			}
+			stop := func(ctx SpecContext, n testutil.Node, l *service.Layer) {
+				GinkgoHelper()
+				Expect(l.Close(ctx)).To(Succeed())
+				Expect(n.Close()).To(Succeed())
+			}
+			n, l := open(service.LayerConfig{})
+			create := func(chs ...*channel.Channel) {
+				GinkgoHelper()
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, ch := range chs {
+						if err := l.Channel.NewWriter(tx).Create(ctx, ch); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			}
+			start := 10 * telem.SecondTS
+			// stored creates a channel that has an index and holds 3 samples.
+			stored := func(name string) {
+				GinkgoHelper()
+				index := channel.Channel{
+					Name:     name + "_time",
+					DataType: telem.TimestampT,
+				}
+				create(&index)
+				data := channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+				}
+				create(&data)
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+					return nil
+				})).To(Succeed())
+				// A v0.62 Core stored the samples on the clock of their index.
+				clock, key := uint32(index.Key()), uint32(data.Key())
+				keys := []cesium.ChannelKey{clock, key}
+				w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						key:   telem.Float32T,
+					},
+					Clock: clock,
+					Start: start,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV(
+						start, start.Add(telem.Second), start.Add(2*telem.Second),
+					),
+					telem.NewSeriesV[float32](1, 2, 3),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			stored("a")
+			stored("b")
+			// A v0.62 Core gave the output an index, a free virtual channel.
+			index := channel.Channel{
+				Name:     "out_time",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+			}
+			create(&index)
+			c := calculation.Calculation{Expression: "return a + b"}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				outs, err := l.Calculation.NewWriter(tx).
+					CreateOutput(ctx, &c, channel.Channel{Name: "out"})
+				if err != nil {
+					return err
+				}
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), outs[0].Key())
+				index.DataType = telem.TimestampT
+				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
+					Set(ctx, &index)
+			})).To(Succeed())
+			stop(ctx, n, l)
+
+			const step = "v63_retire_calculation_indexes"
+			record := []byte("gorp.migration.Composition")
+			b, closer := MustSucceed2(store.KV.Get(record))
+			var applied []string
+			Expect(json.Unmarshal(b, &applied)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(applied).To(ContainElement(step))
+			Expect(store.KV.Set(
+				ctx,
+				record,
+				MustSucceed(json.Marshal(lo.Without(applied, step))),
+			)).To(Succeed())
+
+			var (
+				mu      sync.Mutex
+				handled []error
+			)
+			faulty.SetOptions(fstestutil.WithFailReadAt())
+			n, l = open(service.LayerConfig{ErrorHandler: func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
 				handled = append(handled, err)
-			},
-		}))
-		createChannel := func(ch channel.Channel) channel.Channel {
-			GinkgoHelper()
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch
-		}
-		start := 10 * telem.SecondTS
-		index := createChannel(channel.Channel{
-			Name:     "input_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		w := MustSucceed(n.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
-			Start:          start,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewUnary(
-			index.Key(),
-			telem.NewSeriesV(start, start.Add(telem.Second), start.Add(2*telem.Second)),
-		))).To(BeTrue())
-		_, authorized := MustSucceed2(w.Commit())
-		Expect(authorized).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		input := createChannel(channel.Channel{
-			Name:       "input",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
-		out := createChannel(channel.Channel{
-			Name:     "out",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		})
-		c := calculation.Calculation{Output: out.Key(), Expression: "return input * 2"}
-		createUnderFailedReads := func() error {
-			faulty.SetOptions(fstestutil.WithFailReadAt())
-			defer faulty.SetOptions()
-			return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Calculation.NewWriter(tx).Create(ctx, &c)
-			})
-		}
-		Expect(createUnderFailedReads()).To(Succeed())
-		Expect(c.Primary).To(Equal(new(input.Key())))
-		mu.Lock()
-		defer mu.Unlock()
-		Expect(handled).To(ConsistOf(SatisfyAll(
-			MatchError(fstestutil.ErrFault),
-			MatchError(ContainSubstring("channel input ")),
-		)))
-	})
+			}})
+			faulty.SetOptions()
+			DeferCleanup(func(ctx SpecContext) { stop(ctx, n, l) })
+			Expect(calculationOf(ctx, n, l.Calculation, c.Output).Primary).To(BeNil())
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(handled).To(ConsistOf(
+				SatisfyAll(
+					MatchError(fstestutil.ErrFault),
+					MatchError(ContainSubstring("channel a ")),
+				),
+				SatisfyAll(
+					MatchError(fstestutil.ErrFault),
+					MatchError(ContainSubstring("channel b ")),
+				),
+			))
+		},
+	)
 })

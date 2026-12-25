@@ -19,6 +19,8 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/bench/latency.h"
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+
 namespace synnax::connection { namespace {
 /// @brief a unary transport that runs its middleware and fails every failures-th send
 /// as unreachable.

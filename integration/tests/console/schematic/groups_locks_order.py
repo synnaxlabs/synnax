@@ -34,11 +34,6 @@ def _drawn_z(schematic: Schematic, key: str) -> int:
     return int(z)
 
 
-def _name(stored: sy.Schematic, key: str) -> str | None:
-    node = stored_node(stored, key)
-    return getattr(node.config, "name", None)
-
-
 def _mirrored(stored: sy.Schematic, key: str) -> bool:
     node = stored_node(stored, key)
     return bool(getattr(node.config, "mirrored", False))
@@ -46,7 +41,7 @@ def _mirrored(stored: sy.Schematic, key: str) -> bool:
 
 def _saved(
     stored: sy.Schematic,
-) -> dict[str, tuple[str | None, bool, int, bool, str | None]]:
+) -> dict[str, tuple[str | None, bool, int, bool, str]]:
     """The fields of each node that this test edits, by node key."""
     return {
         n.key: (
@@ -54,7 +49,7 @@ def _saved(
             n.locked,
             n.z_index,
             getattr(n.config, "mirrored", False),
-            getattr(n.config, "name", None),
+            n.name,
         )
         for n in stored.nodes
     }
@@ -253,7 +248,7 @@ class GroupsLocksOrder(ConsoleCase):
         layers.show()
         self.console.layout.rename_in_place(layers.item(group), group_name)
         before = schematic.wait_for_stored(
-            lambda s: _name(s, group) == group_name, what="the group name"
+            lambda s: stored_node(s, group).name == group_name, what="the group name"
         )
         front, back = Schematic.node_key(ordered), Schematic.node_key(behind)
         assert _z(before, front) > _z(before, back), (

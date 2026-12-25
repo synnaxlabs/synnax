@@ -23,7 +23,11 @@ All samples in a series have one data type, such as `float32` or `timestamp`.
 
 ### Create a series
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -77,9 +81,9 @@ const events = new Series([{ valve: "open" }, { valve: "closed" }]);
 const packets = new Series([new Uint8Array([255, 0, 254])]);
 ```
 
-All values must have the same type. A `bytes` series throws a `TypeError` for a sample
-that is not a `Uint8Array`, and a `uuid` series throws one for a string that is not a
-valid UUID. Other series do not check: a string in a number series becomes `NaN`.
+All values must have the same type. A `bytes` or `video` series throws a `TypeError` for
+a sample that is not a `Uint8Array`, and a `uuid` series throws one for a string that is
+not a valid UUID. Other series do not check: a string in a number series becomes `NaN`.
 
   </Fragment>
 
@@ -87,7 +91,11 @@ valid UUID. Other series do not check: a string in a number series becomes `NaN`
 
 ### Use a series as an array
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -125,7 +133,11 @@ console.log(series.data); // Float64Array(3) [ 20, 20.5, 21 ]
 
 ### Get a sample
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -178,13 +190,14 @@ sample.
 ## Frames
 
 A frame holds the series of one or more channels. Each channel can have more than one
-series. Here, a frame holds the series of an index channel and a data channel:
+series. The frame of a read also holds the time of each sample. Here, a frame holds the
+series of two channels:
 
-| `tank_time`             | `tank_pressure` |
-| ----------------------- | --------------- |
-| 2026-10-03 12:00:00.000 | 20.0            |
-| 2026-10-03 12:00:00.100 | 20.5            |
-| 2026-10-03 12:00:00.200 | 21.0            |
+| Time                    | `tank_pressure` | `tank_temperature` |
+| ----------------------- | --------------- | ------------------ |
+| 2026-10-03 12:00:00.000 | 20.0            | 290.0              |
+| 2026-10-03 12:00:00.100 | 20.5            | 290.2              |
+| 2026-10-03 12:00:00.200 | 21.0            | 290.4              |
 
 These calls return a frame:
 
@@ -195,7 +208,11 @@ These calls return a frame:
 
 ### Create a frame
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -218,7 +235,7 @@ frame = sy.Frame(
     [sy.Series([20.0, 20.5]), sy.Series([21.0, 21.5])],
 )
 
-# Each column of a DataFrame becomes a series.
+# Each column of a DataFrame becomes a series. A blank or NaN cell raises a ValueError.
 frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```
 
@@ -253,7 +270,11 @@ The series in a frame can have different lengths. A write has more rules: see
 Get the data of a channel by its name or key. The result is a `MultiSeries`: all the
 series of the channel, used like one series.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -271,15 +292,17 @@ print(len(pressure.series))  # 2
 df = frame.to_df()
 ```
 
-`to_df` gives one column for each channel. When the frame holds the index channel of
-each channel, as a frame that you read from a list of channels does, the `DataFrame`
-index is the UTC timestamps of the samples, and the index channels are not columns. The
-index has the name of the index channel, or `time` when the frame holds more than one
-index channel. Channels with different index channels are joined on time, and a cell is
-empty when a channel has no sample at that time. Integer columns with empty cells use
-pandas nullable types, such as `Int64`, to keep large values exact. A `min_max` read is
-not indexed by time, because its samples do not keep their times. In other frames, the
-index is the sample number, and all channels must have the same number of samples.
+`frame.time("tank_pressure")` gives the time of each sample of the channel. It raises a
+`NotFoundError` when the frame holds no time for the channel, such as a frame that you
+create or the samples of a virtual channel.
+
+`to_df` gives one column for each channel. When the frame holds the time of each
+channel, as a frame that you read from a list of channels does, the index of the
+`DataFrame` has the name `time` and holds the UTC timestamps of the samples. Channels
+with different times are joined on time, and a cell is empty when a channel has no
+sample at that time. Integer columns with empty cells use pandas nullable types, such as
+`Int64`, to keep large values exact. A `min_max` read is not indexed by time, because
+its samples do not keep their times. In other frames, the index is the sample number.
 `frame[mask]` selects the rows of `to_df` where a boolean mask is true. The mask has one
 value for each row.
 
@@ -306,6 +329,10 @@ console.log(pressure.series.length); // 2
 console.log(frame.at(1)); // { tank_pressure: 20.5, tank_temperature: 290.2 }
 ```
 
+`frame.time("tank_pressure")` gives the time of each sample of the channel. It throws a
+`NotFoundError` when the frame holds no time for the channel, such as a frame that you
+create or the samples of a virtual channel.
+
 `frame.at` returns `undefined` for a channel that has no sample at the index. Pass
 `true` as the second argument to throw instead.
 
@@ -323,7 +350,7 @@ The type of value that `at` returns depends on the data type of the series:
 | --------------------------------------- | ------------------------------------------ |
 | Floats, and integers of 32 bits or less | A `number`.                                |
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
-| `bytes`                                 | A `Uint8Array`.                            |
+| `bytes` and `video`                     | A `Uint8Array`.                            |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
 | `json`                                  | The JSON value, with its keys as stored.   |

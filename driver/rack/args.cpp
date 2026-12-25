@@ -22,16 +22,8 @@ x::errors::Error Config::load_args(x::args::Parser &args) {
     this->arc.override(args);
     this->key_renewal.override(args);
     this->remote_info.override(args);
-    const auto enable = check_integrations(
-        args,
-        "enable-integrations",
-        args.field("enable-integrations", std::vector<std::string>{})
-    );
-    const auto disable = check_integrations(
-        args,
-        "disable-integrations",
-        args.field("disable-integrations", std::vector<std::string>{})
-    );
+    const auto enable = check_integrations(args, "enable-integrations", {});
+    const auto disable = check_integrations(args, "disable-integrations", {});
     if (!enable.empty() && !disable.empty())
         args.field_err(
             "enable-integrations",
