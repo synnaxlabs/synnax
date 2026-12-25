@@ -18,7 +18,7 @@ import { Native } from "@/native";
 import {
   pretend,
   PRETEND_ENCRYPTED,
-  PRETEND_EXPIRING,
+  PRETEND_FUTURE,
   PRETEND_SHARED,
   pretendSnapshot,
   pretendUpdate,
@@ -159,7 +159,7 @@ describe("Window", () => {
   describe("many problems at once", () => {
     const onWindows = { platform: "windows" } as const;
     const windowsState: Partial<installation.State> = {
-      ...PRETEND_EXPIRING,
+      ...PRETEND_FUTURE,
       data: "C:\\ProgramData\\Synnax\\data",
     };
     const waiting = pretendUpdate({ phase: "waiting" });
@@ -187,7 +187,7 @@ describe("Window", () => {
         const { container, getByRole, getByText } = await renderWindow(
           pretendSnapshot("running", {
             state: {
-              ...(bridge == null ? PRETEND_EXPIRING : windowsState),
+              ...(bridge == null ? PRETEND_FUTURE : windowsState),
               diskFull: true,
             },
             snapshot,
@@ -201,7 +201,7 @@ describe("Window", () => {
           getByText("Data is not being saved"),
           getByText(/^The disk that holds/),
           getByRole("button", { name: /^Stop/ }),
-          getByText(/^The certificate ends on/),
+          getByText(/^The date of this computer/),
           getByRole("button", { name: /^Save support file/ }),
         ])
           expect(isInView(el.element())).toBe(true);
@@ -220,7 +220,7 @@ describe("Window", () => {
     };
 
     it.each<[string, Partial<installation.State>, Partial<Core.Snapshot>, boolean]>([
-      ["macOS", { ...PRETEND_EXPIRING, diskFull: true }, { fileVault: true }, false],
+      ["macOS", { ...PRETEND_FUTURE, diskFull: true }, { fileVault: true }, false],
       ["Windows", windowsState, { firewallOpen: false }, true],
     ])(
       "should scroll with the keys when a failed update has no room on %s",

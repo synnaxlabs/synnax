@@ -18,6 +18,7 @@ const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
 const AUTHORITY: installation.Authority = {
   certificate: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
   fingerprint: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  starts: ago(TimeSpan.days(30)),
   expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
 };
 
@@ -53,6 +54,12 @@ export const PRETEND_SHARED: Partial<installation.State> = {
 export const PRETEND_EXPIRING: Partial<installation.State> = {
   ...PRETEND_SHARED,
   ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
+};
+
+/** Like PRETEND_SHARED, on a computer with a clock that is behind. */
+export const PRETEND_FUTURE: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, starts: TimeStamp.now().add(TimeSpan.days(1)) },
 };
 
 const RECORDINGS: installation.Activity[] = [
@@ -223,6 +230,8 @@ const SCENES: Record<string, () => Core.Snapshot> = {
     }),
   certificate_ends: () =>
     pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
+  clock_behind: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_FUTURE, activities: [] } }),
   disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
   other: () =>
     pretendSnapshot("failed", {
