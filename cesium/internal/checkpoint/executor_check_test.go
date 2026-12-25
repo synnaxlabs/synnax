@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -119,7 +120,7 @@ var _ = Describe("Check: executor", func() {
 		var cp *checkpoint.Owner
 		st := MustSucceed(state.Open(state.Config{
 			Versions: set.New[uint16](1),
-			Version:  1,
+			Version:  testutil.Version(1),
 			Append:   func(*log.Entry) {},
 			Executor: ex,
 			OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
@@ -159,7 +160,7 @@ var _ = Describe("Check: executor", func() {
 		)
 		st := MustSucceed(state.Open(state.Config{
 			Versions: set.New[uint16](1),
-			Version:  1,
+			Version:  testutil.Version(1),
 			Append:   func(e *log.Entry) { l.Append(e) },
 			Executor: ex,
 			OnHead:   func(uint64, *state.Snapshot) {},

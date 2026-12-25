@@ -15,7 +15,7 @@ import {
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import type { FocusEvent, KeyboardEvent, ReactElement } from "react";
+import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from "react";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";
@@ -188,6 +188,8 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
   children: Component.RenderProp<ItemRenderProps<K>>;
   showRules?: boolean;
   shape: Shape<K>;
+  /** Renders after the items, inside the scroll area. */
+  footer?: ReactNode;
 }
 
 const ITEM_HEIGHT = 27;
@@ -253,6 +255,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   autoSelectOnNone,
   emptyContent,
   pinned,
+  footer,
   ...rest
 }: TreeProps<K, E>): ReactElement => {
   const { keys, nodes } = shape;
@@ -307,6 +310,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
           {...rest}
         >
           <List.Items<K, E> emptyContent={emptyContent}>{children}</List.Items>
+          {footer}
         </Scroll>
       </Select.Frame>
     </Context>

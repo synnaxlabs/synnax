@@ -93,7 +93,7 @@ var _ = Describe("Task commands", func() {
 		Expect(client.Send(apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
-				ControlSubject: testSubject,
+				ControlSubject: testWriter,
 			},
 		})).To(Succeed())
 		Expect(client.Receive()).

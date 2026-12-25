@@ -10,6 +10,7 @@
 import "@/feature/opcua/device/Certificate.css";
 
 import {
+  type certificate,
   DisconnectedError,
   type rack,
   status,
@@ -27,7 +28,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack, Synnax, Task } from "@synnaxlabs/pluto";
+import { Certificate, Rack, Synnax, Task } from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -406,6 +407,32 @@ export const DriverCertificate = ({ rack }: DriverCertificateProps): ReactElemen
         <ThumbprintDetail value={current.thumbprint} />
       </Description.List>
     </InlineCard>
+  );
+};
+
+export interface PinnedThumbprintProps {
+  /** The key of the server certificate that the device trusts. */
+  certificate: certificate.Key;
+}
+
+/**
+ * Shows the thumbprint of the server certificate that the device trusts, to compare
+ * with the one on the server. Shows nothing until the certificate loads.
+ */
+export const PinnedThumbprint = ({
+  certificate: key,
+}: PinnedThumbprintProps): ReactElement | null => {
+  const result = Certificate.useResult(key === "" ? null : { key });
+  const thumbprint = result.data?.details?.sha1.toUpperCase();
+  if (thumbprint == null) return null;
+  return (
+    <Form.Aligned>
+      <InlineCard actions={<CopyButton thumbprint={thumbprint} iconOnly />}>
+        <Description.List level="small">
+          <ThumbprintDetail value={thumbprint} />
+        </Description.List>
+      </InlineCard>
+    </Form.Aligned>
   );
 };
 
