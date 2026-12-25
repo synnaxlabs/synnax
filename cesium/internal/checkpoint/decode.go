@@ -234,10 +234,21 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	); err != nil {
 		return body{}, err
 	}
-	clocks := clocksOf(bd.channels)
-	cs := secs[sectionClocks]
+	if err = f.checkClocks(b, secs[sectionClocks], bd.channels); err != nil {
+		return body{}, err
+	}
+	if bd.intents, err = f.parseIntents(b, secs[sectionIntent]); err != nil {
+		return body{}, err
+	}
+	return bd, nil
+}
+
+// checkClocks returns an error when the clocks of cs are not those that the segments
+// of channels name.
+func (f *format) checkClocks(b []byte, cs section, channels []channel) error {
+	clocks := clocksOf(channels)
 	if cs.count != uint64(len(clocks)) {
-		return body{}, f.corrupt(
+		return f.corrupt(
 			"%d clocks, but the segments name %d",
 			cs.count,
 			len(clocks),
@@ -245,7 +256,7 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	}
 	for i, c := range clocks {
 		if got := binary.LittleEndian.Uint32(b[cs.off+4*uint64(i):]); got != c {
-			return body{}, f.corrupt(
+			return f.corrupt(
 				"clock %d is %d, but the segments name %d",
 				i,
 				got,
@@ -253,21 +264,25 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 			)
 		}
 	}
-	is := secs[sectionIntent]
-	if is.count > 0 {
-		bd.intents = make([]uint32, is.count)
+	return nil
+}
+
+func (f *format) parseIntents(b []byte, is section) ([]uint32, error) {
+	if is.count == 0 {
+		return nil, nil
 	}
-	for i := range bd.intents {
-		bd.intents[i] = binary.LittleEndian.Uint32(b[is.off+4*uint64(i):])
-		if i > 0 && bd.intents[i] <= bd.intents[i-1] {
-			return body{}, f.corrupt(
+	intents := make([]uint32, is.count)
+	for i := range intents {
+		intents[i] = binary.LittleEndian.Uint32(b[is.off+4*uint64(i):])
+		if i > 0 && intents[i] <= intents[i-1] {
+			return nil, f.corrupt(
 				"intent of key %d is not above key %d",
-				bd.intents[i],
-				bd.intents[i-1],
+				intents[i],
+				intents[i-1],
 			)
 		}
 	}
-	return bd, nil
+	return intents, nil
 }
 
 func (f *format) parseKills(b []byte, ks section) ([]state.Kill, error) {

@@ -32,10 +32,12 @@ const (
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
-// the channel: its tombstones, and the pending drops of a delete. Pass them as
-// bind.ServiceConfig.Mirrors.
+// the channel: its tombstones, the pending drops of a delete, and the retired clock
+// whose event marks a new channel takes. Pass them as bind.ServiceConfig.Mirrors.
 func MirrorTables() []string {
-	return []string{tombstoneTableName, types.Name[PendingDrop]()}
+	return []string{
+		tombstoneTableName, types.Name[PendingDrop](), types.Name[RetiredClock](),
+	}
 }
 
 // path is the folder and the name of a channel.
@@ -101,13 +103,15 @@ func openTombstones(
 }
 
 // hasTombstone reports whether a tombstone holds the path of name in the folder g.
-func (w Writer) hasTombstone(
+func (s *Service) hasTombstone(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	_, found, err := w.svc.tombstones.paths.Key(ctx, w.tx, pathOf(name, g))
-	return found, err
+	return s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(pathOf(name, g))).
+		Exists(ctx, snap)
 }
 
 // DeleteTombstones deletes the tombstones of the channels deleted from groups.
@@ -359,7 +363,7 @@ func (w Writer) heal(
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
 	}
-	if err = w.retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
+	if err = w.Retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
 	dead := make([]Key, 0, len(moves))
@@ -371,9 +375,11 @@ func (w Writer) heal(
 		Exec(ctx, w.tx)
 }
 
-// retarget moves the holders of each channel in moves, through the references that only
-// accepts, onto the channel that moves maps it to, with opts.
-func (w Writer) retarget(
+// Retarget moves the holders of each channel in moves, through the references that only
+// accepts, onto the channel that moves maps it to, with opts. It deletes no channel,
+// and a holder that does not move stays as it is. Retarget returns an error when only
+// accepts a reference that cannot move its holders.
+func (w Writer) Retarget(
 	ctx context.Context,
 	moves map[Key]Key,
 	only func(gorp.ReferenceID) bool,

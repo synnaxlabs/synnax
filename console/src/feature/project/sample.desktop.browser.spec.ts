@@ -137,14 +137,9 @@ describe("Sample project", () => {
     expect((await client.projects.retrieve({ key: sample.project })).name).toBe(
       "Sample project",
     );
-    const names = [
-      "sample_time",
-      "sample_tank_pt",
-      "sample_press_vlv_cmd",
-      "sample_press_vlv_state",
-    ];
+    const names = ["sample_tank_pt", "sample_press_vlv_cmd", "sample_press_vlv_state"];
     const channels = await client.channels.retrieve(names);
-    const [time, pt, cmd, state] = names.map(
+    const [pt, cmd, state] = names.map(
       (name) => channels.find((ch) => ch.name === name)?.key,
     );
     const configs = client.schematics.configsOf(
@@ -160,7 +155,7 @@ describe("Sample project", () => {
     expect(configs.tank).toMatchObject({ variant: "tank", channel: pt });
     expect(configs.tank_pt).toMatchObject({ variant: "readout", channel: pt });
     const plot = await client.lineplots.retrieve({ key: sample.linePlot });
-    expect(plot.channels.x1).toBe(time);
+    expect(plot.channels.x1).toBeUndefined();
     expect(plot.channels.y1).toEqual([pt]);
     expect(sample.arcs).toHaveLength(2);
   });
@@ -194,7 +189,7 @@ describe("Sample project", () => {
 
   it("should vent on an Abort while an operator holds the vent valve", async () => {
     await openFromPalette();
-    // A control chip takes its valve at 255.
+    // The strongest hold an operator can take is absolute control.
     const operator = await client.openWriter({
       start: TimeStamp.now(),
       channels: ["sample_start_cmd", "sample_abort_cmd", "sample_vent_vlv_cmd"],

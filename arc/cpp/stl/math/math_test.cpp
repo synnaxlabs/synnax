@@ -54,7 +54,7 @@ struct TestSetup {
         )),
         state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
@@ -66,11 +66,11 @@ struct TestSetup {
         ));
     }
 
-    runtime::state::Node make_source_node() {
+    [[nodiscard]] runtime::state::Node make_source_node() const {
         return ASSERT_NIL_P(this->state->node("source"));
     }
 
-    runtime::state::Node make_reset_node() {
+    [[nodiscard]] runtime::state::Node make_reset_node() const {
         return ASSERT_NIL_P(this->state->node("reset_signal"));
     }
 
@@ -250,6 +250,25 @@ TEST(MathAvgTest, ComputesRunningAverage) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
     EXPECT_EQ(checker.output_time(0)->size(), 1);
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 3 * sec);
+}
+
+/// @brief it should give the result of each operation a time of timestamps, which a
+/// join takes.
+TEST(MathTest, TimesEachResultByTimestamps) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    for (const auto &op: {"avg", "min", "max", "derivative"}) {
+        SCOPED_TRACE(op);
+        TestSetup setup(types::Kind::F64, op);
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+        auto ctx = make_context();
+        ASSERT_NIL(node->next(ctx));
+        const auto time = setup.make_target_node().output_time(0);
+        ASSERT_FALSE(time->empty());
+        EXPECT_EQ(time->data_type(), x::telem::TIMESTAMP_T);
+        EXPECT_EQ(time->at<int64_t>(-1), 2 * sec);
+    }
 }
 
 /// @brief reset() keeps a consumed edge-fed input on stage re-entry.
@@ -1311,7 +1330,7 @@ struct BinaryTestSetup {
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
         ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
@@ -1323,11 +1342,11 @@ struct BinaryTestSetup {
         ));
     }
 
-    runtime::state::Node make_lhs_node() {
+    [[nodiscard]] runtime::state::Node make_lhs_node() const {
         return ASSERT_NIL_P(this->state->node("lhs"));
     }
 
-    runtime::state::Node make_rhs_node() {
+    [[nodiscard]] runtime::state::Node make_rhs_node() const {
         return ASSERT_NIL_P(this->state->node("rhs"));
     }
 
@@ -2384,7 +2403,7 @@ TEST(MathSampleTime, ReportsAnErrorAndDropsTheOldestResetPastTheMostThatWait) {
     drain(setup, *node);
     std::vector<int64_t> stamps(MOST_RESETS + 1);
     for (size_t i = 0; i < stamps.size(); i++)
-        stamps[i] = static_cast<int64_t>(2 + i);
+        stamps[i] = static_cast<int64_t>(i) + 2;
     signal(setup, stamps);
     std::vector<x::errors::Error> reported;
     auto ctx = make_context();

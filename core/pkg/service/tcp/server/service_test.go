@@ -17,11 +17,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -395,16 +393,10 @@ var _ = Describe("Channels", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat := env.Status
+		rackSvc := env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(
 			server.OpenService(ctx, server.ServiceConfig{DB: db, Status: stat}),

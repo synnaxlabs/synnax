@@ -13,6 +13,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -81,7 +85,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	pagerdutyv2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	panelv0 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -157,6 +160,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
 }
 
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
@@ -236,13 +252,14 @@ func storeReadConfigV4(
 		types.Name[httpv4.ReadConfig](),
 		httpv3.Migration.Key(),
 		httpv4.Migration.Key(),
+		"v61_dangling_references",
 	)
 	b, err := json.Marshal(config)
 	if err != nil {
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key
@@ -304,10 +321,8 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 		}
@@ -336,10 +351,8 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -417,10 +430,8 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -429,10 +440,8 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -709,10 +718,8 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -1030,6 +1037,7 @@ var _ = Describe("Layer", func() {
 				Expect(cfg.Endpoints).To(HaveLen(1))
 				ep := cfg.Endpoints[0]
 				Expect(ep.Messages).To(HaveLen(1))
+				Expect(ep.Request).ToNot(BeNil())
 				return ep
 			}
 			ep := read(key)
@@ -1039,9 +1047,17 @@ var _ = Describe("Layer", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Tank farm"))
-			Expect(ic.Messages).To(HaveLen(1))
-			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
-			Expect(ep.Messages[0].Message).To(Equal(ic.Messages[0].Key))
+			Expect(ic.Messages).To(HaveLen(2))
+			request, reply := ic.Messages[0], ic.Messages[1]
+			Expect(request.Name).To(Equal("GET /level"))
+			Expect(request.HTTP).ToNot(BeNil())
+			Expect(string(request.HTTP.Method)).To(Equal("GET"))
+			Expect(request.HTTP.Path).To(Equal("/level"))
+			Expect(request.Replies).To(Equal([]icd.MessageKey{reply.Key}))
+			Expect(reply.Name).To(Equal("GET /level response"))
+			Expect(reply.HTTP).To(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
 			var upgraded task.Task
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(key)).
@@ -1437,6 +1453,20 @@ var _ = Describe("Layer", func() {
 			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
 			Expect(os.Remove(file)).To(Succeed())
 			l := open(ctx)
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should keep the password when the username changes case", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "ROOT"},
+				RootPasswordFile: file,
+			}))
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
@@ -2245,10 +2275,6 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
-		pn := panel.Panel{Name: "Panel", Group: &g.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Panel.NewWriter(tx).Create(ctx, &pn)
-		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2263,16 +2289,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			Expect(l.Panel.NewRetrieve().
-				Where(panel.MatchKeys(pn.Key)).Entry(&pn).Exec(ctx, db)).
-				To(Succeed())
-			return []*project.Key{
-				sch.Project,
-				lp.Project,
-				lg.Project,
-				tb.Project,
-				pn.Project,
-			}
+			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
 		}
 	})
 
@@ -2298,7 +2315,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
 			})).To(MatchError(
-				"group: a schematic sits only in a group under a project: validation error",
+				"parent: a project group sits only under a project: validation error",
 			))
 			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
 		},
@@ -2526,6 +2543,44 @@ var _ = Describe("Auth methods", func() {
 			auth.MethodOIDC,
 			auth.MethodPassword,
 		}))
+	})
+	It("Should copy the picture of an OIDC login", func(ctx SpecContext) {
+		const redirect = "http://127.0.0.1:4242/callback"
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{OIDCProviders: []oidc.Provider{{
+				Name:     "idp",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
+			}}},
+		))
+		StartRun(layer.Run)
+		picture := idp.Serve("/ada.png", func(
+			w nethttp.ResponseWriter,
+			_ *nethttp.Request,
+		) {
+			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
+		})
+		idp.Grant("code", oidctestutil.Grant{
+			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+		})
+		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
+			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
+				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+			}},
+		}))
+		Eventually(func(g Gomega) {
+			var a avatar.Avatar
+			g.Expect(layer.Avatar.NewRetrieve().
+				Where(avatar.MatchSubjects(identity.Subject)).
+				Entry(&a).
+				Exec(ctx, node.DB)).To(Succeed())
+			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
+		}).Should(Succeed())
 	})
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,

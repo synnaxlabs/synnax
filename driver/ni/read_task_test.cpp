@@ -1748,35 +1748,27 @@ x::json::json analog_config_reading(
     return j;
 }
 
-/// @brief it should open the writer on the data channels and the index, with the
-/// stored channels in one time group, one with no index among them, and the virtual
-/// channel in none.
+/// @brief it should open the writer on the channels of the task, with the stored ones
+/// in one time group and the virtual one in none.
 TEST(ReadTaskConfigTest, testWriterGroupsStoredChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto idx = create_index_channel(*client, "index");
-    const auto a = create_indexed_channel(*client, "a", x::telem::FLOAT64_T, idx.key);
+    const auto a = create_stored_channel(*client, x::telem::FLOAT64_T);
     const auto virt = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-    const auto b = create_indexed_channel(*client, "b", x::telem::FLOAT64_T, idx.key);
-    const auto bare = create_stored_channel(*client, x::telem::FLOAT64_T);
-    auto p = x::json::Parser(
-        analog_config_reading(client, {a.key, virt.key, b.key, bare.key})
-    );
+    const auto b = create_stored_channel(*client, x::telem::FLOAT64_T);
+    auto p = x::json::Parser(analog_config_reading(client, {a.key, virt.key, b.key}));
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
     const auto writer = cfg.writer();
     EXPECT_EQ(
         writer.channels,
-        (std::vector<synnax::channel::Key>{a.key, virt.key, b.key, bare.key, idx.key})
+        (std::vector<synnax::channel::Key>{a.key, virt.key, b.key})
     );
     ASSERT_EQ(writer.time_groups.size(), 1);
-    EXPECT_EQ(
-        writer.time_groups[0],
-        (std::vector<synnax::channel::Key>{a.key, b.key, bare.key})
-    );
+    EXPECT_EQ(writer.time_groups[0], (std::vector<synnax::channel::Key>{a.key, b.key}));
 }
 
 /// @brief it should declare no time group for a task of only virtual channels.
@@ -1824,9 +1816,9 @@ public:
     }
 };
 
-/// @brief runs read tasks on one device whose data channels share an index, each
-/// writing to a live Core.
-class SharedIndexReadTest : public ::testing::Test {
+/// @brief runs read tasks on one device that read into one channel, each writing to a
+/// live Core.
+class SharedChannelReadTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
     x::breaker::Breaker cancel;
@@ -1839,11 +1831,11 @@ protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
     synnax::ni::device::Device dev;
-    synnax::channel::Channel index;
+    synnax::channel::Channel data;
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->index = create_index_channel(*this->client, "digital_input_index");
+        this->data = create_stored_channel(*this->client, x::telem::FLOAT64_T);
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
@@ -1861,19 +1853,13 @@ protected:
         Run &run,
         const bool data_saving_disabled = false
     ) {
-        const auto data = create_indexed_channel(
-            *this->client,
-            "digital_input_data",
-            x::telem::FLOAT64_T,
-            this->index.key
-        );
         auto task = synnax::task::Task{.name = name, .type = "ni_analog_read"};
         ASSERT_NIL(this->rack.tasks.create(task));
         auto j = base_analog_config();
         j["data_saving_disabled"] = data_saving_disabled;
         j["channels"][0]["port"] = port;
         j["channels"][0]["device"] = this->dev.key.to_string();
-        j["channels"][0]["channel"] = data.key;
+        j["channels"][0]["channel"] = this->data.key;
         auto p = x::json::Parser(j);
         ni::ReadTaskConfig cfg(this->client, p, "ni_analog_read");
         ASSERT_NIL(p.error());
@@ -1927,8 +1913,8 @@ protected:
     }
 };
 
-/// @brief a second task on a running task's index should fail and name that task.
-TEST_F(SharedIndexReadTest, testSecondTaskFails) {
+/// @brief a second task on a running task's channel should fail and name that task.
+TEST_F(SharedChannelReadTest, testSecondTaskFails) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
@@ -1936,7 +1922,7 @@ TEST_F(SharedIndexReadTest, testSecondTaskFails) {
 }
 
 /// @brief a second task should fail when neither task saves data.
-TEST_F(SharedIndexReadTest, testSecondTaskFailsWithDataSavingDisabled) {
+TEST_F(SharedChannelReadTest, testSecondTaskFailsWithDataSavingDisabled) {
     Run first, second;
     this->create_task("first_task", 0, first, true);
     this->create_task("second_task", 1, second, true);
@@ -1944,8 +1930,8 @@ TEST_F(SharedIndexReadTest, testSecondTaskFailsWithDataSavingDisabled) {
 }
 
 /// @brief a task should reopen its writer after a stop, and a stopped task should
-/// leave the index free for another task.
-TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
+/// leave the channel free for another task.
+TEST_F(SharedChannelReadTest, testRestartIgnoresReleasedWriter) {
     Run first, second;
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);

@@ -30,8 +30,10 @@ import {
 } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
+import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
+import { Flex } from "@/flex";
 import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
@@ -456,6 +458,54 @@ const Chain = (): ReactElement => {
 };
 
 describe("Dialog", () => {
+  describe("a trigger in a pack", () => {
+    const CORNERS = ["top-left", "bottom-left", "top-right", "bottom-right"] as const;
+
+    const cornersOf = async (children: ReactNode): Promise<string[]> => {
+      const { getByRole } = await renderThemed(
+        <Shortcut.Provider>
+          <Flex.Box x pack>
+            {children}
+          </Flex.Box>
+        </Shortcut.Provider>,
+      );
+      const trigger = getByRole("button", { name: "Pick" }).element();
+      return CORNERS.map((corner) => computed(trigger, `border-${corner}-radius`));
+    };
+
+    const round = () => resolve("var(--pluto-border-radius)", "border-top-left-radius");
+
+    const picker = (
+      <Dialog.Frame>
+        <Dialog.Trigger>Pick</Dialog.Trigger>
+      </Dialog.Frame>
+    );
+
+    it("should square the corners that meet the next control", async () => {
+      const corners = await cornersOf(
+        <>
+          {picker}
+          <Button.Button>Set</Button.Button>
+        </>,
+      );
+      expect(corners).toEqual([round(), round(), "0px", "0px"]);
+    });
+
+    it("should square the corners that meet the control before it", async () => {
+      const corners = await cornersOf(
+        <>
+          <Button.Button>Set</Button.Button>
+          {picker}
+        </>,
+      );
+      expect(corners).toEqual(["0px", "0px", round(), round()]);
+    });
+
+    it("should keep every corner round when it is alone", async () => {
+      expect(await cornersOf(picker)).toEqual([round(), round(), round(), round()]);
+    });
+  });
+
   describe("shadow trigger", () => {
     const renderShadow = async (disabled = false): Promise<Element> => {
       const { getByText } = await renderThemed(

@@ -125,7 +125,7 @@ Channel struct {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
-	mergeLive := func(source string) []byte {
+	mergeLive := func() []byte {
 		GinkgoHelper()
 		chains := MustSucceed(versions.Discover(root))
 		resolver := versions.NewResolver(
@@ -133,13 +133,13 @@ Channel struct {
 		)
 		return []byte(MustSucceed(versions.MergeLive(
 			GinkgoT().Context(), resolver,
-			chains["schemas/synnax/channel"], source,
+			chains["schemas/synnax/channel"], liveV0,
 		)))
 	}
 
 	It("Should pass when the live file matches its merged projection", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
-		merged := mergeLive(liveV0)
+		merged := mergeLive()
 		write("schemas/synnax/channel.oracle", string(merged))
 		p := analyzeLive(string(merged))
 		p.MergedSources = map[string][]byte{
@@ -157,7 +157,7 @@ Channel struct {
 		write("schemas/synnax/channel.oracle", liveV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := run(p)
 		Expect(report.Status).To(Equal(check.StatusFail))
@@ -171,7 +171,7 @@ Channel struct {
 		write("schemas/synnax/channel.oracle", liveV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := check.NewVersionsGate().Run(
 			GinkgoT().Context(), p,
@@ -200,7 +200,7 @@ Channel struct {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)
 		p.MergedSources = map[string][]byte{
-			"schemas/synnax/channel.oracle": mergeLive(liveV0),
+			"schemas/synnax/channel.oracle": mergeLive(),
 		}
 		report := run(p)
 		Expect(report.Status).To(Equal(check.StatusFail))

@@ -140,6 +140,8 @@ type Transport struct {
 	AvatarSet freighter.UnaryServer[avatar.SetRequest, struct{}]
 	// AvatarRemove records that the caller or another user wants no picture.
 	AvatarRemove freighter.UnaryServer[avatar.RemoveRequest, struct{}]
+	// AvatarReset deletes the avatar of the caller or another user.
+	AvatarReset freighter.UnaryServer[avatar.ResetRequest, struct{}]
 	// AvatarRetrieve reads the avatars of users.
 	AvatarRetrieve freighter.UnaryServer[
 		avatar.RetrieveRequest,
@@ -577,7 +579,7 @@ type Layer struct {
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
-	// Avatar sets, removes, and reads the pictures of users.
+	// Avatar sets, removes, resets, and reads the pictures of users.
 	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
 	OIDC           *oidc.Service
@@ -700,6 +702,7 @@ func (l *Layer) BindTo(t Transport) {
 		// AVATAR
 		t.AvatarSet,
 		t.AvatarRemove,
+		t.AvatarReset,
 		t.AvatarRetrieve,
 
 		// USER
@@ -1083,6 +1086,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.Avatar.Set,
 	))
 	t.AvatarRemove.BindHandler(bind.Write(l.binder, l.Avatar.Remove))
+	t.AvatarReset.BindHandler(bind.Write(l.binder, l.Avatar.Reset))
 	bind.Retrieve(l.binder, t.AvatarRetrieve, l.Avatar.Retrieve)
 
 	// LICENSE
@@ -1527,7 +1531,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcLSP.BindHandler(l.Arc.LSP)
 
 	// IMPORT/EXPORT
-	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
+	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
 	l.binder.RejectKeys(t.all()...)
 }
@@ -1655,6 +1659,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
+		Activity:        cfg.Service.Activity,
 	}); err != nil {
 		return nil, err
 	}

@@ -206,6 +206,87 @@
   on and off. The stale and unknown badges show lost data. A part that never takes the
   user's color, such as a lamp, may rest in gray.
 
+## Items around a symbol
+
+- The name, the readout, and the control icon of a symbol share one layout, its places.
+  Each side of the body, and the center of a body that can hold a name, has an ordered
+  list of items. The items on a side stack or sit side by side, and line up at its
+  start, center, or end. An item can sit off its place by a nudge.
+- A node stores only what a person moved. An item with no place takes its start side: a
+  name above, or inside an instrument bubble, and a readout away from the actuator. A
+  control icon that nobody placed is on no side: see "Who has control". A side with no
+  layout stacks above and below the body, sits side by side beside it, and centers.
+- Places turn and mirror with a body that turns. Text stays level, unless its label is
+  vertical. A name that nobody moved keeps its side of the screen. A body that stays
+  still, such as a tank, a box, or a gauge, keeps its places on the sides of the screen.
+  Change symbol keeps each placed item on its side of the screen.
+- In edit mode a drag on an item of a selected symbol shows a dot at each free place and
+  a box at the place that it takes. The items of a locked symbol stay in place. The drop
+  stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
+  to put the item anywhere, which stores a nudge from its place. A drag with no key
+  clears the nudge, and Esc cancels the drag. Lines keep their route until the item
+  lands.
+- The Label tab holds the Places section: a picture of the symbol with its items to
+  drag, then Arrange (stacked or side by side) and Align for the side of the picked
+  item. Reset clears the places and makes the name level. With several symbols the
+  picture shows the one with the most items, and each change goes to them all. A drag
+  moves only the dragged item of each symbol. No form has a position or a direction
+  field for one item.
+- Items grow away from the body, so a long name or a live number never covers it.
+- The stale and unknown badges sit on the top right corner of the body. They take no
+  room, so a badge that comes or goes moves nothing, and a click on one goes to the
+  symbol.
+
+## Who has control
+
+- One icon next to each symbol that sends commands shows who has control, and it is the
+  button that takes and returns control. It is 20 px: a person or an automation (`<>`)
+  in the color of the holder. Yours has no box, another's has a thin line box, and
+  absolute control fills the box.
+- A click takes control of only that symbol, one step above the holder, or at the
+  authority of the schematic when that is higher, and at most 254. A second click
+  returns it. No dialog and no hover card opens. The word is "Return", never "Give
+  back".
+- Nobody can take control from a holder with absolute control.
+- The one tooltip is the standard one, below the icon, in two sentences: who has
+  control, then what a click does. "Purge sequence has control. Click to take control."
+- A click on a symbol that another controls sends nothing. Its icon flashes, and the
+  tooltip says who has control for 3 s. A typed value stays in its field.
+- When another takes a symbol from you, a ring stays around the icon until the person
+  points at it. It never blinks without end.
+- Nobody in control draws no icon. The Controls lens shows an empty box there.
+- A symbol whose **Control icon** is off shows it in two cases only: in the Controls
+  lens, and for 3 s after a refused click.
+- An icon that nobody placed goes to the first clear spot next to the readout or the
+  body. It never moves another item or a line, and its spot is not stored. A drag places
+  it like any other item.
+- The legend uses the same icons, with absolute control on a line of its own. Pointing
+  at an icon marks its line, and pointing at a line keeps only its symbols bright. A
+  click on a line's icon takes or returns all of its symbols. A click on its name opens
+  the color picker.
+- The context menu of a symbol holds Take control, Take absolute control, and Return
+  control. The control button of the schematic takes everything. While the schematic has
+  control of any symbol, the button shows that, and a click releases all of them. The
+  button hides while no symbol sends commands and the schematic has no control.
+- A control cell of a table follows these rules. Its icon keeps its room beside the
+  control, and the same room on the other side, so the control stays still in the middle
+  of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Control cells of a table
+
+- Four cells send commands: Button, Switch, Setpoint, and Select.
+- A setpoint and a select show the last command in the field, and the state that the
+  device reports beside it. A command never shows as the state.
+- A cell too narrow for the state or the units leaves them out, because a cut number can
+  read as another number. A change of type widens a column that is too narrow.
+- Units step aside while a person types, so the number has the room.
+- Set shows only while an edit waits, also an edit that repeats the last command, so a
+  person can send it again. It sends the number that the person typed or saw at the
+  press, and nothing when the text is not a number.
+- A switch rests its knob in the middle while its state is not known, and a click asks
+  for Off or On. During a hold, the knob moves across, and a release before the end
+  moves it back.
+
 ## Readouts
 
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
@@ -229,12 +310,14 @@
 - The text of a text channel sits in the middle of the box. Text wider than the box
   starts at the left and fades at the right.
 - The width of a readout covers the whole box, units included, so two readouts with one
-  width are equally wide. With no width set, the box holds four whole digits in the
-  number's format, and it keeps its decimals and grows for a longer number. A number too
-  long for a width that the user set drops its decimals first, rounded, and gets them
-  back 10 seconds after the last long number. The box grows only when the whole digits
-  do not fit. A readout never hides a number behind a marker and never changes its
-  notation.
+  width are equally wide. With no width set, the box holds four digits in total,
+  decimals included: 8888, 888.8, or 88.88. A percent holds 0 to 100, and a readout
+  beside a symbol holds the range of its rate. Scientific and engineering notation hold
+  a two-digit negative exponent instead. The box keeps its decimals and grows for a
+  longer number. A number too long for a width that the user set drops its decimals
+  first, rounded, and gets them back 10 seconds after the last long number. The box
+  grows only when the whole digits do not fit. A readout never hides a number behind a
+  marker and never changes its notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
   word Unknown, so an operator reads what the device sent. With no data the box shows
   the dashes and has the badge.
@@ -249,6 +332,21 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
+  px above the bottom of the cell and 16 px in from each side, with gray l3 under the
+  zones. The cell keeps its height, and the number stays level with the number of a cell
+  with no bands until it would touch the bar. A sparkline ends above the bar. The cell
+  keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
+  number is hard to read on it, and the strip of a readout, because many of them in one
+  table hide the values past a limit.
+- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
+  stale value fades it to 40%. The name and the units stay level with a number until
+  they would touch the bar. A visible sparkline hides the units, because the number then
+  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
+  entry shows as its number.
+- Each band has a Normal toggle, off by default. A band with a color that is not marked
+  normal marks its values as off nominal. A table has no toggle, because nothing there
+  reads it.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
@@ -261,8 +359,7 @@
   with other values for it, the form stores an exact match, so each entry shows its own
   name.
 - A readout starts on the side of the body away from the actuator, and it turns with the
-  symbol. A person drags it to another side, as a label, and it then stays on that side.
-  A drop on the start side lets it turn with the symbol again.
+  symbol. A person moves it as any item around a symbol.
 - The readout of a valve's state and of a rate shows by default. Every other readout
   hides by default, because the motion or the fill of the symbol shows its state. Show
   readout on the Telemetry tab changes it. A node stores a choice only when it differs
@@ -271,6 +368,25 @@
   state, or only a command has no reading, so it shows no readout.
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
+
+## Lenses
+
+- The lens picker is three buttons, All, Active, and Controls, first in the controls at
+  the top right. It hides while the schematic is edited, and no lens applies then.
+- Active keeps open and running symbols, moving lines, and readings that are off
+  nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
+  a sensor whose readout hides included, and each symbol, button, and input that can
+  send a command and is not disabled.
+- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
+  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
+  part stays solid, so no line shows through it.
+- Stale, missing, and deleted data never fades.
+- A part brightens at once, and fades only after one second at rest.
+- A part under the pointer shows at full strength.
+- A pointer on a button previews its lens after 120 ms, then at once on the next button.
+  A click keeps it, and the highlight stays on the kept lens. A touch previews nothing.
+- Escape returns to All. The controls stay shown while a lens other than All is kept.
+- The kept lens belongs to the window, never to the schematic.
 
 ## Sensors
 
@@ -305,9 +421,9 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol moves the label of a symbol with a default name inside a bubble, and
-  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
-  above the node.
+  Change symbol to a bubble moves a default name that nobody placed inside it and keeps
+  a written name above. A label inside a node that cannot hold it, such as a tank's
+  changed to a valve, draws above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
@@ -325,7 +441,10 @@
   fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
 - The thruster keeps the box it had before, with its injector end and its axis where
   they were, so a stored position keeps its meaning. The longer engine reaches past the
-  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+  box downstream. It keeps a fuel port on each side of its manifold, as it had. One port
+  feeds the manifold, so once a pipe holds either one, the spare port closes. Its handle
+  stays, so a pipe can still open it; a wire does not. With no pipe on either, both draw
+  open.
 - The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
   enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
   plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
@@ -869,9 +988,9 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
-  stack in a column from the pointer, are selected, and undo in one step. A drop on a
-  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  else a setpoint, named `<base>`. Timestamp, UUID, and video channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
@@ -960,9 +1079,19 @@
 - A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
   or the average gap when Mixed. Each gap eases to that value over the first three grid
   steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
-- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
-  It moves a selected symbol to its partner, else the end with fewer lines. A locked
-  symbol never moves. It has no key.
+- Arrange › Straighten lines shows when the selection holds a line, or a symbol that a
+  line joins to another. It first lines up the ports of two symbols that face each
+  other. Then it removes each step of 12 px or less left in the line. A step that takes
+  a line around a symbol or a label, or clear of another line, stays. With nothing to
+  straighten, a status says so. It has no key.
+- Straighten lines moves one side of a line: the symbol at that end and each symbol that
+  straight lines join to it, so a straight line stays straight. The side with the fewest
+  symbols outside the selection moves, then the smaller side, then the end with fewer
+  lines. A group moves whole, except to straighten a selected line inside it. A locked
+  symbol never moves.
+- Straighten lines moves a symbol by up to 12 px, or by less than the size of the
+  smaller of the two symbols. Over 12 px, a side moves only when it is a single symbol
+  or is all selected. When the other end is selected too, it must be both.
 - Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste

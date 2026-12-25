@@ -53,6 +53,7 @@ var _ = Describe("Checking committed tail damage", func() {
 			ID:       7,
 			Clock:    1,
 			DataType: uint8(telem.CodeOf(dt)),
+			Version:  segment.VersionOf(uint8(telem.CodeOf(dt))),
 			Variable: dt.IsVariable(),
 		}
 		w := MustSucceed(segment.NewWriter(h, cfg))
@@ -83,6 +84,7 @@ var _ = Describe("Checking committed tail damage", func() {
 		Entry("rereads the tail", telem.Int64T, 8192, int64(0)),
 		Entry("rereads the preceding block", telem.Int64T, block+8, int64(0)),
 		Entry("rereads the variable trailer", telem.StringT, block, int64(block)),
+		Entry("rereads the keyframe trailer", telem.VideoT, block, int64(block)),
 	)
 
 	DescribeTable("locating a failed block",
@@ -109,9 +111,12 @@ var _ = Describe("Checking committed tail damage", func() {
 		Entry("locates bad full block data", block+8, 0, 0, 0, true),
 	)
 
-	It("checks the variable trailer even when the data checksum passes", func() {
-		s, data := createTail(telem.StringT, block)
-		data[block] ^= 1
+	DescribeTable("checks the trailer even when the data checksum passes", func(
+		dt telem.DataType,
+		field int,
+	) {
+		s, data := createTail(dt, block)
+		data[block+field] ^= 1
 		from, damaged, fullFailed, err := s.Damage(
 			segment.NewReader(nil),
 			bytes.NewReader(data),
@@ -120,7 +125,11 @@ var _ = Describe("Checking committed tail damage", func() {
 		Expect(damaged).To(BeTrue())
 		Expect(fullFailed).To(BeTrue())
 		Expect(from).To(BeZero())
-	})
+	},
+		Entry("of text", telem.StringT, 0),
+		Entry("of video", telem.VideoT, 0),
+		Entry("of video, in its last keyframe", telem.VideoT, 8),
+	)
 
 	It("skips a preceding block outside the last disk block", func() {
 		s, data := createTail(telem.Int64T, block+4096)

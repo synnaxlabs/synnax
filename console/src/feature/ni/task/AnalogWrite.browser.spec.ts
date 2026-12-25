@@ -199,9 +199,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(`${identifier}_ao_0_state`);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${identifier}_ao_0_cmd_time`);
-    expect(cmdIndex.isIndex).toBe(true);
 
     const [updated] = await NI.Device.retrieveTargets(
       client,
@@ -212,11 +209,9 @@ describe("AnalogWrite", () => {
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(state.index);
-    expect(stateIndex.name).toBe(`${identifier}_ao_state_time`);
   });
 
-  it("should deploy after a failed deploy that created command indexes", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createNIDevice(client);
     const cmdChannelName = uniqueName("ao_cmd");
     const taken = await client.channels.create({
@@ -311,8 +306,6 @@ describe("AnalogWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${cmdName}_time`);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -375,9 +368,7 @@ describe("AnalogWrite", () => {
     });
   });
 
-  // The command channels hold indexes of their own, so a new state index must leave
-  // them bound. Recreating them fails on their names, which they still hold.
-  it("should keep the command channels when the state index is recreated", async () => {
+  it("should keep the command channel when its state channel is created again", async () => {
     const dev = await createNIDevice(client);
     const config = createConfig(
       [createChannel("ao_voltage", 0, { cmdChannelName: "", stateChannelName: "" })],
@@ -391,7 +382,6 @@ describe("AnalogWrite", () => {
     });
     first.unmount();
     const [original] = commanded(firstTask.config.channels);
-    const { index: stateIndex } = await client.channels.retrieve(original.stateChannel);
     await client.tasks.delete(first.draft.key);
     // The Core refuses to delete a channel that the device holds, so clear it first.
     await client.ni.devices.dispatch(
@@ -402,7 +392,6 @@ describe("AnalogWrite", () => {
       }),
     );
     await client.channels.delete(original.stateChannel);
-    await client.channels.delete(stateIndex);
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
     await waitFor(async () => {
@@ -429,7 +418,7 @@ describe("AnalogWrite devices", () => {
   const createDevice = async (rack?: number) =>
     await createNIDevice(client, { rack, hardware: createHardware() });
 
-  it("should create the state index and channels of each device on deploy", async () => {
+  it("should create the channels of each device on deploy", async () => {
     const a = await createDevice();
     const b = await createDevice(a.rack);
     // Each takes its device's default names, so the two do not collide.
@@ -466,11 +455,6 @@ describe("AnalogWrite devices", () => {
       command: onB.cmdChannel,
       state: onB.stateChannel,
     });
-    const [stateA, stateB] = await client.channels.retrieve([
-      onA.stateChannel,
-      onB.stateChannel,
-    ]);
-    expect(stateA.index).not.toBe(stateB.index);
   });
 
   it("should add a channel on the device whose port map is clicked", async () => {
@@ -774,7 +758,7 @@ describe("AnalogWrite range units", () => {
   });
 });
 
-describe("AnalogWrite state index", () => {
+describe("AnalogWrite stored channels", () => {
   const deploy = async (device: string, ports: number[]) => {
     const { container, draft, unmount } = await renderAnalogWrite(
       createConfig(
@@ -794,7 +778,7 @@ describe("AnalogWrite state index", () => {
     return { key: draft.key, channels: config.channels };
   };
 
-  const failDeploy = async (device: string, ports: number[], index: string) => {
+  const failDeploy = async (device: string, ports: number[], taken: string) => {
     const { container, unmount } = await renderAnalogWrite(
       createConfig(
         ports.map((port) =>
@@ -804,55 +788,40 @@ describe("AnalogWrite state index", () => {
       ),
     );
     await clickFailedDeploy(container);
-    await screen.findByText(
-      new RegExp(`A channel named ${index} already exists. Rename or delete it`),
-    );
+    await screen.findByText(new RegExp(`a channel named ${taken} already exists`));
     unmount();
   };
 
-  it("should give a new port the state index after the index is renamed", async () => {
+  it("should keep its channels and give a new port new ones", async () => {
     const dev = await createNIDevice(client);
-    const first = await deploy(dev.key, [0]);
-    const state0 = await client.channels.retrieve(
-      commanded(first.channels)[0].stateChannel,
-    );
-    await client.channels.rename(state0.index, `${dev.identifier}_ao_clock`);
-    const second = await deploy(dev.key, [0, 1]);
-    const state1 = await client.channels.retrieve(
-      commanded(second.channels)[1].stateChannel,
-    );
-    expect(state1.index).toBe(state0.index);
-    expect(
-      await client.channels.retrieve({ name: [`${dev.identifier}_ao_state_time`] }),
-    ).toEqual([]);
-  });
-
-  it("should name the state index when every state channel on it is deleted", async () => {
-    const dev = await createNIDevice(client);
-    const name = `${dev.identifier}_ao_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const [{ cmdChannel, stateChannel }] = commanded(first.channels);
-    const state = await client.channels.retrieve(stateChannel);
-    await client.tasks.delete(first.key);
+    const command = await client.channels.create({
+      name: uniqueName("ao_cmd"),
+      dataType: "float32",
+    });
+    const state = await client.channels.create({
+      name: uniqueName("ao_state"),
+      dataType: "float32",
+    });
     await client.ni.devices.dispatch(
       dev.key,
-      ni.device.set({ path: ["analog_output"], value: { 0: { command: cmdChannel } } }),
+      ni.device.set({
+        path: ["analog_output"],
+        value: { 0: { command: command.key, state: state.key } },
+      }),
     );
-    await client.channels.delete(stateChannel);
-    await failDeploy(dev.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    const { channels } = await deploy(dev.key, [0, 1]);
+    const [kept, added] = commanded(channels);
+    expect(kept.cmdChannel).toBe(command.key);
+    expect(kept.stateChannel).toBe(state.key);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should refuse a second device with the same identifier", async () => {
     const dev = await createNIDevice(client);
     const other = await createNIDevice(client, { identifier: dev.identifier });
-    const name = `${dev.identifier}_ao_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const state = await client.channels.retrieve(
-      commanded(first.channels)[0].stateChannel,
-    );
-    await failDeploy(other.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    await deploy(dev.key, [0]);
+    await failDeploy(other.key, [0], `${dev.identifier}_ao_0_state`);
     const stored = await client.ni.devices.retrieve({ key: other.key });
     expect(stored.analogOutput).toEqual({});
   });

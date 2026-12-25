@@ -187,8 +187,8 @@ var _ = Describe("Access", func() {
 			Expect(batches).To(HaveLen(2))
 			lookup := svc.BatchChecks(commit)
 			reader := except(channel.ResourceID(secret.Key()))
-			first := MustBeOk(lookup(c.Key, batches[0].ID))
-			last := MustBeOk(lookup(c.Key, batches[1].ID))
+			first := MustBeOK(lookup(c.Key, batches[0].ID))
+			last := MustBeOK(lookup(c.Key, batches[1].ID))
 			Expect(first(reader)).To(BeFalse())
 			Expect(last(reader)).To(BeTrue())
 		})
@@ -217,7 +217,7 @@ var _ = Describe("Access", func() {
 						Expression: "return net_open * 3",
 					}),
 				}))
-				check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
+				check := MustBeOK(svc.BatchChecks(commit)(c.Key, batches[0].ID))
 				Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
 			})
 
@@ -304,10 +304,12 @@ var _ = Describe("Access", func() {
 			),
 		)
 
-		It("Should send a set of a new primary, and the primary that the save picks "+
-			"after the fields that the dispatch changed", func(ctx SpecContext) {
-			first, second := virtual(ctx, "net_first"), virtual(ctx, "net_second")
-			out := virtual(ctx, "net_primary")
+		It("Should send a set of a new primary, and remove one that a new expression "+
+			"does not read after the fields that the dispatch changed", func(
+			ctx SpecContext,
+		) {
+			virtual(ctx, "net_first")
+			second, out := virtual(ctx, "net_second"), virtual(ctx, "net_primary")
 			c := calculation.Calculation{
 				Output:     out.Key(),
 				Expression: "return net_first + net_second",
@@ -315,7 +317,7 @@ var _ = Describe("Access", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
-			Expect(c.Primary).To(Equal(new(first.Key())))
+			Expect(c.Primary).To(BeNil())
 			apply := func(act calculation.Action) []calculation.Action {
 				GinkgoHelper()
 				commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -337,8 +339,8 @@ var _ = Describe("Access", func() {
 			})
 			Expect(apply(set(second.Key()))).
 				To(Equal([]calculation.Action{set(second.Key())}))
-			Expect(apply(remove)).
-				To(Equal([]calculation.Action{remove, set(first.Key())}))
+			Expect(apply(remove)).To(Equal([]calculation.Action{remove}))
+			apply(set(second.Key()))
 			constant := calculation.NewSetExpressionAction(
 				calculation.SetExpressionPayload{Expression: "return 1.0"},
 			)
@@ -352,8 +354,8 @@ var _ = Describe("Access", func() {
 			}))
 		})
 
-		It("Should send a set of the reads and the primary that a new expression "+
-			"changed after the changed fields", func(ctx SpecContext) {
+		It("Should send a set of the reads that a new expression changed after the "+
+			"changed fields", func(ctx SpecContext) {
 			before, after := virtual(ctx, "net_before"), virtual(ctx, "net_after")
 			c := calculate(ctx, before)
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -368,10 +370,6 @@ var _ = Describe("Access", func() {
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"reads"},
 					Value: []channel.Key{after.Key()},
-				}),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"primary"},
-					Value: after.Key(),
 				}),
 			}))
 		})
@@ -428,11 +426,10 @@ var _ = Describe("Access", func() {
 			lookup := svc.ChannelBatchChecks(commit)
 			var announce, rename func(func(resource.ID) bool) bool
 			for _, b := range channels.Actions().Of(commit) {
-				check := MustBeOk(lookup(b.Key, b.ID))
-				switch b.Key {
-				case output.Key():
+				check := MustBeOK(lookup(b.Key, b.ID))
+				if b.Key == output.Key() {
 					announce = check
-				case renamed.Key():
+				} else if b.Key == renamed.Key() {
 					rename = check
 				}
 			}
@@ -452,7 +449,7 @@ var _ = Describe("Access", func() {
 			})
 			batches := channels.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))
-			check := MustBeOk(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].ID))
+			check := MustBeOK(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].ID))
 			Expect(check).To(BeNil())
 		})
 	})
@@ -466,7 +463,7 @@ var _ = Describe("Access", func() {
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, c.Key)
 			})
-			check := MustBeOk(svc.DeleteChecks(commit)(c.Key))
+			check := MustBeOK(svc.DeleteChecks(commit)(c.Key))
 			Expect(check(except())).To(BeTrue())
 			Expect(check(except(channel.ResourceID(input.Key())))).To(BeFalse())
 			Expect(check(except(calculation.ResourceID(c.Key)))).To(BeFalse())

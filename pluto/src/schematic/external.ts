@@ -10,6 +10,7 @@
 export { useFittedCoils } from "@/schematic/assembly/coilHosts";
 export { useAccessories } from "@/schematic/assembly/useAccessories";
 export * from "@/schematic/clipboard";
+export { Control } from "@/schematic/control";
 export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
 export * from "@/schematic/editor";
@@ -21,6 +22,7 @@ export { useOccupiedPorts } from "@/schematic/held";
 export { useHighlight } from "@/schematic/highlight";
 export * from "@/schematic/Icons";
 export * from "@/schematic/layers";
+export { Lens } from "@/schematic/lens";
 export * from "@/schematic/lock";
 export * from "@/schematic/menu";
 export * from "@/schematic/mirror";

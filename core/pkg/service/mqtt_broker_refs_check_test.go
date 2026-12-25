@@ -477,7 +477,6 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 		idx := channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}
 		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		folder := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
@@ -496,7 +495,6 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			if err := cw.Create(ctx, &idx); err != nil {
 				return err
 			}
-			data.LocalIndex = idx.LocalKey
 			if err := cw.Create(ctx, &data); err != nil {
 				return err
 			}
@@ -539,11 +537,6 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			})
 		}
 		expectRestricted(deleteChannel(data.Key()), b.Key, "reads.channel")
-		Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("channel", idx.Key()),
-			Holder:    gorp.NewTarget("channel", data.Key()),
-			Reference: "index",
-		}))
 
 		live := channel.Channel{
 			Name:     dead.Name,

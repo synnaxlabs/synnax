@@ -108,7 +108,8 @@ Prints the help message for the `start` command.
 A JSON, YAML, or TOML file that sets the Core's configuration in place of flags or
 environment variables. See [Configuration files](#configuration-files). The Core stops
 with exit code 78 when the file cannot be read or does not parse. A missing file at the
-default path is ignored, but a missing file passed with `--config` stops the Core.
+default path is ignored, but a missing file passed with `--config` stops the Core. On
+Windows, there is no default path.
 
 </Field.Item>
 
@@ -143,7 +144,8 @@ Lets the CA key that `--auto-cert` uses sign more than one certificate.
 
 <Field.Item name="--certs-dir" type="path" default='"/usr/local/synnax/certs"' env="SYNNAX_CERTS_DIR">
 
-The folder that holds the TLS certificates of the Core.
+The folder that holds the TLS certificates of the Core. On Windows, the default is
+`%LOCALAPPDATA%\Synnax\certs`.
 
 </Field.Item>
 
@@ -321,6 +323,16 @@ start. It makes reads slower.
 
 </Field.Item>
 
+<Field.Item name="--disk-reserve" type="int" env="SYNNAX_DISK_RESERVE">
+
+The free disk space, in megabytes, at which the Core stops saving telemetry. Live values
+and control go on. Saving starts again on its own once the free space is 1.25 times this
+number. The default is 1000, or 5 % of the disk if the disk is smaller than 20 GB. `0`
+never stops saving and never warns, so the Core can fill the disk and shut down. See
+[When the disk is full](/reference/enterprise/troubleshooting#the-disk-is-full).
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
@@ -425,8 +437,10 @@ Compresses old log files on disk.
 The Core also reads a configuration file in JSON, YAML, or TOML. Each key has the name
 of its flag. Environment variables and flags take precedence over the file.
 
-By default, the Core reads `/usr/local/synnax/config.yaml`. To use a different file, set
-`--config`. The `SYNNAX_CONFIG` environment variable has no effect.
+By default, the Core reads `/usr/local/synnax/config.yaml` on Linux and macOS, and no
+file on Windows. To use a different file, set `--config`. The `SYNNAX_CONFIG`
+environment variable has no effect. The [service](/reference/enterprise/service) reads
+its own file.
 
 Example files:
 
@@ -653,6 +667,11 @@ Fields of a provider:
   only after its user links it.
 </Field.Item>
 
+<Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">
+  Stops the Core from copying a user's profile picture from the provider at login.
+  Pictures that it already copied stay.
+</Field.Item>
+
 </Field.List>
 
 ### Exit codes
@@ -717,26 +736,51 @@ The command checks that the new Core is for the computer and not older than the
 installed Core. For a [Core service](#service), it stops the service, puts the new
 binary in place of the old one, and starts the service. It then waits for the new Core
 to commit the update. If the new Core fails, the command puts the old Core back and
-starts it. Without a service, it only replaces the binary that runs the command, so stop
-the Core first and start it after. The old binary stays next to the new one, with an
-`.old` extension. When the installed Core is the same version, the command does nothing.
-It refuses while an update of the data has not finished. It also refuses when an update
-to that version failed before, until you run `synnax update retry`. For a service, the
-new binary can also run the command, such as for an update from a Core that has no
-`update` command.
+starts it. If the new Core only
+[finds its port in use](/reference/enterprise/upgrade#when-an-update-fails), the update
+stays. Without a service, it only replaces the binary that runs the command, so stop the
+Core first and start it after. The old binary stays next to the new one, with an `.old`
+extension. When the installed Core is the same version, the command does nothing. It
+refuses while an update of the data has not finished, and after
+`synnax service stop --hold` until an administrator starts the service. It also refuses
+when an update to that version failed before, until you run `synnax update retry`. For a
+service, the new binary can also run the command, such as for an update from a Core that
+has no `update` command.
 
 - `--file` -> the Core binary to update to, in place of a version.
-- `--timeout` -> how long to wait for the new Core to commit the update. Default `10m`.
+- `--signed` -> refuse a `--file` that does not have the code signature of Synnax
+  (Authenticode on Windows, Developer ID on macOS). Windows and macOS only.
+- `--when-idle` -> download and check the new Core now, and install it once no task and
+  no client records for 30 seconds. The wait goes on after a restart. A new update
+  replaces the one that waits once its Core is downloaded and checked. For the Core
+  service of Windows and macOS only.
+- `--timeout` -> on Linux, how long to wait for the new Core to commit the update.
+  Default `10m`. On Windows and macOS, the command waits as long as the new Core shows
+  progress.
 
-Before a new version first opens the data, the Core backs up its metadata. The
-subcommands use these backups. Stop the Core first. Without `--data`, they use the data
-folder of the [Core service](#service), or `synnax-data` when there is no service. See
+A Mac with no internet access can check `--signed`. Windows can too, when it already has
+the Microsoft root certificate that signs Synnax releases, which it gets with Windows
+Update. Without the certificate, it refuses the file.
+
+Before a new version first opens the data, the Core backs up its metadata. `undo`,
+`history`, and `retry` use these backups. Without `--data`, they use the data folder of
+the [Core service](#service), or `synnax-data` when there is no service. See
 [Go back to an earlier version](/reference/enterprise/upgrade#go-back-to-an-earlier-version).
+
+### update cancel
+
+Cancels an update that waits because of `--when-idle`, and deletes its download. The
+Core keeps running. Run it as an administrator:
+
+```bash
+sudo synnax update cancel
+```
 
 ### update undo
 
-Restores the backup of the last update, or the named backup, and prints the Core version
-to run on the data:
+Restores the backup of the last update, or the named backup. For the Core service, the
+command stops the service first and starts it again with the old Core. Without a
+service, stop the Core first:
 
 <Releases.Code
   lang="bash"
@@ -745,19 +789,21 @@ synnax update undo 1793000000-${previous.version}`}
 />
 
 When the `.old` binary from `synnax update` is that version, the command also puts it
-back. Without a name, when an earlier undo stopped before it finished, the command
-finishes that undo instead, so it can put back an older backup and print an older Core
-version. Without a name, when the last update is already undone, the command only puts
-back the `.old` binary, and refuses when that binary is not the version before the
-update. An undo to before the update that converted the telemetry files to the pointer
-log loses the telemetry written after that update, so the command asks first. `--yes`
-skips the question. With no terminal, the command stops unless you pass `--yes`. For the
-Linux service, run it with `sudo`. The command restores the data as the owner of the
-data folder, so that user owns the restored files.
+back. When it is not, the command prints the Core version to run on the data, and the
+Core stays stopped. Without a name, when an earlier undo stopped before it finished, the
+command finishes that undo instead, so it can put back an older backup and print an
+older Core version. Without a name, when the last update is already undone, the command
+only puts back the `.old` binary, and refuses when that binary is not the version before
+the update. After `synnax service stop --hold`, the command refuses until an
+administrator runs `synnax service start`. An undo to before the update that converted
+the telemetry files to the pointer log loses the telemetry written after that update, so
+the command asks first. `--yes` skips the question. With no terminal, the command stops
+unless you pass `--yes`. For the Linux service, run it with `sudo`. The command restores
+the data as the owner of the data folder, so that user owns the restored files.
 
 ### update history
 
-Lists the backups, oldest first:
+Lists the backups, oldest first. Stop the Core first:
 
 ```bash
 synnax update history
@@ -766,7 +812,8 @@ synnax update history
 ### update retry
 
 After a failed update, the Core does not start the failed version on the data. Fix the
-cause, then run this command, and the next start of that version updates the data again:
+cause, stop the Core, then run this command, and the next start of that version updates
+the data again:
 
 ```bash
 synnax update retry
@@ -797,12 +844,11 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress,
-when a key is the index of a channel that keeps its data, or when a key is a clock that
-holds the timestamps of other channels. Purge an index channel together with the
-channels that use it. A key with no data stays as it is, and the command names it. The
-command also removes each clock with no channel record when the channels that it removes
-were the last channels to use the clock.
+The command removes nothing when a key has a channel record or a delete in progress, or
+when a key is a clock that holds the timestamps of other channels. A key with no data
+stays as it is, and the command names it. The command also removes each clock with no
+channel record when the channels that it removes were the last channels to use the
+clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
@@ -885,8 +931,9 @@ synnax version
 
 ## Service
 
-The `service` commands run the Core as a service on Linux and Windows. Run them as root
-or as an administrator. For the steps, see
+The `service` commands run the Core as a service on Linux, Windows, and macOS. Run them
+as root or as an administrator. On Windows and macOS, every user can run `service start`
+and `service status`. For the steps, see
 [Run the Core as a service](/reference/enterprise/service).
 
 On Linux, the service is the systemd unit `synnax`, and it runs as the `synnax` system
@@ -894,9 +941,14 @@ user. When the Core exits, systemd starts it again after 5 seconds, except after
 [exit code](#exit-codes) 65 or 78. The service writes its log to the log file and to the
 journal.
 
-On Windows, the service is named `SynnaxCore`. When the Core crashes, Windows restarts
-it after 5 seconds, then 30 seconds, then 60 seconds. The count resets each day. The
-service writes its log to the log file, not to the Windows Event Log.
+On Windows, the service is named `SynnaxCore`. When the Core exits, Windows starts it
+again after 5 seconds, then 30 seconds, then 60 seconds, except after exit code 65
+or 78. The count resets each day. The service writes its log to the log file, not to the
+Windows Event Log.
+
+On macOS, the service is the launchd job `com.synnaxlabs.core`, and it runs as root.
+When the Core exits, macOS starts it again, except after exit code 65 or 78. The service
+writes its log to the log file.
 
 ### service install
 
@@ -910,26 +962,31 @@ synnax service install --listen=synnax.example.com:9090 --auto-cert
 
 These flags have different defaults for a service:
 
-| Flag              | Linux                         | Windows                                 |
-| ----------------- | ----------------------------- | --------------------------------------- |
-| Config file       | `/etc/synnax/config.yaml`     | `C:\ProgramData\Synnax\config.yaml`     |
-| `--data`          | `/var/lib/synnax/data`        | `C:\ProgramData\Synnax\data`            |
-| `--certs-dir`     | `/var/lib/synnax/certs`       | `C:\ProgramData\Synnax\certs`           |
-| `--log-file-path` | `""` (journald keeps the log) | `C:\ProgramData\Synnax\logs\synnax.log` |
+| Flag              | Linux                         | Windows                                 | macOS, in `/Library/Application Support/synnax-core` |
+| ----------------- | ----------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| Config file       | `/etc/synnax/config.yaml`     | `C:\ProgramData\Synnax\config.yaml`     | `config.yaml`                                        |
+| `--data`          | `/var/lib/synnax/data`        | `C:\ProgramData\Synnax\data`            | `data`                                               |
+| `--certs-dir`     | `/var/lib/synnax/certs`       | `C:\ProgramData\Synnax\certs`           | `certs`                                              |
+| `--log-file-path` | `""` (journald keeps the log) | `C:\ProgramData\Synnax\logs\synnax.log` | `logs/synnax.log`                                    |
 
 Two flags are only for `install`:
 
-- `--auto-start` -> start the service when the computer starts. Default true.
+- `--auto-start` -> on Linux and Windows, start the service when the computer starts.
+  Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
   Default false. With `--delayed-start`, the service starts automatically even with
   `--auto-start=false`.
 
-On Linux, `install` also creates the `synnax` system user.
+On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
+Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the
+copy. It refuses when another program is at that path.
 
 ### service uninstall
 
 Removes the service. It does not delete the config file. On Windows, it does not stop a
-running service, so run `synnax service stop` first. On Linux, it stops the service.
+running service, so run `synnax service stop` first. On Linux and macOS, it stops the
+service. On Windows and macOS, it also removes the
+[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool.
 
 ```bash
 synnax service uninstall
@@ -937,7 +994,9 @@ synnax service uninstall
 
 ### service start
 
-Starts the service.
+Starts the service. On Windows and macOS, it prints each step, waits until the Core is
+ready, and fails with the cause when the Core stops first. An administrator who starts
+the service ends a stop with `--hold`.
 
 ```bash
 synnax service start
@@ -951,11 +1010,46 @@ Stops the service and waits until the Core exits.
 synnax service stop
 ```
 
+- `--hold` -> on Windows and macOS, keep the Core stopped, also after a restart of the
+  computer, until an administrator runs `synnax service start`. `synnax update` refuses
+  until then.
+
+### service restart
+
+Stops the service and starts it again.
+
+On Windows and macOS, the command waits until the Core is ready, and it changes nothing
+while a stop with `--hold` is on. When the Core does not start again, the command prints
+the cause, and the service stays stopped until the next `synnax service start`. On
+Linux, `synnax service status` shows whether the Core started.
+
+```bash
+synnax service restart
+```
+
+### service set
+
+On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it.
+The one setting is `port`, the port of the Core:
+
+```bash
+synnax service set port 9091
+```
+
+The command refuses a port that the Core cannot use, such as the port of another
+program. When the Core does not start with the new port, the command puts the old one
+back and starts the Core with it. For a Core with more than one listener, edit
+`config.yaml` instead.
+
 ### service status
 
 Shows whether the service is installed and running, its version, its data folder, log
 file, certificate folder, listen address, and whether it runs with `--insecure`. When
 the service is stopped, it also shows the last 10 warnings and errors.
+
+On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
+with `--hold`, the addresses, and the tasks and clients that save data now. A user who
+is not an administrator sees these, but not the settings or the last errors.
 
 ```bash
 synnax service status

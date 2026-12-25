@@ -448,7 +448,7 @@ describe("Schematic toolbar Symbols", () => {
         name: "PT 101",
         config: {
           spec: { type: "builtin", name: "instrument_bubble" },
-          label: { orientation: "center" },
+          places: { items: [] },
         },
       });
     });

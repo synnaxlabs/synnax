@@ -40,6 +40,12 @@ on:
         required: false
         type: boolean
         default: false
+      install_buf:
+        description:
+          Whether to install buf on Ubuntu, for tests that run `buf generate` (oracle)
+        required: false
+        type: boolean
+        default: false
       install_pnpm:
         description:
           Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
@@ -86,6 +92,13 @@ on:
         required: false
         type: boolean
         default: false
+      root_suites:
+        description:
+          The suites, such as ./cmd/update, that run a second time as root on Ubuntu,
+          for specs that skip without root. Separate them with spaces.
+        required: false
+        type: string
+        default: ""
       full_sweep:
         description:
           Whether checks run the full size of each sweep, such as every run key of a
@@ -159,14 +172,15 @@ jobs:
           - shard: ${{ inputs.shards < 5 && 5 }}
           - shard: ${{ inputs.shards < 6 && 6 }}
     steps:
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+
+      # Lint reports only issues since the merge base with origin/main, so it needs
+      # the history back to that commit.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
@@ -310,7 +324,7 @@ jobs:
       - name: Build the custom golangci-lint binary
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.15.0
+          version: v2.16.0
           working-directory: ${{ inputs.directory }}
           install-only: true
           # The matchers register in install(), before install-only returns, so they
@@ -673,6 +687,14 @@ jobs:
           scripts/install_antlr4.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Set up buf
+        if: inputs.install_buf && runner.os == 'Linux'
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
+        with:
+          version: 1.75.0
+          setup_only: true
+          github_token: ${{ github.token }}
+
       - name: Set up pnpm and Node
         if: inputs.install_pnpm && runner.os == 'Linux'
         uses: ./.github/actions/setup-pnpm
@@ -900,6 +922,47 @@ jobs:
             jq -s '[.[][].PreRunStats.SpecsThatWillRun] | add // 0' ginkgo-*.json |
               tr -d '\r' > "$COUNT"
           fi
+          exit "$status"
+        working-directory: ${{ inputs.directory }}
+
+      # sudo runs the binary and not Ginkgo, because root has no Go on its PATH and would
+      # leave its files in the Go caches. Each shard runs the suites that it built.
+      - name: Test as root
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && inputs.root_suites != '' &&
+          steps.build.outputs.suites != '' && env.FILTERED != 'true' }}
+        timeout-minutes: 15
+        shell: bash
+        env:
+          ROOT_SUITES: ${{ inputs.root_suites }}
+          SUITES: ${{ steps.build.outputs.suites }}
+        # A suite with no binary failed to build, which fails the job already. One shard can
+        # hold every listed suite, so their timeouts together fit in that of the step.
+        run: |
+          status=0
+          read -ra roots <<< "$ROOT_SUITES"
+          for suite in "${roots[@]}"; do
+            suite=${suite%/}
+            suite=./${suite#./}
+            if ! compgen -G "$suite/*_test.go" > /dev/null; then
+              echo "::error::root_suites names $suite, which has no tests."
+              status=1
+              continue
+            fi
+            binary=./$(basename "$suite").test
+            [[ " $SUITES " == *" $suite "* && -f $suite/$binary ]] || continue
+            profile=$RUNNER_TEMP/cover-root.out
+            (cd "$suite" && sudo "$binary" --test.timeout=3m \
+              --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
+              --ginkgo.github-output) || status=1
+            if [[ -f $profile ]]; then
+              # Only root can read a profile that root wrote.
+              sudo chmod a+r "$profile"
+              [[ -f cover.out ]] || head -n 1 "$profile" > cover.out
+              tail -n +2 "$profile" >> cover.out
+              sudo rm "$profile"
+            fi
+          done
           exit "$status"
         working-directory: ${{ inputs.directory }}
 

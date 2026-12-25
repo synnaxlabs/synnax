@@ -76,34 +76,16 @@ StreamConfig struct extends task.StartConfig {
 }
 
 Position struct {
-    index channel.Key     {
-        @doc value """
-            is the channel the position belongs to: an index, or a data channel with no
-            index.
-        """
-    }
-    time  telem.TimeStamp {
-        @doc value """
-            is the time before which Sift confirmed every sample of the channels on the
-            index, or of the channel with no index.
-        """
-    }
-
-    @doc value """
-        is how far a transfer to Sift has reached on one index, or on one channel with
-        no index.
-    """
-}
-
-ChannelPosition struct {
     channel channel.Key     {
-        @doc value "is the data channel the position belongs to."
+        @doc value "is the channel the position belongs to."
     }
     time    telem.TimeStamp {
-        @doc value "is the time before which Sift confirmed every value of the channel."
+        @doc value """
+            is the time before which Sift confirmed every sample of the channel.
+        """
     }
 
-    @doc value "is how far Sift has confirmed the values of one data channel."
+    @doc value "is how far a transfer to Sift has reached on one channel."
 }
 
 UploadDetails struct {
@@ -127,8 +109,8 @@ UploadDetails struct {
     }
     positions  Position[]           {
         @doc value """
-            holds, for each index and each channel with no index, how far Sift has
-            confirmed the upload.
+            holds, for each channel that the upload sends, how far Sift has confirmed
+            it.
         """
     }
     samples    uint64 = 0 {
@@ -141,10 +123,7 @@ UploadDetails struct {
 
 Fill struct {
     channel    channel.Key     {
-        @doc value """
-            is the channel whose data arrived late. An index stands for every channel of
-            the task on it.
-        """
+        @doc value "is the channel whose data arrived late."
     }
     time_range telem.TimeRange {
         @doc value "is the span of the late data."
@@ -157,29 +136,21 @@ Fill struct {
 }
 
 StreamDetails struct {
-    start        telem.TimeStamp   {
+    start        telem.TimeStamp {
         @doc value """
             is the time the task started to send from, so a range that ends at or before
             it gets no run.
         """
     }
-    positions    Position[]        {
+    positions    Position[]      {
         @doc value """
-            holds, for each index and each channel with no index, how far Sift has
-            confirmed the stream.
+            holds, for each channel that the task sends, how far Sift has confirmed it.
         """
     }
-    runs_through telem.TimeStamp   {
+    runs_through telem.TimeStamp {
         @doc value "is the time before which every labeled range that ended has a run."
     }
-    behind       ChannelPosition[] {
-        @doc value """
-            holds each data channel that was written without its index and whose values
-            Sift has not confirmed. It is empty while every channel arrives with its
-            index.
-        """
-    }
-    fills        Fill[]            {
+    fills        Fill[]          {
         @doc value """
             holds the late data that Sift has not confirmed. It is empty while no data
             arrives behind the positions.

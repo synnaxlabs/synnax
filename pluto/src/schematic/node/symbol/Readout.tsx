@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { location, type notation, type text } from "@synnaxlabs/x";
+import { type bounds, location, type notation, type text } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -27,6 +28,8 @@ interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
   channel: channel.Key;
   units?: string;
+  /** The range of the state, which sets the width of the box. */
+  range?: bounds.Bounds;
   precision?: number;
   notation?: notation.Notation;
   /** Names what places the body in its node, such as its insets. */
@@ -54,6 +57,7 @@ const Number = ({
   notation,
   layout,
   units,
+  range,
   ...rest
 }: Omit<InternalProps, "name">): ReactElement => {
   const x = useNodesStore(
@@ -63,13 +67,19 @@ const Number = ({
     (s) => s.nodeLookup.get(nodeKey)?.internals.positionAbsolute.y ?? 0,
   );
   // The box is empty until the first measure, and a value draws nothing in it then.
-  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>({ x, y }, layout);
+  const { layout: slot } = Grid.useSlot();
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
+    { x, y },
+    `${layout} ${slot}`,
+  );
+  const faded = Lens.useFaded(nodeKey);
   const { width, groupWidth } = Value.use({
+    faded,
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
     box,
     // A number with no names has units beside it. Another takes the place of a name.
-    group: names == null ? { units } : undefined,
+    group: names == null ? { units, range } : undefined,
     location: location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
     precision,
@@ -93,7 +103,7 @@ const Number = ({
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
-  const { nodeKey, channel, units, precision, notation, layout, ...box } = rest;
+  const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
   return (
     <Primitive.Box {...box} className={cls} level={LEVEL}>
       {name.length === 0 ? (
@@ -108,35 +118,17 @@ const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => 
 };
 
 export interface ReadoutProps extends ContentProps {
-  config: schematic.ReadoutConfig;
-  /** The orientation of the symbol, which the start side turns with. */
+  /** The orientation of the symbol, which the readout turns with. */
   orientation: location.Outer;
-  onChange: (next: { readout: schematic.ReadoutConfig }) => void;
 }
 
 /**
  * Readout shows the state of a symbol in the box of a readout. It starts on the side of
- * the body away from the actuator, which each drawing has at its top, and a person
- * drags it to another side. A drop on the start side clears the stored side, so the
- * readout turns with the symbol again.
+ * the body away from the actuator, which each drawing has at its top.
  */
-export const Readout = Grid.createItem<ReadoutProps>(
-  ({ config, orientation, onChange, ...rest }) => {
-    const start: location.Outer = Handle.smart("bottom", orientation);
-    return (
-      <Grid.Item
-        itemKey="readout"
-        location={config.orientation ?? start}
-        onLocationChange={(loc) => {
-          if (loc === "center") return;
-          onChange({
-            readout: { ...config, orientation: loc === start ? undefined : loc },
-          });
-        }}
-      >
-        <Internal {...rest} />
-      </Grid.Item>
-    );
-  },
-);
+export const Readout = Grid.createItem<ReadoutProps>(({ orientation, ...rest }) => (
+  <Grid.Item itemKey="readout" location={Handle.smart("bottom", orientation)}>
+    <Internal {...rest} />
+  </Grid.Item>
+));
 Readout.displayName = "Readout.GridItem";

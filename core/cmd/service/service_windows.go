@@ -13,37 +13,35 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
-	"time"
+	"slices"
+	"syscall"
 
-	"github.com/samber/lo"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/cert"
-	"github.com/synnaxlabs/synnax/cmd/exit"
-	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
-	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
-	signal "github.com/synnaxlabs/x/signal"
-	"go.uber.org/zap"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const (
-	// startCheckpointInterval is how often a starting Core tells the service manager
-	// that its start makes progress. The start has no time limit, because the first
-	// start of a new version migrates the data.
-	startCheckpointInterval = 5 * time.Second
-	shutdownTimeout         = 30 * time.Second
-	stopTimeout             = shutdownTimeout + 15*time.Second
-	stopPollInterval        = 250 * time.Millisecond
-	name                    = "SynnaxCore"
+	name             = "SynnaxCore"
+	system           = "Windows"
+	flagAutoStart    = "auto-start"
+	flagDelayedStart = "delayed-start"
 )
+
+func core() scm.Service { return scm.Service{Name: name} }
 
 // ConfigDir returns the directory where the service config file is stored.
 func ConfigDir() string {
@@ -57,10 +55,210 @@ func ConfigDir() string {
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
+// prepareConfig makes the folder of the config file at path, and closes it to other
+// accounts. The service has the rights of SYSTEM and trusts what is in the folder, so
+// prepareConfig first checks who could write there. When that check fails, nothing
+// changes.
+func prepareConfig(out io.Writer, path string) error {
+	if err := checkConfig(path); err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	restriction, err := xfs.RestrictDir(dir)
+	if err != nil {
+		return err
+	}
+	if restriction.Foreign != "" {
+		if _, err = fmt.Fprintf(
+			out,
+			"Warning: another account owns %s and can change the access to it. Check "+
+				"all files in %s, then make the Administrators group their owner.\n",
+			restriction.Foreign,
+			dir,
+		); err != nil {
+			return err
+		}
+	}
+	// Another account could add a file until the folder closed.
+	return checkConfig(path)
+}
+
+// checkConfig returns an error when an account outside xfs.TrustedSIDs owns the folder
+// of the config file at path or something directly in it, or can change that file. The
+// error says how to go on, for a person who does not use a terminal.
+func checkConfig(path string) error {
+	trusted, err := xfs.TrustedSIDs()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err = checkOwner(dir, dir, trusted); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	for _, entry := range entries {
+		if err = checkOwner(
+			dir,
+			filepath.Join(dir, entry.Name()),
+			trusted,
+		); err != nil {
+			return err
+		}
+	}
+	writable, err := xfs.WritableByOthers(path, trusted)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	if !writable {
+		return nil
+	}
+	return errors.Newf(
+		"accounts that are not administrators can change %s, so its settings are not "+
+			"safe to use. In File Explorer, rename the file, then install again to get "+
+			"a new one. Then copy the settings that you trust into the new file",
+		path,
+	)
+}
+
+// checkOwner returns an error when an account outside trusted owns what is at path,
+// which is the folder dir or something in it.
+func checkOwner(dir, path string, trusted []string) error {
+	owner, err := xfs.OwnerSID(path)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	if slices.Contains(trusted, owner.String()) {
+		return nil
+	}
+	return errors.Newf(
+		"the account %s owns %s, so the files in %s are not safe to use. In File "+
+			"Explorer, rename that folder, then install again. The old folder keeps its "+
+			"files. Or, if you trust all files in it, make administrators the owner: "+
+			"open its Properties, select Security, then Advanced, change the owner to "+
+			`Administrators, select "Replace owner on subcontainers and objects", and `+
+			"install again",
+		accountName(owner),
+		path,
+		dir,
+	)
+}
+
+// accountName returns the name of the account with sid, such as PC\guest, or the text
+// of sid when Windows finds no name for it.
+func accountName(sid *windows.SID) string {
+	account, domain, _, err := sid.LookupAccount("")
+	if err != nil {
+		return sid.String()
+	}
+	return domain + `\` + account
+}
+
 // Is returns true if the current process is running as a Windows Service.
 func Is() (bool, error) { return svc.IsWindowsService() }
 
-func install() (err error) {
+// Run runs the Core as a Windows service.
+func Run() error {
+	return svc.Run(name, scm.Handler{Session: session.Config{
+		Path:     ConfigPath(),
+		StateDir: installation.StateDir(),
+		// After an update, the new Core can fail before it is ready, such as when
+		// another program holds the port.
+		Starting: core().RestartAfterError,
+		Ready: func(ctx context.Context) error {
+			err := core().Configure()
+			tool, toolErr := tool()
+			if toolErr == nil {
+				toolErr = tool.Update(ctx)
+			}
+			return errors.Combine(err, toolErr)
+		},
+		GoBack: findGoBack,
+		Resume: resumeUpdate,
+	}})
+}
+
+// findGoBack returns how an undo of the last update of data can put back its Core.
+func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
+	binary, err := core().Binary()
+	if err != nil {
+		return nil, err
+	}
+	return goback.Find(
+		ctx,
+		installation.Installation{Binary: binary}.Old(),
+		data,
+		func(version string) bool { return !manager.InVersion(version) },
+	)
+}
+
+// resumeUpdate starts the update that waits in a process of its own, because the update
+// stops the Core.
+func resumeUpdate(context.Context) error {
+	binary, err := core().Binary()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(binary, "update", "resume", "--when-idle")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// tool returns the management tool beside the binary of the service.
+func tool() (manager.Tool, error) {
+	binary, err := core().Binary()
+	if err != nil {
+		return manager.Tool{}, err
+	}
+	return manager.System(filepath.Dir(binary)), nil
+}
+
+// customize adds the flags that only Windows has. The management tool can start each
+// command of changes through UAC and get its result.
+func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagAutoStart,
+		true,
+		"Start the service automatically when Windows starts",
+	)
+	installCmd.Flags().Bool(
+		flagDelayedStart,
+		false,
+		"Delay service start until after Windows startup completes",
+	)
+	for _, change := range changes {
+		execute := change.RunE
+		AnswerTool(change, func(c *cobra.Command, args []string, _ io.Reader) error {
+			return execute(c, args)
+		})
+	}
+}
+
+// trustEnvironment sets the ProgramData variable to the folder that Windows has. A user
+// can set the variable for each process that Windows starts for them, also for one with
+// the rights of an administrator, and that process must not follow it.
+func trustEnvironment() error {
+	dir, err := windows.KnownFolderPath(
+		windows.FOLDERID_ProgramData,
+		windows.KF_FLAG_DEFAULT,
+	)
+	if err != nil {
+		return err
+	}
+	return os.Setenv("ProgramData", dir)
+}
+
+func install(ctx context.Context, out io.Writer) error {
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return errors.Wrap(err, "failed to get executable path")
@@ -68,392 +266,114 @@ func install() (err error) {
 	if exePath, err = filepath.Abs(exePath); err != nil {
 		return errors.Wrap(err, "failed to get absolute executable path")
 	}
-
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
+	if err = WriteConfig(out, ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
-
-	return withManager(func(m *mgr.Mgr) (err error) {
-		autoStart := viper.GetBool(flagAutoStart)
-		delayedStart := viper.GetBool(flagDelayedStart)
-
-		startType := lo.Ternary(
-			autoStart || delayedStart,
-			uint32(mgr.StartAutomatic),
-			uint32(mgr.StartManual),
-		)
-
-		s, err := m.CreateService(name, exePath, mgr.Config{
-			StartType:        startType,
-			ErrorControl:     mgr.ErrorNormal,
-			DisplayName:      "Synnax Core",
-			Description:      "Synnax telemetry engine for hardware systems",
-			DelayedAutoStart: delayedStart,
-		})
-		if err != nil {
-			return errors.Wrap(err, "failed to create service")
-		}
-		defer func() {
-			err = errors.Combine(
-				err,
-				errors.Wrap(s.Close(), "failed to close service handle"),
-			)
-		}()
-
-		return errors.Wrap(s.SetRecoveryActions([]mgr.RecoveryAction{
-			{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
-		}, 86400), "failed to set recovery actions")
-	})
+	startType := installation.StartTypeManual
+	if viper.GetBool(flagDelayedStart) {
+		startType = installation.StartTypeDelayed
+	} else if viper.GetBool(flagAutoStart) {
+		startType = installation.StartTypeAutomatic
+	}
+	if err = core().Install(exePath, startType); err != nil {
+		return err
+	}
+	return installTool(ctx, out, manager.System(filepath.Dir(exePath)))
 }
 
-func uninstall() error {
-	return withService(func(s *mgr.Service) error {
-		return errors.Wrapf(s.Delete(), "failed to delete %s", name)
-	})
+// requireAdministrator returns an error for a process without the rights of an
+// administrator, which cannot change the service.
+func requireAdministrator() error {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return errors.New("run this command as an administrator")
+	}
+	return nil
 }
 
-// Start starts the Core service.
-func Start() error {
-	return withService(func(s *mgr.Service) error {
-		return errors.Wrapf(s.Start(), "failed to start %s", name)
-	})
-}
-
-// Stop stops the Core service and waits until the Core exits. It does nothing when the
-// service is not running.
-func Stop() error {
-	return withService(func(s *mgr.Service) error {
-		st, err := s.Query()
-		if err != nil {
-			return errors.Wrap(err, "failed to query service status")
-		}
-		if st.State == svc.Stopped {
-			return nil
-		}
-		if st.State != svc.StopPending {
-			if st, err = s.Control(svc.Stop); err != nil {
-				return errors.Wrap(err, "failed to stop service")
-			}
-		}
-		deadline := time.Now().Add(stopTimeout)
-		for st.State != svc.Stopped {
-			if time.Now().After(deadline) {
-				return errors.Newf("%s did not stop within %s", name, stopTimeout)
-			}
-			time.Sleep(stopPollInterval)
-			if st, err = s.Query(); err != nil {
-				return errors.Wrap(err, "failed to query service status")
-			}
-		}
-		return nil
-	})
-}
-
-// Lookup returns the Core service on this host, or false when none is installed. It
-// asks only for read access, so it works without administrator rights.
-func Lookup() (_ Installation, _ bool, err error) {
-	h, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
-	if err != nil {
-		return Installation{}, false, errors.Wrap(
-			err,
-			"failed to connect to service manager",
-		)
+func uninstall(ctx context.Context, out io.Writer) error {
+	if err := requireAdministrator(); err != nil {
+		return err
 	}
-	m := &mgr.Mgr{Handle: h}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
-	serviceName, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return Installation{}, false, err
-	}
-	sh, err := windows.OpenService(h, serviceName, windows.SERVICE_QUERY_CONFIG)
-	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		return Installation{}, false, nil
-	}
-	if err != nil {
-		return Installation{}, false, errors.Wrapf(err, "failed to open %s", name)
-	}
-	s := &mgr.Service{Name: name, Handle: sh}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrapf(s.Close(), "failed to close %s handle", name),
-		)
-	}()
-	cfg, err := s.Config()
-	if err != nil {
-		return Installation{}, false, errors.Wrapf(err, "failed to read %s", name)
-	}
-	v := viper.New()
-	v.SetConfigFile(ConfigPath())
-	if err = v.ReadInConfig(); err != nil {
-		return Installation{}, false, errors.Wrap(
-			err,
-			"failed to read service configuration",
-		)
-	}
-	return Installation{
-		Binary: binaryPath(cfg.BinaryPathName),
-		Data:   v.GetString(cmdstart.FlagData),
-	}, true, nil
-}
-
-// binaryPath returns the executable of a service command line, which quotes a path with
-// spaces.
-func binaryPath(command string) string {
-	if rest, ok := strings.CutPrefix(command, `"`); ok {
-		path, _, _ := strings.Cut(rest, `"`)
-		return path
-	}
-	path, _, _ := strings.Cut(command, " ")
-	return path
-}
-
-// StatusInfo contains information about the service status and configuration.
-type StatusInfo struct {
-	Installed               bool
-	State                   string
-	ProcessID               uint32
-	Win32ExitCode           uint32
-	ServiceSpecificExitCode uint32
-	ConfigPath              string
-	DataDir                 string
-	LogFile                 string
-	CertsDir                string
-	Listen                  string
-	Insecure                bool
-	ConfigError             error
-}
-
-func stateToString(state svc.State) string {
-	switch state {
-	case svc.Stopped:
-		return "Stopped"
-	case svc.StartPending:
-		return "Starting"
-	case svc.StopPending:
-		return "Stopping"
-	case svc.Running:
-		return "Running"
-	case svc.ContinuePending:
-		return "Continuing"
-	case svc.PausePending:
-		return "Pausing"
-	case svc.Paused:
-		return "Paused"
-	default:
-		return "Unknown"
-	}
-}
-
-func status() (_ StatusInfo, err error) {
-	info := StatusInfo{
-		ConfigPath: ConfigPath(),
-	}
-
-	if _, err = os.Stat(info.ConfigPath); err == nil {
-		v := viper.New()
-		v.SetConfigFile(info.ConfigPath)
-		if err := v.ReadInConfig(); err != nil {
-			info.ConfigError = err
-		} else {
-			info.DataDir = v.GetString(cmdstart.FlagData)
-			info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
-			info.CertsDir = v.GetString(cert.FlagCertsDir)
-			info.Listen = v.GetString(listener.FlagListen)
-			info.Insecure = v.GetBool(cmdstart.FlagInsecure)
-		}
-	}
-
-	m, err := mgr.Connect()
-	if err != nil {
-		return info, errors.Wrap(err, "failed to connect to service manager")
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
-		)
-	}()
-
-	s, err := m.OpenService(name)
-	if err != nil {
-		// Service not installed
-		return info, nil
-	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrapf(s.Close(), "failed to close %s handle", name),
-		)
-	}()
-
-	info.Installed = true
-
-	st, err := s.Query()
-	if err != nil {
-		return info, errors.Wrap(err, "failed to query service status")
-	}
-
-	info.State = stateToString(st.State)
-	info.ProcessID = st.ProcessId
-	info.Win32ExitCode = st.Win32ExitCode
-	info.ServiceSpecificExitCode = st.ServiceSpecificExitCode
-
-	return info, nil
-}
-
-// synnaxService implements svc.Handler for running Synnax as a Windows Service.
-type synnaxService struct {
-	ins alamos.Instrumentation
-}
-
-// Execute is the main service control handler called by the Windows SCM.
-func (s *synnaxService) Execute(
-	_ []string,
-	r <-chan svc.ChangeRequest,
-	changes chan<- svc.Status,
-) (bool, uint32) {
-	const accepts = svc.AcceptStop | svc.AcceptShutdown
-	defer func() { changes <- svc.Status{State: svc.Stopped} }()
-	status := svc.Status{
-		State:    svc.StartPending,
-		WaitHint: uint32((3 * startCheckpointInterval).Milliseconds()),
-	}
-	changes <- status
-
-	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins, ConfigPath())
-	if err != nil {
-		return s.fail(err)
-	}
-	core, err := cmdstart.New(cfg)
-	if err != nil {
-		return s.fail(err)
-	}
-	sCtx, cancel := signal.WithCancel(
-		context.Background(),
-		signal.WithInstrumentation(s.ins),
-	)
-	defer cancel()
-	sCtx.Go(core.Run)
-	ready := core.Ready()
-
-	checkpoints := time.NewTicker(startCheckpointInterval)
-	defer checkpoints.Stop()
-	checkpoint := checkpoints.C
-o:
-	for {
-		select {
-		case <-ready:
-			ready = nil
-			status = svc.Status{State: svc.Running, Accepts: accepts}
-			checkpoint = nil
-			changes <- status
-		case <-checkpoint:
-			status.CheckPoint++
-			changes <- status
-		case c := <-r:
-			switch c.Cmd {
-			case svc.Stop, svc.Shutdown:
-				changes <- svc.Status{State: svc.StopPending}
-				core.Stop()
-				break o
-			case svc.Interrogate:
-				changes <- status
-			// The SCM sends only the commands in accepts, but user-defined control
-			// codes (128-255) always reach the handler.
-			case svc.Pause,
-				svc.Continue,
-				svc.ParamChange,
-				svc.NetBindAdd,
-				svc.NetBindRemove,
-				svc.NetBindEnable,
-				svc.NetBindDisable,
-				svc.DeviceEvent,
-				svc.HardwareProfileChange,
-				svc.PowerEvent,
-				svc.SessionChange,
-				svc.PreShutdown:
-				fallthrough
-			default:
-				s.ins.L.Warn("unhandled service control command", zap.Uint32("cmd", uint32(c.Cmd)))
-			}
-		case <-sCtx.Stopped():
-			s.ins.L.Error("service shutdown unexpectedly")
-			break o
-		}
-	}
-	select {
-	case <-sCtx.Stopped():
-	case <-time.After(shutdownTimeout):
-		s.ins.L.Error("service shutdown timed out")
-		return false, 1
-	}
-	if err := sCtx.Wait(); errors.Skip(err, context.Canceled) != nil {
-		return s.fail(err)
-	}
-	return false, 0
-}
-
-// fail logs err, and returns the result of Execute for it.
-func (s *synnaxService) fail(err error) (bool, uint32) {
-	s.ins.L.Error("service failed", zap.Error(err))
-	return true, uint32(exit.Code(err))
-}
-
-// Run runs Synnax as a Windows Service.
-func Run() error {
-	viper.SetConfigFile(ConfigPath())
-	if err := viper.ReadInConfig(); err != nil {
-		return errors.Wrap(err, "failed to read service configuration")
-	}
-	ins, err := cmdinst.Configure()
+	// Windows forgets the path of the binary with the service.
+	binary, err := core().Binary()
 	if err != nil {
 		return err
 	}
-	return svc.Run(name, &synnaxService{ins: ins})
-}
-
-// withManager connects to the service manager and calls f with it.
-func withManager(f func(m *mgr.Mgr) error) (err error) {
-	m, err := mgr.Connect()
+	tool, err := tool()
 	if err != nil {
-		return errors.Wrap(
-			err,
-			"failed to connect to service manager (are you running as administrator?)",
-		)
+		return err
 	}
-	defer func() {
-		err = errors.Combine(
-			err,
-			errors.Wrap(m.Disconnect(), "failed to disconnect from service manager"),
+	if err = core().Uninstall(); err != nil {
+		return err
+	}
+	err = tool.Remove(ctx)
+	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
+		// A record with no service holds nothing.
+		_, writeErr := fmt.Fprintf(
+			out,
+			"Warning: the record of a hold is still there: %v\n",
+			holdErr,
 		)
-	}()
-	return f(m)
+		err = errors.Combine(err, writeErr)
+	}
+	return errors.Combine(
+		err,
+		installation.Installation{Binary: binary}.RemoveUpdate(installation.StateDir()),
+	)
 }
 
-// withService opens the Core service and calls f with it.
-func withService(f func(s *mgr.Service) error) error {
-	return withManager(func(m *mgr.Mgr) (err error) {
-		s, err := m.OpenService(name)
-		if err != nil {
-			return errors.Wrapf(err, "service %s is not installed", name)
-		}
-		defer func() {
-			err = errors.Combine(
-				err,
-				errors.Wrapf(s.Close(), "failed to close %s handle", name),
-			)
-		}()
-		return f(s)
-	})
+// FinishUndo makes this computer fit Core version v, which an undo of an update put
+// back. A Core from before the management tool does not keep the tool and the state
+// folder up to date, so for such a version FinishUndo removes them, and says so on w
+// first. It does nothing without a Core service.
+func FinishUndo(ctx context.Context, w io.Writer, v string) error {
+	if manager.InVersion(v) {
+		return nil
+	}
+	tool, err := tool()
+	if err != nil {
+		return errors.Skip(err, scm.ErrNotInstalled)
+	}
+	if _, err = fmt.Fprintf(
+		w,
+		"Core %s has no management tool, so this undo removes the tool.\n",
+		v,
+	); err != nil {
+		return err
+	}
+	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
+}
+
+// start starts the Core service. It returns at the launch, before the Core serves.
+func start() error { return core().Start() }
+
+// Stop stops the Core service and waits until the Core exits. It does nothing when the
+// service is not running.
+func Stop() error { return core().Stop() }
+
+func installedBinary() (string, bool, error) {
+	binary, err := core().Binary()
+	if errors.Is(err, scm.ErrNotInstalled) {
+		return "", false, nil
+	}
+	return binary, err == nil, err
+}
+
+func status() (StatusInfo, error) {
+	info := StatusInfo{ConfigPath: ConfigPath()}
+	if st, err := core().Status(); err == nil {
+		info.Installed = true
+		info.State = st.State
+		info.ProcessID = st.Process
+		info.Exit = st.Exit
+	} else if !errors.Is(err, scm.ErrNotInstalled) {
+		return StatusInfo{}, err
+	}
+	if err := info.readFiles(installation.StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	return info, nil
 }

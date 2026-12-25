@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record, unique } from "@synnaxlabs/x";
+import { deep, type location, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
@@ -20,7 +20,8 @@ import {
   NAMES,
   PARTS,
 } from "@/schematic/node/builtins";
-import { withCommand } from "@/schematic/node/command";
+import { Handle } from "@/schematic/node/common/handle";
+import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
@@ -31,6 +32,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Command } from "@/vis/command";
 
 export const REGISTRY = {
   ...General.REGISTRY,
@@ -242,13 +244,14 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
   if (command == null) return next as C;
-  return withCommand(next as { commandChannel: channel.Key }, command) as C;
+  return Command.withChannel(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**
  * Changes the config to the variant the input names. Each field the new variant
  * accepts keeps its value, except the symbol that the config draws. Each channel in a
  * slot of the config moves to the same slot of the new config when that slot is empty.
+ * Each item around the symbol keeps its side of the screen.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
  * @param spec - The symbol of a new symbol node. The node drops the bindings that it
@@ -266,6 +269,13 @@ export const changeConfig = <V extends Variant>(
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
   if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
+  // Items keep their side of the screen when only one of the two bodies turns.
+  if ("places" in config && "places" in fields)
+    fields.places = Places.reframe(
+      config.places,
+      Places.frameOf(config),
+      Places.frameOf(fields),
+    );
   const next =
     fields.variant === SYMBOL_VARIANT && spec != null
       ? schematic.dropOrphans(fields, spec.states, spec.commands)
@@ -298,6 +308,27 @@ export const insideOf = (config: Config): Inside => {
   const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return { starts: inside, holds: inside };
 };
+
+const labelStart = (config: Config): location.Location =>
+  insideOf(config).starts ? "center" : "top";
+
+/** A config of a node that has a label. */
+export type LabeledNodeConfig = Extract<Config, schematic.LabeledConfig>;
+
+/** @returns whether the node that the config draws has a label. */
+export const isLabeled = (config: Config): config is LabeledNodeConfig =>
+  "label" in config && "places" in config;
+
+/** @returns the side of the screen that the label of the node sits on. */
+export const labelSide = (config: LabeledNodeConfig): location.Location =>
+  Places.sideOf(config, "label", labelStart(config), insideOf(config).holds);
+
+/** @returns the places of the node with its label on a side of the screen. */
+export const moveLabel = (
+  config: LabeledNodeConfig,
+  side: location.Location,
+): schematic.Places =>
+  Places.move(config.places, Places.frameOf(config), "label", side, labelStart(config));
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
@@ -372,6 +403,49 @@ export const showsReadout = (
 ): boolean => {
   const state = readoutStateOf(config, specOf);
   return state != null && readoutShown(state, config.readout);
+};
+
+const bindsReadout = (config: schematic.SymbolNodeConfig, specOf: SpecOf): boolean => {
+  const key = readoutStateOf(config, specOf)?.key;
+  const source = config.states.find((b) => b.key === key)?.source;
+  return source?.type === "channel" && source.key != null;
+};
+
+// These draw their text as their face, so no label sits around them.
+const FACES: ReadonlySet<Variant> = new Set([
+  "button",
+  "off_page_reference",
+  "text_box",
+]);
+
+/**
+ * @returns the items that the node draws around its symbol, in their start order. An
+ * item that hides, or that has no channel to show, is left out.
+ */
+export const itemsOf = (
+  config: LabeledNodeConfig,
+  specOf: SpecOf,
+): Places.Placeable[] => {
+  const items: Places.Placeable[] = [];
+  if (!FACES.has(config.variant) && !config.label.hidden)
+    items.push({ itemKey: "label", location: labelStart(config) });
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, specOf) &&
+    bindsReadout(config, specOf)
+  )
+    items.push({
+      itemKey: "readout",
+      location: Handle.smart("bottom", config.orientation),
+    });
+  if (
+    "control" in config &&
+    config.control != null &&
+    !config.control.hidden &&
+    commandChannelsOf(config).some((key) => key !== 0)
+  )
+    items.push({ itemKey: "control", location: "bottom", floating: true });
+  return items;
 };
 
 /**

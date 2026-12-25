@@ -141,7 +141,7 @@ func newBinaryEncoder(m BinaryMessage, report Report) (*BinaryEncoder, error) {
 	if m.Payload.Length != nil {
 		e.length = int(*m.Payload.Length)
 	}
-	if err = e.checkSelection(report); err != nil {
+	if err := e.checkSelection(report); err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -230,11 +230,7 @@ func (e *BinaryEncoder) checkSelection(report Report) error {
 				never.name,
 			)
 		case never == nil && f.binding < 0 && !f.defaulted:
-			err = errors.Wrapf(
-				validate.ErrValidation,
-				"field %s: needs a channel or a default",
-				f.base.Name,
-			)
+			err = errors.Wrapf(ErrUnfilled, "field %s", f.base.Name)
 		default:
 			continue
 		}

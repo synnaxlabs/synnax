@@ -11,8 +11,8 @@
 # requests the other relays cannot reach: a fork or Dependabot gets a token that cannot
 # dispatch or write. It skips a pull request that has not changed for an hour, or for a
 # day when it is a fork without review/human, because a fork's reports can arrive late.
-# It also reruns, one time, the failed CI run of an open pull request in which no job
-# other than OK failed: a GitHub outage fails such a run before OK can wake the shepherd.
+# After a GitHub outage it also reruns, one time, each run of an open pull request that
+# failed only because of the outage. rerun_outage.py holds the rules and the workflows.
 # It starts the review gate, whatever the age, for each review/human pull request of
 # Dependabot that waits for its first review request.
 # It runs from the default branch and reads pull requests only through the API.
@@ -36,6 +36,7 @@ jobs:
     runs-on: [self-hosted, control]
     permissions:
       actions: write
+      checks: read
       contents: read
       pull-requests: read
     outputs:

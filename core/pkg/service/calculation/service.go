@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -38,13 +37,13 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Framer reads the stored samples that pick the primary input of a calculation.
+	// Framer reads the stored samples by which the upgrade picks the clock that
+	// replaces a virtual index.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// ErrorHandler gets each failed read of stored samples that a pick of a primary
-	// input counts as no data, other than a read that finds no channel. It must not
-	// block.
+	// ErrorHandler gets each failed read of stored samples that the upgrade counts as
+	// no data, other than a read that finds no channel. It must not block.
 	//
 	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
 	ErrorHandler func(error)
@@ -90,8 +89,6 @@ type Service struct {
 	// outputChecks holds the check of each channel action batch that announces the
 	// calculation key of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
-	// repicks holds each Repick that a transaction attaches.
-	repicks *gorp.Attachment[Repick]
 	// written stamps each calculation whose expression a commit writes.
 	written *stamp.Set[Key]
 }
@@ -134,7 +131,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		handleError:  cfg.ErrorHandler,
 		checks:       gorp.NewAttachment[batchCheck[Key]](),
 		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
-		repicks:      gorp.NewAttachment[Repick](),
 		written:      stamp.New[Key](),
 	}
 	if s.handleError == nil {
@@ -196,8 +192,6 @@ func (s *Service) Outputs(
 	held, err := s.indexes.output.Get(ctx, snap, keys...)
 	q := s.NewRetrieve()
 	switch {
-	case errors.Is(err, gorp.ErrIndexInvalid):
-		q = q.Where(MatchOutputs(keys...))
 	case err != nil:
 		return nil, err
 	case len(held) == 0:

@@ -177,7 +177,11 @@ func newTask(ctx context.Context, rackKey rack.Key, typ string, cfg any) task.Ta
 	var config msgpack.EncodedJSON
 	Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
 	t := task.Task{
-		Key: uuid.New(), Name: "rtsp-task", Type: typ, Rack: rackKey, Config: config,
+		Key:    uuid.New(),
+		Name:   "rtsp-task",
+		Type:   typ,
+		Rack:   new(rackKey),
+		Config: config,
 	}
 	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
@@ -262,7 +266,7 @@ func view(ctx context.Context, ch channel.Channel) viewer {
 	w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           channel.Keys{probe},
 		Start:          telem.Now(),
-		ControlSubject: control.Subject{Key: "probe", Name: "probe"},
+		ControlSubject: control.Subject{Name: "probe"},
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).

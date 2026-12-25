@@ -409,20 +409,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Read config", func() {
-		// createChannel creates a channel of dt, an index channel when dt is a
-		// timestamp, on the index channel idx otherwise.
+		// createChannel creates a stored channel of dt.
 		createChannel := func(
 			ctx context.Context,
 			dt telem.DataType,
-			idx channel.Channel,
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    dt,
-				Leaseholder: node.Identity.HostKey,
-				IsIndex:     dt == telem.TimestampT,
-				LocalIndex:  idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -432,13 +427,11 @@ var _ = Describe("Service", func() {
 
 		// format is an ICD with a Status message of a timestamp, a float, a string, a
 		// bytes field at the root, and a scaled integer, a Stamped message of a
-		// timestamp with a default, and channels on one index to bind them to.
+		// timestamp with a default, and channels to bind them to.
 		type format struct {
-			ic          icd.ICD
-			m, stamped  icd.Message
-			idx, value  channel.Channel
-			text, count channel.Channel
-			doc         channel.Channel
+			ic                             icd.ICD
+			m, stamped                     icd.Message
+			stamp, value, text, count, doc channel.Channel
 		}
 
 		createFormat := func(ctx context.Context) format {
@@ -468,16 +461,15 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			return format{
 				ic:      ic,
 				m:       m,
 				stamped: stamped,
-				idx:     idx,
-				value:   createChannel(ctx, telem.Float64T, idx),
-				text:    createChannel(ctx, telem.StringT, idx),
-				count:   createChannel(ctx, telem.Int64T, idx),
-				doc:     createChannel(ctx, telem.JSONT, idx),
+				stamp:   createChannel(ctx, telem.TimestampT),
+				value:   createChannel(ctx, telem.Float64T),
+				text:    createChannel(ctx, telem.StringT),
+				count:   createChannel(ctx, telem.Int64T),
+				doc:     createChannel(ctx, telem.JSONT),
 			}
 		}
 
@@ -735,9 +727,6 @@ var _ = Describe("Service", func() {
 				"entries.0.messages.0.bindings.0.channel",
 				"scaled field count of kind integer cannot read into channel",
 			),
-			Entry("a tag on an index channel", func(f format) []map[string]any {
-				return []map[string]any{tagOf(f.idx)}
-			}, "entries.0.channel", "is an index channel"),
 			Entry("a tag on a channel that cannot take its values",
 				func(f format) []map[string]any {
 					return []map[string]any{tagOf(f.doc)}
@@ -757,7 +746,7 @@ var _ = Describe("Service", func() {
 			Entry(
 				"a time field with a constant default",
 				func(f format) []map[string]any {
-					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
+					read := readMessage(f.stamped, binding(f.stamped, 0, f.stamp))
 					read["time"] = fieldKey(f.stamped, 0)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
@@ -815,47 +804,12 @@ var _ = Describe("Service", func() {
 					"entries.0.channel"),
 		)
 
-		// A draft can hold these. Configure refuses them.
-		DescribeTable("Should accept entries that stamp one index channel",
-			func(ctx SpecContext, build func(f format) []map[string]any) {
-				f := createFormat(ctx)
-				Expect(prepare(ctx, readConfigOf(build(f)...))).To(Succeed())
-			},
-			Entry("two messages", func(f format) []map[string]any {
-				return []map[string]any{
-					icdEntry(
-						"plant/a",
-						f.ic,
-						readMessage(f.m, binding(f.m, 1, f.value)),
-					),
-					icdEntry(
-						"plant/b",
-						f.ic,
-						readMessage(f.m, binding(f.m, 2, f.text)),
-					),
-				}
-			}),
-			Entry("two tags", func(f format) []map[string]any {
-				tag := func(name string, ch channel.Channel) map[string]any {
-					return map[string]any{
-						"key":       name,
-						"type":      "sparkplug",
-						"group":     "plant",
-						"edge_node": "line1",
-						"tag":       name,
-						"channel":   ch.Key(),
-					}
-				}
-				return []map[string]any{tag("temp", f.value), tag("state", f.text)}
-			}),
-		)
-
 		Describe("Import", func() {
-			// v1 is a v1 read config with one plain entry that reads an index field
+			// v1 is a v1 read config with one plain entry that reads its time field
 			// and a field into channels, and holds a disabled field. The field has
 			// enums as its enum values.
 			v1 := func(
-				idx, value channel.Channel,
+				at, value channel.Channel,
 				enums ...payload.EnumEntry,
 			) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{"entries": []any{map[string]any{
@@ -868,7 +822,7 @@ var _ = Describe("Service", func() {
 						map[string]any{
 							"key":         "time",
 							"name":        "Time",
-							"channel":     idx.Key(),
+							"channel":     at.Key(),
 							"pointer":     "/ts",
 							"data_type":   "timestamp",
 							"time_format": "unix_sec",
@@ -893,11 +847,11 @@ var _ = Describe("Service", func() {
 
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
-					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-					value := createChannel(ctx, telem.Float32T, idx)
+					at := createChannel(ctx, telem.TimestampT)
+					value := createChannel(ctx, telem.Float32T)
 					data := MustSucceed(
 						MustSucceed(
-							svc.Read.Decode(ctx, 1, v1(idx, value)),
+							svc.Read.Decode(ctx, 1, v1(at, value)),
 						).Normalize(ctx, db),
 					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
@@ -936,7 +890,6 @@ var _ = Describe("Service", func() {
 						Message: m.Key,
 						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: stamp, Channel: idx.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
@@ -945,10 +898,10 @@ var _ = Describe("Service", func() {
 
 			It("Should give a field of a v1 config with enum values states of an "+
 				"enumeration it creates", func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				value := createChannel(ctx, telem.Float32T, idx)
+				at := createChannel(ctx, telem.TimestampT)
+				value := createChannel(ctx, telem.Float32T)
 				data := MustSucceed(MustSucceed(svc.Read.Decode(ctx, 1, v1(
-					idx,
+					at,
 					value,
 					payload.EnumEntry{Label: "LOW", Value: 1},
 					payload.EnumEntry{Label: "HIGH", Value: 2},

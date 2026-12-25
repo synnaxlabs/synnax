@@ -20,16 +20,12 @@ const client = createTestClient();
 
 describe("OPC UA server queries", async () => {
   const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
-  const index = await client.channels.create({
-    name: uniqueName("opcua_time"),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: uniqueName("opcua_temp"),
-    dataType: "float64",
-    index: index.key,
-  });
+  const [data] = await client.channels.create([
+    {
+      name: uniqueName("opcua_temp"),
+      dataType: "float64",
+    },
+  ]);
   const createServer = async (): Promise<opcua.server.Server> =>
     await client.opcua.servers.create({
       rack: rack.key,

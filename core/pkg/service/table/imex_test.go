@@ -144,7 +144,7 @@ var _ = Describe("ImEx", func() {
 					{Key: "col-1", Size: 120},
 				}))
 				Expect(configOf(res, "c2").Variant).
-					To(BeAssignableToTypeOf(table.ValueCellConfig{}))
+					To(BeAssignableToTypeOf(table.ReadoutCellConfig{}))
 				Expect(asText(configOf(res, "c1")).Weight).To(Equal(700.0))
 			},
 		)

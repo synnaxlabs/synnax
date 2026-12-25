@@ -74,7 +74,8 @@ _SOFT = (
     (
         "registry",
         r"\btoomanyrequests\b|(ghcr\.io|docker\.io)\S*.*\b(denied|unauthorized"
-        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer)",
+        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer"
+        r"|failed to authorize)",
     ),
     (
         "rate limit",
@@ -351,12 +352,14 @@ def _errors(
         for test in tests
     }
     counts = Counter(needles.values())
+    names = {
+        test: re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        for test, needle in needles.items()
+        if len(needle) >= 4 and counts[needle] == 1
+    }
     found = {}
     causes = {}
-    for test, needle in needles.items():
-        if len(needle) < 4 or counts[needle] > 1:
-            continue
-        name = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+    for test, name in names.items():
         # The error word must be outside the name, which can hold one itself.
         at = next(
             (
@@ -369,12 +372,6 @@ def _errors(
         if at is not None:
             lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
             found[test.key()] = "\n".join(lines_around).strip()
-    names = {
-        test: re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
-        for test, needle in needles.items()
-        if len(needle) >= 4 and counts[needle] == 1
-    }
-    for test, name in names.items():
         others = [n for t, n in names.items() if t != test]
         cause = _test_cause(step, name, others)
         if cause:

@@ -44,33 +44,20 @@ const x::telem::Timestamp RECEIVED(1000);
 
 using x::testutil::bytes;
 
-/// @brief returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index = 1
-) {
+/// @brief returns a channel of dt with key.
+synnax::channel::Channel
+channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
 /// @brief returns a virtual channel of dt with key.
 synnax::channel::Channel
 virtual_channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
-    auto ch = channel(key, dt, 0);
+    auto ch = channel(key, dt);
     ch.is_virtual = true;
-    return ch;
-}
-
-/// @brief returns a data channel of timestamps with key that index indexes.
-synnax::channel::Channel
-timestamps(const synnax::channel::Key key, const synnax::channel::Key index = 1) {
-    auto ch = channel(key, x::telem::TIMESTAMP_T, index);
-    ch.is_index = false;
     return ch;
 }
 
@@ -210,21 +197,19 @@ Config reading(
     return e;
 }
 
-/// @brief returns a config whose time field t writes index channel 1, which indexes
-/// field v.
-Config indexed() {
+/// @brief returns a config whose field v writes to channel 2, and whose field w writes
+/// to channel 3.
+Config two_channels() {
     auto e = reading();
-    const auto t = time_field();
-    e.bind(t, channel(1, x::telem::TIMESTAMP_T));
-    e.reads[0].time = t.key;
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T));
     return e;
 }
 
-/// @brief returns a config whose field v writes to channel 2 on index channel 1, and
-/// whose field w writes to channel 3 on index channel 4.
-Config two_indexes() {
+/// @brief returns a config whose field v writes to channel 2, and whose field t gives
+/// the time.
+Config timed() {
     auto e = reading();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
+    e.time(time_field());
     return e;
 }
 
@@ -271,6 +256,22 @@ std::pair<Config, synnax::icd::FieldKey> multiplexed() {
     std::get<synnax::icd::BinaryPayload>(e.ic.messages[0].payload)
         .fields.emplace_back(mux);
     return {e, mux.key};
+}
+
+/// @brief returns a config that reads a binary message named frame in two time groups:
+/// its second byte writes to channel 2 when its first byte is 1, and its third byte
+/// always writes to channel 3.
+Config two_groups() {
+    auto [e, mux] = multiplexed();
+    e.bind<synnax::icd::BinaryPayload>(
+        byte_field("a", 1, mux, 1),
+        channel(2, x::telem::FLOAT64_T)
+    );
+    e.bind<synnax::icd::BinaryPayload>(
+        byte_field("b", 2),
+        channel(3, x::telem::FLOAT64_T)
+    );
+    return e;
 }
 }
 
@@ -337,15 +338,15 @@ TEST(Reader, ReadsTextMessage) {
 
 /// @brief it should write the time and the channels of a group only when the
 /// multiplexors of the frame select their fields.
-TEST(Reader, WritesOnlySelectedIndexGroups) {
+TEST(Reader, WritesOnlySelectedGroups) {
     auto [e, mux] = multiplexed();
     e.bind<synnax::icd::BinaryPayload>(
         byte_field("a", 1, mux, 1),
-        channel(2, x::telem::FLOAT64_T, 1)
+        channel(2, x::telem::FLOAT64_T)
     );
     e.bind<synnax::icd::BinaryPayload>(
         byte_field("b", 1, mux, 2),
-        channel(3, x::telem::FLOAT64_T, 4)
+        channel(3, x::telem::FLOAT64_T)
     );
     auto r = ASSERT_NIL_P(e.create());
     x::telem::Frame first(2);
@@ -409,9 +410,8 @@ TEST(Reader, RejectsTimeFieldThatIsNotTimestamp) {
     ASSERT_EQ(err.data(), "message frame: the time field t must be a timestamp field");
 }
 
-/// @brief it should reject a binary field on an index channel, since a binary field
-/// cannot write timestamps.
-TEST(Reader, RejectsBinaryFieldOnIndexChannel) {
+/// @brief it should reject a binary field on a timestamp channel.
+TEST(Reader, RejectsBinaryFieldOnTimestampChannel) {
     auto e = message("frame", synnax::icd::BinaryPayload{});
     e.bind<synnax::icd::BinaryPayload>(
         byte_field("t", 0),
@@ -422,27 +422,6 @@ TEST(Reader, RejectsBinaryFieldOnIndexChannel) {
     ASSERT_EQ(
         err.data(),
         "message frame: field t: cannot write unsigned values to timestamp channels"
-    );
-}
-
-/// @brief it should reject two fields on one index channel that different multiplexor
-/// values select.
-TEST(Reader, RejectsIndexGroupWithDifferentSelections) {
-    auto [e, mux] = multiplexed();
-    e.bind<synnax::icd::BinaryPayload>(
-        byte_field("a", 1, mux, 1),
-        channel(2, x::telem::FLOAT64_T)
-    );
-    e.bind<synnax::icd::BinaryPayload>(
-        byte_field("b", 2),
-        channel(3, x::telem::FLOAT64_T)
-    );
-    const auto err = e.create().second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "message frame: fields a and b share index channel 1, but different "
-        "multiplexor values select them"
     );
 }
 
@@ -466,8 +445,7 @@ TEST(Reader, ReadsMultiplexedMessageAsTheCoreDoes) {
         for (const auto &b: c["bindings"]) {
             auto ch = channel(
                 b["channel"].get<synnax::channel::Key>(),
-                x::telem::FLOAT64_T,
-                b["index"].get<synnax::channel::Key>()
+                x::telem::FLOAT64_T
             );
             ch.is_virtual = b["virtual"].get<bool>();
             e.reads[0].bindings.push_back({
@@ -477,10 +455,6 @@ TEST(Reader, ReadsMultiplexedMessageAsTheCoreDoes) {
                 .channel = ch.key,
             });
             e.channels.insert_or_assign(ch.key, ch);
-        }
-        if (c.value("refused", false)) {
-            ASSERT_OCCURRED_AS_P(e.create(), driver::errors::CONFIGURATION_ERROR);
-            continue;
         }
         auto r = ASSERT_NIL_P(e.create());
         const auto groups = r.time_groups();
@@ -534,8 +508,6 @@ TEST(Reader, StampsGroupsOfMessageAsTheCoreDoes) {
             synnax::channel::Channel ch;
             ch.key = b["channel"].get<synnax::channel::Key>();
             ch.data_type = x::telem::DataType(b["data_type"].get<std::string>());
-            ch.index = b["index"].get<synnax::channel::Key>();
-            ch.is_index = ch.index == ch.key;
             ch.is_virtual = b["virtual"].get<bool>();
             e.reads[0].bindings.push_back(
                 {.field = parse_key(b["field"]), .channel = ch.key}
@@ -634,9 +606,9 @@ TEST(Reader, AppendsToSeriesInFrame) {
 /// @brief it should add the samples of a read to the series and the times of a frame
 /// that holds them in another order than the frame of the read before.
 TEST(Reader, AppendsToSeriesInReorderedFrame) {
-    auto r = ASSERT_NIL_P(two_indexes().create());
+    auto r = ASSERT_NIL_P(two_groups().create());
     x::telem::Frame first;
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2})"), RECEIVED, first, 2));
+    ASSERT_NIL_P(r.read(std::vector<std::uint8_t>{1, 1, 2}, RECEIVED, first, 2));
     ASSERT_EQ(*first.channels, (std::vector<std::uint32_t>{2, 3}));
     ASSERT_EQ((*first.times)[0].group, 0U);
     x::telem::Frame fr;
@@ -645,7 +617,7 @@ TEST(Reader, AppendsToSeriesInReorderedFrame) {
     fr.emplace_time(1, x::telem::Series(x::telem::TIMESTAMP_T, 2));
     fr.emplace_time(0, x::telem::Series(x::telem::TIMESTAMP_T, 2));
     const auto later = RECEIVED + x::telem::NANOSECOND;
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 3, "w": 4})"), later, fr, 2));
+    ASSERT_NIL_P(r.read(std::vector<std::uint8_t>{1, 3, 4}, later, fr, 2));
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{4.0}));
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{3.0}));
@@ -660,116 +632,59 @@ TEST(Reader, AppendsToSeriesInReorderedFrame) {
     );
 }
 
-/// @brief it should time the group of the index channel that the time field writes
-/// with its value, and the group of another index channel by arrival.
-TEST(Reader, StampsOtherIndexChannelsOnArrival) {
-    auto e = indexed();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(4);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 5, "w": 3})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
-    ASSERT_EQ(times(fr, 1), (std::vector{RECEIVED.nanoseconds()}));
-    ASSERT_EQ(fr.at<double>(3, 0), 3.0);
-}
-
-/// @brief it should time each group by arrival when the message has no time field.
-TEST(Reader, StampsEachIndexChannelOnArrival) {
-    auto e = two_indexes();
+/// @brief it should give the stored channels of a message one time, the arrival, when
+/// the message has no time field, though it holds a timestamp field.
+TEST(Reader, StampsChannelsTogetherOnArrival) {
+    auto e = two_channels();
     e.bind(float_field("x"), virtual_channel(5, x::telem::FLOAT64_T));
-    e.bind(float_field("y"), channel(6, x::telem::FLOAT64_T, 4));
+    e.bind(time_field("u"), channel(6, x::telem::TIMESTAMP_T));
     auto r = ASSERT_NIL_P(e.create());
     ASSERT_EQ(
         r.time_groups(),
-        (std::vector<std::vector<synnax::channel::Key>>{{2}, {3, 6}})
+        (std::vector<std::vector<synnax::channel::Key>>{{2, 3, 6}})
     );
-    x::telem::Frame fr(6);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "x": 3, "y": 4})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 5, 6}));
-    ASSERT_EQ(times(fr, 0), (std::vector{RECEIVED.nanoseconds()}));
-    ASSERT_EQ(times(fr, 1), (std::vector{RECEIVED.nanoseconds()}));
-    ASSERT_EQ(fr.at<double>(5, 0), 3.0);
-}
-
-/// @brief it should time the group of each index channel with the timestamp field
-/// that writes it: the time field for one, and another field for the other.
-TEST(Reader, StampsEachIndexChannelWithItsField) {
-    auto e = indexed();
-    e.bind(time_field("u"), channel(4, x::telem::TIMESTAMP_T));
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
-    auto r = ASSERT_NIL_P(e.create());
-    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3}));
-    ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
     x::telem::Frame fr(4);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5, "u": 7, "w": 2})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
-    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{7}));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "x": 3, "u": 7})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 5, 6}));
+    ASSERT_EQ(time_count(fr), 1U);
+    ASSERT_EQ(times(fr, 0), (std::vector{RECEIVED.nanoseconds()}));
+    ASSERT_EQ(fr.at<double>(5, 0), 3.0);
+    ASSERT_EQ(fr.at<std::int64_t>(6, 0), 7);
 }
 
-/// @brief it should time every group with a time field that writes a data channel,
-/// and write the field to that channel too.
-TEST(Reader, StampsEachGroupWithTimeFieldOnDataChannel) {
-    auto e = two_indexes();
+/// @brief it should time a message with a time field that writes a channel, and write
+/// the field to that channel too. Another timestamp field is only data.
+TEST(Reader, StampsChannelsWithTimeFieldOnChannel) {
+    auto e = two_channels();
     const auto t = time_field();
-    e.bind(t, timestamps(6));
+    e.bind(t, channel(6, x::telem::TIMESTAMP_T));
+    e.bind(time_field("u"), channel(7, x::telem::TIMESTAMP_T));
     e.reads[0].time = t.key;
     auto r = ASSERT_NIL_P(e.create());
-    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3, 6}));
+    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3, 6, 7}));
     ASSERT_EQ(
         r.time_groups(),
-        (std::vector<std::vector<synnax::channel::Key>>{{2, 6}, {3}})
+        (std::vector<std::vector<synnax::channel::Key>>{{2, 3, 6, 7}})
     );
     x::telem::Frame fr(4);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "t": 5})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 6}));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "t": 5, "u": 9})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 6, 7}));
     ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
-    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5}));
     ASSERT_EQ(fr.at<std::int64_t>(6, 0), 5);
+    ASSERT_EQ(fr.at<std::int64_t>(7, 0), 9);
 }
 
-/// @brief it should time every group with a time field that no binding names.
-TEST(Reader, StampsEachGroupWithUnboundTimeField) {
-    auto e = two_indexes();
+/// @brief it should time a message with a time field that no binding names.
+TEST(Reader, StampsChannelsWithUnboundTimeField) {
+    auto e = two_channels();
     e.time(time_field());
     auto r = ASSERT_NIL_P(e.create());
     ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3}));
-    ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
     x::telem::Frame fr(2);
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "t": 5})"), RECEIVED, fr));
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_EQ(time_count(fr), 1U);
     ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
-    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5}));
-}
-
-/// @brief it should time the group of an index channel with the field that writes it,
-/// and only the other groups with a time field that writes a data channel.
-TEST(Reader, StampsIndexChannelWithItsFieldBeforeTimeField) {
-    auto e = two_indexes();
-    const auto t = time_field();
-    e.bind(t, timestamps(6));
-    e.reads[0].time = t.key;
-    e.bind(time_field("u"), channel(1, x::telem::TIMESTAMP_T));
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(4);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "t": 5, "u": 7})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 6}));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{7}));
-    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5}));
-}
-
-/// @brief it should time the group of an index channel with the field that writes it
-/// when the message has no time field, and the other groups by arrival.
-TEST(Reader, StampsIndexChannelWithItsFieldWithNoTimeField) {
-    auto e = two_indexes();
-    e.bind(time_field("u"), channel(1, x::telem::TIMESTAMP_T));
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2, "u": 7})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{7}));
-    ASSERT_EQ(times(fr, 1), (std::vector{RECEIVED.nanoseconds()}));
 }
 
 /// @brief it should time the groups of two messages in one frame each with its own
@@ -777,7 +692,7 @@ TEST(Reader, StampsIndexChannelWithItsFieldWithNoTimeField) {
 TEST(Reader, StampsGroupsOfTwoMessagesWithTheirOwnTimes) {
     auto e = matching("status");
     e.time(time_field());
-    auto other = matching("other", channel(3, x::telem::FLOAT64_T, 4));
+    auto other = matching("other", channel(3, x::telem::FLOAT64_T));
     other.time(time_field());
     e.join(other);
     auto r = ASSERT_NIL_P(e.create());
@@ -801,79 +716,35 @@ TEST(Reader, StampsGroupsOfTwoMessagesWithTheirOwnTimes) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0, 3.0}));
 }
 
-/// @brief it should write a read of only a time to its index channel as a plain series,
-/// in no time group.
-TEST(Reader, WritesReadOfOnlyTimeAsSeries) {
+/// @brief it should time the channel of a time field that is the only field of a read.
+TEST(Reader, StampsReadOfOnlyTime) {
     auto e = message("reading", synnax::icd::JSONPayload{});
     const auto t = time_field();
     e.bind(t, channel(1, x::telem::TIMESTAMP_T));
     e.reads[0].time = t.key;
     auto r = ASSERT_NIL_P(e.create());
-    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{1}));
-    ASSERT_TRUE(r.time_groups().empty());
-    ASSERT_TRUE(r.indexes().empty());
+    ASSERT_EQ(r.time_groups(), (std::vector<std::vector<synnax::channel::Key>>{{1}}));
     x::telem::Frame fr(1);
     ASSERT_NIL_P(r.read(bytes(R"({"t": 5})"), RECEIVED, fr));
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1}));
     ASSERT_EQ(fr.at<std::int64_t>(1, 0), 5);
-    ASSERT_EQ(time_count(fr), 0U);
-}
-
-/// @brief it should time a stored channel with no index channel with a time field that
-/// writes an index channel with no other channel, which takes the time as a series.
-TEST(Reader, StampsStoredChannelWithTimeOfIndexAlone) {
-    auto e = message("reading", synnax::icd::JSONPayload{});
-    const auto t = time_field();
-    e.bind(t, channel(1, x::telem::TIMESTAMP_T));
-    e.reads[0].time = t.key;
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 0));
-    auto r = ASSERT_NIL_P(e.create());
-    ASSERT_EQ(r.time_groups(), (std::vector<std::vector<synnax::channel::Key>>{{3}}));
-    x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"w": 2, "t": 5})"), RECEIVED, fr));
-    ASSERT_EQ(fr.at<x::telem::Timestamp>(1, 0), x::telem::Timestamp(5));
-    ASSERT_EQ(fr.at<double>(3, 0), 2.0);
     ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
 }
 
 /// @brief it should number its time groups from the first group it takes.
 TEST(Reader, NumbersGroupsFromFirstGroup) {
-    auto r = ASSERT_NIL_P(two_indexes().create(3));
+    auto r = ASSERT_NIL_P(two_groups().create(3));
     x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2})"), RECEIVED, fr));
+    ASSERT_NIL_P(r.read(std::vector<std::uint8_t>{1, 1, 2}, RECEIVED, fr));
     ASSERT_EQ(time_count(fr), 2U);
     ASSERT_EQ(times(fr, 3), (std::vector{RECEIVED.nanoseconds()}));
     ASSERT_EQ(times(fr, 4), (std::vector{RECEIVED.nanoseconds()}));
 }
 
-/// @brief it should time a stored channel with no index channel in a group of its own,
-/// since only a virtual channel has no time.
-TEST(Reader, StampsStoredChannelWithNoIndex) {
-    auto r = ASSERT_NIL_P(
-        reading("reading", channel(2, x::telem::FLOAT64_T, 0)).create()
-    );
-    ASSERT_EQ(r.time_groups(), (std::vector<std::vector<synnax::channel::Key>>{{2}}));
-    ASSERT_TRUE(r.indexes().empty());
-    x::telem::Frame fr(1);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 3})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(times(fr, 0), (std::vector{RECEIVED.nanoseconds()}));
-}
-
-/// @brief it should time the samples of a message with the value of its time field.
-TEST(Reader, StampsSamplesWithTimeField) {
-    auto r = ASSERT_NIL_P(indexed().create());
-    x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 5})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
-    ASSERT_EQ(fr.at<double>(2, 0), 2.0);
-}
-
 /// @brief it should drop the group of a time at or before the last one it wrote, and
 /// list the drop with the time since that write.
 TEST(Reader, DropsTimeThatDoesNotIncrease) {
-    auto r = ASSERT_NIL_P(indexed().create());
+    auto r = ASSERT_NIL_P(timed().create());
     x::telem::Frame first(2);
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
     ASSERT_TRUE(r.drops().empty());
@@ -887,7 +758,7 @@ TEST(Reader, DropsTimeThatDoesNotIncrease) {
         ASSERT_EQ(time_count(fr), 0U);
         ASSERT_TRUE(r.failures().empty());
         ASSERT_EQ(r.drops().size(), 1);
-        ASSERT_EQ(r.drops()[0].channel, 1);
+        ASSERT_EQ(r.drops()[0].name, "t");
         ASSERT_EQ(r.drops()[0].stalled, x::telem::SECOND);
     }
     x::telem::Frame fr(2);
@@ -897,69 +768,10 @@ TEST(Reader, DropsTimeThatDoesNotIncrease) {
     ASSERT_EQ(fr.at<double>(2, 0), 4.0);
 }
 
-/// @brief it should drop each group that a time field with no binding times when the
-/// time does not increase.
-TEST(Reader, DropsEachGroupOfUnboundTimeThatDoesNotIncrease) {
-    auto e = two_indexes();
-    e.time(time_field());
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame first(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 1, "t": 5})"), RECEIVED, first));
-    x::telem::Frame fr(2);
-    ASSERT_NIL_P(
-        r.read(bytes(R"({"v": 2, "w": 2, "t": 5})"), RECEIVED + STALL_WARNING_DELAY, fr)
-    );
-    ASSERT_TRUE(fr.empty());
-    ASSERT_EQ(r.drops().size(), 2U);
-    ASSERT_EQ(r.drops()[0].channel, 1U);
-    ASSERT_EQ(r.drops()[1].channel, 4U);
-    ASSERT_EQ(
-        r.stall_warning(),
-        "The timestamps of t have not increased for 5s or more, so the Driver "
-        "drops their samples. Check that the device updates its clock"
-    );
-}
-
-/// @brief it should drop only the group of the time field that does not increase, and
-/// keep the groups timed by arrival.
-TEST(Reader, DropsOnlyGroupOfTimeThatDoesNotIncrease) {
-    auto e = indexed();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame first(4);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 1, "t": 5})"), RECEIVED, first));
-    x::telem::Frame fr(4);
-    ASSERT_NIL_P(
-        r.read(bytes(R"({"v": 2, "w": 2, "t": 5})"), RECEIVED + x::telem::SECOND, fr)
-    );
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
-    ASSERT_EQ(time_count(fr), 1U);
-    ASSERT_EQ(times(fr, 1), (std::vector{(RECEIVED + x::telem::SECOND).nanoseconds()}));
-    ASSERT_EQ(fr.at<double>(3, 0), 2.0);
-}
-
-/// @brief it should drop the group with no index channel too when a time field that
-/// writes an index channel does not increase.
-TEST(Reader, DropsGroupWithNoIndexOfTimeThatDoesNotIncrease) {
-    auto e = indexed();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 0));
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5, "w": 1})"), RECEIVED, fr, 3));
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 5, "w": 2})"), RECEIVED, fr, 3));
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 3, "t": 6, "w": 3})"), RECEIVED, fr, 3));
-    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5, 6}));
-    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5, 6}));
-    ASSERT_EQ(fr.at<double>(3, 0), 1.0);
-    ASSERT_EQ(fr.at<double>(3, 1), 3.0);
-}
-
 /// @brief it should warn about a time only once it has not increased for the delay,
-/// and name the index channel that its field writes.
+/// and name its field.
 TEST(Reader, WarnsWhenTimeStalls) {
-    auto e = indexed();
-    e.channels.at(1).name = "time";
-    auto r = ASSERT_NIL_P(e.create());
+    auto r = ASSERT_NIL_P(timed().create());
     x::telem::Frame first(2);
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
     ASSERT_EQ(r.stall_warning(), "");
@@ -974,14 +786,14 @@ TEST(Reader, WarnsWhenTimeStalls) {
     );
     ASSERT_EQ(
         r.stall_warning(),
-        "The timestamps of time have not increased for 5s or more, so the Driver "
+        "The timestamps of t have not increased for 5s or more, so the Driver "
         "drops their samples. Check that the device updates its clock"
     );
 }
 
 /// @brief it should write the next time of a group after a reset, whatever its value.
 TEST(Reader, WritesTimeAfterReset) {
-    auto r = ASSERT_NIL_P(indexed().create());
+    auto r = ASSERT_NIL_P(timed().create());
     x::telem::Frame first(2);
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
     r.reset();
@@ -991,19 +803,19 @@ TEST(Reader, WritesTimeAfterReset) {
     ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{3}));
 }
 
-/// @brief it should list its series channels, its time groups, and the index channel
-/// of each group, and leave out an index channel that times a group.
-TEST(Reader, ListsChannelsGroupsAndIndexes) {
-    auto e = indexed();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
-    e.bind(float_field("x"), virtual_channel(5, x::telem::FLOAT64_T));
+/// @brief it should list its channels, and leave the virtual ones out of its groups.
+TEST(Reader, ListsChannelsAndGroups) {
+    auto e = two_groups();
+    e.bind<synnax::icd::BinaryPayload>(
+        byte_field("x", 3),
+        virtual_channel(5, x::telem::FLOAT64_T)
+    );
     const auto r = ASSERT_NIL_P(e.create());
     ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3, 5}));
     ASSERT_EQ(
         r.time_groups(),
         (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
     );
-    ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
 }
 
 /// @brief it should write no time for virtual channels.
@@ -1018,15 +830,19 @@ TEST(Reader, WritesNoTimeForVirtualChannels) {
     ASSERT_EQ(time_count(fr), 0U);
 }
 
-/// @brief it should write the other groups when a value of one group does not convert,
-/// and list the field in its failures with its channel.
-TEST(Reader, WritesOtherIndexGroupsWhenValueOfOneDoesNotConvert) {
-    auto r = ASSERT_NIL_P(two_indexes().create());
-    x::telem::Frame fr(4);
-    ASSERT_EQ(ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": {}})"), RECEIVED, fr)), 0U);
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(time_count(fr), 1U);
-    ASSERT_EQ(fr.at<double>(2, 0), 1.0);
+/// @brief it should write only the virtual channels when a value of a stored one does
+/// not convert, and list the field in its failures with its channel.
+TEST(Reader, DropsGroupWhenValueDoesNotConvert) {
+    auto e = two_channels();
+    e.bind(float_field("x"), virtual_channel(5, x::telem::FLOAT64_T));
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(3);
+    ASSERT_EQ(
+        ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": {}, "x": 3})"), RECEIVED, fr)),
+        0U
+    );
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{5}));
+    ASSERT_EQ(time_count(fr), 0U);
     ASSERT_EQ(r.failures().size(), 1U);
     ASSERT_EQ(r.failures()[0].channel, 3U);
     ASSERT_EQ(r.failures()[0].field, "/w");
@@ -1038,26 +854,28 @@ TEST(Reader, WritesOtherIndexGroupsWhenValueOfOneDoesNotConvert) {
     );
 }
 
-/// @brief it should drop the group that a bound time field times when the field does
-/// not decode, and keep the groups timed by arrival.
+/// @brief it should drop the group of a time field that writes a channel when the field
+/// does not decode, and list the failure with that channel.
 TEST(Reader, DropsGroupOfTimeFieldThatDoesNotDecode) {
-    auto e = indexed();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
+    auto e = reading();
+    const auto t = time_field();
+    e.bind(t, channel(6, x::telem::TIMESTAMP_T));
+    e.reads[0].time = t.key;
     auto r = ASSERT_NIL_P(e.create());
     x::telem::Frame fr(2);
-    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 2})"), RECEIVED, fr));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
-    ASSERT_EQ(time_count(fr), 1U);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr));
+    ASSERT_TRUE(fr.empty());
+    ASSERT_EQ(time_count(fr), 0U);
     ASSERT_EQ(r.failures().size(), 1U);
-    ASSERT_EQ(r.failures()[0].channel, 1U);
+    ASSERT_EQ(r.failures()[0].channel, 6U);
     ASSERT_EQ(r.failures()[0].field, "/t");
 }
 
-/// @brief it should drop each group that a time field with no binding times when the
-/// field does not decode, keep its virtual channels, and list the failure with no
-/// channel and the name of the field.
-TEST(Reader, DropsGroupsOfUnboundTimeFieldThatDoesNotDecode) {
-    auto e = two_indexes();
+/// @brief it should drop the group of a time field with no binding when the field does
+/// not decode, keep its virtual channels, and list the failure with no channel and the
+/// name of the field.
+TEST(Reader, DropsGroupOfUnboundTimeFieldThatDoesNotDecode) {
+    auto e = two_channels();
     e.bind(float_field("x"), virtual_channel(5, x::telem::FLOAT64_T));
     e.time(time_field());
     auto r = ASSERT_NIL_P(e.create());
@@ -1087,9 +905,9 @@ TEST(Reader, IgnoresTimeFieldThatTimesNoGroup) {
     ASSERT_TRUE(r.failures().empty());
 }
 
-/// @brief it should write the other groups when a text field has no value, and list the
+/// @brief it should drop the group of a text field that has no value, and list the
 /// field in its failures.
-TEST(Reader, WritesOtherIndexGroupsWhenTextFieldHasNoValue) {
+TEST(Reader, DropsGroupOfTextFieldWithNoValue) {
     auto e = message("line", synnax::icd::TextPayload{});
     e.bind<synnax::icd::TextPayload>(
         delimited("v", 1),
@@ -1097,13 +915,12 @@ TEST(Reader, WritesOtherIndexGroupsWhenTextFieldHasNoValue) {
     );
     e.bind<synnax::icd::TextPayload>(
         delimited("w", 2),
-        channel(3, x::telem::FLOAT64_T, 4)
+        channel(3, x::telem::FLOAT64_T)
     );
     auto r = ASSERT_NIL_P(e.create());
     x::telem::Frame fr(4);
     ASSERT_EQ(ASSERT_NIL_P(r.read(bytes("oven, 21.5"), RECEIVED, fr)), 0U);
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(fr.at<double>(2, 0), 21.5);
+    ASSERT_TRUE(fr.empty());
     ASSERT_EQ(r.failures().size(), 1U);
     ASSERT_EQ(r.failures()[0].channel, 3U);
     ASSERT_EQ(r.failures()[0].field, "w");
@@ -1111,17 +928,12 @@ TEST(Reader, WritesOtherIndexGroupsWhenTextFieldHasNoValue) {
     ASSERT_EQ(r.failures()[0].error.data(), "field w: no value at position 2");
 }
 
-/// @brief it should write the other groups when a binary frame is too short for a
-/// field, and list the field in its failures.
-TEST(Reader, WritesOtherIndexGroupsWhenFrameIsTooShortForField) {
-    auto e = frame();
-    e.bind<synnax::icd::BinaryPayload>(
-        byte_field("w", 1),
-        channel(3, x::telem::FLOAT64_T, 4)
-    );
-    auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(4);
-    const std::vector<std::uint8_t> payload{7};
+/// @brief it should write the other group when a binary frame is too short for a field
+/// of one, and list the field in its failures.
+TEST(Reader, WritesOtherGroupWhenFrameIsTooShortForField) {
+    auto r = ASSERT_NIL_P(two_groups().create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{1, 7};
     ASSERT_EQ(ASSERT_NIL_P(r.read(payload, RECEIVED, fr)), 0U);
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
@@ -1130,7 +942,7 @@ TEST(Reader, WritesOtherIndexGroupsWhenFrameIsTooShortForField) {
     ASSERT_TRUE(r.failures()[0].missing);
     ASSERT_EQ(
         r.failures()[0].error.data(),
-        "field w: the payload has 1 bytes and the field needs 2"
+        "field b: the payload has 2 bytes and the field needs 3"
     );
 }
 
@@ -1148,12 +960,12 @@ TEST(Reader, DropsOnlyVirtualChannelWhoseValueDoesNotConvert) {
 /// group.
 TEST(Reader, FillsFloatFieldThatDoesNotDecode) {
     auto e = reading();
-    e.bind(float_field("w"), channel(3, x::telem::FLOAT32_T, 4));
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT32_T));
     auto r = ASSERT_NIL_P(e.create());
     x::telem::Frame fr(4);
     ASSERT_NIL_P(r.read(bytes(R"({"v": {}})"), RECEIVED, fr, 1, true));
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
-    ASSERT_EQ(time_count(fr), 2U);
+    ASSERT_EQ(time_count(fr), 1U);
     ASSERT_TRUE(std::isnan(fr.at<double>(2, 0)));
     ASSERT_TRUE(std::isnan(fr.at<float>(3, 0)));
     ASSERT_EQ(r.failures().size(), 2U);
@@ -1167,11 +979,11 @@ TEST(Reader, DropsGroupOfNonFloatFieldWithFill) {
     w.key = x::uuid::create();
     w.name = "w";
     w.pointer = "/w";
-    e.bind(w, channel(3, x::telem::INT64_T, 4));
+    e.bind(w, channel(3, x::telem::INT64_T));
     auto r = ASSERT_NIL_P(e.create());
-    x::telem::Frame fr(4);
+    x::telem::Frame fr(2);
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr, 1, true));
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_TRUE(fr.empty());
     ASSERT_EQ(r.failures()[0].channel, 3U);
     ASSERT_TRUE(r.failures()[0].missing);
     ASSERT_EQ(r.failures()[0].error.data(), "field w: no value at /w");
@@ -1181,7 +993,7 @@ TEST(Reader, DropsGroupOfNonFloatFieldWithFill) {
 /// as the message with no rule.
 TEST(Reader, ReadsMatchedMessage) {
     auto e = matching("status");
-    e.join(reading("other", channel(3, x::telem::FLOAT64_T, 4)));
+    e.join(reading("other", channel(3, x::telem::FLOAT64_T)));
     auto r = ASSERT_NIL_P(e.create());
     x::telem::Frame matched(2);
     ASSERT_NIL_P(r.read(bytes(R"({"type": "status", "v": 5})"), RECEIVED, matched));
@@ -1196,7 +1008,7 @@ TEST(Reader, ReadsMatchedMessage) {
 
 /// @brief it should add nothing to the frame when the value of its only group does not
 /// convert.
-TEST(Reader, AddsNothingWhenValueOfOnlyIndexGroupDoesNotConvert) {
+TEST(Reader, AddsNothingWhenValueOfOnlyGroupDoesNotConvert) {
     auto r = ASSERT_NIL_P(reading().create());
     x::telem::Frame fr(2);
     ASSERT_EQ(ASSERT_NIL_P(r.read(bytes(R"({"v": {}})"), RECEIVED, fr)), 0U);
@@ -1304,7 +1116,7 @@ TEST(Reader, RejectsTimeFieldThatDoesNotExist) {
 
 /// @brief it should reject a time field that takes a constant default.
 TEST(Reader, RejectsTimeFieldWithDefault) {
-    auto e = two_indexes();
+    auto e = reading();
     auto t = time_field();
     t.default_ = synnax::icd::ConstantTimestampDefault{.value = x::telem::Timestamp(5)};
     e.time(t);
@@ -1316,49 +1128,13 @@ TEST(Reader, RejectsTimeFieldWithDefault) {
     );
 }
 
-/// @brief it should reject a field that writes an index channel and takes a constant
-/// default, though it is not the time field.
-TEST(Reader, RejectsFieldOnIndexChannelWithDefault) {
-    auto e = reading();
-    auto u = time_field("u");
-    u.default_ = synnax::icd::ConstantTimestampDefault{.value = x::telem::Timestamp(5)};
-    e.bind(u, channel(1, x::telem::TIMESTAMP_T));
-    const auto err = e.create().second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "message reading: field u writes to an index channel, so it cannot take a "
-        "constant default"
-    );
-}
-
 /// @brief it should accept a time field with a now default, which a read ignores.
 TEST(Reader, AcceptsTimeFieldWithNowDefault) {
-    auto e = indexed();
+    auto e = timed();
     auto &fields = std::get<synnax::icd::JSONPayload>(e.ic.messages[0].payload).fields;
     std::get<synnax::icd::TimestampJSONField>(fields.back())
         .default_ = synnax::icd::NowTimestampDefault{};
     ASSERT_NIL_P(e.create());
-}
-
-/// @brief it should reject two messages that share an index channel.
-TEST(Reader, RejectsMessagesThatShareIndexChannel) {
-    auto e = matching("status");
-    e.join(reading("other", channel(3, x::telem::FLOAT64_T)));
-    const auto err = e.create().second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "messages status and other write to the same channel 1");
-}
-
-/// @brief it should reject two messages that share an index channel when a field of
-/// one writes it.
-TEST(Reader, RejectsMessagesThatShareIndexChannelOfField) {
-    auto e = matching("status");
-    e.bind(time_field(), channel(1, x::telem::TIMESTAMP_T));
-    e.join(reading("other", channel(3, x::telem::FLOAT64_T)));
-    const auto err = e.create().second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "messages status and other write to the same channel 1");
 }
 
 /// @brief it should reject two messages that write to the same channel.
@@ -1378,15 +1154,6 @@ TEST(Reader, RejectsChannelBoundTwice) {
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), "message reading writes to channel 2 twice");
-}
-
-/// @brief it should reject a message that binds two fields to one index channel.
-TEST(Reader, RejectsIndexChannelBoundTwice) {
-    auto e = indexed();
-    e.bind(time_field("u"), channel(1, x::telem::TIMESTAMP_T));
-    const auto err = e.create().second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "message reading writes to channel 1 twice");
 }
 
 /// @brief it should reject a binding that the decoder rejects.

@@ -11,20 +11,21 @@ package http
 
 import (
 	"context"
-	"encoding/json/v2"
-	"maps"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -91,10 +92,12 @@ const (
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
 // server table, under device.TypedKey of its key. Its credentials become secrets, the
 // read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. It must run after the ICD migrations, as it reads read fields from ICDs. A
-// device whose properties do not decode, whose location does not parse, or whose server
-// is invalid is dropped. A device that already has a server is skipped. Every HTTP
-// device leaves legacy, and a task config whose server did not move loses its server.
+// status. The query of its location becomes its API key, or goes to its health check
+// and to each request of its tasks. It must run after the ICD migrations, as it reads
+// read fields from ICDs and writes requests to them. A device whose properties do not
+// decode, whose location does not parse, or whose server is invalid is dropped. A
+// device that already has a server is skipped. Every HTTP device leaves legacy, and a
+// task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -159,40 +162,57 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	var p legacyProperties
-	b, err := json.Marshal(m.d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
-	if err != nil {
-		m.dropDevice(errors.Wrap(err, "properties do not decode"))
-		return nil
+	if err = device.Decode(m.d, &p); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
-	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		m.dropDevice(err)
-		return nil
+	loc, err := parseLocation(m.d.Location)
+	if err != nil {
+		return m.dropDevice(ctx, err)
 	}
+	if p.Version == 0 {
+		p.Auth = m.v0Auth(p)
+	}
+	var icds map[icd.Key]icd.ICD
+	if len(loc.query) > 0 || loc.login != nil {
+		if icds, err = m.serverICDs(ctx, key); err != nil {
+			return err
+		}
+	}
+	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
-	next.Timeout = defaultLegacyTimeout
-	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
-	}
-	next.MaxConcurrentRequests = defaultLegacyRequests
-	if p.MaxConcurrentRequests != nil {
-		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
-		next.MaxConcurrentRequests = uint32(n)
-	}
+	notes := setLimits(&next, p)
 	if p.HealthCheck != nil {
-		next.HealthCheck = m.healthCheck(*p.HealthCheck)
+		var dropped []string
+		next.HealthCheck, dropped = m.healthCheck(*p.HealthCheck)
+		notes = append(notes, dropped...)
+	}
+	notes = append(notes, loc.mergeAuth(&p.Auth, icds, next.HealthCheck.Headers)...)
+	notes = append(
+		notes,
+		loc.takeAPIKey(&p.Auth, icds, next.HealthCheck.QueryParams)...,
+	)
+	var dropped []string
+	loc.query, dropped = keepText(loc.query, "host")
+	notes = append(notes, dropped...)
+	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
+	for _, q := range lo.UniqBy(loc.query, parameterOf) {
+		if slices.Contains(own, q.Parameter) {
+			notes = append(
+				notes,
+				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
+			)
+			continue
+		}
+		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
 	}
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {
 		return err
 	}
-	if next.Auth, err = m.auth(ctx, p); err == nil {
+	if next.Auth, err = m.auth(ctx, p.Auth); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
 	if err != nil {
@@ -203,57 +223,122 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); err != nil {
 			return err
 		}
-		m.dropDevice(err)
-		return nil
+		return m.dropDevice(ctx, err)
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	moved, err := m.moveQuery(ctx, icds, loc.query)
+	if err != nil {
+		return err
+	}
+	if notes = append(notes, moved...); len(notes) > 0 {
+		if err := device.Report(
+			ctx, m.tx, m.svc.cfg.Status, m.d,
+			"Changed server in the update", strings.Join(notes, " "),
+		); err != nil {
+			return err
+		}
+	}
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	); err != nil {
 		return err
 	}
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
-		m.legacyWrites(p, m.bindings[next.Key])...,
+		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
 	)
 	return m.bind(ctx, next.Key)
 }
 
-func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+// setLimits gives next the timeout and the request limit of p, or the nearest value
+// that a server takes, with a note.
+func setLimits(next *server.Server, p legacyProperties) []string {
+	var notes []string
+	next.Timeout = defaultLegacyTimeout
+	if p.TimeoutMs != nil {
+		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
+		next.Timeout = min(max(ms, minTimeout), maxTimeout)
+		if next.Timeout != ms {
+			notes = append(notes, fmt.Sprintf(
+				"`timeout_ms` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),
+				next.Timeout/telem.Millisecond,
+			))
+		}
+	}
+	next.MaxConcurrentRequests = defaultLegacyRequests
+	if p.MaxConcurrentRequests != nil {
+		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
+		next.MaxConcurrentRequests = uint32(n)
+		if n != *p.MaxConcurrentRequests {
+			notes = append(notes, fmt.Sprintf(
+				"`max_concurrent_requests` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.MaxConcurrentRequests, 'f', -1, 64),
+				next.MaxConcurrentRequests,
+			))
+		}
+	}
+	return notes
+}
+
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+}
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))
 }
 
-// parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path. Its errors hold no text of location, which can hold
-// credentials.
-func parseLocation(location string) (net.Address, string, error) {
-	rest := location
+// parseLocation splits a legacy location of the form
+// [user[:password]@]host[:port][/base/path][?query]. It leaves out a fragment, which
+// v0.62.1 did not send. Its errors hold no text of raw, which can hold credentials.
+func parseLocation(raw string) (location, error) {
+	rest := raw
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
-	u, err := url.Parse("http://" + rest)
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	host, tail := rest[:end], rest[end:]
+	var loc location
+	if info, after, ok := strings.CutLast(host, "@"); ok {
+		host = after
+		loc.login = parseLogin(info)
+	}
+	// curl took the zone of an IPv6 address after a bare percent sign. It read "%25" as
+	// an escape, unless the zone ended there.
+	if ip, zone, ok := strings.Cut(host, "%"); ok && strings.HasPrefix(host, "[") &&
+		(!strings.HasPrefix(zone, "25") || strings.HasPrefix(zone, "25]")) {
+		host = ip + "%25" + zone
+	}
+	u, err := url.Parse("http://" + host + escapePercents(tail))
 	switch {
 	case err != nil:
-		return net.Address{}, "", errors.New("location is not a valid URL")
+		return location{}, errors.New("location is not a valid URL")
 	case u.Hostname() == "":
-		return net.Address{}, "", errors.New("location has no host")
-	case u.User != nil:
-		return net.Address{}, "", errors.New("location has user info")
-	case u.RawQuery != "":
-		return net.Address{}, "", errors.New("location has a query")
-	case u.Fragment != "":
-		return net.Address{}, "", errors.New("location has a fragment")
+		return location{}, errors.New("location has no host")
 	}
-	addr := net.Address{Host: u.Hostname()}
+	name, err := device.NormalHost(u.Hostname())
+	if err != nil {
+		return location{}, err
+	}
+	addr := net.Address{Host: name}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.New("location has a bad port")
+			return location{}, errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
-	return addr, u.EscapedPath(), nil
+	loc.address, loc.query = addr, parseQuery(u.RawQuery)
+	// v0.62.1 sent the base path as it stands here. The Driver escapes what a URL
+	// cannot hold.
+	if end = strings.IndexAny(tail, "?#"); end >= 0 {
+		tail = tail[:end]
+	}
+	loc.basePath = strings.ReplaceAll(tail, " ", "%20")
+	return loc, nil
 }
 
 func transport(p legacyProperties) tls.Transport {
@@ -305,11 +390,7 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
-	a := p.Auth
-	if p.Version == 0 {
-		a = m.v0Auth(p)
-	}
+func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 	var (
 		v   auth.AuthVariant
 		err error
@@ -322,9 +403,18 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		token, err = m.store(ctx, "token", a.Token)
 		v = auth.BearerAuth{Token: token}
 	case "basic":
-		var password secret.Key
-		password, err = m.store(ctx, "password", a.Password)
-		v = auth.BasicAuth{Username: a.Username, Password: password}
+		// The first colon ends the user name in the header that the Driver sends.
+		name, rest, ok := strings.Cut(a.Username, ":")
+		if ok {
+			a.Password = rest + ":" + a.Password
+		}
+		basic := auth.BasicAuth{Username: name}
+		if a.Password != "" {
+			var password secret.Key
+			password, err = m.store(ctx, "password", a.Password)
+			basic.Password = &password
+		}
+		v = basic
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
@@ -334,7 +424,7 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
-		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
+		err = validate.Errorf("the auth type is unknown")
 	}
 	if err != nil {
 		return auth.Auth{}, err
@@ -343,8 +433,8 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
-// with a warning.
-func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
+// with a warning. It returns a note for each change.
+func (m *move) healthCheck(h legacyHealthCheck) (server.HealthCheck, []string) {
 	next := server.HealthCheck{
 		Method: xhttp.Method(h.Method),
 		Path:   strings.TrimSpace(h.Path),
@@ -359,19 +449,10 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 			next.Headers = append(next.Headers, header)
 		}
 	}
-	// A query that does not parse stays in the path, which fails validation below.
-	path, query, ok := strings.Cut(next.Path, "?")
-	if values, err := url.ParseQuery(query); ok && err == nil {
-		next.Path = path
-		for _, name := range slices.Sorted(maps.Keys(values)) {
-			for _, value := range values[name] {
-				next.QueryParams = append(
-					next.QueryParams,
-					xhttp.QueryParam{Parameter: name, Value: value},
-				)
-			}
-		}
-	}
+	path, query, _ := strings.Cut(next.Path, "?")
+	next.Path = path
+	var notes []string
+	next.QueryParams, notes = keepText(parseQuery(query), "health check")
 	for _, q := range h.QueryParams {
 		if q.Parameter != "" {
 			next.QueryParams = append(next.QueryParams, q)
@@ -384,8 +465,12 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 		m.warn("replaced the invalid health check of an HTTP device with the default")
 		next = server.HealthCheck{}
 		next.SetDefaults()
+		notes = []string{
+			"The health check is not valid, so the server has the default " +
+				"one now.",
+		}
 	}
-	return next
+	return next, notes
 }
 
 // response converts r, or returns nil with a warning when its value does not match its

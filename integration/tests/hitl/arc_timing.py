@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
@@ -62,7 +62,9 @@ class Bound:
 
     def strays(self, spacing_us: np.ndarray) -> np.ndarray:
         """Returns how far each spacing is from the period."""
-        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
+        period_us = float(self.rate.period / sy.TimeSpan.MICROSECOND)
+        strays: np.ndarray = np.abs(spacing_us - period_us)
+        return strays
 
     def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
         """Returns whether a fire of spacing_us strays over the worst limit. The seen
@@ -95,7 +97,7 @@ class _TimerSpacing(ArcCase):
     subscribe_channels: list[str] = []
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, SPACING, data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, SPACING, data_type=sy.DataType.FLOAT64)
         super().setup()
         self.set_manual_timeout(len(self.bounds) * 60 + 120)
 

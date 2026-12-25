@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"uuid"
 
@@ -134,6 +135,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Password:    svc.Password,
 		Rack:        svc.Rack,
 		Task:        svc.Task,
+		Activity:    svc.Activity,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
@@ -175,3 +177,23 @@ func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
 }
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// testWriter is what a client writer tells about its subject.
+var testWriter = control.WriterSubject{Name: "test_writer"}
+
+// firstClock is the first key that countingClockKeys gives, which names no channel.
+const firstClock = cesium.ChannelKey(1<<20 | 1<<19)
+
+// countingClockKeys returns a source of clock keys that counts up from firstClock, for
+// a storage layer whose Core has no lease of clock keys.
+func countingClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error) {
+	var next atomic.Uint32
+	next.Store(firstClock)
+	return func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys := make([]cesium.ChannelKey, n)
+		for i := range keys {
+			keys[i] = next.Add(1) - 1
+		}
+		return keys, nil
+	}
+}

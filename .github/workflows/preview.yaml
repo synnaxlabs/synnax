@@ -152,7 +152,7 @@ jobs:
           NODE_OPTIONS: --max_old_space_size=8192
         run: |
           pnpm build:console-vite
-          cp -r console/dist/* core/pkg/console/dist/
+          cp -R console/dist/* core/pkg/console/dist/
 
       - name: Bundle the sample scripts
         working-directory: console
@@ -307,14 +307,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
-      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      # The action sets no timeout on its request and tries the Docker login only once.
+      - name: Log in to the registry
         id: ecr
         if: needs.build.result == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Log in to the registry again
+        id: ecr-again
+        if: steps.ecr.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Log in to the registry one last time
+        id: ecr-last
+        if: steps.ecr-again.outcome == 'failure'
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: needs.build.result == 'success'
@@ -326,7 +344,9 @@ jobs:
         id: push
         if: needs.build.result == 'success'
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REGISTRY:
+            ${{ steps.ecr-last.outputs.registry || steps.ecr-again.outputs.registry ||
+            steps.ecr.outputs.registry }}
           IMAGES: ${{ runner.temp }}/images
           SHA: ${{ github.event.pull_request.head.sha }}
           COMMIT: ${{ needs.build.outputs.commit }}
@@ -408,16 +428,16 @@ jobs:
             Core and Console: ${{ env.URL }}
 
             Open it in a browser and sign in with a GitHub account in the
-            `synnaxlabs` organization. Then log in with username `synnax` and password
-            `synnax-test-password`. Synnax Desktop cannot connect, because it cannot pass the GitHub
-            login. The preview is a throwaway Core with in-memory storage, and a push
-            rebuilds it from empty. ${{ steps.hardware.outputs.text }}
+            `synnaxlabs` organization. Then log in with username `synnax` and the password
+            on ${{ env.URL }}/preview-login, which each deploy changes. Synnax Desktop
+            cannot connect, because it cannot pass the GitHub login. The preview is a
+            throwaway Core with in-memory storage, and a push rebuilds it from empty.
+            ${{ steps.hardware.outputs.text }}
 
             Open the sample project for a simulated tank pressurization. The other
             projects show the same live data in more visualizations.
 
-            To test permissions, log in as one of these users. Each password is
-            `seldon`.
+            To test permissions, log in as one of these users with the same password.
 
             | Username   | Role     |
             | ---------- | -------- |
@@ -449,10 +469,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Read the review mark
         id: mark
@@ -485,10 +506,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Remove the preview
         env:

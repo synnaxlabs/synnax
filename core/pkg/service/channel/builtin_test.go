@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -83,7 +84,7 @@ var _ = Describe("Built-in channels", func() {
 
 	freeCommand := func() channel.Channel {
 		ch := command()
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		return ch
 	}
 
@@ -98,28 +99,27 @@ var _ = Describe("Built-in channels", func() {
 	It("Should tell built-in keys from the free and leased keys around them", func(
 		ctx SpecContext,
 	) {
-		index := func() channel.Channel {
+		stored := func() channel.Channel {
 			return channel.Channel{
 				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float64T,
 			}
 		}
-		before, beforeIndex := freeCommand(), index()
+		before, beforeStored := freeCommand(), stored()
 		create(ctx, &before)
-		create(ctx, &beforeIndex)
-		free, leased := freeCommand(), index()
+		create(ctx, &beforeStored)
+		free, leased := freeCommand(), stored()
 		Expect(declare(ctx, &free)).To(Succeed())
 		Expect(declare(ctx, &leased)).To(Succeed())
-		after, afterIndex := freeCommand(), index()
+		after, afterStored := freeCommand(), stored()
 		create(ctx, &after)
-		create(ctx, &afterIndex)
+		create(ctx, &afterStored)
 		Expect(free.Free()).To(BeTrue())
 		Expect(leased.Free()).To(BeFalse())
 		for _, ch := range []channel.Channel{free, leased} {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
-		for _, ch := range []channel.Channel{before, beforeIndex, after, afterIndex} {
+		for _, ch := range []channel.Channel{before, beforeStored, after, afterStored} {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 		}
 	})
@@ -141,15 +141,13 @@ var _ = Describe("Built-in channels", func() {
 	) {
 		held := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 		create(ctx, &held)
 		base := svc.CountLimited()
 		ch := channel.Channel{
 			Name:     held.Name,
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(svc.CountLimited()).To(Equal(base - 1))
@@ -194,18 +192,16 @@ var _ = Describe("Built-in channels", func() {
 		fresh := testutil.NewNode(ctx)
 		name := UniqueChannelName()
 		other := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    7,
-			DataType:    telem.Float32T,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 7),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		held := channel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    8,
-			DataType:    telem.JSONT,
-			Virtual:     true,
+			Name:     name,
+			RawKey:   distchannel.NewKey(node.KeyFree, 8),
+			DataType: telem.JSONT,
+			Virtual:  true,
 		}
 		createStored(ctx, fresh.DB, other, held)
 		freshSvc := openService(ctx, fresh)
