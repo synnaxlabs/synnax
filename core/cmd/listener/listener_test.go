@@ -49,7 +49,7 @@ var _ = Describe("Listener", func() {
 	Describe("Parse", func() {
 		It("Should parse a scalar address into a single file-source listener", func() {
 			viper.Set(listener.FlagListen, "localhost:9091")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 			Expect(configs[0].Address).To(Equal(addr("localhost", 9091)))
 			Expect(configs[0].Advertise).To(BeTrue())
@@ -60,20 +60,20 @@ var _ = Describe("Listener", func() {
 
 		It("Should parse an unset flag as an empty address", func() {
 			viper.Reset()
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 			Expect(configs[0].Address).To(Equal(net.Address{}))
 		})
 
 		It("Should parse a bracketed IPv6 address", func() {
 			viper.Set(listener.FlagListen, "[::1]:9091")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs[0].Address).To(Equal(addr("::1", 9091)))
 		})
 
 		It("Should parse an address with no port that Validate rejects", func() {
 			viper.Set(listener.FlagListen, "localhost")
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs.Validate()).
 				To(MatchError(ContainSubstring("a listener requires a port")))
 		})
@@ -81,7 +81,10 @@ var _ = Describe("Listener", func() {
 		DescribeTable("Should reject a bad port",
 			func(listen any, msg string) {
 				viper.Set(listener.FlagListen, listen)
-				Expect(listener.Parse()).Error().To(MatchError(ContainSubstring(msg)))
+				Expect(
+					listener.Parse(viper.GetViper()),
+				).Error().
+					To(MatchError(ContainSubstring(msg)))
 			},
 			Entry("scalar", "localhost:abc", `invalid --listen: invalid port "abc"`),
 			Entry(
@@ -104,7 +107,7 @@ var _ = Describe("Listener", func() {
 				},
 				listenerObj("node01:9091", "tailscale"),
 			})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(2))
 			Expect(configs[0].Address).To(Equal(addr("core01", 9090)))
 			Expect(configs[0].Cert.Cert).To(Equal("d.crt"))
@@ -120,7 +123,7 @@ var _ = Describe("Listener", func() {
 				loopback,
 				listenerObj("node01:9091", "file"),
 			})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs[0].Loopback).To(BeTrue())
 			Expect(configs[1].Loopback).To(BeFalse())
 		})
@@ -128,7 +131,7 @@ var _ = Describe("Listener", func() {
 		It("Should reject a list combined with --auto-cert", func() {
 			viper.Set(cmdcert.FlagAutoCert, true)
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			Expect(listener.Parse()).
+			Expect(listener.Parse(viper.GetViper())).
 				Error().
 				To(MatchError(ContainSubstring("cannot be combined with a listen list")))
 		})
@@ -140,7 +143,7 @@ var _ = Describe("Listener", func() {
 					listener.FlagListen,
 					[]any{listenerObj("core01:9090", "auto")},
 				)
-				Expect(listener.Parse()).
+				Expect(listener.Parse(viper.GetViper())).
 					Error().
 					To(MatchError(ContainSubstring("cannot be combined with a listen list")))
 			},
@@ -155,7 +158,7 @@ var _ = Describe("Listener", func() {
 			)
 			viper.SetDefault(cmdcert.FlagNodeKey, cert.DefaultLoaderConfig.NodeKeyPath)
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 		})
 
@@ -167,7 +170,7 @@ var _ = Describe("Listener", func() {
 			viper.Set(cmdcert.FlagNodeCert, "")
 			viper.Set(cmdcert.FlagNodeKey, "")
 			viper.Set(listener.FlagListen, []any{listenerObj("core01:9090", "auto")})
-			configs := MustSucceed(listener.Parse())
+			configs := MustSucceed(listener.Parse(viper.GetViper()))
 			Expect(configs).To(HaveLen(1))
 		})
 
@@ -198,7 +201,7 @@ var _ = Describe("Listener", func() {
 					},
 					listenerObj("core01.example-tailnet.ts.net:9089", "tailscale"),
 				})
-				configs := MustSucceed(listener.Parse())
+				configs := MustSucceed(listener.Parse(viper.GetViper()))
 				Expect(configs).To(HaveLen(3))
 				Expect(configs.Validate()).To(Succeed())
 				Expect(

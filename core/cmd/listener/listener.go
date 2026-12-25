@@ -245,19 +245,20 @@ func (cs Configs) Resolve(
 	return out, nil
 }
 
-// Parse reads the polymorphic listen configuration. A scalar address yields a single
-// file-source listener serving the node certificate, identical to the
-// pre-multi-listener behavior. A list yields one listener per entry.
-func Parse() (Configs, error) {
-	switch v := viper.Get(FlagListen).(type) {
+// Parse reads the polymorphic listen configuration in v. A scalar address yields a
+// single file-source listener serving the node certificate, identical to the
+// pre-multi-listener behavior. A list yields one listener per entry. It ignores a key
+// that it does not know, so an older Core can read the configuration of a newer one.
+func Parse(v *viper.Viper) (Configs, error) {
+	switch listen := v.Get(FlagListen).(type) {
 	case string:
-		return scalar(v)
+		return scalar(listen)
 	case nil:
-		return scalar(viper.GetString(FlagListen))
+		return scalar(v.GetString(FlagListen))
 	case []any:
-		return parseList(v)
+		return parseList(v, listen)
 	default:
-		return nil, errors.Newf("invalid listen configuration of type %T", v)
+		return nil, errors.Newf("invalid listen configuration of type %T", listen)
 	}
 }
 
@@ -273,8 +274,8 @@ func scalar(s string) (Configs, error) {
 	}}, nil
 }
 
-func parseList(items []any) (Configs, error) {
-	if err := rejectGlobalCertFlags(); err != nil {
+func parseList(v *viper.Viper, items []any) (Configs, error) {
+	if err := rejectGlobalCertFlags(v); err != nil {
 		return nil, err
 	}
 	configs := make(Configs, len(items))
@@ -307,16 +308,16 @@ func parseList(items []any) (Configs, error) {
 // that configures the single node certificate. The node cert flags bind with defaults,
 // so only a non-default value counts as set. --certs-dir and the CA flags stay legal:
 // they locate the Core CA and the node certificate that the Core loads at startup.
-func rejectGlobalCertFlags() error {
+func rejectGlobalCertFlags(v *viper.Viper) error {
 	var offenders []string
-	if viper.GetBool(cmdcert.FlagAutoCert) {
+	if v.GetBool(cmdcert.FlagAutoCert) {
 		offenders = append(offenders, "--"+cmdcert.FlagAutoCert)
 	}
-	nodeCert := viper.GetString(cmdcert.FlagNodeCert)
+	nodeCert := v.GetString(cmdcert.FlagNodeCert)
 	if nodeCert != "" && nodeCert != cert.DefaultLoaderConfig.NodeCertPath {
 		offenders = append(offenders, "--"+cmdcert.FlagNodeCert)
 	}
-	nodeKey := viper.GetString(cmdcert.FlagNodeKey)
+	nodeKey := v.GetString(cmdcert.FlagNodeKey)
 	if nodeKey != "" && nodeKey != cert.DefaultLoaderConfig.NodeKeyPath {
 		offenders = append(offenders, "--"+cmdcert.FlagNodeKey)
 	}

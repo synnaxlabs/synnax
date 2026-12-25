@@ -43,7 +43,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
@@ -69,7 +69,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
