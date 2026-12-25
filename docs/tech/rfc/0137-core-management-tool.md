@@ -423,7 +423,11 @@ list. Two parts change:
   to redirect it. It must serve it to a loopback client, and also match plain HTTP/2, or
   the Python and C++ clients on that computer fail.
 - The `auto` source signs only for the host of the listener, which is `localhost`. It
-  must also cover the name and the addresses of the computer, read at start.
+  must also cover the name and the addresses of the computer. The network can give an
+  address after the start, so the source reads them again when a client reaches an
+  address that the certificate does not cover. The names in a certificate come only from
+  the computer itself, never from the client. One signing serves all handshakes that
+  wait for it, and when it fails, the old certificate stays with a warning.
 
 An existing install stays plain until an administrator turns on "Encrypt connections" in
 the tool, which says that scripts and Consoles on other computers must then use TLS, and

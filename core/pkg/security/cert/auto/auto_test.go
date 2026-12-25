@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -161,12 +162,22 @@ var _ = Describe("Auto", func() {
 			Expect(next.Certificate[0]).ToNot(Equal(prev.Certificate[0]))
 			Expect(next.Certificate[1]).To(Equal(prev.Certificate[1]))
 		}
+		// getAt returns the certificate that src presents to a client that reached this
+		// computer at ip.
+		getAt := func(src cert.Source, ip string) *tls.Certificate {
+			GinkgoHelper()
+			return MustSucceed(src.GetCertificate(
+				&tls.ClientHelloInfo{Conn: reachedConn{ip: net.ParseIP(ip)}},
+			))
+		}
+
 		It("Should not come while the current one is good", func() {
 			src := open()
 			first := get(src)
 			hosts = []string{"another-pc"}
 			now = now.Add(300 * day)
 			Expect(get(src)).To(BeIdenticalTo(first))
+			Expect(getAt(src, "192.0.2.10")).To(BeIdenticalTo(first))
 		})
 
 		It("Should come before the current one ends", func() {
@@ -179,6 +190,72 @@ var _ = Describe("Auto", func() {
 				next.Leaf.NotAfter,
 			).To(BeTemporally("~", now.Add(365*day), time.Second))
 			Expect(get(src)).To(BeIdenticalTo(next))
+		})
+
+		It(
+			"Should cover an address that this computer got after the first one",
+			func() {
+				src := open()
+				first := get(src)
+				hosts = []string{"core-pc", "198.51.100.7"}
+				next := getAt(src, "198.51.100.7")
+				expectSameCA(next, first)
+				expectCovered(next, "core-pc", "198.51.100.7")
+				Expect(getAt(src, "198.51.100.7")).To(BeIdenticalTo(next))
+			},
+		)
+
+		It("Should keep what is still true, and drop what is not", func() {
+			src := open()
+			get(src)
+			hosts = []string{"core-pc", "192.0.2.10", "198.51.100.7"}
+			getAt(src, "198.51.100.7")
+			hosts = []string{"core-pc", "192.0.2.10", "198.51.100.8"}
+			next := getAt(src, "198.51.100.8")
+			expectCovered(
+				next,
+				"console.example.com", "localhost", "core-pc", "192.0.2.10",
+				"198.51.100.8",
+			)
+			Expect(next.Leaf.VerifyHostname("198.51.100.7")).
+				To(MatchError(ContainSubstring("198.51.100.7")))
+		})
+
+		It("Should not come for an address that no network interface has", func() {
+			src := open()
+			first := get(src)
+			Expect(getAt(src, "198.51.100.7")).To(BeIdenticalTo(first))
+		})
+
+		It("Should not come for a name that a client asks for", func() {
+			src := open()
+			first := get(src)
+			hosts = []string{"core-pc", "192.0.2.10", "another-pc"}
+			for _, name := range []string{"another-pc", "attacker.example.com"} {
+				Expect(src.GetCertificate(&tls.ClientHelloInfo{
+					ServerName: name,
+					Conn:       reachedConn{ip: net.ParseIP("192.0.2.10")},
+				})).To(BeIdenticalTo(first))
+			}
+		})
+
+		It("Should come once for clients that connect at the same time", func() {
+			src := open()
+			first := get(src)
+			hosts = []string{"core-pc", "198.51.100.7"}
+			var (
+				wg   sync.WaitGroup
+				next = make([]*tls.Certificate, 8)
+			)
+			for i := range next {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					next[i] = getAt(src, "198.51.100.7")
+				})
+			}
+			wg.Wait()
+			expectSameCA(next[0], first)
+			Expect(next).To(HaveEach(BeIdenticalTo(next[0])))
 		})
 
 		It("Should wait for an hour after the CA could not sign it", func() {
@@ -203,3 +280,12 @@ var _ = Describe("Auto", func() {
 			To(MatchError(os.ErrNotExist))
 	})
 })
+
+// reachedConn is a connection to the address ip of this computer.
+type reachedConn struct {
+	net.Conn
+	ip net.IP
+}
+
+// LocalAddr implements net.Conn.
+func (c reachedConn) LocalAddr() net.Addr { return &net.TCPAddr{IP: c.ip, Port: 9090} }

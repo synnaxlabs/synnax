@@ -95,7 +95,9 @@ func NewSource(configs ...Config) (cert.Source, error) {
 var _ cert.Source = (*source)(nil)
 
 // source keeps one certificate in memory. It signs a new one before the certificate
-// ends.
+// ends, and for a connection that reached this computer at an address that it does not
+// cover: a Core can start before the network gives this computer an address, and the
+// address can change later. Nothing that a client says gets into the certificate.
 type source struct {
 	cfg Config
 	// mu guards the fields below. A signature holds it, so handshakes that come
@@ -106,17 +108,18 @@ type source struct {
 }
 
 // GetCertificate implements cert.Source. Its chain ends with the CA.
-func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (s *source) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.cfg.CA.Config().Now()
 	if s.cached != nil && now.Before(s.retryAt) {
 		return s.cached, nil
 	}
-	if s.cached != nil && now.Before(s.cached.Leaf.NotAfter.Add(-renewBefore)) {
+	hosts, stale := s.staleFor(hello, now)
+	if !stale {
 		return s.cached, nil
 	}
-	c, err := s.sign(s.hosts())
+	c, err := s.sign(hosts)
 	if err == nil {
 		s.cached = c
 		return c, nil
@@ -132,6 +135,20 @@ func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 		zap.Error(err),
 	)
 	return s.cached, nil
+}
+
+// staleFor reports whether the client of hello needs a new certificate, and returns the
+// hosts for it.
+func (s *source) staleFor(hello *tls.ClientHelloInfo, now time.Time) ([]string, bool) {
+	if s.cached == nil || !now.Before(s.cached.Leaf.NotAfter.Add(-renewBefore)) {
+		return s.hosts(), true
+	}
+	address := localAddress(hello)
+	if address == "" || s.cached.Leaf.VerifyHostname(address) == nil {
+		return nil, false
+	}
+	hosts := s.hosts()
+	return hosts, slices.Contains(hosts, address)
 }
 
 // hosts returns the host of the listener and each name and address of this computer.
@@ -159,6 +176,19 @@ func (s *source) sign(hosts []string) (*tls.Certificate, error) {
 		return nil, err
 	}
 	return s.cfg.CA.SignNodeCert(hosts)
+}
+
+// localAddress returns the IP address of this computer that the client reached, or an
+// empty string when hello does not come from a TCP connection.
+func localAddress(hello *tls.ClientHelloInfo) string {
+	if hello.Conn == nil {
+		return ""
+	}
+	address, ok := hello.Conn.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return ""
+	}
+	return address.IP.String()
 }
 
 // dnsName matches a name that a certificate can hold. The name of a Windows computer
