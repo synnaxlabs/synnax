@@ -86,6 +86,10 @@ type Response struct {
 	// authorized if the writer lacks control of a channel with samples to commit, or if
 	// a write since the last commit was refused for no control.
 	Authorized bool
+	// Unsaved is true in the response to a CommandCommit when a write since the last
+	// one streamed and stored nothing, since the disk was full. The commit committed
+	// the other writes.
+	Unsaved bool
 	// Late names the samples that a CommandWrite did not stream for their time. A clock
 	// can have an entry for each outcome, and more when its channels differ in the
 	// samples. It leaves out channels that the writer lacks control of. Only a writer

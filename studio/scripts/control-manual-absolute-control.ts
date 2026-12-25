@@ -11,40 +11,34 @@ import { capture, fixtures } from "@/index";
 
 import { createValveSchematic } from "./common/valve-schematic";
 
-const ABSOLUTE = "You have absolute control. Click to release.";
+const ABSOLUTE = "You have absolute control. Click to return control.";
 
 /**
- * Docs `control/manual/absolute-control`: acquire control of a schematic, then click
- * the control chip beside a valve to take absolute control of its channel. The chip
- * turns green, and its tooltip says what that means.
+ * Docs `control/manual/absolute-control`: right-click a valve and select Take absolute
+ * control. The control icon beside the valve turns solid, and its tooltip says what
+ * that means.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const valve = await fixtures.echoValve();
   try {
     const { page } = session;
     const symbol = await createValveSchematic(session, valve);
-    const chip = symbol.locator(".pluto-control-chip").first();
+    const icon = symbol.locator(".pluto-control-icon").first();
 
     session.startRecording();
     await session.hold(1800);
 
-    await session.click(capture.control(page, "circle"), { zoom: false });
-    await session.waitFor(page.locator(".pluto-legend-entry").first());
-    await session.hold(1000);
-
-    // The valve's rect alone would zoom past the render's resolution.
-    await session.zoom(symbol, 1.6);
-    await session.hold(800);
-    await session.click(chip);
-    session.endZoom();
-    // Only absolute control gives the chip a background.
-    await session.waitFor(symbol.locator(".pluto-control-chip[style*='secondary']"));
+    await capture.contextMenu(session, symbol, "Take absolute control");
+    await session.waitFor(
+      symbol.locator(".pluto-control-icon.pluto-holder-button--absolute"),
+    );
+    await session.waitFor(page.locator(".pluto-control-legend__entry").first());
     const body = await symbol.boundingBox();
     if (body == null) throw new Error("valve is hidden");
-    // Off the chip so the green reads, then back on it for a fresh tooltip.
+    // Off the icon so its fill reads, then on it for the tooltip.
     await session.moveTo({ x: body.x + body.width + 90, y: body.y + body.height / 2 });
     await session.hold(1000);
-    await session.moveTo(chip);
+    await session.moveTo(icon);
     await session.waitFor(page.getByText(ABSOLUTE, { exact: true }).first());
     await session.hold(3000);
   } finally {

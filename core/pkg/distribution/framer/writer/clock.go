@@ -175,7 +175,7 @@ func takeOver(
 	}
 	for _, h := range froms {
 		err := ts.Takeover(ctx, h.from.w, to.w, keys...)
-		if errors.Is(err, cesium.ErrHandoffRefused) {
+		if errors.Is(err, cesium.ErrTakeoverRefused) {
 			h.e.closeRefused(ctx, h.from, err)
 		} else if err != nil {
 			return nil, false, err
@@ -194,12 +194,15 @@ func sharesAny(a, b []cesium.ChannelKey) bool {
 // clockWriter is the handle of a session on one group of channels, which share the
 // clock that storage picked for them. A session with a shared writer writes every group
 // through that writer, and the handle only reads control and holds the session's member
-// of the group's entry. Any other session writes the group through an own writer of the
-// handle. A session that holds gates follows the entry even with an own writer: it
-// reads control under the entry's lock.
+// of the group's entry. While the disk is full, and in any other session, the group
+// goes through an own writer of the handle. A session that holds gates follows the
+// entry even with an own writer: it reads control under the entry's lock.
 type clockWriter struct {
 	// clock is the clock of the group, or zero until the open ends.
-	clock  cesium.ChannelKey
+	clock cesium.ChannelKey
+	// own is the writer of the group in a session with no shared writer. In a session
+	// with a shared writer, it is the stream only writer for a full disk, and nil until
+	// the first write on a full disk.
 	own    *cesium.Writer
 	entry  *groupEntry
 	member *groupMember

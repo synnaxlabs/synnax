@@ -64,6 +64,9 @@ type Channel struct {
 	IndexKey channel.Key
 	// Virtual is true when the Core does not store the channel.
 	Virtual bool
+	// Removed is true for an index channel that the upgrade from v0.62 removed. A
+	// field of it binds no channel.
+	Removed bool
 }
 
 // Channels returns the channels among keys, read through snap. A key with no channel is

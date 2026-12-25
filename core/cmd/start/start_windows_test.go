@@ -18,10 +18,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -55,10 +57,14 @@ var _ = Describe("Access to the folders of a service", func() {
 		viper.Set(start.FlagData, filepath.Join(dir, "data"))
 	})
 
-	// prepare runs a Core of the service with the given config file, or of no service
-	// for an empty path. The Core stops before it opens its data.
+	// prepare closes the folders as the service with the given config file does. For an
+	// empty path, it does what a Core of no service does. The Core stops before it
+	// opens its data.
 	prepare := func(ctx context.Context, serviceConfigPath string) {
 		GinkgoHelper()
+		if serviceConfigPath != "" {
+			start.RestrictConfigDir(ins, serviceConfigPath)
+		}
 		core := MustSucceed(start.New(
 			MustSucceed(start.GetCoreConfigFromViper(ins, serviceConfigPath)),
 		))
@@ -130,6 +136,22 @@ var _ = Describe("Access to the folders of a service", func() {
 			To(HaveSuffix(`\data\cesium\0.domain`))
 	})
 
+	It("Should warn at each start when another account owns the config file", func(
+		ctx SpecContext,
+	) {
+		warnings := func() int {
+			return logs.FilterMessageSnippet("another account owns the config file").
+				FilterField(zap.String("path", config)).Len()
+		}
+		prepare(ctx, config)
+		Expect(warnings()).To(Equal(0))
+		SetOwner(ctx, config, LocalSID(windows.WinAccountGuestSid))
+		for range 2 {
+			prepare(ctx, config)
+		}
+		Expect(warnings()).To(Equal(2))
+	})
+
 	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {
 		target := filepath.Join(GinkgoT().TempDir(), "kv")
 		Expect(os.Mkdir(target, xfs.UserRWX)).To(Succeed())
@@ -171,5 +193,43 @@ var _ = Describe("Access to the folders of a service", func() {
 		prepare(ctx, config)
 		Expect(logs.FilterMessageSnippet("could not restrict access").Len()).
 			To(Equal(1))
+	})
+})
+
+var _ = Describe("Certificates in the old default folder", func() {
+	BeforeEach(func() {
+		root := GinkgoT().TempDir()
+		old := filepath.Join(root, "usr", "local", "synnax", "certs")
+		Expect(os.MkdirAll(old, xfs.UserRWX)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(old, "node.crt"), nil, xfs.UserRW)).
+			To(Succeed())
+		configureCore()
+		UseDrive(root)
+	})
+
+	// prepare runs a Core that stops before it opens its data.
+	prepare := func(ctx context.Context, insecure, autoCert bool) error {
+		GinkgoHelper()
+		viper.Set(start.FlagInsecure, insecure)
+		viper.Set(cert.FlagAutoCert, autoCert)
+		core := newCore()
+		core.Stop()
+		return core.Run(ctx)
+	}
+
+	DescribeTable("Should stop a Core that uses certificates",
+		func(ctx SpecContext, insecure, autoCert bool) {
+			Expect(prepare(ctx, insecure, autoCert)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`\usr\local\synnax\certs`)),
+			))
+		},
+		Entry("in secure mode", false, false),
+		Entry("in secure mode with auto certificates", false, true),
+		Entry("in insecure mode with auto certificates", true, true),
+	)
+
+	It("Should start an insecure Core", func(ctx SpecContext) {
+		Expect(prepare(ctx, true, false)).To(Succeed())
 	})
 })

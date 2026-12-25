@@ -322,6 +322,7 @@ var _ = Describe("Storage stream check", func() {
 				}, opts...)...,
 			))),
 		}
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		dist = testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage:         store,

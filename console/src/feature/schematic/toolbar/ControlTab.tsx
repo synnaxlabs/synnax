@@ -24,14 +24,14 @@ import {
 export const hasControl = (configs: Map<string, Schematic.ElementConfig>): boolean =>
   declaresTab(configs, "control");
 
-/** Whether several elements show their control chip. */
+/** Whether several elements show their control icons. */
 export const ControlTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
   const count = selection.values("control").length;
   return (
     <Form.Sections x>
       <Form.Section title="Control" actions={<Reach count={count} total={total} />}>
-        <Input.Item label="Control chip" align="start" padHelpText={false}>
+        <Input.Item label="Control icon" align="start" padHelpText={false}>
           <Input.Switch
             value={selection.first("control")?.hidden !== true}
             onChange={(v) =>

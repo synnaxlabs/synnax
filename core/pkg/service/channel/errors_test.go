@@ -29,17 +29,15 @@ var _ = Describe("NameErrors", func() {
 	var ch, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
-			Leaseholder: 1,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		other = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float32T,
-			Leaseholder: 1,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &other)

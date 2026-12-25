@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -210,7 +211,7 @@ func load(t *testing.T, s *state.Snapshot) {
 	t.Helper()
 	st, err := state.Open(state.Config{
 		Versions: set.New[uint16](0, 1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   func(*log.Entry) {},
 		Executor: func(f func()) { f() },
 		OnHead:   func(uint64, *state.Snapshot) {},

@@ -62,6 +62,11 @@ func (l Listener) bindsIPv6Loopback() bool {
 	return l.Loopback && l.Address.Host == "localhost"
 }
 
+// ipv6LoopbackAddress returns the address of port on the IPv6 loopback interface.
+func ipv6LoopbackAddress(port int) string {
+	return net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
+}
+
 // bindAddress returns the address the Listener passes to Config.Listen.
 func (l Listener) bindAddress() string {
 	var host string
@@ -177,7 +182,8 @@ type Server struct {
 }
 
 // Serve starts a new server using the provided configuration. If the configuration
-// is invalid, an error is returned. To stop the server, call the Close method.
+// is invalid, an error is returned. It returns a *PortInUseError when another program
+// holds the port of a Listener. To stop the server, call the Close method.
 func Serve(cfgs ...Config) (*Server, error) {
 	cfg, err := config.New(defaultConfig(), cfgs...)
 	if err != nil {
@@ -198,8 +204,13 @@ func (s *Server) start() (err error) {
 	s.initBranches()
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
-	for _, l := range s.Listeners {
-		bound, err := s.Listen(sCtx, "tcp", l.bindAddress())
+	taken, err := findTaken(sCtx, s.Listeners...)
+	if err != nil {
+		cancel()
+		return err
+	}
+	for i, l := range s.Listeners {
+		bound, err := listen(sCtx, s.Listen, l, taken[i])
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.
@@ -227,10 +238,10 @@ func (s *Server) start() (err error) {
 
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
 // over IPv4. A machine without IPv6 cannot bind it, and the Listener still serves
-// IPv4, so a failed bind is only logged.
+// IPv4, so a failed bind is only logged. listen already refused a port that another
+// program holds there.
 func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
-	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
-	bound, err := s.Listen(sCtx, "tcp", addr)
+	bound, err := s.Listen(sCtx, "tcp", ipv6LoopbackAddress(port))
 	if err != nil {
 		s.L.Warn(
 			"failed to bind the IPv6 loopback interface, serving IPv4 only",

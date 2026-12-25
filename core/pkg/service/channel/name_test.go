@@ -196,7 +196,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		},
 		Entry("at the top level", false, ""),
 		Entry("in a folder", true, " in the same group"),
@@ -229,7 +229,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		},
 		Entry("at the top level", false, ""),
 		Entry("in a folder", true, " in the same group"),
@@ -256,7 +256,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(pathErr.Path).To(Equal([]string{"50", "name"}))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
-			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+			Expect(next.Key()).To(Equal(first.Key() + 1))
 		})
 
 	It("Should fail one of two concurrent creates into one name", func(
