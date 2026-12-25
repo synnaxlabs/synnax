@@ -225,8 +225,7 @@ var _ = Describe("Service", func() {
 					descriptor := MustSucceed(
 						windows.SecurityDescriptorFromString(sddl),
 					)
-					dacl, _, err := descriptor.DACL()
-					Expect(err).ToNot(HaveOccurred())
+					dacl, _ := MustSucceed2(descriptor.DACL())
 					Expect(windows.SetSecurityInfo(
 						open.Handle,
 						windows.SE_SERVICE,
