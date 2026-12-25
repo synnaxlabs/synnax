@@ -634,9 +634,9 @@ describe("Container face", () => {
           type: "svg",
           markup:
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
-            '<defs><clipPath id="artboard"><rect width="100" height="50" ' +
+            '<defs><clipPath id="page"><rect width="100" height="50" ' +
             'fill="#ffffff"/></clipPath></defs>' +
-            '<g clip-path="url(#artboard)">' +
+            '<g clip-path="url(#page)">' +
             '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
             'stroke="#888888"/>' +
             '<rect x="10" y="10" width="20" height="20" fill="#ff0000" ' +
