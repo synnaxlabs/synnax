@@ -53,11 +53,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The merge base needs the history. A full checkout never retries a fetch that
-      # hangs.
-      - name: Fetch the history
-        run: .github/scripts/fetch_history.sh
-
       # Each compare job waits for this one, and the Core one runs on a build bot. A later
       # push to the branch can change its scripts, so the hold runs the default branch's.
       - name: Checkout the default branch scripts
@@ -111,6 +106,11 @@ jobs:
         run: |
           .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
             "$HEAD_REF"
+
+      # The merge base needs the history. A full checkout never retries a fetch that
+      # hangs.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A force-push to a stacked parent can drop the event's base SHA from every
       # branch, so the merge base comes from the base branch's current tip.
