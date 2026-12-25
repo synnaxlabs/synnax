@@ -939,8 +939,9 @@ var _ = Describe("Writers timed by a source", func() {
 		)).To(Succeed())
 		add(20)
 		Eventually(func() []int {
-			var starts []int
-			for _, f := range videoFiles(mem, video) {
+			files := videoFiles(mem, video)
+			starts := make([]int, 0, len(files))
+			for _, f := range files {
 				starts = append(starts, f[0].n)
 			}
 			return starts

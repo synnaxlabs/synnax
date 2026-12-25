@@ -851,7 +851,7 @@ func (r *beginDeleteRequest) run(s *State) {
 		if ch == nil {
 			continue
 		}
-		if r.refuse(s, key, ch) {
+		if r.refuse(key, ch) {
 			return
 		}
 		pl, loaded := r.d.pre.of(ch, r.start, last)
@@ -938,7 +938,7 @@ func (r *beginDeleteRequest) keepsLive() bool {
 // or samples of another writer that are not durable, block the delete of key, whose
 // entry is ch. A claim that cuts makes the begin wait for its release. A delete that
 // keepsLive skips the claims and the samples of live writers.
-func (r *beginDeleteRequest) refuse(s *State, key uint32, ch *keyEntry) bool {
+func (r *beginDeleteRequest) refuse(key uint32, ch *keyEntry) bool {
 	own := r.d.claimOf(key)
 	tr := telem.TimeRange{Start: r.start, End: r.d.EndOf(key)}
 	for _, cl := range ch.claims {

@@ -219,7 +219,7 @@ var _ = Describe(
 				}
 				Expect(w.Close(ctx)).To(Succeed())
 
-				var firsts []int64
+				firsts := make([]int64, 0, len(keys))
 				for _, key := range keys {
 					first, end := read(ctx, db, key)
 					Expect(end).To(BeEquivalentTo(last))

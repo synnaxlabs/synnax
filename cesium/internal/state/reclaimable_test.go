@@ -45,9 +45,9 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		a.s, a.seq = s, h.Sequence
 		run(s)
 	})
-	open := func(start int64) *state.Writer {
+	open := func() *state.Writer {
 		GinkgoHelper()
-		cfg := clockWriter(start, false, 5, 6, 7)
+		cfg := clockWriter(20, false, 5, 6, 7)
 		cfg.OnReclaimable = func() { asked++ }
 		return MustSucceed(s.OpenWriter(context.Background(), cfg))
 	}
@@ -69,7 +69,7 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 
 	DescribeTable("Should ask its writer for a Seal, and log none",
 		func(start int64) {
-			w := open(20)
+			w := open()
 			cut(start)
 			Expect(asked).To(Equal(1))
 			Expect(a.seals()).To(BeEmpty())
@@ -87,7 +87,7 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 	)
 
 	It("Should stay open for a key that its writer keeps", func() {
-		w := open(20)
+		w := open()
 		cut(12)
 		seals, kept := MustSucceed2(w.SealReclaimable([]uint32{7, 6}))
 		Expect(seals).To(BeEmpty())
@@ -97,7 +97,7 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 	})
 
 	It("Should stay open with its writer when a rewrite would free too little", func() {
-		w := open(20)
+		w := open()
 		cut(17)
 		Expect(asked).To(BeZero())
 		Expect(w.SealReclaimable(nil)).To(BeEmpty())
@@ -109,7 +109,7 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 	})
 
 	It("Should stay open when later samples make its dead share too small", func() {
-		w := open(20)
+		w := open()
 		cut(12)
 		n := MustSucceed(w.NewAlignment())
 		Expect(w.Commit(nil, commit(30, n, 0, 20, 49, slot(3, 160)))).Error().

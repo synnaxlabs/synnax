@@ -452,7 +452,7 @@ var _ = Describe("A full log", func() {
 		Eventually(files).Should(SatisfyAll(HaveLen(1), Not(Equal(old))))
 		Expect(write(ctx, w, idx, n+1)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
-		var got []telem.TimeStamp
+		got := make([]telem.TimeStamp, 0, n)
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
 			Get(idx).Series {
 			got = append(got, s.Unmarshal[telem.TimeStamp]()...)

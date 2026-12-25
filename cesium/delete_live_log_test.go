@@ -251,8 +251,7 @@ var _ = Describe("Delete on the channels of a live writer", func() {
 		}
 		MustSucceed2(w.Write(ctx, at(1), nil))
 		Expect(r.delete(ctx, 0, 1000, r.fast)).To(Succeed())
-		_, _, err := w.Write(ctx, at(2), nil)
-		Expect(err).To(SatisfyAll(
+		Expect(w.Write(ctx, at(2), nil)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", r.fast))),
 			MatchError(ContainSubstring("has no stored sample")),
@@ -260,7 +259,7 @@ var _ = Describe("Delete on the channels of a live writer", func() {
 		MustSucceed2(w.Write(ctx, at(8), nil))
 		mustCommit(ctx, w)
 		Expect(w.Close(ctx)).To(Succeed())
-		var got []int64
+		got := make([]int64, 0, 2)
 		for _, s := range MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, out)).
 			Get(out).Series {
 			got = append(got, s.Unmarshal[int64]()...)

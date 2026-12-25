@@ -65,9 +65,9 @@ var _ = Describe("A delete while a writer records", func() {
 			Start: start,
 		}
 	}
-	record := func(h *state.Snapshot, opts ...func(*state.Config)) {
+	record := func(h *state.Snapshot) {
 		GinkgoHelper()
-		start(h, opts...)
+		start(h)
 		w = open(clockWriter(100, false, 5, 6, 7, 8))
 		c5, c6 = MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 		c7 = MustSucceed(w.NewSegment(7))
