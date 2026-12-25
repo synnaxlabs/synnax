@@ -11,7 +11,7 @@ import type { color as clientColor, enumeration, schematic } from "@synnaxlabs/c
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { bounds, color } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
@@ -152,11 +152,11 @@ const entryColor = (
   return own ?? ctx.defaultEntryColor;
 };
 
-// The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
-// matches --pluto-symbol-contrast.
+// The detail lines of built-in symbols draw contrast at 90% opacity. The switch from
+// white to black matches --pluto-symbol-contrast.
 const contrastColor = (c: color.Color): color.Color => {
   const [l] = color.oklch(c);
-  return color.fromOKLCH([bounds.clamp(bounds.DECIMAL, (0.6 - l) * 100), 0, 0, 0.9]);
+  return color.fromOKLCH([l < 0.6 ? 1 : 0, 0, 0, 0.9]);
 };
 
 const baseColor = (

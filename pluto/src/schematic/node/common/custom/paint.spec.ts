@@ -253,6 +253,7 @@ describe("Custom.usePaints", () => {
           abnormal: true,
           color: fixed("#000080"),
         },
+        { key: "stop", value: 3, name: "Stop", color: fixed("#d6453d") },
       ],
     });
     valve = created.key;
@@ -349,6 +350,7 @@ describe("Custom.usePaints", () => {
     it.each([
       [1, "#000000e6"],
       [2, "#ffffffe6"],
+      [3, "#ffffffe6"],
     ])(
       "should draw on entry %d the black or white that reads on it",
       async (v, hex) => {
