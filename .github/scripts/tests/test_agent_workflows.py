@@ -299,7 +299,8 @@ class TestReviewMergeAuto:
         for term in (
             "github.event.action == 'submitted'",
             "github.event.review.state == 'approved'",
-            "github.event.pull_request.user.login == 'synnax-claude-code[bot]'",
+            'contains(fromJSON(\'["synnax-claude-code[bot]", "dependabot[bot]"]\'), '
+            "github.event.pull_request.user.login)",
         ):
             assert term in " ".join(merge.split()), term
 
