@@ -544,7 +544,7 @@ describe("Feed", () => {
     }
   });
 
-  describe("calculation change", () => {
+  describe("change of a calculation or its input", () => {
     const remote = createTestClient();
     const start = TimeStamp.seconds(1000);
     const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
@@ -640,6 +640,68 @@ describe("Feed", () => {
         const [{ key }] = await remote.calculations.retrieve({ output: calc.key });
         await remote.calculations.delete(key);
         await expect.poll(() => sub.value(calc.key).status.variant, POLL).toBe("error");
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should give the readers of a changed input their new values", async () => {
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+      const early = start.sub(TimeSpan.seconds(5));
+      const sub = feed.subscribe(
+        raw(
+          [calc.key, reader.key],
+          staticWindow(early.spanRange(TimeSpan.seconds(15))),
+        ),
+      );
+      try {
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([2, 4, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([3, 5, 7]);
+        await remote.write(early, { time: [early], [data.key]: [10] });
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([20, 2, 4, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([21, 3, 5, 7]);
+        await remote.delete(
+          data.key,
+          start.add(TimeSpan.SECOND).spanRange(TimeSpan.SECOND),
+        );
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([20, 2, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([21, 3, 7]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should give a window that crosses into the next tile its new values", async () => {
+      const edge = grid.tileRange({
+        level: cacheBlock.RAW_LEVEL,
+        tile: cacheBlock.rawTile(start),
+      }).end;
+      const after = edge.add(TimeSpan.SECOND);
+      const before = edge.sub(TimeSpan.SECOND);
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      await client.write(after, { time: [after], [data.key]: [1] });
+      const { output } = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${data.name}`,
+        operations: [{ type: "max", duration: TimeSpan.HOUR }],
+      });
+      const sub = feed.subscribe(
+        raw(
+          [output],
+          staticWindow(
+            new TimeRange(
+              edge.sub(TimeSpan.seconds(10)),
+              edge.add(TimeSpan.seconds(10)),
+            ),
+          ),
+        ),
+      );
+      try {
+        await expect.poll(() => valuesOf(sub, output), POLL).toEqual([1]);
+        await remote.write(before, { time: [before], [data.key]: [9] });
+        await expect.poll(() => valuesOf(sub, output), POLL).toEqual([9, 9]);
       } finally {
         sub.close();
       }
