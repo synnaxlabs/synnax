@@ -11,14 +11,17 @@ package segment_test
 
 import (
 	"encoding/binary"
+	"math/rand/v2"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // frames returns a stream of samples with the body sizes, of which those at keys are
@@ -123,6 +126,152 @@ var _ = Describe("Keyframe format", func() {
 
 	It("Should give a code with no data type the raw version", func() {
 		Expect(segment.VersionOf(255)).To(Equal(segment.RawVersion))
+	})
+})
+
+var _ = Describe("LastKeyframe", func() {
+	// write writes stream to a new segment of video, and returns its handle and its
+	// committed part.
+	write := func(stream []byte) (*segment.Handle, *segment.Committed) {
+		GinkgoHelper()
+		b := MustSucceed(segment.NewBudget(1, 4, goExec))
+		h := MustOpen(b.Create(xfs.NewMem(), "3.seg"))
+		w := MustSucceed(segment.NewWriter(h, keyframeCfg))
+		Expect(w.Write(stream)).To(Succeed())
+		length, tail := w.Commit()
+		return h, &segment.Committed{
+			Config: keyframeCfg, Length: int64(length), TailCRC: tail,
+		}
+	}
+	// expectScan expects LastKeyframe from sample first to each one after it to match a
+	// scan of the samples of stream, with checked blocks and without.
+	expectScan := func(stream []byte, starts []int64, first int, buf []byte) {
+		GinkgoHelper()
+		h, s := write(stream)
+		var (
+			key int64
+			ok  bool
+		)
+		for i := first; i < len(starts); i++ {
+			at := starts[i]
+			end := int64(len(stream))
+			if i+1 < len(starts) {
+				end = starts[i+1]
+			}
+			if sample := stream[at+4 : end]; telem.IsKeyframe(telem.VideoT, sample) {
+				key, ok = at, true
+			}
+			for _, rd := range []*segment.Reader{nil, segment.NewReader(nil)} {
+				got, gotOK := MustSucceed2(
+					s.LastKeyframe(rd, h, buf, starts[first], at),
+				)
+				Expect(gotOK).To(Equal(ok), "sample %d from %d", i, first)
+				Expect(got).To(Equal(key), "sample %d from %d", i, first)
+			}
+		}
+	}
+
+	DescribeTable("Should find the last keyframe at or before each sample",
+		func(keys, sizes []int, bufSize int) {
+			stream, starts := frames(keys, sizes...)
+			for first := range starts {
+				expectScan(stream, starts, first, make([]byte, bufSize))
+			}
+		},
+		Entry("in one unfinished block", []int{1, 3}, repeat(9, 6), 20),
+		Entry("with no keyframe", nil, repeat(30_000, 9), 64),
+		Entry("with one keyframe far before", []int{0}, repeat(30_000, 40), 64),
+		Entry("with no keyframe before the first blocks", []int{12}, repeat(30_000, 20),
+			4096),
+		Entry("with keyframes over whole blocks", []int{0, 5},
+			[]int{300_000, 9_000, 0, 70_000, 9_000, 300_000, 9_000, 9_000}, 4096),
+		Entry("with a length that ends its block", []int{1},
+			[]int{segment.BlockSize - 8, 100, 66_000, 2, 70_000, 3}, 20),
+		Entry("with a length that crosses a block end", []int{1},
+			[]int{segment.BlockSize - 6, 100, 66_000, 2, 70_000, 3}, 20),
+		Entry("with empty samples", []int{2}, []int{0, 0, 40, 0, 70_000, 0, 0}, 20),
+	)
+
+	It("Should match a scan over random samples", func() {
+		for n := range uint64(12) {
+			r := rand.New(rand.NewPCG(n, 3))
+			var keys []int
+			sizes := make([]int, 60)
+			for i := range sizes {
+				if r.IntN(12) == 0 {
+					keys = append(keys, i)
+				}
+				sizes[i] = r.IntN([]int{3, 200, 40_000, 200_000}[r.IntN(4)])
+			}
+			stream, starts := frames(keys, sizes...)
+			expectScan(stream, starts, r.IntN(60), make([]byte, 20+r.IntN(5000)))
+		}
+	})
+
+	DescribeTable("Should fail when the trailer that holds the keyframe is damaged",
+		func(rd *segment.Reader) {
+			stream, starts := frames([]int{0}, repeat(30_000, 9)...)
+			h, s := write(stream)
+			// The last_key of the block before that of the last sample.
+			block := starts[8] / segment.BlockSize
+			at := keyframeCfg.FileOffset(block*segment.BlockSize) - 12
+			Expect(h.WriteAt([]byte{7}, at)).To(Equal(1))
+			Expect(s.LastKeyframe(rd, h, make([]byte, 64), 0, starts[8])).Error().
+				To(MatchError(place.ErrCorrupt))
+		},
+		Entry("with checked blocks", segment.NewReader(nil)),
+		Entry("with no checks of blocks", nil),
+	)
+
+	It("Should not read a damaged block before the first sample", func() {
+		// Sample 20 starts in the last full block, block 9, and sample 22 past it.
+		stream, starts := frames([]int{0}, repeat(30_000, 23)...)
+		h, s := write(stream)
+		trailer := keyframeCfg.FileOffset(9*segment.BlockSize) - 20
+		for _, at := range []int64{trailer, trailer - 100} {
+			Expect(h.WriteAt([]byte{7}, at)).To(Equal(1))
+		}
+		_, ok := MustSucceed2(s.LastKeyframe(
+			segment.NewReader(nil), h, make([]byte, 64), starts[20], starts[22],
+		))
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should fail when a trailer names a keyframe after its block", func() {
+		stream, starts := frames([]int{0}, repeat(30_000, 9)...)
+		h, s := write(stream)
+		block := starts[8] / segment.BlockSize
+		at := keyframeCfg.FileOffset(block*segment.BlockSize) - 20
+		trailer := make([]byte, 16)
+		Expect(h.ReadAt(trailer, at)).To(Equal(16))
+		after := uint32(block * segment.BlockSize)
+		binary.LittleEndian.PutUint32(trailer[8:], after)
+		trailer = binary.LittleEndian.AppendUint32(trailer,
+			placeAt(keyframeCfg, at).Sum(trailer))
+		Expect(h.WriteAt(trailer, at)).To(Equal(20))
+		Expect(s.LastKeyframe(nil, h, make([]byte, 64), 0, starts[8])).Error().
+			To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("has its last keyframe at %d", after)),
+			))
+	})
+
+	It("Should fail at an offset where no sample starts", func() {
+		stream, starts := frames([]int{0}, 9, 9)
+		h, s := write(stream)
+		Expect(s.LastKeyframe(nil, h, make([]byte, 64), 0, starts[1]-1)).Error().
+			To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("no sample starts at stream offset 12")),
+			))
+	})
+
+	It("Should refuse a segment of another version", func() {
+		stream, _ := frames([]int{0}, 9, 9)
+		h, s := write(stream)
+		s.Version = segment.RawVersion
+		Expect(s.LastKeyframe(nil, h, make([]byte, 64), 0, 0)).Error().
+			To(MatchError(validate.ErrValidation))
 	})
 })
 

@@ -1257,7 +1257,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 				Key: "cell",
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ValueCellConfig{Channel: sumTime.Key()},
+					Variant: table.ReadoutCellConfig{Channel: sumTime.Key()},
 				}),
 			}}}},
 		}

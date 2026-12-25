@@ -78,7 +78,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	valueTable := func(keys ...channel.Key) table.Table {
 		cells := make([]table.Cell, len(keys))
 		for i, k := range keys {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = k
 			cells[i] = table.Cell{
@@ -128,7 +128,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		channelOf := func(c table.Cell) channel.Key {
 			GinkgoHelper()
-			v, ok := c.Config.Variant.(table.ValueCellConfig)
+			v, ok := c.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			return v.Channel
 		}

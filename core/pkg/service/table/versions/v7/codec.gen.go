@@ -18,7 +18,6 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
-	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
@@ -69,39 +68,12 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-	case ValueCellConfig:
-		w.String("value")
-		w.Uint32(uint32(v.Channel))
-		w.Uint16(uint16(v.RollingAverage))
-		if v.Precision != nil {
-			w.Bool(true)
-			w.Uint8(uint8(*v.Precision))
-		} else {
-			w.Bool(false)
-		}
-		w.String(string(v.Notation))
-		if err := v.Redline.EncodeOrc(w); err != nil {
+	case ReadoutCellConfig:
+		w.String("readout")
+		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-		if v.FillColor != nil {
-			w.Bool(true)
-			if err := v.FillColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
 		w.String(string(v.Level))
-		if v.TextColor != nil {
-			w.Bool(true)
-			if err := v.TextColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
-		w.String(v.Units)
-		w.Int64(int64(v.StalenessTimeout))
 		if v.StalenessColor != nil {
 			w.Bool(true)
 			if err := v.StalenessColor.EncodeOrc(w); err != nil {
@@ -175,53 +147,10 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 		cc.Variant = v
-	case "value":
-		var v ValueCellConfig
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		if v.RollingAverage, err = r.Uint16(); err != nil {
+	case "readout":
+		var v ReadoutCellConfig
+		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
 			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv uint8
-				if hv, err = r.Uint8(); err != nil {
-					return err
-				}
-				v.Precision = &hv
-			}
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Notation = notation.Notation(rawV)
-		}
-		if err = v.Redline.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.FillColor = &hv
-			}
 		}
 		{
 			rawV, err := r.String()
@@ -229,29 +158,6 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Level = text.Level(rawV)
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.TextColor = &hv
-			}
-		}
-		if v.Units, err = r.String(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Int64()
-			if err != nil {
-				return err
-			}
-			v.StalenessTimeout = telem.TimeSpan(rawV)
 		}
 		{
 			present, err := r.Bool()

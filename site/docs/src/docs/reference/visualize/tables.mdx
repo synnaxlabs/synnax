@@ -20,8 +20,9 @@ export const components = mdxOverrides;
 />
 
 A table shows the latest values of channels in a grid of cells. A text cell holds a
-fixed label, and a value cell shows the latest value of one channel. Use a table to
-watch many values at once, such as every temperature on a test stand.
+fixed label, and a readout cell shows the latest value of one channel: a number, text,
+or the name of a state. Use a table to watch many values at once, such as every
+temperature on a test stand.
 
 <Divider.Divider x />
 
@@ -64,11 +65,26 @@ indicators. The selection moves as one block. One undo reverses the move.
 ## Show a live value in a cell
 
 1. Select a cell, then press **V** to open the component toolbar.
-2. Click **Change** in the toolbar header and select **Value**.
+2. Click **Change** in the toolbar header and select **Readout**.
 3. On the **Telemetry** tab, select the **Channel**.
 
 The cell shows the latest value of the channel. To set the number format and when the
-value shows as stale, see [value cells](#value-cells).
+value shows as stale, see [readout cells](#readout-cells).
+
+<Divider.Divider x />
+
+## Show the name of a state
+
+A channel often holds a state as a number, such as 0 for closed and 1 for open. To show
+the name in place of the number:
+
+1. Select the readout cell and open its **Telemetry** tab.
+2. Pick an **Enumeration**. To make one, click **New enumeration**.
+
+The cell shows the name of the state, and a bar under it shows the color of the state. A
+value with no name in the enumeration shows as its number. An
+[enumeration](/reference/visualize/schematics#enumerations) is shared, so a table and a
+schematic show the same names and colors.
 
 <Divider.Divider x />
 
@@ -98,7 +114,7 @@ and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
 With several cells selected, a change applies to all of them. The **Colors** group sets
 **Text** and **Fill** colors. The **Selection** swatches list each color in use; change
 a swatch to recolor every cell that uses it. **Staleness** and **Number format** apply
-only to value cells.
+only to readout cells.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
 the settings of the cells, not their values. The table grows to fit the paste.
@@ -128,16 +144,21 @@ the type of the selected cell, with **Change** to switch it.
 | Text       | **Text**, **Size**, **Weight**, **Alignment** |
 | Appearance | **Text** color and **Fill** color             |
 
-### Value cells
+### Readout cells
 
-A value cell has three tabs.
+The data type of the channel picks what a readout cell shows. A string, JSON, or bytes
+channel shows as text. A channel of numbers shows the name of its state when the cell
+has an enumeration, and shows the number when it has none. **Averaging window**,
+**Format**, **Sparkline**, and **Redline** apply only to a number.
 
 | Tab       | Group     | Field            | Description                                                                            |
 | --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
 | Telemetry | Source    | Channel          | The channel to show.                                                                   |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
 | Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
+| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
 | Style     |           | Text, Fill, Size | The colors and the size of the value.                                                  |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
@@ -148,8 +169,8 @@ A value cell has three tabs.
 | Style     | Value     | Position         | Where the value sits in the cell while the sparkline is visible.                       |
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
-When the table opens, each value cell shows the latest stored sample of its channel. If
-that sample is older than the timeout, the cell shows the stale color at once.
+When the table opens, each readout cell shows the latest stored sample of its channel.
+If that sample is older than the timeout, the cell shows the stale color at once.
 
 ### Keyboard shortcuts
 
@@ -166,7 +187,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
 ## Troubleshooting
 
-### A value cell is empty
+### A readout cell is empty
 
 <Problem.Body>
 <Problem.Cause>
@@ -182,7 +203,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A value cell shows the stale color
+### A readout cell shows the stale color
 
 <Problem.Body>
 <Problem.Cause>

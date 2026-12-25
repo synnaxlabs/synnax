@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -49,16 +50,8 @@ func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
 ) (map[server.Key][]binding, error) {
-	var (
-		reads  []ReadConfig
-		writes []WriteConfig
-	)
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &reads).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig](), &writes).
-		Exec(ctx, tx); err != nil {
+	reads, writes, err := taskConfigs(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 	icds, err := s.taskICDs(ctx, tx, reads, writes)
@@ -87,6 +80,20 @@ func (s *Service) taskBindings(
 		}
 	}
 	return out, nil
+}
+
+// taskConfigs returns the config of each HTTP read and write task.
+func taskConfigs(
+	ctx context.Context,
+	tx gorp.Tx,
+) (reads []ReadConfig, writes []WriteConfig, err error) {
+	if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &reads).
+		Exec(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	return reads, writes, gorp.BindValues(
+		gorp.NewRetrieve[uuid.UUID, *WriteConfig](), &writes,
+	).Exec(ctx, tx)
 }
 
 // readBindings returns the bindings of ep when it is enabled, each with the request of
@@ -161,7 +168,7 @@ type fieldOf struct {
 	field   icd.FieldKey
 }
 
-// taskICDs returns the ICDs that the enabled endpoints of reads and writes name. An ICD
+// taskICDs returns the ICDs that the endpoints of reads and writes name. An ICD
 // that no longer exists is absent.
 func (s *Service) taskICDs(
 	ctx context.Context,
@@ -172,14 +179,14 @@ func (s *Service) taskICDs(
 	keys := make(set.Set[icd.Key])
 	for _, cfg := range reads {
 		for _, ep := range cfg.Endpoints {
-			if !ep.Disabled && ep.ICD != nil {
+			if ep.ICD != nil {
 				keys.Add(*ep.ICD)
 			}
 		}
 	}
 	for _, cfg := range writes {
 		for _, ep := range cfg.Endpoints {
-			if !ep.Disabled && ep.ICD != nil {
+			if ep.ICD != nil {
 				keys.Add(*ep.ICD)
 			}
 		}
@@ -246,7 +253,7 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 			"dropped a binding of an HTTP device",
 			zap.String("key", m.d.Key),
 			zap.String("name", m.d.Name),
-			zap.String("path", b.path),
+			zap.String("path", strings.SplitN(b.path, "?", 2)[0]),
 			zap.Stringer("channel", b.channel),
 			zap.String("reason", reason),
 		)
@@ -318,8 +325,13 @@ func (b binding) action() (server.Action, error) {
 }
 
 // legacyWrites returns a write binding for each command channel of p that no binding
-// in bound writes. A legacy key has the form "METHOD /path#field".
-func (m *move) legacyWrites(p legacyProperties, bound []binding) []binding {
+// in bound writes, with the parameters of query in its request. A legacy key has the
+// form "METHOD /path#field".
+func (m *move) legacyWrites(
+	p legacyProperties,
+	bound []binding,
+	query []xhttp.QueryParam,
+) []binding {
 	taken := make(set.Set[channel.Key])
 	for _, b := range bound {
 		if b.write {
@@ -348,6 +360,7 @@ func (m *move) legacyWrites(p legacyProperties, bound []binding) []binding {
 		out = append(out, binding{
 			method:  xhttp.Method(method),
 			path:    rest[:i],
+			query:   lo.UniqBy(query, parameterOf),
 			channel: ch,
 			field:   new(field),
 			write:   true,

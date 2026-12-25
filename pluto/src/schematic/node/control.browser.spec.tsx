@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createControl, SELF, TestProvider } from "@/schematic/control/testutil";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -31,7 +31,7 @@ const renderCommand = async (
   config: Record<string, unknown> = {},
 ) => {
   const { Node: Symbol } = Node.resolveSpec(variant);
-  const { factory, sinks } = createChannelTelem();
+  const { factory, sinks } = TelemTest.createChannels();
   const control = createControl();
   const Synnax = createSynnaxWrapper({
     client: null,

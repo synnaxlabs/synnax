@@ -688,6 +688,8 @@ class Client:
         delete deletes data in the specified channels in the specified time range.
         The time range is start-inclusive and end-exclusive. Deleting all data in a
         channel does not delete the channel: use client.channels.delete() for that.
+        In a video channel, a delete keeps the frames that the first frame after the
+        time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
         """

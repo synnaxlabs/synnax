@@ -90,7 +90,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(txt.Value).To(Equal("Pressure"))
 		Expect(txt.FillColor).To(Equal(fixed(1)))
 		Expect(txt.TextColor).To(BeNil())
-		value, ok := cell(t, "value").Variant.(versions.ValueCellConfig)
+		value, ok := cell(t, "value").Variant.(versions.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.FillColor).To(BeNil())
 		Expect(value.TextColor).To(Equal(fixed(4)))
@@ -134,7 +134,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		}))
 		Expect(
 			cell(t, "c2").Variant,
-		).To(BeAssignableToTypeOf(versions.ValueCellConfig{}))
+		).To(BeAssignableToTypeOf(versions.ReadoutCellConfig{}))
 		Expect(text(cell(t, "c1")).Weight).To(Equal(700.0))
 	})
 

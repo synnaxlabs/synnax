@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, color, group as group_, project as project_
+from synnax import channel as channel_, color, group as group_, project as project_, vis
 from synnax.resource import ID
-from x import color as color_, filter, notation as notation_, spatial, telem, text
+from x import filter, spatial, telem, text
 from x.filter import shorthand
 
 SPARKLINE_STYLE_LINE: Literal["line"] = "line"
@@ -60,7 +60,7 @@ class Column(BaseModel):
 
 
 class Sparkline(BaseModel):
-    """Is a small plot of recent samples, which a value cell draws.
+    """Is a small plot of recent samples, which a readout cell draws.
 
     Attributes:
         visible: Is true when the cell draws the sparkline.
@@ -174,22 +174,11 @@ class TextCellConfig(BaseModel):
     text_color: color.Ref | None = None
 
 
-class ValueCellConfig(BaseModel):
-    """Is the configuration for live telemetry value cells."""
+class ReadoutCellConfig(vis.ReadoutConfig):
+    """Is the configuration for a cell that shows the value of a channel."""
 
-    variant: Literal["value"] = "value"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
-    fill_color: color.Ref | None = None
+    variant: Literal["readout"] = "readout"
     level: text.Level = "h5"
-    text_color: color.Ref | None = None
-    units: str = ""
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
-    )
     staleness_color: color.Ref | None = None
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
@@ -197,7 +186,7 @@ class ValueCellConfig(BaseModel):
 # Is the configuration of one cell. The variant selects which Pluto cell component
 # renders the cell.
 CellConfig = Annotated[
-    TextCellConfig | ValueCellConfig,
+    TextCellConfig | ReadoutCellConfig,
     Field(discriminator="variant"),
 ]
 
