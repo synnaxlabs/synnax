@@ -98,6 +98,7 @@ binfmt
 bitrates
 bluenviron
 bonilla
+bootout
 bootstrapper
 bsdtar
 bubblewrap
