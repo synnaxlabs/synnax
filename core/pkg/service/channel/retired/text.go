@@ -254,15 +254,12 @@ func (s *source) collect(sym *symbol.Symbol) {
 
 // writes reports whether fn writes the input that takes the channel of st.
 func (st site) writes(fn *symbol.Symbol) bool {
-	param := st.param
-	if param == "" {
-		if st.index >= len(fn.Type.Inputs) {
-			return false
-		}
-		param = fn.Type.Inputs[st.index].Name
+	i := st.inputOf(fn)
+	if i < 0 {
+		return false
 	}
 	c := types.Channels{Read: map[uint32]string{}, Write: map[uint32]string{}}
-	symbol.ResolveInputChannel(&c, fn, param, uint32(st.key), "")
+	symbol.ResolveInputChannel(&c, fn, fn.Type.Inputs[i].Name, uint32(st.key), "")
 	_, written := c.Write[uint32(st.key)]
 	return written
 }
@@ -270,14 +267,8 @@ func (st site) writes(fn *symbol.Symbol) bool {
 // takenBy reports whether fn takes the channel of st and not its value, and returns
 // that input when the text of st holds fn.
 func (st site) takenBy(fn *symbol.Symbol) (bool, *symbol.Symbol) {
-	i := st.index
-	if st.param != "" {
-		i = slices.IndexFunc(fn.Type.Inputs, func(p types.Param) bool {
-			return p.Name == st.param
-		})
-	}
-	if i < 0 || i >= len(fn.Type.Inputs) ||
-		fn.Type.Inputs[i].Type.Kind != types.KindChan {
+	i := st.inputOf(fn)
+	if i < 0 || fn.Type.Inputs[i].Type.Kind != types.KindChan {
 		return false, nil
 	}
 	if _, ok := fn.AST.(parser.IFunctionDeclarationContext); !ok ||
@@ -285,6 +276,27 @@ func (st site) takenBy(fn *symbol.Symbol) (bool, *symbol.Symbol) {
 		return true, nil
 	}
 	return true, fn.FindChild(fn.Type.Inputs[i].Name)
+}
+
+// inputOf returns the index in the inputs of fn of the input that takes the channel of
+// st, or -1. A value with no name skips the input that the flow gives a value.
+func (st site) inputOf(fn *symbol.Symbol) int {
+	if st.param != "" {
+		return slices.IndexFunc(fn.Type.Inputs, func(p types.Param) bool {
+			return p.Name == st.param
+		})
+	}
+	n := 0
+	for i, p := range fn.Type.Inputs {
+		if p.Name == fn.Trigger.Target {
+			continue
+		}
+		if n == st.index {
+			return i
+		}
+		n++
+	}
+	return -1
 }
 
 // importsUser reports whether the program ast imports a module that a user wrote, and
