@@ -301,6 +301,7 @@ gbytes
 gctx
 genrule
 getconf
+getfixturevalue
 getrandom
 gexec
 gfni
