@@ -889,7 +889,7 @@ var _ = Describe("Video files", func() {
 		record := func(
 			ctx context.Context,
 			db *cesium.DB,
-			size, batch int,
+			batch int,
 			frames []videoFrame,
 		) {
 			GinkgoHelper()
@@ -924,7 +924,7 @@ var _ = Describe("Video files", func() {
 			func(ctx SpecContext, first, end, until int) {
 				db := mustOpenDBOnFS(ctx, fs)
 				frames := recording(0, 60, 10)
-				record(ctx, db, size, 7, frames)
+				record(ctx, db, 7, frames)
 				Expect(remove(ctx, db, first, end, video)).To(Succeed())
 				Expect(stored(ctx, db, video)).To(Equal(without(frames, first, until)))
 			},
@@ -969,7 +969,7 @@ var _ = Describe("Video files", func() {
 			for end := 6; end < 40; end++ {
 				fs = xfs.NewMem()
 				db, closeDB := open(ctx, fs, telem.Megabyte)
-				record(ctx, db, size, 1, frames)
+				record(ctx, db, 1, frames)
 				Expect(filesOf(idx)).To(BeNumerically(">=", 5))
 				Expect(filesOf(video)).To(Equal(3))
 				Expect(remove(ctx, db, 5, end, video)).To(Succeed())
@@ -985,8 +985,8 @@ var _ = Describe("Video files", func() {
 			db := mustOpenDBOnFS(ctx, fs)
 			// The backfill starts inside a group, in a file of its own.
 			late, early := recording(20, 10, 10), recording(3, 7, 10)
-			record(ctx, db, size, 10, late)
-			record(ctx, db, size, 10, early)
+			record(ctx, db, 10, late)
+			record(ctx, db, 10, early)
 			Expect(remove(ctx, db, 3, 6, video)).To(Succeed())
 			Expect(stored(ctx, db, video)).To(Equal(slices.Concat(early[3:], late)))
 		})
