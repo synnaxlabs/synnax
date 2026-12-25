@@ -14,7 +14,7 @@ import type { can } from "@/can";
 import { http } from "@/http";
 import type { query } from "@/query";
 import { serial } from "@/serial";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -143,6 +143,7 @@ describe("statused.Client", async () => {
         other.can.buses.onSet((bus, _, added) => seen.push([bus.key, added])),
       );
       await other.can.buses.retrieve({ key: read.key });
+      await waitForStreamLive(other.connection);
       await client.channels.delete(channel.key);
       await expect.poll(() => seen).toContainEqual([key, true]);
       const { writes } = await other.can.buses.retrieve({ key });
