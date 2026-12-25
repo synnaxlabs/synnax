@@ -1,6 +1,7 @@
 absl
 acontext
 advapi
+adyen
 aexpression
 affordances
 airtd
@@ -91,6 +92,7 @@ bitrates
 bluenviron
 bonilla
 bootstrapper
+brandur
 bufbuild
 bugprone
 bustestutil
@@ -322,6 +324,7 @@ hotfires
 hotspot
 hotspots
 htmls
+httpapi
 httprequest
 httptestutil
 httpv
@@ -367,6 +370,7 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labjack
