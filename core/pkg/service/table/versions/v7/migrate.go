@@ -47,7 +47,9 @@ func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 // an absent color stays absent. A staleness timeout in seconds becomes a span of at
 // least 1 second, and one that is not a positive number becomes 5 seconds. A rolling
 // average clamps to 1 through 65535, and a precision clamps to 0 through 17. A value
-// cell gets a hidden sparkline with the default settings.
+// cell gets a hidden sparkline with the default settings. A value cell with redline
+// bands loses its fill: v6 painted it only below the lowest band, and v7 paints a fill
+// behind every value.
 func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
 	c, err := autoMigrateCellConfig(ctx, old)
 	if err != nil {
@@ -61,7 +63,9 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 		c.Variant = v
 	case v6.ValueCellConfig:
 		v := as[ValueCellConfig](c.Variant)
-		v.FillColor = fixed(o.FillColor)
+		if len(o.Redline.Bands) == 0 {
+			v.FillColor = fixed(o.FillColor)
+		}
 		v.TextColor = fixed(o.TextColor)
 		v.StalenessColor = fixed(o.StalenessColor)
 		v.StalenessTimeout = migrateStalenessTimeout(o.StalenessTimeout)

@@ -199,7 +199,7 @@ func (db *DB) takeover(
 			return flightError{done: g.flight.done}
 		}
 	}
-	if _, err := old.commitVisible(ctx, nil); err != nil {
+	if _, _, err := old.commitVisible(ctx, nil); err != nil {
 		return errors.Mark(from.fail(err), ErrTakeoverRefused)
 	}
 	err := old.syncStored(ctx)
