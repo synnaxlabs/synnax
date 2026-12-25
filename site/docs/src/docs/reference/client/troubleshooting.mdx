@@ -857,8 +857,7 @@ The client keeps in memory the data that your code has not read, and closes the 
 when that data passes 256 MB.
 
 - In TypeScript, a streamer got frames faster than your code read them.
-- In Python, one `next` or `prev` call with a span of time, or one `read_latest` call,
-  read more than 256 MB.
+- In Python, one `next` or `prev` call with a span of time read more than 256 MB.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -867,7 +866,6 @@ when that data passes 256 MB.
   [Slow the stream](/reference/client/stream-data#slow-the-stream).
 - For a Python iterator, use a shorter span, or loop over the iterator, which reads
   smaller chunks.
-- For `read_latest`, set a smaller `n`, or read fewer channels in each call.
 
 </Problem.Fix>
 </Problem.Body>

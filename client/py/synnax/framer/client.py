@@ -595,8 +595,7 @@ class Client:
 
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
-        :param n: The maximum number of samples to read from each channel. A read of
-            all channels over 256 MiB fails.
+        :param n: The maximum number of samples to read from each channel.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """
