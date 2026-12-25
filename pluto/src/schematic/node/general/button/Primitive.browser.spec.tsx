@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +21,7 @@ const TWO_LINES = "LAUNCH\nPUMP VC";
 const renderButton = async (
   label: Partial<schematic.LabelConfig>,
   name: string = "",
+  fill?: string,
 ): Promise<HTMLElement> => {
   const { container } = await renderThemed(
     <ReactFlowProvider>
@@ -28,7 +29,11 @@ const renderButton = async (
         nodeKey="b"
         name={name}
         selected={false}
-        config={schematic.buttonNodeConfigZ.parse({ variant: "button", label })}
+        config={schematic.buttonNodeConfigZ.parse({
+          variant: "button",
+          label,
+          fillColor: fill == null ? undefined : { type: "fixed", value: fill },
+        })}
         onNameChange={() => {}}
         onConfigChange={() => {}}
       />
@@ -59,6 +64,17 @@ describe("button symbol text", () => {
 
   it("should keep its text when the label is hidden", async () => {
     expect((await renderButton({ hidden: true }, "Start")).textContent).toBe("Start");
+  });
+});
+
+describe("button symbol text color", () => {
+  // The first red is a little darker than the lightness where black takes over.
+  it.each([
+    ["#d6453d", "oklch(1 0 0)"],
+    ["#db4840", "oklch(0 0 0)"],
+  ])("should draw on %s in black or white, never in a gray", async (fill, text) => {
+    const el = await renderButton({ text: "Stop" }, "", fill);
+    expect(computed(el, "color")).toBe(resolve(text));
   });
 });
 

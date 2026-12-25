@@ -339,6 +339,21 @@ describe("Readout", () => {
       await expectShown(await setup({}), { number: "--" });
     });
 
+    it("should keep a text color that reads on the fill", async () => {
+      const channel = await createChannel();
+      const { l0, l11 } = THEME.colors.gray;
+      const s = await setup(
+        {
+          channel,
+          textColor: { type: "fixed", value: l0 },
+          fillColor: { type: "fixed", value: l11 },
+        },
+        { values: { [channel]: 4 } },
+      );
+      await expectShown(s, { number: "4.00" });
+      expect(s.numberColor()).toEqual(l0);
+    });
+
     it("should draw the dashes in gray l9 and a number in gray l11", async () => {
       const channel = await createChannel();
       const s = await setup({ channel });

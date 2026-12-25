@@ -182,7 +182,9 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    fillColor,
   } = props;
+  const resolve = Color.useResolve();
   const colors = useColors(props);
   const sample = Value.numberSource({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
@@ -194,6 +196,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     width: unitsLeft,
   } = Value.use({
     ...colors,
+    fill: resolve(fillColor),
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
     telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
@@ -284,7 +287,9 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    fillColor,
   } = props;
+  const resolve = Color.useResolve();
   const colors = useColors(props);
   const { states, entry, unnamed, stale } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
@@ -322,6 +327,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
       {unnamed && (
         <Unnamed
           {...colors}
+          fill={resolve(fillColor)}
           aetherKey={cellKey}
           box={b}
           telem={Value.stringSource({ channel })}

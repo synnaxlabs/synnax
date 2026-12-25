@@ -414,6 +414,7 @@ describe("Cell.Readout", () => {
     const sent = (): Array<string | undefined> => {
       const state = CapturingValue.states.at(-1);
       const background = container.querySelector("td")?.style.backgroundColor;
+      expect(hex(state?.fill)).toBe(hex(background));
       return [hex(state?.color), hex(background), hex(state?.stalenessColor)];
     };
     await waitFor(() =>
