@@ -405,6 +405,9 @@ describe("range/explorer/Explorer", () => {
       };
       await setBound("From", from);
       await setBound("To", to);
+      await setBound("To", from.sub(TimeSpan.hours(1)));
+      expect(await screen.findByText("End must not be before the start")).toBeTruthy();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
       await waitFor(() => {
         expect(screen.queryByRole("listitem", { name: outside.name })).toBeNull();
         expect(itemOf(inside.name)).toBeTruthy();

@@ -29,7 +29,7 @@ import {
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
-import { moveEnd, moveStart, UNSET } from "@/ranger/move";
+import { checkEnd, checkStart, moveStart, UNSET } from "@/ranger/move";
 import {
   getStage,
   moveToStage,
@@ -210,11 +210,10 @@ export interface TimelineProps extends Input.Control<StringTimeRange> {
  * A range's stage and the timestamps that define it, in one row. To do shows the
  * planned start and, once it is set, the planned end; In progress shows the start, the
  * elapsed time, and the planned end; Completed shows start, end, and duration.
- * Editing a timestamp keeps the other in place; an edit that crosses it slides it to
- * keep the duration. The editor says what the highlighted reading would move and
- * which stage it would land the range in before it is taken. Editing the duration
- * moves the end. The stage chip's menu holds the transitions, which stamp the
- * timestamps.
+ * Editing a timestamp keeps the other in place, and the editor refuses an edit that
+ * crosses it. The editor says which stage the highlighted reading would land the range
+ * in before it is taken. Editing the duration moves the end. The stage chip's menu
+ * holds the transitions, which stamp the timestamps.
  */
 export const Timeline = ({
   value,
@@ -237,8 +236,7 @@ export const Timeline = ({
 
   const handleStart = (next: StringTimeStamp): void =>
     onChange(moveStart(range, new TimeStamp(next)).string);
-  const handleEnd = (next: StringTimeStamp): void =>
-    onChange(moveEnd(range, new TimeStamp(next)).string);
+  const handleEnd = (next: StringTimeStamp): void => onChange({ start, end: next });
   const handleSpan = (span: number): void =>
     onChange({ start, end: String(range.start.add(span).valueOf()) });
 
@@ -257,7 +255,10 @@ export const Timeline = ({
     candidate,
   }: {
     candidate: StringTimeStamp;
-  }): ReactElement | null => effectOf(moveEnd(range, new TimeStamp(candidate)), "end");
+  }): ReactElement | null =>
+    effectOf(new TimeRange(range.start, new TimeStamp(candidate)), "end");
+  const startCheck = (to: TimeStamp): string | null => checkStart(range, to);
+  const endCheck = (to: TimeStamp): string | null => checkEnd(range, to);
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };
@@ -290,6 +291,7 @@ export const Timeline = ({
         sharedDay={start}
         bound="end"
         effect={endEffect}
+        check={endCheck}
         {...cell}
       />
     </Flex.Box>
@@ -334,6 +336,7 @@ export const Timeline = ({
               clearLabel="Unschedule"
               bound="start"
               effect={startEffect}
+              check={startCheck}
               {...cell}
             />
           </Flex.Box>
@@ -357,6 +360,7 @@ export const Timeline = ({
               aria-label={startName}
               bound="start"
               effect={startEffect}
+              check={startCheck}
               {...cell}
             />
           </Flex.Box>
@@ -390,6 +394,7 @@ export const Timeline = ({
               aria-label={startName}
               bound="start"
               effect={startEffect}
+              check={startCheck}
               {...cell}
             />
           </Flex.Box>
@@ -409,6 +414,7 @@ export const Timeline = ({
               sharedDay={start}
               bound="end"
               effect={endEffect}
+              check={endCheck}
               {...cell}
             />
           </Flex.Box>

@@ -141,6 +141,7 @@ const TimePicker = ({
                 onChange(new TimeRange(BigInt(start), range.end).makeValid())
               }
               bound="start"
+              check={value == null ? undefined : (to) => Ranger.checkStart(range, to)}
               resolution={TimeSpan.MINUTE}
               placeholder="Set a start time"
               aria-label="From"
@@ -153,6 +154,7 @@ const TimePicker = ({
                 onChange(new TimeRange(range.start, BigInt(end)).makeValid())
               }
               bound="end"
+              check={value == null ? undefined : (to) => Ranger.checkEnd(range, to)}
               resolution={TimeSpan.MINUTE}
               placeholder="Set an end time"
               aria-label="To"

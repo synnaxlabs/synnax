@@ -554,6 +554,41 @@ describe("Input.DateTime", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  describe("check", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const check = (to: TimeStamp): string | null =>
+      to.before(new TimeStamp(parent.end)) ? "Too early" : null;
+
+    it("should show why a time fails and not commit it", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={check} />,
+      );
+      const field = open(container);
+      type(field, "2026-08-20 09:00");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should disable only the actions that fail", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={onChange}
+          anchors={{ parent }}
+          check={check}
+        />,
+      );
+      open(container);
+      fireEvent.click(screen.getByText("Parent start"));
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Parent end"));
+      expect(onChange).toHaveBeenCalledWith(parent.end);
+    });
+  });
+
   it("should commit the empty value when the field is cleared", () => {
     const onChange = vi.fn();
     const empty = at(TimeStamp.MAX);
