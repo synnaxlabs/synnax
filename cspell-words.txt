@@ -876,6 +876,7 @@ xlsp
 xmath
 xmsgpack
 xpem
+xslices
 xstg
 xstrconv
 xtce

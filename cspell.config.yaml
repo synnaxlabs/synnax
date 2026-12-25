@@ -50,6 +50,8 @@ ignoreRegExpList:
   - "GHSA(-[a-z0-9]{4}){3}"
   # Compiler warning flags, such as -Wmaybe-uninitialized.
   - "-W[a-z][\\w-]*"
+  # Hexadecimal float literals, such as 0x1.fffffep127.
+  - "0x[0-9a-fA-F]*\\.[0-9a-fA-F]+p[+-]?\\d+"
 ignorePaths:
   # Generated code: fix the generator or its schema, not its output.
   - "**/*.gen.*"
