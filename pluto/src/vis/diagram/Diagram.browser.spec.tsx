@@ -128,8 +128,6 @@ const Harness = ({
               onDelete={onDelete}
               viewport={VIEWPORT}
               onViewportChange={onViewportChange}
-              fitViewOnResize={false}
-              setFitViewOnResize={noop}
               viewportMode={viewportMode}
               onViewportModeChange={noop}
               gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
@@ -692,19 +690,19 @@ describe("Diagram", () => {
       return left >= view.left && right <= view.right;
     };
 
-    const shrink = (): void => {
+    const shrink = (width: string): void => {
       const parent = container().parentElement;
       if (parent == null) throw new Error("the diagram has no parent");
-      parent.style.width = "120px";
+      parent.style.width = width;
     };
 
     // Shrinks the diagram and runs the debounce of the fit to its end. The observer
     // here starts last, so it reports after the observers of the diagram.
-    const shrinkAndSettle = async (): Promise<void> => {
+    const shrinkAndSettle = async (width: string = "120px"): Promise<void> => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       onTestFinished(() => void vi.useRealTimers());
       await act(async () => {
-        shrink();
+        shrink(width);
         await new Promise<void>((resolve) => {
           const observer = new ResizeObserver(() => {
             observer.disconnect();
@@ -766,6 +764,41 @@ describe("Diagram", () => {
       expect(onViewportChange).toHaveBeenCalled();
       expect(isInView("a")).toBe(true);
       expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view in edit mode after the fit button", async () => {
+      const { onViewportChange } = await renderDiagram(<Diagram.Controls.FitView />);
+      await waitForFit(onViewportChange);
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      onViewportChange.mockClear();
+      await shrinkAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+    });
+
+    it("should pan to a selection that the new size hides, at the same zoom", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      onViewportChange.mockClear();
+      await shrinkAndSettle("300px");
+      vi.useRealTimers();
+      await waitFor(() => expect(isInView("b")).toBe(true));
+      const zooms = onViewportChange.mock.calls.map(([{ zoom }]) => zoom);
+      expect(zooms.length).toBeGreaterThan(0);
+      zooms.forEach((zoom) => expect(zoom).toBeCloseTo(1, 6));
+      // The pan is not a view that the person set, so the fit runs when editing ends.
+      rerender({ editable: false });
+      await waitFor(() => expect(isInView("a")).toBe(true));
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view when the selection stays in it", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      fireEvent.click(node("b"));
+      onViewportChange.mockClear();
+      await shrinkAndSettle("900px");
+      expect(onViewportChange).not.toHaveBeenCalled();
     });
 
     it("should keep the view when editing ends at the size of the fit", async () => {

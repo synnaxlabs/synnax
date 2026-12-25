@@ -485,8 +485,6 @@ describe("Container face", () => {
                       onEditableChange={NOOP}
                       viewport={{ position: xy.ZERO, zoom: 1 }}
                       onViewportChange={NOOP_VIEWPORT}
-                      fitViewOnResize={false}
-                      setFitViewOnResize={NOOP}
                       viewportMode="zoom"
                       onViewportModeChange={NOOP}
                       visible

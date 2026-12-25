@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, xy } from "@synnaxlabs/x";
 import {
   getViewportForBounds,
   useNodesInitialized,
@@ -84,6 +84,59 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
       fittedRef.current = { ...viewport, width, height };
     void setViewport(viewport, options);
     return true;
+  };
+};
+
+/** CLEARANCE is the space, in screen pixels, that a revealed item keeps to the edge. */
+const CLEARANCE = 24;
+
+/** REVEAL_DURATION is how long the pan to a hidden item takes, in milliseconds. */
+const REVEAL_DURATION = 150;
+
+const clamp = (lo: number, hi: number, size: number): number => {
+  if (lo < CLEARANCE) return CLEARANCE - lo;
+  return Math.min(0, size - CLEARANCE - hi);
+};
+
+/**
+ * @returns a function to call after each change of the diagram's size. When the change
+ * hides an item of the selection, it pans the least distance that shows the selection
+ * again, at the same zoom. A selection too large for the diagram stays where it is.
+ */
+export const useReveal = (): (() => void) => {
+  const { optionsStore, viewportStore } = useReactFlowStoreApi();
+  const { setViewport } = useReactFlow();
+  const fittedRef = useFittedContext();
+  const sizeRef = useRef<dimensions.Dimensions | null>(null);
+  return () => {
+    const { domNode } = optionsStore.getState();
+    const {
+      width,
+      height,
+      transform: [x, y, zoom],
+    } = viewportStore.getState();
+    const before = sizeRef.current ?? fittedRef?.current;
+    sizeRef.current = { width, height };
+    if (domNode == null || before == null) return;
+    const screen = selectNodesScreenBounds(domNode, true);
+    if (screen == null) return;
+    const origin = box.topLeft(domNode.getBoundingClientRect());
+    const min = xy.sub(box.topLeft(screen), origin);
+    const max = xy.sub(box.bottomRight(screen), origin);
+    const shown =
+      max.x > 0 && max.y > 0 && min.x < before.width && min.y < before.height;
+    const fits =
+      max.x - min.x <= width - 2 * CLEARANCE && max.y - min.y <= height - 2 * CLEARANCE;
+    if (!shown || !fits) return;
+    const by = { x: clamp(min.x, max.x, width), y: clamp(min.y, max.y, height) };
+    if (xy.equals(by, xy.ZERO)) return;
+    const viewport = { x: x + by.x, y: y + by.y, zoom };
+    // The person did not move the view, so a fit still holds and is out of date.
+    const fitted = fittedRef?.current;
+    if (fittedRef != null && fitted?.x === x && fitted.y === y && fitted.zoom === zoom)
+      fittedRef.current = { ...viewport, width: 0, height: 0 };
+    // The smooth default zooms out and in again on the way.
+    void setViewport(viewport, { duration: REVEAL_DURATION, interpolate: "linear" });
   };
 };
 
