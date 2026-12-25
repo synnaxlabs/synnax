@@ -471,6 +471,11 @@ var _ = Describe("Host", func() {
 				}
 				Expect(control).To(BeAnExistingFile())
 				Expect(launchctl.loaded(coreLabel + ".control")).To(BeAnExistingFile())
+				if MustSucceed(host.Installed()) {
+					By("Keeping the hold of a Core that is still there")
+					Expect(installation.ReadHold(host.StateDir())).ToNot(BeNil())
+					Expect(launchctl.disabled(coreLabel)).To(BeAnExistingFile())
+				}
 				By("Keeping the synnax command")
 				Expect(os.Readlink(link)).To(Equal(host.Binary()))
 				Expect(read(host.Binary())).To(Equal("core 1"))
@@ -484,6 +489,7 @@ var _ = Describe("Host", func() {
 					plist,
 					control,
 					launchctl.loaded(coreLabel+".control"),
+					launchctl.disabled(coreLabel),
 					filepath.Join(tool.Dir, bundle),
 				) {
 					Expect(path).ToNot(BeAnExistingFile())
@@ -514,18 +520,6 @@ var _ = Describe("Host", func() {
 					}, ctx
 				},
 			),
-			Entry("to end what keeps the Core off", true, "Could not enable service",
-				func(ctx SpecContext) (func(), context.Context) {
-					launchctl.set("user")
-					return func() {
-						Expect(os.Remove(filepath.Join(launchctl.dir, "user"))).
-							To(Succeed())
-					}, ctx
-				},
-			),
-			Entry("to remove a hold", true, "hold.json", held(
-				func() string { return filepath.Join(host.StateDir(), "hold.json") },
-			)),
 			Entry("to remove the last update", true, "update.json", held(
 				func() string { return filepath.Join(host.StateDir(), "update.json") },
 			)),
@@ -562,6 +556,18 @@ var _ = Describe("Host", func() {
 			),
 			Entry("to remove the job of the Core", false, "not permitted", held(
 				func() string { return plist },
+			)),
+			Entry("to end what keeps the Core off", false, "Could not enable service",
+				func(ctx SpecContext) (func(), context.Context) {
+					launchctl.set("user")
+					return func() {
+						Expect(os.Remove(filepath.Join(launchctl.dir, "user"))).
+							To(Succeed())
+					}, ctx
+				},
+			),
+			Entry("to remove a hold", false, "hold.json", held(
+				func() string { return filepath.Join(host.StateDir(), "hold.json") },
 			)),
 			Entry("to remove the link", false, "not permitted", held(
 				func() string { return filepath.Dir(link) },

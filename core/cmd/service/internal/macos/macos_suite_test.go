@@ -138,6 +138,11 @@ func (l launchctl) loaded(label string) string {
 	return filepath.Join(l.dir, label+".loaded")
 }
 
+// disabled returns the path of the file that says that the job with label is off.
+func (l launchctl) disabled(label string) string {
+	return filepath.Join(l.dir, label+".disabled")
+}
+
 // set makes the file name, which changes what the fake does.
 func (l launchctl) set(name string) {
 	GinkgoHelper()

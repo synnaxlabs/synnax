@@ -207,16 +207,11 @@ func (h Host) anythingLeft(tool manager.Tool) (bool, error) {
 
 // removeCore does the part of Uninstall after the control job. Each step also works
 // when an earlier try did it already. The tool goes after each step that can keep it
-// open for another try, and the binary goes last, because each try starts it.
+// open for another try. A hold goes after the job of the Core, because each user can
+// start a Core that has a job and no hold. The binary goes last, because each try
+// starts it.
 func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) error {
 	if err := h.Stop(); err != nil {
-		return err
-	}
-	// launchd keeps the label off after its job file is gone.
-	if err := h.TurnOn(installation.StartTypeAutomatic); err != nil {
-		return err
-	}
-	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
 	if err := h.removeUpdate(); err != nil {
@@ -226,6 +221,13 @@ func (h Host) removeCore(ctx context.Context, out io.Writer, tool manager.Tool) 
 		return err
 	}
 	if err := os.Remove(h.jobPath(coreLabel)); errors.Skip(err, os.ErrNotExist) != nil {
+		return err
+	}
+	// launchd keeps the label off after its job file is gone.
+	if err := h.TurnOn(installation.StartTypeAutomatic); err != nil {
+		return err
+	}
+	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
 	return h.removeBinary()
