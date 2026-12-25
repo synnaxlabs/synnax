@@ -58,6 +58,27 @@ var _ = Describe("Listener", func() {
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should check a listener with no host like one on every interface",
+			func(ctx SpecContext, network, address string) {
+				if network == "tcp6" {
+					skipWithoutIPv6()
+				}
+				held := DeferClose(MustSucceed(net.Listen(network, address)))
+				addr, ok := held.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				listener := server.Listener{
+					Address: xnet.Address{Port: new(uint16(addr.Port))},
+				}
+				inUse := MustBeOK(
+					errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
+				)
+				Expect(inUse.Port).To(Equal(*listener.Address.Port))
+			},
+			Entry("on the IPv4 loopback interface", "tcp4", "127.0.0.1:0"),
+			Entry("on the IPv6 loopback interface", "tcp6", "[::1]:0"),
+		)
 	})
 
 	DescribeTable(

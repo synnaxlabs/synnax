@@ -129,7 +129,7 @@ func (l Listener) localAddresses() []string {
 	if ip.IsLoopback() {
 		return []string{xnet.HostPort(l.Address, 0)}
 	}
-	if host != "localhost" && !ip.IsUnspecified() {
+	if host != "" && host != "localhost" && !ip.IsUnspecified() {
 		return nil
 	}
 	return []string{
