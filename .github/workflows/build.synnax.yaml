@@ -161,6 +161,11 @@ on:
         description: Driver release tag whose binaries the Core embeds
         type: string
         default: ""
+      manager:
+        description:
+          Embeds the management tool that build.manager.yaml built in this run
+        type: boolean
+        default: false
       docker_channel:
         description: Extra Docker tag for a release, latest or next
         type: string
@@ -324,28 +329,6 @@ jobs:
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
 
-  # Only a Driver release ships the OpenSSL FIPS module: Desktop also builds the Driver,
-  # and one run can hold both.
-  openssl-fips:
-    name: OpenSSL FIPS module
-    needs: setup
-    if: inputs.driver && inputs.sign_binaries && inputs.release_tag != ''
-    permissions:
-      contents: write
-    uses: ./.github/workflows/build.openssl-fips.yaml
-    with:
-      release_tag: ${{ inputs.release_tag }}
-    secrets:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-
   # The Linux Drivers build in this image.
   driver-image:
     if: inputs.driver && inputs.ubuntu
@@ -429,7 +412,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
@@ -456,8 +439,7 @@ jobs:
           export MSYS_NO_PATHCONV=1
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
           scripts/run_bazel.sh build "${flags[@]}" \
-            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '--output_groups=+pdb_file' }} \
-            //driver @openssl//:openssl
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '--output_groups=+pdb_file' }} //driver
 
       - name: Upload Windows debug symbols
         if:
@@ -480,14 +462,12 @@ jobs:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
-          exec bazel build "${flags[@]}" --config=opt-unix //driver @openssl//:openssl
+          exec bazel build "${flags[@]}" --config=opt-unix //driver
 
       - name: Check the macOS floor
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
-        run: |
-          python3 .github/scripts/check_macos_floor.py \
-            bazel-bin/driver/driver bazel-bin/external/openssl+/openssl
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -595,15 +575,13 @@ jobs:
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
           exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
-            --config="$OPT_CONFIG" //driver @openssl//:openssl
+            --config="$OPT_CONFIG" //driver
 
       - name: Check the glibc floor (Linux)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
           'ubuntu-build-bot'
-        run: |
-          python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
-          python3 .github/scripts/check_glibc_floor.py bazel-bin/external/openssl+/openssl
+        run: python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
         if:
@@ -625,18 +603,6 @@ jobs:
           path: bazel-bin/driver/driver.debug
           retention-days: 7
           if-no-files-found: error
-
-      # The openssl tool sets up the FIPS module on each computer. It is the OpenSSL
-      # that the Driver links, so it gets the same updates, and the module does not.
-      # Bazel makes its outputs read-only.
-      - name: Copy the openssl tool
-        if: inputs.driver && env.DRIVER_REF_RUN_ID == ''
-        shell: bash
-        run: |
-          TOOL="synnax-driver-openssl-v$VERSION-$OS_NAME$EXE"
-          cp -f "bazel-bin/external/openssl+/openssl$EXE" "$TOOL"
-          chmod u+w "$TOOL"
-          "./$TOOL" version
 
       - name: Set up trusted-signing-cli
         id: signer
@@ -662,21 +628,6 @@ jobs:
           & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
           -c CodeSigningCertificateProfile -d "Synnax Driver"
           bazel-bin/driver/driver.exe
-
-      - name: Sign the openssl tool (Windows)
-        if:
-          inputs.sign_binaries && inputs.driver && inputs.release_tag != '' && matrix.os
-          == 'windows-build-bot'
-        shell: powershell
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          SIGNER: ${{ steps.signer.outputs.path }}
-        run: >-
-          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
-          -c CodeSigningCertificateProfile -d "OpenSSL"
-          "synnax-driver-openssl-v$env:VERSION-windows.exe"
 
       # A scratch dir avoids leftovers in the persistent bazel output base.
       - name: Download cached Driver
@@ -722,21 +673,6 @@ jobs:
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Upload the unsigned openssl tool as artifact
-        if:
-          inputs.driver && inputs.release_tag != '' && env.DRIVER_REF_RUN_ID == '' &&
-          env.SIGNING_DEFERRED == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name:
-            unsigned-synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-${{
-            matrix.os-name }}
-          path:
-            synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name
-            }}
           retention-days: 7
           if-no-files-found: error
 
@@ -795,7 +731,6 @@ jobs:
           command:
             gh release upload --clobber "$RELEASE_TAG"
             "bazel-bin/driver/synnax-driver-v$VERSION-$OS_NAME$EXE"
-            "synnax-driver-openssl-v$VERSION-$OS_NAME$EXE"
 
       - name: Copy Driver to assets
         if:
@@ -848,6 +783,14 @@ jobs:
             gh release download "$RELEASE" \
               --dir core/pkg/console/update --pattern "$FILE"
           done
+
+      # A Core on Linux holds no tool.
+      - name: Download the management tool
+        if: inputs.manager && inputs.core && matrix.os-name != 'linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-${{ matrix.os-name }}
+          path: core/pkg/manager/assets
 
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
@@ -985,6 +928,7 @@ jobs:
         env:
           DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
           CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
+          MANAGER_ENABLED: ${{ inputs.manager && matrix.os-name != 'linux' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
           ./require-assets.sh
@@ -1171,22 +1115,6 @@ jobs:
           max_attempts: 3
           command: gh release upload --clobber "$RELEASE_TAG" "$RELEASE_ASSET"
 
-  sign-macos-openssl:
-    name: Sign the openssl tool (macOS)
-    needs: [setup, build-macos]
-    if: >-
-      inputs.sign_binaries && inputs.macos && inputs.driver && inputs.release_tag != ''
-    timeout-minutes: 60
-    permissions: *sign_macos_permissions
-    runs-on: macos-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      ARTIFACT: synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-macos
-      BINARY: synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-macos
-      RELEASE_ASSET: synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-macos
-      ENTITLEMENTS: ""
-    steps: *sign_macos_steps
-
   # The Core embeds the Driver, so this build waits for the signed Driver. It takes the
   # Driver and the Console assets of this run as it takes those of a cached run.
   build-macos-core:
@@ -1235,71 +1163,15 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
-  # The tool is newer than the module, and both are signed now, so this sets up the
-  # files as they ship.
-  check-openssl-fips:
-    name: Check the FIPS files (${{ matrix.os-name }})
-    needs: [setup, build, openssl-fips, sign-macos-openssl]
-    if: inputs.driver && inputs.sign_binaries && inputs.release_tag != ''
-    timeout-minutes: 10
-    # Only a token that can write sees the draft release.
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            os-name: linux
-          - os: macos-latest
-            os-name: macos
-          - os: windows-latest
-            os-name: windows
-            executable: .exe
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up the module with the openssl tool
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FIPS_VERSION: ${{ needs.openssl-fips.outputs.version }}
-          MODULE:
-            openssl-fips-v${{ needs.openssl-fips.outputs.version }}-${{ matrix.os-name
-            }}.tar.gz
-          TOOL:
-            synnax-driver-openssl-v${{ needs.setup.outputs.VERSION }}-${{ matrix.os-name
-            }}${{ matrix.executable }}
-        run: |
-          mkdir fips
-          gh release download "$RELEASE_TAG" --pattern "$MODULE"
-          gh release download "$RELEASE_TAG" --pattern "$TOOL"
-          tar -xzf "$MODULE" -C fips
-          .github/scripts/check_openssl_fips.sh fips "$FIPS_VERSION" "$TOOL"
-
-  # Signs a statement of each Core, Driver, and openssl binary and each FIPS archive of
-  # the release with the Ed25519 and the ML-DSA release keys, next to the minisign
-  # signature that the sign jobs of the release add. Each key has its own job, which
-  # names only that key and runs only the signing tool of the checkout, so no job holds
-  # both keys. A matrix would need secrets[matrix.secret], which gives each leg every
-  # secret. The jobs download the files by exact name, so a rerun signs no signature
-  # file.
+  # Signs a statement of each Core and Driver binary of the release with the Ed25519
+  # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
+  # the release add. Each key has its own job, which names only that key and runs only
+  # the signing tool of the checkout, so no job holds both keys. A matrix would need
+  # secrets[matrix.secret], which gives each leg every secret. The jobs download the
+  # binaries by exact name, so a rerun signs no signature file.
   sign-ed25519:
     name: Sign binaries with Ed25519
-    needs:
-      &sign_needs [
-        setup,
-        build,
-        build-macos,
-        openssl-fips,
-        check-openssl-fips,
-        sign-macos-driver,
-        sign-macos-core,
-      ]
+    needs: &sign_needs [setup, build, build-macos, sign-macos-driver, sign-macos-core]
     if: &sign_if >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
@@ -1341,13 +1213,10 @@ jobs:
           MACOS: ${{ inputs.macos }}
           WINDOWS: ${{ inputs.windows }}
           NILINUXRT: ${{ inputs.nilinuxrt }}
-          FIPS_VERSION: ${{ needs.openssl-fips.outputs.version }}
         run: |
           PREFIXES=()
           if [ "$CORE" = "true" ]; then PREFIXES+=("synnax-v$VERSION"); fi
-          if [ "$DRIVER" = "true" ]; then
-            PREFIXES+=("synnax-driver-v$VERSION" "synnax-driver-openssl-v$VERSION")
-          fi
+          if [ "$DRIVER" = "true" ]; then PREFIXES+=("synnax-driver-v$VERSION"); fi
           NAMES=()
           for PREFIX in "${PREFIXES[@]}"; do
             if [ "$LINUX" = "true" ]; then NAMES+=("$PREFIX-linux"); fi
@@ -1356,11 +1225,6 @@ jobs:
           done
           if [ "$DRIVER" = "true" ] && [ "$NILINUXRT" = "true" ]; then
             NAMES+=("synnax-driver-v$VERSION-nilinuxrt")
-          fi
-          if [ "$DRIVER" = "true" ]; then
-            for OS in linux macos windows; do
-              NAMES+=("openssl-fips-v$FIPS_VERSION-$OS.tar.gz")
-            done
           fi
           # One call per name, so a missing binary fails the job.
           for NAME in "${NAMES[@]}"; do

@@ -8,22 +8,17 @@
 # included in the file licenses/APL.txt.
 
 # Builds the OpenSSL FIPS module for each system, and checks that the openssl tool
-# accepts it. A release takes the module from the first Driver release that has it, so
-# every release ships the same files.
+# accepts it.
 name: Build - OpenSSL FIPS
 
 on:
   workflow_call:
     inputs:
-      release_tag:
-        description: Sign the files and upload them to this GitHub release tag
+      sign:
+        description: Sign the module with the Apple and Azure certificates
         required: false
-        type: string
-        default: ""
-    outputs:
-      version:
-        description: The version of the module
-        value: ${{ jobs.find.outputs.version }}
+        type: boolean
+        default: false
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -44,48 +39,12 @@ on:
       KEYCHAIN_PASSWORD:
         required: false
 
-# No permissions key, so the jobs take what the caller grants, and only a release grants
-# contents write.
+permissions:
+  contents: read
 
 jobs:
-  find:
-    name: Find the released module
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      version: ${{ steps.find.outputs.version }}
-      tag: ${{ steps.find.outputs.tag }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # The release also holds the signatures of the archives.
-      - name: Find the first Driver release with the module
-        id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          VERSION=$(sed -n 's/^OPENSSL_FIPS_VERSION=//p' .github/scripts/build_openssl_fips.sh)
-          TAG=""
-          if [ -n "$RELEASE_TAG" ]; then
-            TAG=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              | jq -rs --arg prefix "openssl-fips-v$VERSION-" '[.[][]
-                | select((.draft | not) and (.tag_name | startswith("driver/v")))
-                | select([.assets[].name
-                    | select(startswith($prefix) and endswith(".tar.gz"))] | length == 3)]
-                | sort_by(.published_at) | .[0].tag_name // ""')
-          fi
-          echo "Module $VERSION from ${TAG:-the source}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
   build:
     name: Build the FIPS module (${{ matrix.os-name }})
-    needs: find
-    if: needs.find.outputs.tag == ''
     strategy:
       fail-fast: false
       matrix:
@@ -121,7 +80,7 @@ jobs:
           SHA256: 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o nasm.zip \
+          curl -fsSL --retry 5 --retry-all-errors -o nasm.zip \
             "https://www.nasm.us/pub/nasm/releasebuilds/${NASM#nasm-}/win64/$NASM-win64.zip"
           echo "$SHA256  nasm.zip" | sha256sum -c -
           7z x -y nasm.zip > /dev/null
@@ -140,7 +99,7 @@ jobs:
         run: python3 .github/scripts/check_glibc_floor.py fips/fips.so
 
       - name: Import Apple Developer Certificate
-        if: inputs.release_tag != '' && matrix.os-name == 'macos'
+        if: inputs.sign && matrix.os-name == 'macos'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -149,7 +108,7 @@ jobs:
         run: .github/scripts/import_apple_certificate.sh
 
       - name: Sign and notarize (macOS)
-        if: inputs.release_tag != '' && matrix.os-name == 'macos'
+        if: inputs.sign && matrix.os-name == 'macos'
         env:
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -159,11 +118,11 @@ jobs:
 
       - name: Set up trusted-signing-cli
         id: signer
-        if: inputs.release_tag != '' && matrix.os-name == 'windows'
+        if: inputs.sign && matrix.os-name == 'windows'
         uses: ./.github/actions/setup-trusted-signing-cli
 
       - name: Sign (Windows)
-        if: inputs.release_tag != '' && matrix.os-name == 'windows'
+        if: inputs.sign && matrix.os-name == 'windows'
         shell: powershell
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -178,72 +137,16 @@ jobs:
       - name: Check that the tool accepts the module
         env:
           OS_NAME: ${{ matrix.os-name }}
-          VERSION: ${{ needs.find.outputs.version }}
         run: |
+          VERSION=$(sed -n 's/^OPENSSL_FIPS_VERSION=//p' .github/scripts/build_openssl_fips.sh)
           .github/scripts/check_openssl_fips.sh fips "$VERSION" tool/openssl*
           ls -l fips
           tar -czf "openssl-fips-v$VERSION-$OS_NAME.tar.gz" -C fips .
 
-      # A full CI run and a release can be in one workflow run, so the names differ.
       - name: Upload the module as artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name:
-            ${{ inputs.release_tag != '' && 'release-' || '' }}openssl-fips-${{
-            matrix.os-name }}
+          name: openssl-fips-${{ matrix.os-name }}
           path: openssl-fips-v*.tar.gz
           retention-days: 7
           if-no-files-found: error
-
-  publish:
-    name: Publish the FIPS module
-    needs: [find, build]
-    if: >-
-      ${{ !cancelled() && inputs.release_tag != '' && needs.find.result == 'success' &&
-      (needs.build.result == 'success' || needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ inputs.release_tag }}
-    steps:
-      - name: Download the built module
-        if: needs.find.outputs.tag == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: release-openssl-fips-*
-          merge-multiple: true
-          path: files
-
-      - name: Checkout repository
-        if: needs.find.outputs.tag != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        if: needs.find.outputs.tag != ''
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: core/go.mod
-          cache: false
-
-      - name: Build the verification tool
-        if: needs.find.outputs.tag != ''
-        working-directory: core
-        run: go build -o "$RUNNER_TEMP/verify" ./cmd/release/verify
-
-      # This release signs the files again, so a file that changed on GitHub must not
-      # reach it.
-      - name: Download the released module
-        if: needs.find.outputs.tag != ''
-        env:
-          TAG: ${{ needs.find.outputs.tag }}
-          VERSION: ${{ needs.find.outputs.version }}
-        run: |
-          gh release download "$TAG" --dir files --pattern "openssl-fips-v$VERSION-*"
-          "$RUNNER_TEMP/verify" -version "${TAG#driver/v}" files/*.tar.gz
-
-      - name: Upload the module to the release
-        run: gh release upload --clobber "$RELEASE_TAG" files/*.tar.gz

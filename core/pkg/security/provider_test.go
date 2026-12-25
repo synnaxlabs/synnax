@@ -107,6 +107,10 @@ func writeFile(fs xfs.FS, path string, data []byte) {
 	Expect(f.Close()).To(Succeed())
 }
 
+// invalidCert matches cert.ErrInvalid. MatchError uses the standard errors.Is, which
+// does not see a mark.
+func invalidCert(err error) bool { return errors.Is(err, cert.ErrInvalid) }
+
 var _ = Describe("OtelProvider", func() {
 	Describe("Secure", func() {
 		Describe("TLS Properties", func() {
@@ -141,7 +145,10 @@ var _ = Describe("OtelProvider", func() {
 				Expect(security.NewProvider(security.ProviderConfig{
 					FS:       fs,
 					Insecure: new(false),
-				})).Error().To(MatchError(os.ErrNotExist))
+				})).Error().To(And(
+					MatchError(os.ErrNotExist),
+					MatchError(invalidCert, "cert.ErrInvalid"),
+				))
 			})
 		})
 		Describe("VerifyCertHost", func() {
@@ -169,9 +176,10 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(
-					prov.VerifyCertHost(src, "other-host"),
-				).To(MatchError(ContainSubstring("not other-host")))
+				Expect(prov.VerifyCertHost(src, "other-host")).To(And(
+					MatchError(ContainSubstring("not other-host")),
+					MatchError(invalidCert, "cert.ErrInvalid"),
+				))
 			})
 			It("Should accept a certificate an unrelated CA signed", func() {
 				fs := xfs.NewMem()
@@ -268,11 +276,12 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(
-					prov.VerifyCertTrustAnchors(foreign),
-				).To(MatchError(ContainSubstring(
-					"certificate signed by unknown authority",
-				)))
+				Expect(prov.VerifyCertTrustAnchors(foreign)).To(And(
+					MatchError(ContainSubstring(
+						"certificate signed by unknown authority",
+					)),
+					MatchError(invalidCert, "cert.ErrInvalid"),
+				))
 			})
 			It("Should verify a chain through a presented intermediate", func() {
 				fs := xfs.NewMem()

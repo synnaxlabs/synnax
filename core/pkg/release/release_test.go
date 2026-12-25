@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
-	"crypto/sha512"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -450,81 +449,4 @@ var _ = Describe("Download", func() {
 			},
 		)
 	})
-})
-
-var _ = Describe("Verify", func() {
-	const (
-		name    = "openssl-fips-v3.5.9-linux.tar.gz"
-		version = "0.63.0"
-	)
-	data := []byte("module")
-	want := release.Statement{
-		File:    name,
-		Version: version,
-		SHA512:  sha512.Sum512(data),
-	}
-	var (
-		signer testutil.Signer
-		cfg    release.Config
-		// texts holds the signature file of each signature, by extension.
-		texts map[string][]byte
-	)
-	BeforeEach(func() {
-		signer = testutil.NewSigner()
-		cfg = release.DefaultConfig
-		cfg.Ed25519Keys = map[string]string{"1": signer.Ed25519Key}
-		cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
-		texts = map[string][]byte{
-			".ed25519": signer.SignEd25519("1", name, version, data),
-			".mldsa":   signer.SignMLDSA("1", name, version, data),
-		}
-	})
-
-	verify := func() error {
-		return release.Verify(cfg, want, texts[".ed25519"], texts[".mldsa"])
-	}
-
-	It("Should accept a statement that both signatures match", func() {
-		Expect(verify()).To(Succeed())
-	})
-
-	for _, sig := range []signature{ed25519Signature, mldsaSignature} {
-		DescribeTable(
-			"Should reject a statement when only the "+sig.kind+" signature fails",
-			func(text func() []byte) {
-				texts[sig.ext] = text()
-				Expect(verify()).To(MatchError(release.ErrSignature))
-			},
-			Entry("missing", func() []byte { return nil }),
-			Entry("signed with another key", func() []byte {
-				return sig.sign(testutil.NewSigner(), "1", name, version, data)
-			}),
-			Entry("of changed data", func() []byte {
-				return sig.sign(signer, "1", name, version, []byte("changed"))
-			}),
-			Entry("of another file", func() []byte {
-				return sig.sign(signer, "1", "other", version, data)
-			}),
-			Entry("of another version", func() []byte {
-				return sig.sign(signer, "1", name, "0.63.1", data)
-			}),
-		)
-	}
-
-	DescribeTable(
-		"Should return the error of a key that does not parse",
-		func(change func()) {
-			change()
-			Expect(verify()).To(SatisfyAll(
-				MatchError(ContainSubstring("illegal base64")),
-				Not(MatchError(release.ErrSignature)),
-			))
-		},
-		Entry("Ed25519", func() {
-			cfg.Ed25519Keys = map[string]string{"1": "not a key"}
-		}),
-		Entry("ML-DSA", func() {
-			cfg.MLDSAKeys = map[string]string{"1": "not a key"}
-		}),
-	)
 })

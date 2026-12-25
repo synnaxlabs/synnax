@@ -1064,7 +1064,7 @@ describe("Read", () => {
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should give the old time field a data channel with no index when it reads again", async () => {
+  it("should give the old time field a data channel when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
@@ -1079,7 +1079,7 @@ describe("Read", () => {
       path: "/data",
       fields: [createField("temperature"), sent, logged],
     });
-    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const { container, draft } = await renderWithServer([ep]);
     const retrieveMessage = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0];
     const retrieveChannel = async (field: string) => {
@@ -1104,10 +1104,6 @@ describe("Read", () => {
     );
     await deploy(container, draft.key);
     const read = await retrieveChannel(sent.key);
-    expect([read.isIndex, read.index]).toEqual([false, 0]);
-    const reads = await retrieveReads(httpServer.key);
-    const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);

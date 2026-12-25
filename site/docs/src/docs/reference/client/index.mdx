@@ -20,34 +20,34 @@ The clients connect to Synnax Desktop on the same computer, or to a Core in
 [quick start](/reference/client/quick-start).
 
 In code, samples move in series and frames. A series holds the samples of one channel. A
-frame holds one or more series, keyed by channel:
+frame holds one or more series, keyed by channel, and the time of their samples:
 
 <Diagram.Block
-  title="The index channel tank_time and the data channel tank_pressure each give a series. One frame holds both series, keyed by channel."
+  title="The channels tank_pressure and tank_temperature each give a series. One frame holds both series, keyed by channel."
   nodes={[
-    {
-      key: "time",
-      label: "tank_time",
-      caption: "index channel",
-      icon: Icon.Channel,
-      column: 0,
-    },
     {
       key: "pressure",
       label: "tank_pressure",
-      caption: "data channel",
+      caption: "channel",
       icon: Icon.Channel,
       column: 0,
     },
     {
-      key: "time-series",
+      key: "temperature",
+      label: "tank_temperature",
+      caption: "channel",
+      icon: Icon.Channel,
+      column: 0,
+    },
+    {
+      key: "pressure-series",
       label: "Series",
-      caption: "timestamps",
+      caption: "float32 values",
       icon: Icon.Value,
       column: 1,
     },
     {
-      key: "pressure-series",
+      key: "temperature-series",
       label: "Series",
       caption: "float32 values",
       icon: Icon.Value,
@@ -62,10 +62,10 @@ frame holds one or more series, keyed by channel:
     },
   ]}
   edges={[
-    { from: "time", to: "time-series" },
     { from: "pressure", to: "pressure-series" },
-    { from: "time-series", to: "frame" },
+    { from: "temperature", to: "temperature-series" },
     { from: "pressure-series", to: "frame" },
+    { from: "temperature-series", to: "frame" },
   ]}
 />
 

@@ -226,6 +226,7 @@ jobs:
       core_tag: ${{ steps.core.outputs.tag }}
       core_previous_tag: ${{ steps.core.outputs.previous_tag }}
       core_latest: ${{ steps.core.outputs.latest }}
+      core_macos_installer: ${{ steps.macos-installer.outputs.build }}
       train:
         ${{ steps.core.outputs.minor || steps.console.outputs.minor ||
         steps.driver.outputs.minor }}
@@ -257,6 +258,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The docs of a stable Core link to its macOS installer, so a stable release stops
+      # here when it cannot sign one. A candidate goes on without the installer.
+      - name: Check the certificate of the macOS installer
+        id: macos-installer
+        if: inputs.core
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_INSTALLER_CERTIFICATE != '' }}
+          PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD != '' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: .github/scripts/check_installer_certificate.sh
 
       - name: Resolve Console version
         id: console
@@ -633,9 +645,7 @@ jobs:
       TAG: ${{ needs.resolve.outputs.driver_tag }}
     steps:
       - name: Download Driver binaries
-        run: |
-          gh release download "$TAG" --dir files --pattern 'synnax-driver-v*' \
-            --pattern 'synnax-driver-openssl-v*' --pattern 'openssl-fips-v*.tar.gz'
+        run: gh release download "$TAG" --dir files --pattern 'synnax-driver-v*'
 
       - *sign_files
       - *upload_signatures
@@ -1072,6 +1082,31 @@ jobs:
             needs.resolve.outputs.core_driver_version }}).
           prerelease: ${{ inputs.prerelease }}
 
+  build-manager:
+    name: Build the management tool
+    needs: resolve
+    if: inputs.core
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: ${{ matrix.os }}
+      sign_binaries: true
+      version: ${{ needs.resolve.outputs.core_version }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
   # The Core embeds the Console and the Driver. When the run releases one, the build
   # downloads it from the draft, which holds every file after that build and the
   # manifest job pass. If not, it downloads the newest published release on the train. A
@@ -1079,11 +1114,11 @@ jobs:
   # its own. Without one, a run with no Console or Driver skips the Core.
   build-core:
     name: Build Core
-    needs: [resolve, draft-core, manifest-console, build-driver]
+    needs: [resolve, draft-core, build-manager, manifest-console, build-driver]
     if: >-
-      !cancelled() && needs.draft-core.result == 'success' && (!inputs.console ||
-      needs.manifest-console.result == 'success') && (!inputs.driver ||
-      needs.build-driver.result == 'success')
+      !cancelled() && needs.draft-core.result == 'success' && needs.build-manager.result
+      == 'success' && (!inputs.console || needs.manifest-console.result == 'success') &&
+      (!inputs.driver || needs.build-driver.result == 'success')
     uses: ./.github/workflows/build.synnax.yaml
     permissions:
       actions: read
@@ -1094,6 +1129,7 @@ jobs:
       macos: true
       ubuntu: true
       core: true
+      manager: true
       sign_binaries: true
       use_simple_artifact_names: true
       version: ${{ needs.resolve.outputs.core_version }}
@@ -1181,6 +1217,64 @@ jobs:
       - name: Upload Windows installer
         run: |
           gh release upload --clobber "${env:TAG}" .\.github\scripts\synnax-setup-v${env:VERSION}.exe
+
+  macos-installer:
+    name: Build macOS installer
+    needs: [resolve, build-core]
+    if: >-
+      ${{ !cancelled() && needs.build-core.result == 'success' &&
+      needs.resolve.outputs.core_macos_installer == 'true' }}
+    permissions:
+      actions: read
+      contents: write
+    # The signing keys must never reach a build bot, so this runner is a hosted one.
+    runs-on: macos-latest
+    env:
+      TAG: ${{ needs.resolve.outputs.core_tag }}
+      VERSION: ${{ needs.resolve.outputs.core_version }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download Core binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-macos
+
+      - name: Import Apple installer certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_INSTALLER_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD:
+            ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
+          APPLE_CERTIFICATE_TYPE: Developer ID Installer
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_NAME: installer-${{ runner.name }}.keychain
+        run: .github/scripts/import_apple_certificate.sh
+
+      - name: Build and sign macOS installer
+        run: .github/scripts/build_macos_installer.sh "synnax-v$VERSION" "$VERSION" .
+
+      - name: Notarize macOS installer
+        # The script spends up to 40 min with the Apple notary service.
+        timeout-minutes: 50
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: .github/scripts/notarize.sh "synnax-setup-v$VERSION.pkg"
+
+      # The staple puts the answer of Apple in the package, so that a Mac with no
+      # internet accepts it.
+      - name: Staple macOS installer
+        run: |
+          xcrun stapler staple "synnax-setup-v$VERSION.pkg"
+          spctl --assess --verbose --type install "synnax-setup-v$VERSION.pkg"
+
+      - name: Upload macOS installer
+        run: gh release upload --clobber "$TAG" "synnax-setup-v$VERSION.pkg"
 
   draft-desktop:
     name: Draft Desktop
@@ -1381,6 +1475,7 @@ jobs:
         sign-driver,
         sign-core,
         windows-installer,
+        macos-installer,
         upload-desktop,
         build-ts,
         build-py,
@@ -1391,10 +1486,12 @@ jobs:
       (!inputs.migration_audit || needs.migration-audit.result == 'success') &&
       (!inputs.console || needs.manifest-console.result == 'success') && (!inputs.driver
       || needs.sign-driver.result == 'success') && (!inputs.core ||
-      needs.sign-core.result == 'success' && needs.windows-installer.result ==
-      'success') && (!inputs.desktop || needs.upload-desktop.result == 'success') &&
-      (!inputs.typescript || inputs.prerelease || needs.build-ts.result == 'success') &&
-      (!inputs.python || inputs.prerelease || needs.build-py.result == 'success')
+      needs.sign-core.result == 'success' && needs.windows-installer.result == 'success'
+      && (needs.macos-installer.result == 'success' ||
+      needs.resolve.outputs.core_macos_installer == 'false')) && (!inputs.desktop ||
+      needs.upload-desktop.result == 'success') && (!inputs.typescript ||
+      inputs.prerelease || needs.build-ts.result == 'success') && (!inputs.python ||
+      inputs.prerelease || needs.build-py.result == 'success')
     permissions:
       actions: read
       contents: write

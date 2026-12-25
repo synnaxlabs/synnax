@@ -17,8 +17,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Form } from "@/schematic/node/symbol/Form";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,
@@ -445,7 +445,7 @@ describe("Symbol form", () => {
         { spec: heater },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
       expect(queryByLabelText("Clickable")).toBeNull();
     });
 
@@ -469,7 +469,7 @@ describe("Symbol form", () => {
         { spec: { type: "custom", key: symbol.key } },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
     });
 
     it("should open the Telemetry tab of a light when Control was open", async () => {

@@ -222,6 +222,14 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if err = cfg.Validate(); err != nil {
 		return err
 	}
+	ed25519Keys, err := parseKeys(Ed25519, cfg.Ed25519Keys, parseEd25519Key)
+	if err != nil {
+		return err
+	}
+	mldsaKeys, err := parseKeys(MLDSA87, cfg.MLDSAKeys, parseMLDSAKey)
+	if err != nil {
+		return err
+	}
 	name := file.Name()
 	url := fmt.Sprintf("%s/%s/v%s/%s", cfg.URL, file.Product, file.Version, name)
 	// The file comes first, so a version or platform with no release fails with
@@ -265,34 +273,22 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	_, err = io.Copy(f, io.TeeReader(body, hash))
+	if _, err = io.Copy(f, io.TeeReader(body, hash)); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
-	if err = Verify(cfg, want, ed25519Statements, mldsaStatements); err != nil {
+	if err = verifyStatement(ed25519Keys, ed25519Statements, want); err != nil {
+		return errors.Wrapf(err, "%s", url)
+	}
+	if err = verifyStatement(mldsaKeys, mldsaStatements, want); err != nil {
 		return errors.Wrapf(err, "%s", url)
 	}
 	return nil
-}
-
-// Verify checks want, the statement of a file, against the contents of the Ed25519 and
-// the ML-DSA signature files of that file. It returns ErrSignature unless each holds a
-// statement equal to want that a key of cfg signed.
-func Verify(cfg Config, want Statement, ed25519Text, mldsaText []byte) error {
-	ed25519Keys, err := parseKeys(Ed25519, cfg.Ed25519Keys, parseEd25519Key)
-	if err != nil {
-		return err
-	}
-	mldsaKeys, err := parseKeys(MLDSA87, cfg.MLDSAKeys, parseMLDSAKey)
-	if err != nil {
-		return err
-	}
-	if err = verifyStatement(ed25519Keys, ed25519Text, want); err != nil {
-		return err
-	}
-	return verifyStatement(mldsaKeys, mldsaText, want)
 }
 
 // fetchStatements returns the body of the signature file at url plus ext, which holds

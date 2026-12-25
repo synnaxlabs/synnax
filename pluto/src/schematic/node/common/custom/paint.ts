@@ -11,12 +11,12 @@ import type { color as clientColor, enumeration, schematic } from "@synnaxlabs/c
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { bounds, color } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
-import { Options } from "@/schematic/node/common/options";
+import { Options } from "@/vis/options";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -152,11 +152,11 @@ const entryColor = (
   return own ?? ctx.defaultEntryColor;
 };
 
-// The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
-// matches --pluto-symbol-contrast.
+// The detail lines of built-in symbols draw contrast at 90% opacity. The switch from
+// white to black matches --pluto-symbol-contrast.
 const contrastColor = (c: color.Color): color.Color => {
   const [l] = color.oklch(c);
-  return color.fromOKLCH([bounds.clamp(bounds.DECIMAL, (0.6 - l) * 100), 0, 0, 0.9]);
+  return color.fromOKLCH([l < 0.6 ? 1 : 0, 0, 0, 0.9]);
 };
 
 const baseColor = (
@@ -224,8 +224,8 @@ export interface StatelessParams {
 
 /**
  * @returns whether a drawing shows no state for state: the state of a built-in valve
- * with no source and no default that its node sets. Such a valve draws hollow in its
- * color, whatever color its default entry has.
+ * with no source and no default that its node sets. Such a valve draws in its color,
+ * with only its medium, whatever color its default entry has.
  */
 export const isStateless = (
   state: schematic.symbol.State,
@@ -351,24 +351,35 @@ const useEnumerations = (
   return new Map((res.variant === "success" ? res.data : []).map((e) => [e.key, e]));
 };
 
+/** What the values of the states of a symbol find in their enumerations. */
+export interface Match {
+  /** Set when a value finds no entry. */
+  unmatched: boolean;
+  /** Set when a value finds an entry that is marked abnormal. */
+  abnormal: boolean;
+}
+
 /**
- * @returns whether a state that has a value in value and a loaded enumeration finds no
- * entry of that enumeration after its match. It is false while the enumerations load.
+ * @returns what the value of each state finds in its enumeration after its match. A
+ * state with no value, or whose enumeration has not loaded, finds nothing to report.
  */
-export const useUnmatched = (
+export const useMatch = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   value: StateValues,
-): boolean => {
+): Match => {
+  const match: Match = { unmatched: false, abnormal: false };
   const enumerations = useEnumerations(spec);
-  if (spec == null || enumerations == null || typeof value === "number") return false;
-  return spec.states.some((state) => {
-    if (state.type !== "enumeration" || state.enumeration == null) return false;
-    if (!value.has(state.key)) return false;
+  if (spec == null || enumerations == null || typeof value === "number") return match;
+  spec.states.forEach((state) => {
+    if (state.type !== "enumeration" || state.enumeration == null) return;
     const loaded = enumerations.get(state.enumeration);
-    if (loaded == null) return false;
+    if (loaded == null || !value.has(state.key)) return;
     const v = matched(state, value);
-    return !loaded.entries.some((e) => e.value === v);
+    const entry = loaded.entries.find((e) => e.value === v);
+    if (entry == null) match.unmatched = true;
+    else if (entry.abnormal) match.abnormal = true;
   });
+  return match;
 };
 
 /** What a readout of a state shows. */
@@ -413,7 +424,7 @@ export interface UsePaintsParams {
   nodeColor?: color.Crude;
   /**
    * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
-   * fills, and a valve with no source draws hollow unless its node sets its default.
+   * fills, and a valve with no source shows no state unless its node sets its default.
    */
   builtin?: boolean;
   /** defaulted holds the keys of the states whose node sets their default. */

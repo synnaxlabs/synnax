@@ -8,9 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package release signs release files with the ML-DSA-87 or the Ed25519 release signing
-// key, and checks them against both signatures. The seed of the key comes from an
-// environment variable or stdin, never from an argument, and the package never writes
-// it.
+// key. The seed of the key comes from an environment variable or stdin, never from an
+// argument, and the package never writes it.
 package release
 
 import (
@@ -100,50 +99,6 @@ func Run(
 	}
 	_, err = fmt.Fprintln(stdout, text)
 	return err
-}
-
-// Verify checks each file that args name, without the program name, against its
-// signature files, the path of the file plus .ed25519 and plus .mldsa. The keys of cfg
-// must have signed them for the version in args.
-func Verify(args []string, cfg release.Config, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("verify", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	version := flags.String("version", "", "release version, without a v prefix")
-	if err := flags.Parse(args); err != nil {
-		return errors.Wrap(validate.ErrValidation, err.Error())
-	}
-	if flags.NArg() == 0 || *version == "" {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"usage: verify -version <version> <file>...",
-		)
-	}
-	for _, path := range flags.Args() {
-		if err := verifyFile(cfg, path, *version); err != nil {
-			return errors.Wrapf(err, "%s", path)
-		}
-		if _, err := fmt.Fprintln(stdout, "verified", path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func verifyFile(cfg release.Config, path, version string) error {
-	s := release.Statement{File: filepath.Base(path), Version: version}
-	var err error
-	if s.SHA512, err = hashFile(path); err != nil {
-		return err
-	}
-	ed25519Text, err := os.ReadFile(filepath.Clean(path + ".ed25519"))
-	if err != nil {
-		return err
-	}
-	mldsaText, err := os.ReadFile(filepath.Clean(path + ".mldsa"))
-	if err != nil {
-		return err
-	}
-	return release.Verify(cfg, s, ed25519Text, mldsaText)
 }
 
 // readKey reads the base64 seed of a key of alg from env, the value of the variable

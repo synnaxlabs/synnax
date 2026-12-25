@@ -35,8 +35,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Key:         uint32(r.Key),
 		Name:        r.Name,
 		DataType:    string(r.DataType),
-		IsIndex:     r.IsIndex,
-		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
 		Description: r.Description,
@@ -80,8 +78,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
-	r.IsIndex = pb.IsIndex
-	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
 	r.Description = pb.Description

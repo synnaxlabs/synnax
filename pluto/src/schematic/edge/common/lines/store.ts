@@ -10,7 +10,12 @@
 import type { schematic } from "@synnaxlabs/client";
 import { deep, observe, xy } from "@synnaxlabs/x";
 
-import type { End, LayoutParams, Line } from "@/schematic/edge/common/lines/layout";
+import type {
+  Body,
+  End,
+  LayoutParams,
+  Line,
+} from "@/schematic/edge/common/lines/layout";
 import type { Pen } from "@/schematic/edge/common/pen";
 
 /** DRAFT is the key of the line a person is drawing. */
@@ -52,9 +57,17 @@ export interface Store {
   meet: (key: string) => xy.XY | undefined;
   /** unrouted returns whether the last commit found no path for the line. */
   unrouted: (key: string) => boolean;
-  /** commit swaps in new lines, where they meet at each junction and line part, and the
-   * lines with no path. Lines that did not change keep their identity. */
-  commit: (next: Line[], meets?: Map<string, xy.XY>, unrouted?: Set<string>) => void;
+  /** bodies returns the symbols that the last commit laid the lines around. */
+  bodies: () => ReadonlyMap<string, Body>;
+  /** commit swaps in new lines, where they meet at each junction and line part, the
+   * lines with no path, and the symbols. Lines that did not change keep their
+   * identity. */
+  commit: (
+    next: Line[],
+    meets?: Map<string, xy.XY>,
+    unrouted?: Set<string>,
+    bodies?: ReadonlyMap<string, Body>,
+  ) => void;
   /** subscribeCommit notifies after each commit, also one that changes no line. */
   subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
@@ -87,6 +100,7 @@ export const createStore = (): Store => {
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
   let pathless = new Set<string>();
+  let bodies: ReadonlyMap<string, Body> = new Map();
   let draft: Draft | null = null;
   let draftSignature = "null";
   let guides: Pen.Guide[] = [];
@@ -106,8 +120,15 @@ export const createStore = (): Store => {
     line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
     unrouted: (key) => pathless.has(key),
-    commit: (next, nextMeets = new Map(), unrouted = new Set()) => {
+    bodies: () => bodies,
+    commit: (
+      next,
+      nextMeets = new Map(),
+      unrouted = new Set(),
+      nextBodies = new Map(),
+    ) => {
       pathless = unrouted;
+      bodies = nextBodies;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
       let changed = next.length !== drawn.length || nextMeets.size !== meets.size;
