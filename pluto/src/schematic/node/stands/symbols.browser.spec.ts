@@ -267,11 +267,12 @@ describe("Test stands", () => {
     });
 
     it("should flange an axial fan to the width of its pipe", async () => {
+      const flange = ".pluto--solid:not(.pluto-stand__rest)";
       const heights: number[] = [];
       for (const tube of [6, 20]) {
         const node = await renderOnPipe("axial_fan", tube);
-        await vi.waitUntil(() => node.querySelector(".pluto--solid"));
-        heights.push(height(node, ".pluto--solid"));
+        await vi.waitUntil(() => node.querySelector(flange));
+        heights.push(height(node, flange));
       }
       expect(heights[1] - heights[0]).toBeCloseTo(14, 0);
     });
