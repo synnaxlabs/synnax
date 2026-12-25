@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -26,7 +27,7 @@ import (
 var _ = Describe("Signals", func() {
 	It("Should stream the changes that a service publishes", func(ctx SpecContext) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -61,9 +62,39 @@ var _ = Describe("Signals", func() {
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
 	})
 
+	It("Should expect a create when a held channel is deleted", func(ctx SpecContext) {
+		env := testutil.OpenSignals(ctx)
+		MustOpen(device.OpenService(ctx, hardware.Config{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+		testutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_labjack_device_action_set",
+			func(ch channel.Key) *device.Device {
+				return &device.Device{
+					Key:        uuid.New(),
+					Rack:       env.Rack.EmbeddedKey,
+					Name:       "T7-0001",
+					Serial:     470010001,
+					Connection: device.ConnectionUSB,
+					Model:      device.ModelT7,
+					Ports: device.Ports{Variant: device.T7Ports{
+						AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+							device.T7AnalogInputPortAin0: ch,
+						},
+					}},
+				}
+			},
+		)
+	})
+
 	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -99,7 +130,7 @@ var _ = Describe("Signals", func() {
 		ctx SpecContext,
 	) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -146,7 +177,7 @@ var _ = Describe("ItPublishesEntries", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = testutil.OpenSignals(ctx)
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,

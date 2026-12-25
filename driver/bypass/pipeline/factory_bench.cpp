@@ -17,6 +17,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
@@ -71,7 +72,9 @@ struct Writers {
                 {
                     .channels = channels,
                     .authorities = {static_cast<x::control::Authority>(100 + i)},
-                    .subject = {.key = name, .name = name},
+                    .subject = driver::control::testutil::writer_subject(
+                        {.key = name, .name = name}
+                    ),
                 },
                 nullptr
             );

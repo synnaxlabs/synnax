@@ -16,6 +16,8 @@ import (
 	"os"
 	"path"
 	"slices"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -495,6 +497,84 @@ var _ = Describe("Read", func() {
 		}
 		Expect(count).To(Equal(n))
 		Expect(end).To(BeEquivalentTo(8 * n))
+	})
+
+	Describe("Progress", func() {
+		const total = 41
+		BeforeEach(func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(1, 2, 3))
+			root.pointers(1, old{1, 4, 1, 0, 24})
+			for key := uint32(2); key <= total; key++ {
+				ch := data(telem.Int64T)
+				ch.Key = key
+				root.channel(ch)
+				root.file(key, 1, telem.NewSeriesV[int64](1, 2, 3).Data)
+				root.pointers(key, old{1, 4, 1, 0, 24})
+			}
+		})
+		counts := func(to int) []int {
+			c := make([]int, to+1)
+			for i := range c {
+				c[i] = i
+			}
+			return c
+		}
+
+		It("Should count each channel once, with no call before the last one "+
+			"returned", func() {
+			var (
+				calls   []int
+				busy    atomic.Bool
+				overlap atomic.Bool
+			)
+			c := cfg()
+			c.Progress = func(done, all int) error {
+				if !busy.CompareAndSwap(false, true) {
+					overlap.Store(true)
+				}
+				defer busy.Store(false)
+				time.Sleep(time.Millisecond)
+				if all == total {
+					calls = append(calls, done)
+				}
+				return nil
+			}
+			Expect(MustSucceed(convert.Read(c)).Channels).To(HaveLen(total))
+			Expect(overlap.Load()).To(BeFalse())
+			Expect(calls).To(Equal(counts(total)))
+		})
+
+		It(
+			"Should end with the exact error of Progress, and not call it again",
+			func() {
+				var calls []int
+				errStop := errors.New("stop")
+				c := cfg()
+				c.Progress = func(done, _ int) error {
+					if calls = append(calls, done); done == 3 {
+						return errStop
+					}
+					return nil
+				}
+				p, err := convert.Read(c)
+				Expect(p).To(BeNil())
+				Expect(err).To(BeIdenticalTo(errStop))
+				Expect(calls).To(Equal(counts(3)))
+			},
+		)
+
+		It("Should count from 0 again without a file that it cannot read", func() {
+			var calls []int
+			fs = unsteadyFS{FS: fs, name: "1/1.domain"}
+			c := cfg()
+			c.Progress = func(done, _ int) error {
+				calls = append(calls, done)
+				return nil
+			}
+			Expect(MustSucceed(convert.Read(c)).Unread).To(HaveLen(1))
+			Expect(calls).To(Equal(append([]int{0}, counts(total)...)))
+		})
 	})
 
 	DescribeTable("Should refuse a config with no", func(

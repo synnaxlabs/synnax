@@ -1,0 +1,18 @@
+{
+  "version": "0.63.0",
+  "data": "/Library/Application Support/synnax-core/data",
+  "phase": "running",
+  "step": "driver",
+  "process": 412,
+  "started": "1766500000123000000",
+  "updated": "1766500360000000000",
+  "addresses": [{ "host": "test-cell-2", "port": 9090, "secure": false }],
+  "activities": [
+    {
+      "type": "task",
+      "name": "Thermocouple rack",
+      "started": "1766500010000000000",
+      "auto_start": true
+    }
+  ]
+}

@@ -46,7 +46,6 @@ var _ = Describe("Metrics of v0.62", func() {
 		idx = channel.Channel{
 			Name:     "sy_node_1_metrics_time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 			Group:    &folder.Key,
 		}
 		stored = nil
@@ -57,10 +56,9 @@ var _ = Describe("Metrics of v0.62", func() {
 			}
 			for _, name := range []string{names[0], names[1], names[3], names[4]} {
 				stored = append(stored, channel.Channel{
-					Name:       name,
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-					Group:      &folder.Key,
+					Name:     name,
+					DataType: telem.Float32T,
+					Group:    &folder.Key,
 				})
 			}
 			return w.CreateMany(ctx, &stored)

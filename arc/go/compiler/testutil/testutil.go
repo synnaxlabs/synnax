@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -399,49 +400,23 @@ type opcodeMatcher struct {
 //	bytecode := compiler.Compile(expr)
 //	Expect(bytecode).To(MatchOpcodes(wasm.OpI32Const, wasm.OpI32Add))
 func MatchOpcodes(expected ...any) types.GomegaMatcher {
-	if len(expected) == 1 {
-		if bytes, ok := expected[0].([]byte); ok {
-			return &opcodeMatcher{expected: opcodesFromBytes(bytes)}
-		}
-	}
 	return &opcodeMatcher{expected: opcodesFromBytes(assemble(expected...))}
 }
 
 func (m *opcodeMatcher) Match(actual any) (success bool, err error) {
-	var actualOpcodes opcodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	default:
-		return false, errors.Newf(
-			"MatchOpcodes expects []byte, got %T",
-			actual,
-		)
+	v, ok := actual.([]byte)
+	if !ok {
+		return false, errors.Newf("MatchOpcodes expects []byte, got %T", actual)
 	}
-
-	if len(actualOpcodes) != len(m.expected) {
-		return false, nil
-	}
-
-	for i := range actualOpcodes {
-		if actualOpcodes[i] != m.expected[i] {
-			return false, nil
-		}
-	}
-
-	return true, nil
+	return slices.Equal(opcodesFromBytes(v), m.expected), nil
 }
 
 func (m *opcodeMatcher) FailureMessage(actual any) string {
-	var actualOpcodes opcodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	default:
+	v, ok := actual.([]byte)
+	if !ok {
 		return fmt.Sprintf("Expected []byte, got %T", actual)
 	}
+	actualOpcodes := opcodesFromBytes(v)
 
 	var b strings.Builder
 	b.WriteString("Opcodes did not match:\n")
@@ -490,14 +465,11 @@ func (m *opcodeMatcher) FailureMessage(actual any) string {
 }
 
 func (m *opcodeMatcher) NegatedFailureMessage(actual any) string {
-	var actualOpcodes opcodes
-
-	switch v := actual.(type) {
-	case []byte:
-		actualOpcodes = opcodesFromBytes(v)
-	default:
+	v, ok := actual.([]byte)
+	if !ok {
 		return fmt.Sprintf("Expected not to match, but got invalid type %T", actual)
 	}
+	actualOpcodes := opcodesFromBytes(v)
 
 	return "Expected opcodes not to match, but they did:\n  " + actualOpcodes.String()
 }

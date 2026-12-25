@@ -111,7 +111,7 @@ export const SnapMode = (props: SnapModeProps): ReactElement | null => {
   if (state == null || state.disabled) return null;
   const { icon, label } = MODES[state.mode];
   return (
-    <Dialog.Frame pack {...props}>
+    <Dialog.Frame {...props}>
       <Dialog.Trigger
         hideCaret
         size="small"

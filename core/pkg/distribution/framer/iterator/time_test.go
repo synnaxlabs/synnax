@@ -92,6 +92,7 @@ func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
 			)),
 		),
 	}
+	store.TS.SetRecordedClocks(nil)
 	StartRun(store.Run)
 	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 }
@@ -108,7 +109,7 @@ var _ = Describe("Reduced time", func() {
 		for i, dt := range dataTypes {
 			data[i] = channel.Channel{Name: "reduced_" + string(dt), DataType: dt}
 		}
-		return channel.KeysFromChannels(MustSucceed(dist.CreateChannels(ctx, data)))
+		return testutil.ChannelKeys(MustSucceed(dist.CreateChannels(ctx, data)))
 	}
 	// stampsFrom returns count stamps one second apart from second.
 	stampsFrom := func(second, count int) telem.Series {

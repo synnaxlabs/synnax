@@ -7,18 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  group,
-  log,
-  NotFoundError,
-  project,
-  query,
-  resource,
-  schematic,
-} from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { group, log, project, query, resource, schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
+import { stubClipboardWrite } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import { strings } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,28 +21,20 @@ import { Group } from "@/feature/group";
 import { Log } from "@/feature/log";
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
-  createHostItems,
   createResource,
   expandTreeRow,
-  findModalButton,
   findTreeRow,
   getTreeRow,
-  HOST_ID,
+  renderCopyContextMenuItem,
   renderLiveTree,
-  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { Session } from "@/session";
-import {
-  captureBrowserDownloads,
-  createTestStore,
-  dragOnto,
-  resolveFocusedTab,
-} from "@/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { dragOnto } from "@/testutil";
 
 const client = createTestClient();
-const roles = new RoleClients(client);
 
 const Item = Project.TREE_ITEMS.project;
 
@@ -58,160 +44,25 @@ const createProject = async () =>
 const projectResource = (key: string, name: string) =>
   createResource(project.resourceID(key), name);
 
-// The context menu's hooks require an active project, matching the Project.Guard the
-// production tree renders within.
-const createStoreWithActive = async (key: string) =>
-  await createTestStore({
-    preloadedState: {
-      [Session.Project.SLICE_NAME]: { version: 0, selected: key },
-    },
-  });
-
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("project tree item", () => {
-  it("should offer Reload Console", async () => {
-    const p = await createProject();
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store: await createStoreWithActive(p.key),
+  // No tree shows a project row, but Copy in the project menu reads the item.
+  it("should make Copy write a link to the project", async () => {
+    const write = stubClipboardWrite();
+    const core = createCore("Alpha", { clusterKey: "cluster-9" });
+    await renderCopyContextMenuItem({
+      resources: [projectResource("p1", "Stand")],
+      items: Project.TREE_ITEMS,
+      preloadedState: createCoreState([core], core.key),
     });
-    expect(await screen.findByText("Reload Console")).toBeTruthy();
-  });
-
-  it("should expose creation, import, export, and link actions", async () => {
-    const p = await createProject();
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store: await createStoreWithActive(p.key),
-    });
-    expect(await screen.findByText("Rename")).toBeTruthy();
-    expect(screen.getByText("Delete")).toBeTruthy();
-    expect(screen.getByText("Create line plot")).toBeTruthy();
-    expect(screen.getByText("Create log")).toBeTruthy();
-    expect(screen.getByText("Create table")).toBeTruthy();
-    expect(screen.getByText("Create schematic")).toBeTruthy();
-    expect(screen.getByText("Create video")).toBeTruthy();
-    expect(screen.getByText("Import components")).toBeTruthy();
-    expect(screen.getByText("Export")).toBeTruthy();
-    expect(screen.getByText("Copy link")).toBeTruthy();
-  });
-
-  it("should offer Copy, and no single-project actions, for a multiple selection", async () => {
-    const a = await createProject();
-    const b = await createProject();
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(a.key, a.name), projectResource(b.key, b.name)],
-      store: await createStoreWithActive(a.key),
-    });
-    expect(await screen.findByText("Copy")).toBeTruthy();
-    expect(screen.queryByText("Copy link")).toBeNull();
-    expect(screen.queryByText("Export")).toBeNull();
-  });
-
-  it("should export the clicked project rather than the active one", async () => {
-    const p = await createProject();
-    const logName = uniqueName("log");
-    await client.logs.create({ project: p.key, name: logName });
-    const active = await createProject();
-    const downloads = captureBrowserDownloads();
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store: await createStoreWithActive(active.key),
-    });
-    fireEvent.click(await screen.findByText("Export"));
-    await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-    // The zip takes the clicked row's name and carries its members, proving the
-    // export took the clicked project's key.
-    expect(downloads.anchors[0].download).toBe(`${p.name}.zip`);
-    const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
-    expect(archive).toContain(`${logName}.json`);
-  });
-
-  it("should leave out the create items on a project that is not open", async () => {
-    const [p, open] = await Promise.all([createProject(), createProject()]);
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store: await createStoreWithActive(open.key),
-    });
-    expect(await screen.findByText("Import components")).toBeTruthy();
-    expect(screen.queryByText("Create line plot")).toBeNull();
-    expect(screen.queryByText("Create log")).toBeNull();
-    expect(screen.queryByText("Create table")).toBeNull();
-    expect(screen.queryByText("Create schematic")).toBeNull();
-    expect(screen.queryByText("Create video")).toBeNull();
-  });
-
-  it("should create a log inside the project from the context menu", async () => {
-    const p = await createProject();
-    assertDefined(Item.ContextMenu);
-    const { store } = await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store: await createStoreWithActive(p.key),
-    });
-    fireEvent.click(await screen.findByText("Create log"));
-    const tab = await resolveFocusedTab(store, client);
-    if (tab.variant !== "resource") throw new Error("focused tab is not a resource");
-    const created = await client.logs.retrieve(tab.resource.key);
-    expect(created.name).toBe("Log");
-    expect(Session.Project.selectOptionalSelected(store.getState())).toBe(p.key);
-  });
-
-  it("should clear the active project when it is deleted", async () => {
-    const p = await createProject();
-    const store = await createStoreWithActive(p.key);
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client,
-      resources: [projectResource(p.key, p.name)],
-      store,
-    });
-    fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${p.name}?`);
-    fireEvent.click(findModalButton("Delete"));
-    await waitFor(() =>
-      expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined(),
-    );
-    await waitFor(async () => {
-      await expect(client.projects.retrieve(p.key)).rejects.toSatisfy((e) =>
-        NotFoundError.matches(e),
-      );
-    });
-  });
-
-  it("should select the project when the row is double-clicked", async () => {
-    const p = await createProject();
-    // The shared Core holds every project the suite made, so the tree lists only this
-    // one instead of paging through all of them.
-    const host = createHostItems((c) => [
-      Tree.createSource(
-        c.projects,
-        query.keysRequest([p.key]),
-        Tree.toResource("project"),
-      ),
-    ]);
-    const { store } = await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: { ...Project.TREE_ITEMS, ...host },
-    });
-    fireEvent.doubleClick(await findTreeRow(p.name));
-    await waitFor(() =>
-      expect(Session.Project.selectOptionalSelected(store.getState())).toBe(p.key),
-    );
+    fireEvent.click(screen.getByText("Copy"));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    const [item] = write.mock.calls[0][0];
+    const href = strings.escapeHTML(Link.create("cluster-9", project.resourceID("p1")));
+    expect(await item.data["text/html"].text()).toBe(`<a href="${href}">Stand</a>`);
   });
 
   it("should only accept visualizations and groups on drop", () => {
@@ -230,6 +81,7 @@ describe("project tree item", () => {
     expect(canDrop("log:abc")).toBe(true);
     expect(canDrop("schematic:abc")).toBe(true);
     expect(canDrop("group:abc")).toBe(true);
+    expect(canDrop("panel:abc")).toBe(false);
     expect(canDrop("channel:1")).toBe(false);
   });
 
@@ -408,21 +260,5 @@ describe("project tree drop on a row", () => {
     await waitFor(async () =>
       expect((await client.schematics.retrieve({ key: s.key })).group).toBe(g.key),
     );
-  });
-});
-
-describe("permission to write the project", () => {
-  it("should withhold rename, the create actions, and delete from a viewer", async () => {
-    const p = await createProject();
-    assertDefined(Item.ContextMenu);
-    await renderTreeContextMenu(Item.ContextMenu, {
-      client: await roles.get("Viewer"),
-      resources: [projectResource(p.key, p.name)],
-    });
-    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
-    expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Delete")).toBeNull();
-    expect(screen.queryByText("New Line Plot")).toBeNull();
-    expect(screen.queryByText("New Schematic")).toBeNull();
   });
 });

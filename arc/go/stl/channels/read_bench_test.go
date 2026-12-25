@@ -193,3 +193,67 @@ func BenchmarkIngestAndClearReads(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkReadWhileSeriesWait measures a timed read while 1000 series of another
+// channel wait for times that do not come.
+func BenchmarkReadWhileSeriesWait(b *testing.B) {
+	s, sources, clock := newReadSources(b, 2, true)
+	waits := telem.NewSeriesV[float32](1)
+	waits.Clock = clock + 1
+	for i := range 1000 {
+		waits.Alignment = telem.Alignment(i)
+		s.Ingest(telem.UnaryFrame[uint32](2, waits))
+		s.ClearReads()
+	}
+	fr := newReadFrame(1, 1, clock)
+	nodeCtx := rnode.Context{
+		Context:       context.Background(),
+		ReserveStamps: stltest.ReserveStamps(0),
+		MarkChanged:   func(int) {},
+		ReportError:   func(err error) { b.Fatal(err) },
+	}
+	b.ReportAllocs()
+	for i := uint32(0); b.Loop(); i++ {
+		for j := range fr.RawKeys() {
+			ser := fr.RawSeriesAt(j)
+			ser.Alignment = telem.NewAlignment(0, i)
+			fr.SetRawSeriesAt(j, ser)
+		}
+		s.Ingest(fr)
+		for _, source := range sources {
+			source.Next(nodeCtx)
+		}
+		s.ClearReads()
+	}
+}
+
+// BenchmarkReadLateTimes measures reads of a channel whose times come behind cycles
+// after its samples.
+func BenchmarkReadLateTimes(b *testing.B) {
+	for _, behind := range []uint32{1, 1000} {
+		b.Run(fmt.Sprintf("behind=%d", behind), func(b *testing.B) {
+			s, sources, clock := newReadSources(b, 1, true)
+			data, times := telem.NewSeriesV[float32](1), telem.NewSeriesSecondsTSV(1)
+			data.Clock, times.Clock = clock, clock
+			for i := range behind {
+				data.Alignment = telem.NewAlignment(0, i)
+				s.Ingest(telem.UnaryFrame[uint32](1, data))
+				s.ClearReads()
+			}
+			nodeCtx := rnode.Context{
+				Context:       context.Background(),
+				ReserveStamps: stltest.ReserveStamps(0),
+				MarkChanged:   func(int) {},
+				ReportError:   func(err error) { b.Fatal(err) },
+			}
+			b.ReportAllocs()
+			for i := uint32(0); b.Loop(); i++ {
+				data.Alignment = telem.NewAlignment(0, i+behind)
+				times.Alignment = telem.NewAlignment(0, i)
+				s.Ingest(telem.UnaryFrame[uint32](1, data).Append(clock, times))
+				sources[0].Next(nodeCtx)
+				s.ClearReads()
+			}
+		})
+	}
+}

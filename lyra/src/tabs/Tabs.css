@@ -429,8 +429,7 @@
     }
 }
 
-/* A pill that takes a drag wears the drop border instead. */
-.lyra-tabs__selector--pill .lyra-tabs__tab:not(.lyra--selected, [data-droppable]) {
+.lyra-tabs__selector--pill .lyra-tabs__tab:not(.lyra--selected) {
     border-color: var(--pluto-gray-l5);
 
     --pluto-bg: var(--pluto-gray-l4);

@@ -13,8 +13,14 @@ import type { z } from "zod";
 
 import { table } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { type MountChild, renderAether } from "@/testutil/internal";
+import {
+  describeChildRenders,
+  type MountChild,
+  renderAether,
+} from "@/testutil/internal";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
@@ -66,50 +72,7 @@ const mount = (
 
 describe("aether Table", () => {
   describe("priority", () => {
-    it.each([
-      ["data", "low"],
-      ["layout", "high"],
-    ] as const)(
-      "asks for a %s render from a child at %s priority",
-      (reason, priority) => {
-        const recorder = canvasTest.record();
-        const h = renderAether(table.Table, {
-          state: { region: REGION },
-          render: recorder,
-          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
-          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
-        });
-        recorder.clear();
-        h.setChildState("r", canvasTest.Requester.TYPE, { reason });
-        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
-      },
-    );
-
-    it.each([
-      ["the view's requestor", false],
-      ["its own requestor", true],
-    ] as const)(
-      "asks for a tool render at the low priority that a child asks for through %s",
-      (_, keyed) => {
-        const recorder = canvasTest.record();
-        const h = renderAether(table.Table, {
-          state: { region: REGION },
-          render: recorder,
-          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
-          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
-        });
-        recorder.clear();
-        h.setChildState("r", canvasTest.Requester.TYPE, {
-          reason: "tool",
-          priority: "low",
-          keyed,
-        });
-        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
-          priority: "low",
-          reason: "tool",
-        });
-      },
-    );
+    describeChildRenders(table.Table, { region: REGION });
   });
 
   describe("origin", () => {
@@ -209,6 +172,29 @@ describe("aether Table", () => {
     });
   });
 
+  describe("text style", () => {
+    it("shares the style of the first cell that has one", () => {
+      const recorder = canvasTest.record();
+      const h = renderAether(table.Table, {
+        state: { region: REGION },
+        render: recorder,
+        registry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
+        children: {
+          bar: {
+            type: bandStrip.BandStrip.TYPE,
+            state: { box: cell(0, 0, 60, 3), scale: { bands: [], smooth: false } },
+          },
+          a: cellChild(cell(0, 0)),
+        },
+      });
+      recorder.clear();
+      h.component.render();
+      const ops = recorder.upper2d.calls.map(({ op }) => op);
+      expect(ops.indexOf("set:font")).toBeGreaterThanOrEqual(0);
+      expect(ops.indexOf("set:font")).toBeLessThan(ops.indexOf("scissor"));
+    });
+  });
+
   describe("hidden cells", () => {
     it("draws nothing for a hidden cell", () => {
       const boxes = { a: cell(0, 0), b: cell(60, 0) };
@@ -274,6 +260,28 @@ describe("aether Table", () => {
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls).toHaveLength(0);
     });
+  });
+
+  it("draws a text cell", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(table.Table, {
+      state: { region: REGION },
+      render: recorder,
+      registry: stringValue.REGISTRY,
+      children: {
+        a: {
+          type: stringValue.StringValue.TYPE,
+          state: {
+            box: cell(0, 0),
+            telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
+          },
+        },
+      },
+    });
+    recorder.clear();
+    h.component.render();
+    const drawn = recorder.upper2d.calls.filter(({ op }) => op === "fillText");
+    expect(drawn.map(({ args }) => args[0])).toEqual(["Open"]);
   });
 
   describe("cell failures", () => {
