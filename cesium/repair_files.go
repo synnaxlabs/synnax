@@ -569,7 +569,7 @@ func (rp *repairer) offsetOf(
 // length of h, with the samples and the time range of the pointers that reach past the
 // end of the file.
 func (rp *repairer) listShort(h held, size int64) {
-	if h.seg.Version != segmentVersion {
+	if h.seg.Version != segment.VersionOf(h.seg.DataType) {
 		return
 	}
 	length := int64(h.seg.Length)

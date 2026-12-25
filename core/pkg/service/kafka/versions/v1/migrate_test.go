@@ -173,6 +173,40 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
+	DescribeTable("Should bind no channel that the upgrade removed",
+		func(ctx SpecContext, index string, want ...channel.Key) {
+			found = map[channel.Key]icd.Channel{
+				6: {
+					Name:     "time",
+					DataType: telem.TimestampT,
+					Index:    true,
+					IndexKey: 6,
+					Removed:  true,
+				},
+				7: {Name: "level", DataType: telem.Float64T, IndexKey: 6},
+			}
+			stamp := storedField("time", telem.TimestampT)
+			stamp.Key, stamp.Channel = "t", 6
+			level := storedField("level", telem.Float64T)
+			level.Key, level.Channel = "f", 7
+			cfg := inlineConfig(v1.InlineRecord{
+				Key: "r1", Index: index, Fields: []v1.ReadField{stamp, level},
+			})
+			ic := resolve(ctx, &cfg)
+			read := cfg.Topics[0].Records[0].Messages[0]
+			Expect(lo.Map(read.Bindings, func(b icdv1.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})).To(Equal(want))
+			if index == "" {
+				Expect(read.Time).To(BeNil())
+				return
+			}
+			Expect(read.Time).To(HaveValue(Equal(fields(ic.Messages[0])[0].Base().Key)))
+		},
+		Entry("when it is the index of the record", "t", channel.Key(7)),
+		Entry("when the record has no index", "", channel.Key(0), channel.Key(7)),
+	)
+
 	It("Should bind the channel of a field and take the kind of the channel",
 		func(ctx SpecContext) {
 			found = map[channel.Key]icd.Channel{

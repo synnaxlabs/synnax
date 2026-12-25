@@ -33,7 +33,6 @@ export interface EditModalParams {
 
 /** @returns why the data type of the channel cannot change, or null when it can. */
 const dataTypeLock = (payload: channel.Payload): string | null => {
-  if (payload.isIndex) return "An index channel always holds timestamps.";
   if (payload.calculated) return "The calculation sets the data type.";
   return null;
 };
@@ -178,6 +177,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
               clearError("dataType");
             }}
             disabled={lock != null}
+            hideDataTypes={[]}
             full="x"
           />
         </Input.Item>

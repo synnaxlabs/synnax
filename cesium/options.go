@@ -66,6 +66,9 @@ type options struct {
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
 	identityStore func(id uint64) error
+	// conversionProgress receives the progress of a conversion of the old layout. It is
+	// nil without WithConversionProgress.
+	conversionProgress func(done, total int) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -93,8 +96,9 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
-// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB, and a
-// commit can take a segment past the cap.
+// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB. One of a
+// type with keyframes can reach twice the cap, and a commit can take a segment past
+// that.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
@@ -223,6 +227,15 @@ func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
 }
 
+// WithConversionProgress sets the function that receives the progress of an Open that
+// converts the old layout: the count of channels done, and their total. Open calls it
+// first with done at 0, then after each channel, and never twice at once. The count can
+// start at 0 again. An error of progress ends the conversion, and Open returns it. An
+// Open that converts nothing does not call it.
+func WithConversionProgress(progress func(done, total int) error) Option {
+	return func(o *options) { o.conversionProgress = progress }
+}
+
 // WithClockKeys sets take as the source of new clock keys. OpenWriter calls it with the
 // number of groups that need a new clock, and returns its error. Each key that take
 // returns must name no channel and no other clock. Without the option, an open that
@@ -251,7 +264,8 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 }
 
 // WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
-// A commit seals each segment that reached the cap, and Open refuses a cap above 1 GiB.
+// A commit seals each segment that reached the cap. A segment of a type with keyframes
+// goes on up to the next keyframe, or to twice the cap. Open refuses a cap above 1 GiB.
 // Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }

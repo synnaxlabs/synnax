@@ -13,7 +13,7 @@ import { createValveSchematic } from "./common/valve-schematic";
 
 /**
  * Docs `console/schematics/valve`: acquire control on a schematic, click the
- * valve to command it open, and watch the control indicator, the legend, and
+ * valve to command it open, and watch the control icon, the legend, and
  * the valve's own state follow the echoed state channel.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(1800);
 
     await session.click(capture.control(page, "circle"), { zoom: false });
-    await session.waitFor(page.locator(".pluto-legend-entry").first());
+    await session.waitFor(page.locator(".pluto-control-legend__entry").first());
     await session.hold(1400);
 
     // The valve's rect alone would zoom past the render's resolution.

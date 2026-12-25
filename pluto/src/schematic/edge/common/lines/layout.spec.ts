@@ -261,6 +261,55 @@ describe("Lines.layout", () => {
       ]);
     });
 
+    it("should draw a leg straight out of its handle past a symbol close beside it", () => {
+      const beside = body("c", { x: 110, y: 60 }, "around", { width: 40, height: 40 });
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const line = layout([body("a", { x: 80, y: 200 }), B, beside], [up]).get("ab")!;
+      expect(line.points).toEqual([
+        { x: 100, y: 202 },
+        { x: 100, y: 20 },
+        { x: 402, y: 20 },
+      ]);
+      const down = pipe("ab", up.target, up.source, { bends: up.bends });
+      expect(
+        layout([body("a", { x: 80, y: 200 }), B, beside], [down]).get("ab")!.points,
+      ).toEqual(line.points.toReversed());
+    });
+
+    it("should keep a leg straight out of its handle through a symbol on it", () => {
+      const over = body("c", { x: 80, y: 60 }, "around", { width: 40, height: 40 });
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const { points } = layout([body("a", { x: 80, y: 200 }), B, over], [up]).get(
+        "ab",
+      )!;
+      expect(points).toEqual([
+        { x: 100, y: 202 },
+        { x: 100, y: 20 },
+        { x: 402, y: 20 },
+      ]);
+    });
+
+    it("should route other lines clear of a leg straight out of its handle", () => {
+      const up = pipe("ab", end("a", 100, 200, "top"), end("b", 400, 20, "left"), {
+        bends: [{ x: 100, y: 20 }],
+      });
+      const c = body("c", { x: 106, y: 40 }, "around", { width: 40, height: 20 });
+      const d = body("d", { x: 106, y: 170 }, "around", { width: 40, height: 20 });
+      const near = pipe("cd", end("c", 108, 60, "bottom"), end("d", 108, 170, "top"));
+      const { points } = layout(
+        [body("a", { x: 80, y: 200 }), B, c, d],
+        [up, near],
+      ).get("cd")!;
+      const { gap } = Route.DEFAULT_OPTIONS;
+      expect(Math.max(...points.map((p) => p.x))).toBeGreaterThanOrEqual(
+        100 + up.width + gap,
+      );
+    });
+
     it("should slide the first corner onto a handle that moved across it", () => {
       const drawn = {
         ...A_TO_LOW,

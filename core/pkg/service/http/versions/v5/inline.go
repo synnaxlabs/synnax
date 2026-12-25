@@ -309,7 +309,7 @@ func splitTimes(
 			next.Bindings[j] = read.Bindings[at]
 		}
 		var err error
-		if reads[i], err = icdv1.MigrateReadMessage(ctx, next); err != nil {
+		if reads[i], err = icdv1.LiftReadMessage(ctx, next, found); err != nil {
 			return nil, err
 		}
 	}
