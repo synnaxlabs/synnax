@@ -50,7 +50,7 @@ var _ = Describe("RequireFields", func() {
 
 	It("Should scope the error to the first missing field", func() {
 		err := imex.RequireFields(msgpack.EncodedJSON{}, "a table", "layout", "cells")
-		pathed := MustBeOk(errors.AsType[validate.PathError](err))
+		pathed := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathed.Path).To(Equal([]string{"layout"}))
 	})
 

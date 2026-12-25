@@ -31,8 +31,25 @@ var _ = Describe("Configure", func() {
 		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
 		dir := GinkgoT().TempDir()
 		GinkgoT().Chdir(dir)
-		MustSucceed(instrumentation.Configure()).L.Info("entry")
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
 		Expect(MustSucceed(os.ReadDir(dir))).To(BeEmpty())
+	})
+
+	It("Should close the log file when the caller calls closeLog", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		ins, closeLog := MustSucceed2(instrumentation.Configure())
+		ins.L.Info("first")
+		Expect(closeLog()).To(Succeed())
+		Expect(os.Remove(path)).To(Succeed())
+		ins.L.Info("second")
+		Expect(closeLog()).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(SatisfyAll(
+			ContainSubstring(`"msg":"second"`),
+			Not(ContainSubstring(`"msg":"first"`)),
+		))
 	})
 
 	It("Should fail when it cannot create the folder of the log file", func() {

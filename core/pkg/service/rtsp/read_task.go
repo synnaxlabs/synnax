@@ -32,13 +32,26 @@ type readSource struct {
 	skipHold        time.Duration
 	camera          camera.Key
 	channel         channel.Key
+	framer          *framer.Service
+	// saves is true when the task stores its frames.
+	saves bool
+	// clock stamps the frames of every run. It never repeats a time or goes back, so a
+	// frame is never lost for its time: each frame up to the next keyframe needs it.
+	clock telem.MonoClock
 }
 
 var _ driver.Source = (*readSource)(nil)
 
 // Open implements driver.Source. The first read connects, so a task starts while its
 // camera is off.
-func (s *readSource) Open(context.Context) (driver.Reader, error) {
+func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
+	if s.saves {
+		last, err := driver.LastStored(ctx, s.framer, s.channel)
+		if err != nil {
+			return nil, err
+		}
+		s.clock.Advance(last)
+	}
 	return &reader{readSource: s, skips: driver.NewSkips("frame", s.skipHold)}, nil
 }
 
@@ -50,10 +63,14 @@ type reader struct {
 	skips  *driver.Skips
 	// keyframeBy is when the task starts to warn that no keyframe arrives.
 	keyframeBy time.Time
+	// timeChannel is the channel of the times of the frames.
+	timeChannel channel.Key
+	// last is the time of the last frame.
+	last telem.TimeStamp
 }
 
-// Start implements driver.Reader. The task only streams, so it has no time groups.
-func (r *reader) Start(framer.PickedClocks) {}
+// Start implements driver.Reader.
+func (r *reader) Start(clocks framer.PickedClocks) { r.timeChannel = clocks[r.channel] }
 
 // Read implements driver.Reader. It returns one frame at a time. It reads the settings
 // of the camera again for each connection, so an edit applies to the next one.
@@ -63,7 +80,7 @@ func (r *reader) Read(ctx context.Context) (driver.Batch, error) {
 		if err != nil {
 			return driver.Batch{}, err
 		}
-		if r.stream, err = conn.play(ctx, r.path, r.timeout); err != nil {
+		if r.stream, err = conn.play(ctx, r.path, r.timeout, &r.clock); err != nil {
 			return driver.Batch{}, err
 		}
 		r.keyframeBy = time.Now().Add(r.keyframeTimeout)
@@ -109,9 +126,13 @@ func (r *reader) accept(res result) (driver.Batch, error) {
 	if res.keyframe {
 		r.keyframeBy = now.Add(r.keyframeTimeout)
 	}
+	r.last = res.arrived
 	series := telem.NewSeriesV(res.sample)
 	series.DataType = telem.VideoT
-	return driver.Batch{Frame: frame.NewUnary(r.channel, series)}, r.health(now)
+	return driver.Batch{Frame: frame.NewMulti(
+		[]channel.Key{r.timeChannel, r.channel},
+		[]telem.Series{telem.NewSeriesV(res.arrived), series},
+	)}, r.health(now)
 }
 
 // health returns the warning to show at now, or nil.
@@ -129,8 +150,21 @@ func (r *reader) health(now time.Time) error {
 	if skipped != nil {
 		return skipped.Degraded()
 	}
+	if r.last > r.clock.Source().Add(maxClockLag) {
+		return driver.Warning{
+			Message: "Core clock went back",
+			Description: "The last frame has a later time than the clock of the Core. " +
+				"Until the clock catches up, each new frame gets a time just after the " +
+				"frame before it. Check the date and time of the computer that runs " +
+				"the Core.",
+		}.Degraded()
+	}
 	return nil
 }
+
+// maxClockLag is how far the clock of the Core may be behind the last frame before the
+// task warns. A small correction of the clock is normal.
+const maxClockLag = telem.Second
 
 // deadline returns the next time at which health changes with no new frame.
 func (r *reader) deadline(now time.Time) (time.Time, bool) {

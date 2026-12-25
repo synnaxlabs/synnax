@@ -122,11 +122,10 @@ func (t *Table[K, E]) Close() error {
 //
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
-// normally. If populate fails, the failure is logged via cfg.Instrumentation, and
-// idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
-// queries continue to return correct results. Every other read of a failed index
-// returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete. OpenTable panics when E is not a pointer type.
+// normally. If populate fails, the failure is logged via cfg.Instrumentation, and every
+// read of a failed index fails until the process restarts: its filters, idx.Get,
+// Dependents, and the reference checks of each write and delete. OpenTable panics when
+// E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
@@ -235,8 +234,7 @@ func (t *Table[K, E]) runPopulate(
 	defer func() {
 		if scanErr != nil {
 			ins.L.Error(
-				"gorp index populate failed; filters fall back to a sequential scan, and "+
-					"reference checks fail",
+				"gorp index populate failed; every read of its indexes fails",
 				zap.Error(scanErr),
 			)
 		}

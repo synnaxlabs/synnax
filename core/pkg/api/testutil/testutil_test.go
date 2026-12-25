@@ -110,6 +110,61 @@ var _ = Describe("CreateUser and Grant", func() {
 	})
 })
 
+var _ = Describe("GrantRetrieve", func() {
+	It("Should grant only the retrieve of the objects", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		GrantRetrieve(ctx, node.DB, svc, u, obj)
+		enforcer := svc.RBAC.NewEnforcer(node.DB)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(enforcer.Enforce(ctx, req)).To(Succeed())
+		for _, action := range Writes() {
+			req.Action = action
+			Expect(enforcer.Enforce(ctx, req)).To(MatchError(access.ErrDenied))
+		}
+	})
+})
+
+var _ = Describe("GrantWrites", func() {
+	It("Should grant the writes of the type and of a status, and the update of each "+
+		"parent", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		typ := resource.ID{Type: resource.TypeLabel}
+		parents := []resource.ID{
+			rack.NewKey(1, 2).ResourceID(),
+			rack.NewKey(1, 3).ResourceID(),
+		}
+		GrantWrites(ctx, node.DB, svc, u, typ, parents...)
+		enforcer := svc.RBAC.NewEnforcer(node.DB)
+		enforce := func(action access.Action, obj resource.ID) error {
+			return enforcer.Enforce(ctx, access.Request{
+				Subject: u.ResourceID(),
+				Action:  action,
+				Objects: []resource.ID{obj},
+			})
+		}
+		for _, action := range Writes() {
+			Expect(enforce(action, typ)).To(Succeed())
+			Expect(enforce(action, resource.ID{Type: resource.TypeStatus})).
+				To(Succeed())
+		}
+		Expect(enforce(access.ActionRetrieve, typ)).To(MatchError(access.ErrDenied))
+		for _, parent := range parents {
+			Expect(enforce(access.ActionUpdate, parent)).To(Succeed())
+			Expect(enforce(access.ActionDelete, parent)).
+				To(MatchError(access.ErrDenied))
+		}
+	})
+})
+
 var _ = Describe("NewGrant", func() {
 	It("Should grant only the action to the user behind the subject", func(
 		ctx SpecContext,

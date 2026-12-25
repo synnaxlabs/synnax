@@ -301,6 +301,36 @@ var _ = Describe("Text pass", Ordered, func() {
 			Entry("a path, planned under the write lock", true, false),
 		)
 
+		DescribeTable("Should quote a new name that Arc reads only in quotes",
+			func(ctx SpecContext, name string, dotted bool) {
+				var f *group.Group
+				prefix := ""
+				if dotted {
+					g := createFolder(ctx, UniqueChannelName(), nil)
+					f, prefix = &g, g.Name+"."
+				}
+				ch := createIn(ctx, f)
+				a := createArc(ctx, fn32(prefix+ch.Name))
+				calc := createCalculation(ctx, "return "+prefix+ch.Name)
+				planned := rename(ctx, ch.Key(), name)
+				Expect(planned.Entries).To(ConsistOf(
+					updateText(a),
+					updateText(calculation.ResourceID(calc.Key)),
+				))
+				Expect(arcText(ctx, a)).To(Equal(fn32("'" + prefix + name + "'")))
+				Expect(expression(ctx, calc.Key)).
+					To(Equal("return '" + prefix + name + "'"))
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+				))
+			},
+			Entry("a dash, at the top", "PT-01", false),
+			Entry("a dash, in a folder", "PT-01", true),
+			Entry("a space, at the top", "Stand A", false),
+			Entry("a space, in a folder", "Stand A", true),
+		)
+
 		It("Should refuse a pick on a holder whose text it edits", func(
 			ctx SpecContext,
 		) {
@@ -1125,7 +1155,7 @@ var _ = Describe("Text pass", Ordered, func() {
 					},
 				)
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(updateText(a), updateText(later)))
 			Expect(arcText(ctx, a)).To(Equal(fn(f.Name + "." + ch.Name)))
 		})

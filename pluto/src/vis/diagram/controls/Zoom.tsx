@@ -29,7 +29,7 @@ export interface ZoomProps extends Pick<
 export const Zoom = (props: ZoomProps): ReactElement => {
   const zoom = useViewportStore(selectZoom);
   return (
-    <Dialog.Frame pack {...props}>
+    <Dialog.Frame {...props}>
       <Dialog.Trigger
         hideCaret
         size="small"

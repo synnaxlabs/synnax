@@ -1,0 +1,90 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-table__cell--control > .pluto-table__cell--content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 0 1rem;
+}
+
+/* The slot of the control icon keeps its room at the end of the cell. A control with
+   nothing before it takes the same room at its start, so it sits in the middle, until
+   the cell is too narrow for both. */
+.pluto-table__control {
+    --pluto-table-control-icon: 4.333rem;
+
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-width: 0;
+
+    &:first-child {
+        margin-left: clamp(
+            0rem,
+            100% - var(--pluto-table-control-icon) - var(--pluto-table-control-min),
+            var(--pluto-table-control-icon)
+        );
+    }
+}
+
+.pluto-table__control--button {
+    --pluto-table-control-min: 10rem;
+}
+
+.pluto-table__control--switch {
+    --pluto-table-control-min: 5rem;
+}
+
+.pluto-table__control--setpoint,
+.pluto-table__control--select {
+    --pluto-table-control-min: 15rem;
+}
+
+/* The stale badge takes the room at the start of the cell, so a switch holds its place
+   when its state goes stale. */
+.pluto-table__stale {
+    position: absolute;
+    left: max(0.5rem, 50% - 6.5rem);
+    pointer-events: none;
+}
+
+/* The knob is a lighter shade of the track, as it is on a switch with no color. A light
+   track takes a darker one. */
+.pluto-table__switch.pluto--colored {
+    --pluto-switch-on-track: var(--pluto-symbol-display);
+    --pluto-switch-on-knob: oklch(
+        from var(--pluto-symbol-display) calc(l + 0.12 * clamp(-1, (0.7 - l) * 1e6, 1))
+            c h
+    );
+}
+
+/* The cell sizes it, to match the box that the canvas draws a number in. */
+.pluto-table__control-state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    & > * {
+        min-width: 0;
+    }
+}
+
+.pluto-table__field {
+    --pluto-command-field-width: 100%;
+
+    flex: 1 1 0;
+    min-width: 0;
+}

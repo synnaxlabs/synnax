@@ -11,14 +11,17 @@ package opcua_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -31,6 +34,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -59,6 +64,7 @@ var _ = Describe("Cutover", func() {
 		}
 	}
 
+	allowAll := func(access.Action, resource.ID) bool { return true }
 	open := func(ctx SpecContext) *opcua.Service {
 		GinkgoHelper()
 		return MustOpen(opcua.OpenService(ctx, serviceConfig()))
@@ -74,6 +80,18 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		return s
+	}
+
+	// limitReports returns the description of each report of a changed limit.
+	limitReports := func(ctx SpecContext) []string {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		return lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			return s.Description, s.Message == "Changed limits in the update"
+		})
 	}
 
 	secured := func(s server.Server) server.SecuredChannel {
@@ -281,6 +299,35 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.SessionTimeout).To(Equal(30 * telem.Second))
 		Expect(s.Connection.ClientTimeout).
 			To(Equal(30*telem.Second - telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 60000 is now 29999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report the default client timeout that the session timeout cuts", func(
+		ctx SpecContext,
+	) {
+		s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"session_timeout_ms": 2000,
+		})
+		Expect(s.Connection.ClientTimeout).To(Equal(1999 * telem.Millisecond))
+		Expect(limitReports(ctx)).To(HaveExactElements(And(
+			ContainSubstring("`client_timeout_ms` 5000 is now 1999"),
+			Not(ContainSubstring("session_timeout_ms")),
+		)))
+	})
+
+	It("Should report no limit of a device whose timeouts a server accepts", func(
+		ctx SpecContext,
+	) {
+		move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"client_timeout_ms":  5000,
+			"session_timeout_ms": 30000,
+		})
+		Expect(limitReports(ctx)).To(BeEmpty())
 	})
 
 	It("Should match the make without regard to case and skip other makes", func(
@@ -355,21 +402,55 @@ var _ = Describe("Cutover", func() {
 			HaveField("Message", "Private key file renamed"),
 		))
 	})
+
+	// The file of a client certificate names the rack, so it fails before the server.
+	It("Should drop a device with a client certificate and no rack", func(
+		ctx SpecContext,
+	) {
+		pem, _ := certtestutil.NewPair()
+		dev := e.create(ctx, opcMake, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"username":           "operator",
+			"password":           "hunter2",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": pem,
+			"client_certificate": "/pki/own/certs/client.der",
+			"client_private_key": "/pki/own/private/private.pem",
+		})
+		dev.Rack += 7
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		svc := open(ctx)
+		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.secrets.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		var all []status.Status[any]
+		Expect(
+			e.statuses.NewRetrieve[any]().Entries(&all).Exec(ctx, e.db),
+		).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Message", "Deleted device in the update"),
+			HaveField("Description", ContainSubstring("does not exist")),
+			HaveField("Description", Not(ContainSubstring("hunter2"))),
+		)))
+	})
+
 	Describe("Bindings", func() {
 		var index, temp, valve channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			index = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 				return e.channels.NewWriter(tx).Create(ctx, &index)
 			})).To(Succeed())
 			temp = channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			valve = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -381,6 +462,7 @@ var _ = Describe("Cutover", func() {
 				if err := w.Create(ctx, &temp); err != nil {
 					return err
 				}
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), temp.Key())
 				return w.Create(ctx, &valve)
 			})).To(Succeed())
 		})
@@ -800,19 +882,18 @@ var _ = Describe("Cutover", func() {
 					idx := channel.Channel{
 						Name:     channeltestutil.UniqueChannelName(),
 						DataType: telem.TimestampT,
-						IsIndex:  true,
 					}
 					if err := w.Create(ctx, &idx); err != nil {
 						return err
 					}
 					data := channel.Channel{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float64T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float64T,
 					}
 					if err := w.Create(ctx, &data); err != nil {
 						return err
 					}
+					channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), data.Key())
 					keys[name] = idx.Key()
 					keys[strings.ToLower(name)] = data.Key()
 				}
@@ -1008,52 +1089,59 @@ var _ = Describe("Cutover", func() {
 			return msgpack.EncodedJSON{"channels": chs}
 		}
 
-		DescribeTable("Should disable the entries of an import that have a second time",
-			func(
-				ctx SpecContext,
-				in []entry,
-				time string,
-				want []entry,
-				disabled func() string,
-			) {
-				svc := open(ctx)
-				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
-				var out msgpack.EncodedJSON
-				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					out, err = decoded.Import(ctx, tx, "Tank farm")
-					return err
-				})).To(Succeed())
-				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
-				matchers := make([]any, len(want))
-				for i, w := range want {
-					matchers[i] = SatisfyAll(
-						HaveKeyWithValue("node_id", node(w.name)),
-						HaveKeyWithValue("name", labels[w.name]),
-						HaveKeyWithValue("channel", BeNumerically("==", keys[w.name])),
-						HaveKeyWithValue("disabled", w.disabled),
-					)
-				}
-				Expect(out["channels"]).To(HaveExactElements(matchers...))
-				var stats []status.Status[any]
-				Expect(e.statuses.NewRetrieve[any]().
-					Entries(&stats).
-					Exec(ctx, e.db)).To(Succeed())
-				warned := HaveField(
-					"Message", "Imported a task with some channels disabled",
+		// expectImport imports the file of in and expects time as its time node, the
+		// entries of want with the channels of chans, and a warning that names what
+		// disabled returns, or no warning when disabled is nil.
+		expectImport := func(
+			ctx SpecContext,
+			in []entry,
+			time string,
+			want []entry,
+			chans map[string]channel.Key,
+			disabled func() string,
+		) {
+			GinkgoHelper()
+			svc := open(ctx)
+			decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
+			var out msgpack.EncodedJSON
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				out, err = decoded.Import(
+					ctx, tx, "Tank farm", imex.ImportOptions{Allows: allowAll},
 				)
-				if disabled == nil {
-					Expect(stats).ToNot(ContainElement(warned))
-					return
-				}
-				Expect(stats).To(ContainElement(SatisfyAll(
-					warned,
-					HaveField("Name", "Tank farm"),
-					HaveField("Variant", status.VariantWarning),
-					HaveField("Description", ContainSubstring(
-						"disabled: "+disabled()+".",
-					)),
-				)))
-			},
+				return err
+			})).To(Succeed())
+			Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
+			matchers := make([]any, len(want))
+			for i, w := range want {
+				matchers[i] = SatisfyAll(
+					HaveKeyWithValue("node_id", node(w.name)),
+					HaveKeyWithValue("name", labels[w.name]),
+					HaveKeyWithValue("channel", BeNumerically("==", chans[w.name])),
+					HaveKeyWithValue("disabled", w.disabled),
+				)
+			}
+			Expect(out["channels"]).To(HaveExactElements(matchers...))
+			var stats []status.Status[any]
+			Expect(e.statuses.NewRetrieve[any]().
+				Entries(&stats).
+				Exec(ctx, e.db)).To(Succeed())
+			warned := HaveField(
+				"Message", "Imported a task with some channels disabled",
+			)
+			if disabled == nil {
+				Expect(stats).ToNot(ContainElement(warned))
+				return
+			}
+			Expect(stats).To(ContainElement(SatisfyAll(
+				warned,
+				HaveField("Name", "Tank farm"),
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Description", ContainSubstring(
+					"disabled: "+disabled()+".",
+				)),
+			)))
+		}
+		secondTimes := []TableEntry{
 			Entry("from two time nodes with no mark",
 				[]entry{{name: "A"}, {name: "a"}, {name: "B"}, {name: "b"}},
 				"A",
@@ -1097,6 +1185,60 @@ var _ = Describe("Cutover", func() {
 				[]entry{{name: "A", isIndex: true}, {name: "a"}},
 				"A", []entry{{name: "a"}}, nil,
 			),
+		}
+
+		DescribeTable("Should disable the entries of an import that have a second time",
+			func(
+				ctx SpecContext,
+				in []entry,
+				time string,
+				want []entry,
+				disabled func() string,
+			) {
+				expectImport(ctx, in, time, want, keys, disabled)
+			},
+			secondTimes,
+		)
+
+		DescribeTable(
+			"Should disable the entries of a file from before the upgrade that "+
+				"have a second time",
+			func(
+				ctx SpecContext,
+				in []entry,
+				time string,
+				want []entry,
+				disabled func() string,
+			) {
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, name := range []string{"A", "B"} {
+						data := keys[strings.ToLower(name)]
+						if err := gorp.WrapWriter[
+							channel.Key, *channel.RetiredClock,
+						](tx).Set(ctx, &channel.RetiredClock{
+							Key: keys[name], Path: name, Users: []channel.Key{data},
+						}); err != nil {
+							return err
+						}
+						if err := channel.ClearIndexFacts(
+							ctx, tx, channel.Keys{data, keys[name]},
+						); err != nil {
+							return err
+						}
+						if err := gorp.NewDelete[channel.Key, *channel.Channel]().
+							Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys[name])).
+							Exec(ctx, tx); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+				// The upgrade removed the channels of "A" and "B".
+				left := maps.Clone(keys)
+				left["A"], left["B"] = 0, 0
+				expectImport(ctx, in, time, want, left, disabled)
+			},
+			secondTimes,
 		)
 
 		It("Should keep both times of a config that a task held", func(
@@ -1274,6 +1416,39 @@ var _ = Describe("Cutover", func() {
 				HaveKeyWithValue("channel", BeNumerically("==", keys["A"])),
 			)))
 		})
+
+		It("Should keep each channel of a v0.63 file that reads a v0.62 index as data",
+			func(ctx SpecContext) {
+				Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](e.db).Set(
+					ctx,
+					&channel.RetiredClock{
+						Key: keys["A"], Path: "A", Users: channel.Keys{keys["a"]},
+					},
+				)).To(Succeed())
+				svc := open(ctx)
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v3.Version,
+					msgpack.EncodedJSON{"channels": []any{
+						map[string]any{
+							"key": "A", "node_id": node("A"), "channel": keys["A"],
+						},
+						map[string]any{
+							"key": "a", "node_id": node("a"), "channel": keys["a"],
+						},
+					}},
+				)).Normalize(ctx, e.db))
+				Expect(out).ToNot(HaveKey("time"))
+				Expect(out["channels"]).To(HaveExactElements(
+					SatisfyAll(
+						HaveKeyWithValue("node_id", node("A")),
+						HaveKeyWithValue("channel", BeNumerically("==", keys["A"])),
+					),
+					SatisfyAll(
+						HaveKeyWithValue("node_id", node("a")),
+						HaveKeyWithValue("channel", BeNumerically("==", keys["a"])),
+					),
+				))
+			},
+		)
 
 		DescribeTable("Should give a time node to a config that skips the stored steps",
 			func(

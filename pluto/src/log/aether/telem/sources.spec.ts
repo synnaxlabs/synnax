@@ -115,7 +115,7 @@ describe("StreamMultiChannelLog", () => {
     return client;
   };
 
-  // Opens a log that stamps the entries of channels with no index on the Core's clock.
+  // Opens a log that stamps the entries of virtual channels on the Core's clock.
   const open = (
     core: SyntheticCore,
     client: telem.Client | null,
@@ -1830,12 +1830,12 @@ describe("StreamMultiChannelLog with a Core", () => {
     return log;
   };
 
-  it("should show the history of a stored channel with no index", async () => {
+  it("should show the history of a stored channel", async () => {
     const data = await admin.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
     });
-    expect([data.index, data.virtual]).toEqual([0, false]);
+    expect(data.virtual).toBe(false);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const time = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await admin.write(start, { time, [data.key]: [1, 2, 3] });

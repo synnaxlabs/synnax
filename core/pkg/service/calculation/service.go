@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -193,8 +192,6 @@ func (s *Service) Outputs(
 	held, err := s.indexes.output.Get(ctx, snap, keys...)
 	q := s.NewRetrieve()
 	switch {
-	case errors.Is(err, gorp.ErrIndexInvalid):
-		q = q.Where(MatchOutputs(keys...))
 	case err != nil:
 		return nil, err
 	case len(held) == 0:
