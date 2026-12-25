@@ -17,40 +17,31 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 )
 
-// checkModuleItem reports an authority block, a flow, or a sequence or stage with no
-// name at the top level of a module.
-func checkModuleItem(
-	ctx acontext.Context[parser.IProgramContext],
-	item parser.ITopLevelItemContext,
-) {
-	if auth := item.AuthorityBlock(); auth != nil {
-		ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
-			auth, "a module cannot have an authority block",
-		).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
-	}
-	if flow := item.FlowStatement(); flow != nil {
-		ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
-			WithEdits("Remove flow", formatter.RemoveStatement(flow)))
-	}
-	// A parameter list or an export with no name has an error of its own.
-	if decl := parser.DeclarationOf(item); decl != nil &&
-		item.EXPORT() == nil &&
-		decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
-		noun := "sequence"
-		if _, ok := decl.(parser.IStageDeclarationContext); ok {
-			noun = "stage"
-		}
-		ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
-			decl, "a %s in a module needs a name", noun,
-		))
-	}
-}
-
 // checkModuleRules reports a misplaced export, authority block, or flow.
 func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
-			checkModuleItem(ctx, item)
+			if auth := item.AuthorityBlock(); auth != nil {
+				ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
+					auth, "a module cannot have an authority block",
+				).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
+			}
+			if flow := item.FlowStatement(); flow != nil {
+				ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
+					WithEdits("Remove flow", formatter.RemoveStatement(flow)))
+			}
+			// A parameter list or an export with no name has an error of its own.
+			if decl := parser.DeclarationOf(item); decl != nil &&
+				item.EXPORT() == nil &&
+				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
+				noun := "sequence"
+				if _, ok := decl.(parser.IStageDeclarationContext); ok {
+					noun = "stage"
+				}
+				ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
+					decl, "a %s in a module needs a name", noun,
+				))
+			}
 		}
 		if item.EXPORT() == nil {
 			continue
