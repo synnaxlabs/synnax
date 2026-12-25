@@ -836,24 +836,8 @@ func (w Writer) delete(
 	if err := w.svc.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
-	if planned != nil {
-		del = del.Planned(*planned)
-	}
-	var (
-		claimed      Keys
-		droppedClock bool
-	)
-	if err := del.
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		Guard(func(_ gorp.Context, c *Channel) error {
-			if !c.Key().Free() {
-				claimed = append(claimed, c.Key())
-			}
-			droppedClock = droppedClock || recordsClock(*c)
-			return nil
-		}).
-		Exec(ctx, w.tx); err != nil {
+	claimed, droppedClock, err := w.deleteRecords(ctx, keys, planned)
+	if err != nil {
 		return err
 	}
 	if err := w.clearLimitStatus(ctx); err != nil {
@@ -894,6 +878,33 @@ func (w Writer) delete(
 		}
 	})
 	return nil
+}
+
+// deleteRecords deletes the records of keys. It returns the keys that are not free,
+// whose
+// storage the delete must claim, and whether one of the channels records a clock.
+func (w Writer) deleteRecords(
+	ctx context.Context,
+	keys Keys,
+	planned *gorp.DeleteEffects,
+) (claimed Keys, droppedClock bool, err error) {
+	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
+	if planned != nil {
+		del = del.Planned(*planned)
+	}
+	if err = del.
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		Guard(func(_ gorp.Context, c *Channel) error {
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
+			}
+			droppedClock = droppedClock || recordsClock(*c)
+			return nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return nil, false, err
+	}
+	return claimed, droppedClock, nil
 }
 
 // rename renames the channels with keys to names, which must be in NFC.

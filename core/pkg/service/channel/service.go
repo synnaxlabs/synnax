@@ -234,12 +234,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if !ok(err, nil) {
 		return nil, err
 	}
-	// The pending drops that checkStorage runs end their clocks only once storage knows
-	// the recorded ones.
-	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
-		return nil, err
-	}
-	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
+	if err = s.settleStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
 	s.drops = newDrops(s.deleteStorage)
@@ -276,6 +271,18 @@ func (s *Service) loadKeys(ctx context.Context) (Keys, error) {
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
 	return keys, nil
+}
+
+// settleStorage gives storage the recorded clocks, then checks it against keys, the
+// keys
+// of the stored channels.
+func (s *Service) settleStorage(ctx context.Context, keys Keys) error {
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
+		return err
+	}
+	return s.checkStorage(ctx, keys)
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
