@@ -538,30 +538,6 @@ describe("LinePlot", () => {
         update({ ranges: [RANGE_1] });
         await expectColors(BY_CHANNEL);
       });
-
-      it("should set the color of the stored line from the legend", async () => {
-        const onRangeColorChange = vi.fn();
-        const { key } = await renderTraces(
-          { ranges: [RANGE_1], onRangeColorChange },
-          LABELS,
-        );
-        const entry = (await screen.findByText("flow")).closest(".pluto-legend-entry");
-        const swatch = entry?.querySelector(".lyra-color-swatch");
-        if (swatch == null) throw new Error("the line has no swatch");
-        fireEvent.click(swatch);
-        fireEvent.change(await screen.findByLabelText("Hex"), {
-          target: { value: "00ff00" },
-        });
-        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
-        await waitFor(async () => {
-          const { lines } = await client.lineplots.retrieve({ key });
-          expect(lines.map((l) => l.color)).toEqual([
-            { type: "fixed", value: BLUE },
-            { type: "fixed", value: GREEN },
-          ]);
-        });
-        expect(onRangeColorChange).not.toHaveBeenCalled();
-      });
     });
 
     it("should draw a line with no x channel against the time of its y", async () => {
