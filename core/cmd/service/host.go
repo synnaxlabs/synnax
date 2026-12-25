@@ -17,8 +17,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -163,28 +161,12 @@ func updaterForClients(
 	}
 }
 
-// cancelUpdate removes the update that waits with the command that a person has for it.
 func cancelUpdate(ctx context.Context) error {
 	binary, _, err := installedBinary()
 	if err != nil {
 		return err
 	}
-	// A client that goes away must not end the command half way.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
-	defer cancel()
-	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, binary, "update", "cancel")
-	cmd.Stderr = &out
-	if err = cmd.Run(); err == nil {
-		return nil
-	}
-	if ctx.Err() != nil {
-		return errors.Newf("the cancel did not end within %s", cancelTimeout)
-	}
-	if text, ok := strings.CutPrefix(strings.TrimSpace(out.String()), "Error: "); ok {
-		return errors.New(text)
-	}
-	return errors.Wrap(err, "failed to cancel the update")
+	return launch.CancelUpdate(ctx, binary, cancelTimeout)
 }
 
 func requireInstalled() error {

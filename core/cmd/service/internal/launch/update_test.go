@@ -10,10 +10,16 @@
 package launch_test
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -46,4 +52,47 @@ var _ = Describe("UpdateArgs", func() {
 		Entry("a tag", "v0.64.0"),
 		Entry("nothing", ""),
 	)
+})
+
+var _ = Describe("CancelUpdate", func() {
+	cancelUpdate := func(ctx context.Context, answer string) error {
+		GinkgoHelper()
+		GinkgoT().Setenv(fakeCore, answer)
+		return launch.CancelUpdate(ctx, MustSucceed(os.Executable()), time.Minute)
+	}
+
+	It("Should cancel with the command that a person has for it", func(
+		ctx SpecContext,
+	) {
+		Expect(cancelUpdate(ctx, succeeds)).To(Succeed())
+	})
+
+	It("Should go on when the client leaves", func(ctx SpecContext) {
+		client, leave := context.WithCancel(ctx)
+		leave()
+		Expect(cancelUpdate(client, succeeds)).To(Succeed())
+	})
+
+	It("Should return the error that the command prints", func(ctx SpecContext) {
+		Expect(cancelUpdate(ctx, "Error: no update waits")).
+			To(MatchError("no update waits"))
+	})
+
+	It("Should name the step when the command prints no error", func(ctx SpecContext) {
+		Expect(cancelUpdate(ctx, "a warning")).
+			To(MatchError(HavePrefix("failed to cancel the update: ")))
+	})
+
+	It("Should end a command that hangs", func(ctx SpecContext) {
+		GinkgoT().Setenv(fakeCore, hangs)
+		Expect(launch.CancelUpdate(
+			ctx, MustSucceed(os.Executable()), 200*time.Millisecond,
+		)).To(MatchError("the cancel did not end within 200ms"))
+	})
+
+	It("Should return why the command did not start", func(ctx SpecContext) {
+		missing := filepath.Join(GinkgoT().TempDir(), "synnax")
+		Expect(launch.CancelUpdate(ctx, missing, time.Minute)).
+			To(MatchError(os.ErrNotExist))
+	})
 })

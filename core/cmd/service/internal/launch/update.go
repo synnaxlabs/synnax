@@ -10,6 +10,12 @@
 package launch
 
 import (
+	"bytes"
+	"context"
+	"os/exec"
+	"strings"
+	"time"
+
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -31,4 +37,27 @@ func UpdateArgs(to string, whenIdle bool) ([]string, error) {
 		args = append(args, "--when-idle")
 	}
 	return args, nil
+}
+
+// CancelUpdate removes the update that waits, with the command of binary that a person
+// has for it. It returns the error that the command prints. The end of ctx does not end
+// the command, because the client of the Core can leave at any time. CancelUpdate ends
+// it after timeout.
+func CancelUpdate(ctx context.Context, binary string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, binary, "update", "cancel")
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return errors.Newf("the cancel did not end within %s", timeout)
+	}
+	if text, ok := strings.CutPrefix(strings.TrimSpace(out.String()), "Error: "); ok {
+		return errors.New(text)
+	}
+	return errors.Wrap(err, "failed to cancel the update")
 }
