@@ -1884,6 +1884,26 @@ type checkData struct {
 	PatternVar string
 }
 
+// Self returns the C++ type that the serializer's methods belong to.
+func (s serializerData) Self() string {
+	if !s.IsGeneric {
+		return s.Name
+	}
+	return s.Name + "<" + s.TypeParamNames + ">"
+}
+
+// Prefix returns what comes before the definition of a method of the serializer's
+// type: a template header for a generic type, and inline for any other type.
+func (s serializerData) Prefix() string {
+	if !s.IsGeneric {
+		return "inline "
+	}
+	params := lo.Map(s.TypeParams, func(tp typeParamData, _ int) string {
+		return "typename " + tp.Name
+	})
+	return "template <" + strings.Join(params, ", ") + ">\n"
+}
+
 type parentTypeData struct {
 	// QualifiedName is the fully qualified C++ name (e.g., "arc::ir::IR").
 	QualifiedName string
