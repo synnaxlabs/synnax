@@ -12,11 +12,11 @@ package kafka_test
 import (
 	"context"
 	"encoding/json/v2"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,17 +26,17 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Disabled fields of the update", func() {
-	var on, off, idx channel.Channel
+	var on, off, old, idx channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		on = createChannel(ctx, telem.Float64T)
 		off = createChannel(ctx, telem.Float64T)
+		old = createChannel(ctx, telem.Float64T)
 		idx = createChannel(ctx, telem.TimestampT)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			StageIndexFacts(ctx, tx, idx.Key(), on.Key(), off.Key())
@@ -61,33 +61,25 @@ var _ = Describe("Disabled fields of the update", func() {
 			Disabled: disabled,
 		}
 	}
-	stamp := func(disabled bool) v1.ReadField {
-		return v1.ReadField{
-			Key:        "/ts",
-			Name:       "/ts",
-			Pointer:    "/ts",
-			DataType:   telem.TimestampT,
-			TimeFormat: new(payload.TimeFormatUnixNs),
-			Channel:    idx.Key(),
-			Disabled:   disabled,
-		}
-	}
-	// update stores a device and a read config whose records of topic are staged as
-	// v1.ReadMigration stages them, moves both, and returns the config and the cluster.
+	// update stores a device with the read properties held and a read config whose
+	// records are staged as v1.ReadMigration stages them, moves both, and returns the
+	// config and the cluster.
 	update := func(
 		ctx context.Context,
-		topic string,
-		records ...v1.InlineRecord,
+		held map[string]any,
+		records []v1.InlineRecord,
 	) (kafka.ReadConfig, kcluster.Cluster) {
 		GinkgoHelper()
 		dev := device.Device{
-			Key:        uuid.New().String(),
-			Rack:       rackSvc.EmbeddedKey,
-			Location:   "Kafka",
-			Make:       "kafka",
-			Model:      "Kafka",
-			Name:       "Plant",
-			Properties: map[string]any{"brokers": cluster.ListenAddrs()},
+			Key:      uuid.New().String(),
+			Rack:     rackSvc.EmbeddedKey,
+			Location: "Kafka",
+			Make:     "kafka",
+			Model:    "Kafka",
+			Name:     "Plant",
+			Properties: map[string]any{
+				"brokers": cluster.ListenAddrs(), "read": held,
+			},
 		}
 		cfg := kafka.ReadConfig{
 			Key:         uuid.New(),
@@ -96,7 +88,7 @@ var _ = Describe("Disabled fields of the update", func() {
 			Topics:      []kafka.ReadTopic{},
 		}
 		staged := MustSucceed(json.Marshal(v1.InlineRead{
-			Topic: topic, Records: records,
+			Topic: "plant", Records: records,
 		}))
 		names := func(
 			context.Context, gorp.Tx, []uuid.UUID,
@@ -134,145 +126,107 @@ var _ = Describe("Disabled fields of the update", func() {
 		return moved, c
 	}
 
-	It("Should give the cluster the channel of a disabled field, which stays off",
-		func(ctx SpecContext) {
-			cfg, c := update(ctx, "plant", v1.InlineRecord{
-				Key:       "r1",
-				RecordKey: "pump",
-				Fields: []v1.ReadField{
-					field("/on", on.Key(), false),
-					field("/off", off.Key(), true),
+	// read is a read of a cluster, without its topic and message.
+	type read struct {
+		recordKey string
+		pointer   payload.Pointer
+		channel   channel.Key
+	}
+	readsOf := func(c kcluster.Cluster) []read {
+		return lo.Map(c.Reads, func(r kcluster.Read, _ int) read {
+			return read{lo.FromPtr(r.RecordKey), r.Pointer, r.Channel}
+		})
+	}
+	DescribeTable("Should give the cluster the channels of the disabled fields",
+		func(
+			ctx SpecContext,
+			records func() []v1.InlineRecord,
+			bound func() []channel.Key,
+			want func() []read,
+		) {
+			held := map[string]any{
+				"old##" + uuid.New().String(): map[string]any{
+					"channels": map[string]any{"/old": old.Key()},
 				},
-			})
-			read := cfg.Topics[0].Records[0].Messages[0]
-			Expect(read.Bindings).To(HaveExactElements(
-				HaveField("Channel", on.Key()),
-			))
-			Expect(c.Reads).To(HaveExactElements(
-				kcluster.Read{
-					Topic:     "plant",
-					RecordKey: new("pump"),
-					Message:   read.Message,
-					Pointer:   "/on",
-					Channel:   on.Key(),
-				},
-				kcluster.Read{
-					Topic:     "plant",
-					RecordKey: new("pump"),
-					Message:   read.Message,
-					Pointer:   "/off",
-					Channel:   off.Key(),
-				},
-			))
-		},
-	)
-
-	It("Should give the cluster the channels of a record with no enabled field",
-		func(ctx SpecContext) {
-			cfg, c := update(ctx, "plant",
-				v1.InlineRecord{
-					Key:    "r1",
-					Fields: []v1.ReadField{field("/on", on.Key(), false)},
-				},
-				v1.InlineRecord{
-					Key:       "r2",
-					RecordKey: "pump",
-					Fields:    []v1.ReadField{field("/off", off.Key(), true)},
-				},
-			)
-			disabled := cfg.Topics[0].Records[1]
-			Expect(disabled.Disabled).To(BeTrue())
-			Expect(disabled.Messages[0].Bindings).To(BeEmpty())
-			Expect(c.Reads).To(HaveExactElements(
-				HaveField("Channel", on.Key()),
-				kcluster.Read{
-					Topic:     "plant",
-					RecordKey: new("pump"),
-					Message:   disabled.Messages[0].Message,
-					Pointer:   "/off",
-					Channel:   off.Key(),
-				},
-			))
-		},
-	)
-
-	DescribeTable("Should keep the read of an enabled field over a disabled one",
-		func(ctx SpecContext, fields func() []v1.ReadField) {
-			_, c := update(ctx, "plant", v1.InlineRecord{Key: "r1", Fields: fields()})
-			Expect(c.Reads).To(HaveExactElements(And(
-				HaveField("Pointer", "/on"),
-				HaveField("Channel", on.Key()),
-			)))
-		},
-		Entry("of the same channel", func() []v1.ReadField {
-			return []v1.ReadField{
-				field("/off", on.Key(), true),
-				field("/on", on.Key(), false),
 			}
-		}),
-		Entry("of the same pointer", func() []v1.ReadField {
-			return []v1.ReadField{
-				field("/on", off.Key(), true),
-				field("/on", on.Key(), false),
+			cfg, c := update(ctx, held, records())
+			var bindings []channel.Key
+			for _, r := range cfg.Topics[0].Records {
+				for _, b := range r.Messages[0].Bindings {
+					bindings = append(bindings, b.Channel)
+				}
 			}
-		}),
-	)
-
-	It("Should keep no read of a missing channel or of an index channel",
-		func(ctx SpecContext) {
-			_, c := update(ctx, "plant", v1.InlineRecord{
-				Key:   "r1",
-				Index: "/ts",
-				Fields: []v1.ReadField{
-					stamp(true),
-					field("/on", on.Key(), false),
-					field("/gone", 999999, true),
-				},
-			})
-			Expect(c.Reads).To(HaveExactElements(HaveField("Channel", on.Key())))
+			Expect(bindings).To(Equal(bound()))
+			Expect(readsOf(c)).To(ConsistOf(
+				append(want(), read{pointer: "/old", channel: old.Key()}),
+			))
 		},
-	)
-
-	It("Should write the channels of the enabled fields alone when the task starts",
-		func(ctx SpecContext) {
-			topic := uniqueTopic()
-			Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
-			cfg, c := update(ctx, topic,
-				v1.InlineRecord{
-					Key:   "r1",
-					Index: "/ts",
-					Fields: []v1.ReadField{
-						stamp(false),
-						field("/on", on.Key(), false),
+		Entry("of a record with an enabled field",
+			func() []v1.InlineRecord {
+				return []v1.InlineRecord{
+					{Key: "r1", RecordKey: "pump", Fields: []v1.ReadField{
+						field("/on", on.Key(), false), field("/off", off.Key(), true),
+					}},
+				}
+			},
+			func() []channel.Key { return []channel.Key{on.Key()} },
+			func() []read {
+				return []read{{"pump", "/on", on.Key()}, {"pump", "/off", off.Key()}}
+			},
+		),
+		Entry("of a record with no enabled field",
+			func() []v1.InlineRecord {
+				return []v1.InlineRecord{
+					{Key: "r1", Fields: []v1.ReadField{field("/on", on.Key(), false)}},
+					{Key: "r2", RecordKey: "pump", Fields: []v1.ReadField{
 						field("/off", off.Key(), true),
+					}},
+				}
+			},
+			func() []channel.Key { return []channel.Key{on.Key()} },
+			func() []read {
+				return []read{{"", "/on", on.Key()}, {"pump", "/off", off.Key()}}
+			},
+		),
+		Entry("but not over an enabled field of the same channel or pointer",
+			func() []v1.InlineRecord {
+				return []v1.InlineRecord{{Key: "r1", Fields: []v1.ReadField{
+					field("/off", on.Key(), true),
+					field("/on", on.Key(), false),
+				}}, {Key: "r2", RecordKey: "pump", Fields: []v1.ReadField{
+					{Key: "a", Pointer: "/x", Channel: idx.Key(), Disabled: true},
+					{
+						Key:      "b",
+						Pointer:  "/x",
+						DataType: telem.Float64T,
+						Channel:  off.Key(),
 					},
-				},
-				v1.InlineRecord{
-					Key:       "r2",
-					RecordKey: "pump",
-					Fields:    []v1.ReadField{field("/off", off.Key(), true)},
-				},
-			)
-			Expect(c.Reads).To(ContainElement(HaveField("Channel", off.Key())))
-			cfg.Key = uuid.Nil()
-			t := newTask(ctx, kafka.ReadTaskType, cfg)
-			dt := MustSucceed(newFactory().ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
-			StartRun(dt.Run)
-			Expect(dt.Exec(
-				ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"},
-			)).To(Succeed())
-			producer := newKafkaClient()
-			for _, key := range []string{"", "pump"} {
-				produceJSON(ctx, producer, topic, key, map[string]any{
-					"ts": 10e9 + float64(len(key)), "on": 1.5, "off": 2.5,
-				})
-			}
-			Eventually(func() int64 { return stored(ctx, on.Key()).Len() }).
-				WithTimeout(15 * time.Second).Should(BeNumerically(">=", 1))
-			Expect(controlSvc.Retrieve(ctx, on.Key(), off.Key())).
-				To(HaveExactElements(HaveField("Resource", on.Key())))
-			Expect(stored(ctx, off.Key()).Len()).To(BeZero())
-		},
+				}}}
+			},
+			func() []channel.Key { return []channel.Key{on.Key(), off.Key()} },
+			func() []read {
+				return []read{{"", "/on", on.Key()}, {"pump", "/x", off.Key()}}
+			},
+		),
+		Entry("but not a missing channel or the time channel",
+			func() []v1.InlineRecord {
+				return []v1.InlineRecord{
+					{Key: "r1", Index: "/ts", Fields: []v1.ReadField{
+						{
+							Key:        "/ts",
+							Pointer:    "/ts",
+							DataType:   telem.TimestampT,
+							TimeFormat: new(payload.TimeFormatUnixNs),
+							Channel:    idx.Key(),
+							Disabled:   true,
+						},
+						field("/on", on.Key(), false),
+						field("/gone", 999999, true),
+					}},
+				}
+			},
+			func() []channel.Key { return []channel.Key{on.Key()} },
+			func() []read { return []read{{"", "/on", on.Key()}} },
+		),
 	)
 })

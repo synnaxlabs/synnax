@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
@@ -139,44 +138,12 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// keepOff adds a read to offReads for each disabled field of staged that has a channel.
-// The task binds no channel to such a field, so its cluster keeps the channel for the
-// deploy after a person enables the field. ic holds one message for each record of
-// staged, in order.
-func (s *Service) keepOff(key *cluster.Key, staged v1.InlineRead, ic icd.ICD) {
-	if key == nil {
-		return
-	}
-	if s.offReads == nil {
-		s.offReads = make(map[cluster.Key][]cluster.Read)
-	}
-	for i, r := range staged.Records {
-		var recordKey *string
-		if r.RecordKey != "" {
-			recordKey = new(r.RecordKey)
-		}
-		for _, f := range r.Fields {
-			if f.Disabled && f.Channel != 0 {
-				s.offReads[*key] = append(s.offReads[*key], cluster.Read{
-					Topic:     staged.Topic,
-					RecordKey: recordKey,
-					Message:   ic.Messages[i].Key,
-					Pointer:   f.Pointer,
-					Channel:   f.Channel,
-				})
-			}
-		}
-	}
-}
-
-// readsOf returns the reads that the cluster of the legacy device of m can hold: those
-// of its tasks, then those of their disabled fields, then those that the properties of
-// the device store. It drops, with a warning, a read of a missing channel, of a channel
-// that another read has, a repeat of another read, and an invalid read. The first three
-// drop with no warning when no task makes the read, and so does the read of an index
-// channel that timed another channel.
+// readsOf returns the reads of the tasks of the legacy device of m, then the reads that
+// its properties store, that the cluster can hold. It drops, with a warning, a read of
+// a missing channel, of a channel that another read has, a repeat of another read, and
+// an invalid read. A stored read that a task read covers drops with no warning.
 func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, error) {
-	reads := slices.Concat(m.reads[key], m.svc.offReads[key], m.storedReads())
+	reads := append(slices.Clone(m.reads[key]), m.storedReads()...)
 	keys := make([]channel.Key, len(reads))
 	for i, r := range reads {
 		keys[i] = r.Channel
@@ -204,8 +171,7 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		if r.RecordKey != nil {
 			k.recordKey, k.keyed = *r.RecordKey, true
 		}
-		if i >= tasks && (!found.Contains(r.Channel) || bound.Contains(r.Channel) ||
-			seen.Contains(k) || m.indexes.Contains(r.Channel)) {
+		if i >= tasks && (bound.Contains(r.Channel) || seen.Contains(k)) {
 			continue
 		}
 		if reason := dropReason(

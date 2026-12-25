@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -41,72 +40,12 @@ type binding struct {
 	channel channel.Key
 	field   *icd.FieldKey
 	write   bool
-	// spare is true for a read that no task makes: of a disabled field, or that the
-	// device stores.
-	spare bool
-}
-
-// offField is a disabled field of a read endpoint from before ICDs, with its channel.
-type offField struct {
-	endpoint string
-	pointer  string
-	channel  channel.Key
-}
-
-// keepOff adds each disabled field of staged, the endpoints of the read config under
-// key, that has a channel to offFields. The task binds no channel to such a field, so
-// its server keeps the channel for the deploy after a person enables the field.
-func (s *Service) keepOff(key uuid.UUID, staged v5.InlineRead) {
-	if s.offFields == nil {
-		s.offFields = make(map[uuid.UUID][]offField)
-	}
-	for _, e := range staged.Endpoints {
-		for _, f := range e.Fields {
-			if f.Disabled && f.Channel != 0 {
-				s.offFields[key] = append(s.offFields[key], offField{
-					endpoint: e.Key,
-					pointer:  f.Pointer,
-					channel:  f.Channel,
-				})
-			}
-		}
-	}
-}
-
-// offBindings returns a spare binding for each of fields, the disabled fields of cfg,
-// with the request of its endpoint in icds.
-func offBindings(
-	cfg ReadConfig,
-	fields []offField,
-	icds map[icd.Key]icd.ICD,
-) []binding {
-	var out []binding
-	for _, f := range fields {
-		ep, ok := lo.Find(cfg.Endpoints, func(ep ReadEndpoint) bool {
-			return ep.Key == f.endpoint
-		})
-		if !ok || ep.ICD == nil || ep.Request == nil {
-			continue
-		}
-		r, ok := requestOf(icds[*ep.ICD], ep.Request.Message, ep.Request.Bindings)
-		if !ok {
-			continue
-		}
-		out = append(out, binding{
-			method:  r.method,
-			path:    r.path,
-			query:   r.query,
-			pointer: f.pointer,
-			channel: f.channel,
-			spare:   true,
-		})
-	}
-	return out
+	// stored is true for a read from the properties of the device, not from a task.
+	stored bool
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, then those of the disabled fields, by server. A binding takes the method,
-// path, and query of the HTTP request of
+// tasks, by server. A binding takes the method, path, and query of the HTTP request of
 // its ICD message, and a read field takes the pointer of its ICD field. It leaves out a
 // binding to no channel, a read of a field that its ICD lacks, and an endpoint whose
 // ICD lacks its request.
@@ -141,14 +80,6 @@ func (s *Service) taskBindings(
 		}
 		for _, ep := range cfg.Endpoints {
 			out[*cfg.Device] = append(out[*cfg.Device], writeBindings(ep, icds)...)
-		}
-	}
-	for _, cfg := range reads {
-		if cfg.Device != nil {
-			out[*cfg.Device] = append(
-				out[*cfg.Device],
-				offBindings(cfg, s.offFields[cfg.Key], icds)...,
-			)
 		}
 	}
 	return out, nil
@@ -287,8 +218,7 @@ func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 // bind adds the bindings of the tasks of the server stored under key to that server. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses. The first two drop with no warning
-// when the binding is spare, and so does a spare one to an index channel that timed
-// another channel.
+// for a stored read.
 func (m *move) bind(ctx context.Context, key server.Key) error {
 	bindings := m.bindings[key]
 	existing, err := m.existing(ctx, bindings)
@@ -302,8 +232,7 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 		if b.write {
 			bound = writes
 		}
-		if b.spare && (!existing.Contains(b.channel) || bound.Contains(b.channel) ||
-			m.indexes.Contains(b.channel)) {
+		if b.stored && (!existing.Contains(b.channel) || bound.Contains(b.channel)) {
 			continue
 		}
 		var reason string
@@ -406,6 +335,7 @@ func (b binding) action() (server.Action, error) {
 // channels that the Console made for each path, by pointer.
 type legacyReads struct {
 	Read map[string]struct {
+		Index    channel.Key            `json:"index"`
 		Channels map[string]channel.Key `json:"channels"`
 	} `json:"read"`
 }
@@ -420,11 +350,31 @@ func legacyKey(k string) string {
 	})
 }
 
-// storedReads returns a spare binding for each channel that the read properties of the
-// legacy device of m hold, in key order. Its request is the first one that bound, the
-// bindings of the tasks, reads from its path, or else a GET with the parameters of
-// query. It drops the properties, with a warning, when they do not decode.
-func (m *move) storedReads(bound []binding, query []xhttp.QueryParam) []binding {
+// storedReads returns a binding for each channel that the read properties of the legacy
+// device of m hold, in key order. The channel of a disabled field is only there. Its
+// request is the one that bound, the bindings of the tasks, makes to its path, or else
+// a GET with the parameters of query. A key that is a path or a pointer of icds, the
+// ICDs of the tasks, is no legacyKey. It leaves out a time channel, and drops the
+// properties, with a warning, when they do not decode.
+func (m *move) storedReads(
+	icds map[icd.Key]icd.ICD,
+	bound []binding,
+	query []xhttp.QueryParam,
+) []binding {
+	known := set.New(lo.Values(pointersOf(icds))...)
+	for _, ic := range icds {
+		for _, msg := range ic.Messages {
+			if msg.HTTP != nil {
+				known.Add(msg.HTTP.Path)
+			}
+		}
+	}
+	keyOf := func(k string) string {
+		if known.Contains(k) {
+			return k
+		}
+		return legacyKey(k)
+	}
 	var p legacyReads
 	if err := m.d.Properties.Unmarshal(&p); err != nil {
 		m.warn("dropped the stored reads of an HTTP device that do not decode")
@@ -432,28 +382,25 @@ func (m *move) storedReads(bound []binding, query []xhttp.QueryParam) []binding 
 	}
 	var out []binding
 	for _, k := range slices.Sorted(maps.Keys(p.Read)) {
-		path := legacyKey(k)
-		r, ok := lo.Find(bound, func(b binding) bool {
+		path := keyOf(k)
+		b, ok := lo.Find(bound, func(b binding) bool {
 			return !b.write &&
 				strings.TrimLeft(b.path, "/") == strings.TrimLeft(path, "/")
 		})
 		if !ok {
-			r = binding{
+			b = binding{
 				method: xhttp.MethodGet,
 				path:   path,
 				query:  lo.UniqBy(query, parameterOf),
 			}
 		}
-		channels := p.Read[k].Channels
-		for _, pointer := range slices.Sorted(maps.Keys(channels)) {
-			out = append(out, binding{
-				method:  r.method,
-				path:    r.path,
-				query:   r.query,
-				pointer: legacyKey(pointer),
-				channel: channels[pointer],
-				spare:   true,
-			})
+		b.stored = true
+		src := p.Read[k]
+		for _, pointer := range slices.Sorted(maps.Keys(src.Channels)) {
+			b.pointer, b.channel = keyOf(pointer), src.Channels[pointer]
+			if b.channel != src.Index {
+				out = append(out, b)
+			}
 		}
 	}
 	return out

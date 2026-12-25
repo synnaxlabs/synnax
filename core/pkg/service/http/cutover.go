@@ -91,14 +91,13 @@ const (
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
 // server table, under device.TypedKey of its key. Its credentials become secrets, the
-// read fields and write endpoints of its tasks become bindings, and so do the channels
-// that it stores for other reads. It keeps its status. The query of its location
-// becomes its API key, or goes to its health check and to each request of its tasks. It
-// must run after the ICD migrations, as it reads read fields from ICDs and writes
-// requests to them. A device whose properties do not decode, whose location does not
-// parse, or whose server is invalid is dropped. A device that already has a server is
-// skipped. Every HTTP device leaves legacy, and a task config whose server did not move
-// loses its server.
+// read fields and write endpoints of its tasks become bindings, and it keeps its
+// status. The query of its location becomes its API key, or goes to its health check
+// and to each request of its tasks. It must run after the ICD migrations, as it reads
+// read fields from ICDs and writes requests to them. A device whose properties do not
+// decode, whose location does not parse, or whose server is invalid is dropped. A
+// device that already has a server is skipped. Every HTTP device leaves legacy, and a
+// task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -120,19 +119,8 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			indexes, err := channel.TimingIndexes(tx)
-			if err != nil {
-				return err
-			}
 			for _, d := range rows {
-				m := move{
-					svc:      s,
-					tx:       tx,
-					ins:      ins,
-					d:        d,
-					bindings: bindings,
-					indexes:  indexes,
-				}
+				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
@@ -162,9 +150,7 @@ type move struct {
 	ins      alamos.Instrumentation
 	d        device.Device
 	bindings map[server.Key][]binding
-	// indexes holds the index channels that timed another channel.
-	indexes set.Set[channel.Key]
-	secrets []secret.Key
+	secrets  []secret.Key
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -260,9 +246,12 @@ func (m *move) run(ctx context.Context) error {
 		m.bindings[next.Key],
 		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
 	)
+	if icds, err = m.serverICDs(ctx, key); err != nil {
+		return err
+	}
 	m.bindings[next.Key] = append(
 		m.bindings[next.Key],
-		m.storedReads(m.bindings[next.Key], loc.query)...,
+		m.storedReads(icds, m.bindings[next.Key], loc.query)...,
 	)
 	return m.bind(ctx, next.Key)
 }

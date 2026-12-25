@@ -14,7 +14,6 @@ package http
 import (
 	"context"
 	"slices"
-	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -121,10 +120,6 @@ type Service struct {
 	writes   writeResolver
 	closer   xio.MultiCloser
 	cfg      ServiceConfig
-	// offFields holds the disabled fields that ICDMigration moved, by read config,
-	// until
-	// DeviceMigration stores their channels.
-	offFields map[uuid.UUID][]offField
 }
 
 // OpenService opens the HTTP service with the provided configuration. If error is nil,

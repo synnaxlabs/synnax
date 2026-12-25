@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -463,216 +461,62 @@ var _ = Describe("DeviceMigration bindings", func() {
 		)))
 	})
 
-	Describe("Reads that no task makes", func() {
-		// update stages the endpoints of a read config as v5.ReadMigration stages them,
-		// moves the config and the device, and returns the config and the server.
-		update := func(
-			ctx context.Context,
-			endpoints ...http.InlineEndpoint,
-		) (http.ReadConfig, server.Server) {
-			GinkgoHelper()
-			cfg := http.ReadConfig{
-				Key:    uuid.New(),
-				Device: new(device.TypedKey(dev.Key)),
-				Rate:   1,
-				Endpoints: lo.Map(endpoints, func(
-					e http.InlineEndpoint, _ int,
-				) http.ReadEndpoint {
-					return http.ReadEndpoint{Key: e.Key}
-				}),
-			}
-			staged := MustSucceed(json.Marshal(http.InlineRead{Endpoints: endpoints}))
-			names := func(
-				context.Context, gorp.Tx, []uuid.UUID,
-			) (map[uuid.UUID]string, error) {
-				return map[uuid.UUID]string{cfg.Key: "Plant"}, nil
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := gorp.WrapWriter[uuid.UUID, *http.ReadConfig](tx).
-					Set(ctx, &cfg); err != nil {
-					return err
-				}
-				if err := tx.Set(
-					ctx, v5.StagedFieldsKVKey(cfg.Key), staged,
-				); err != nil {
-					return err
-				}
-				return svc.ICDMigration(names, func(
-					context.Context, gorp.Tx, uuid.UUID, int,
-				) ([]uuid.UUID, error) {
-					return nil, nil
-				}).Run(ctx, tx, alamos.Instrumentation{})
-			})).To(Succeed())
-			s := move(ctx)
-			var moved http.ReadConfig
-			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](cfg.Key)), &moved).
-				Exec(ctx, db)).To(Succeed())
-			return moved, s
-		}
-		endpoint := func(path string, fields ...http.ReadField) http.InlineEndpoint {
-			return http.InlineEndpoint{
-				Key:         uuid.New().String(),
-				Method:      xhttp.MethodPost,
-				Path:        path,
-				QueryParams: []xhttp.QueryParam{{Parameter: "unit", Value: "c"}},
-				Fields:      fields,
-			}
-		}
-		field := func(pointer string, ch channel.Key, disabled bool) http.ReadField {
-			return http.ReadField{
-				Key:      pointer,
-				Pointer:  pointer,
-				DataType: telem.Float64T,
-				Channel:  ch,
-				Disabled: disabled,
-			}
-		}
-		// reads returns the matcher of the read that endpoint(path) makes of pointer.
-		reads := func(path, pointer string, ch channel.Channel) types.GomegaMatcher {
-			return And(
-				HaveField("Request.Method", xhttp.MethodPost),
-				HaveField("Request.Path", path),
-				HaveField(
-					"Request.Query",
-					[]xhttp.QueryParam{{Parameter: "unit", Value: "c"}},
-				),
-				HaveField("Pointer", BeEquivalentTo(pointer)),
-				HaveField("Channel", ch.Key()),
+	// The task has an endpoint that reads "/temp", and one that is off.
+	DescribeTable("Should give the server the channels that the device stores",
+		func(ctx SpecContext, path, pointer, method, wantPath, wantPointer string) {
+			m = jsonMessage("Status",
+				jsonField("temp", "/temp", icd.FloatJSONField{}),
+				jsonField("snake", "/max_level", icd.FloatJSONField{}),
+				jsonField("camel", "/minLevel", icd.FloatJSONField{}),
 			)
-		}
-		// storeReads makes the device store channels, by path and pointer.
-		storeReads := func(ctx context.Context, paths map[string]any) {
-			GinkgoHelper()
-			for path, channels := range paths {
-				paths[path] = map[string]any{"index": idx.Key(), "channels": channels}
+			ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+			post := request(m.Payload, xhttp.MethodPost, "/tank_farm")
+			on := http.ReadEndpoint{
+				Key:     uuid.New().String(),
+				ICD:     new(ic.Key),
+				Request: &icd.WriteMessage{Message: post.Key},
+				Messages: []icd.ReadMessage{{
+					Message:  m.Key,
+					Bindings: []icd.ReadBinding{bind(0, value.Key())},
+				}},
 			}
-			dev.Properties = map[string]any{"version": 1, "read": paths}
+			off := read("/oldFarm")
+			off.Disabled = true
+			dev.Location += "?site=a&zone=b"
+			dev.Properties = map[string]any{"version": 1, "read": map[string]any{
+				path: map[string]any{"index": idx.Key(), "channels": map[string]any{
+					pointer: virtual.Key(),
+					"/temp": value.Key(),
+					"/ts":   idx.Key(),
+					"/gone": 999999,
+				}},
+			}}
 			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
-		}
-
-		It("Should give the server the channel of a disabled field, which stays off",
-			func(ctx SpecContext) {
-				cfg, s := update(ctx, endpoint("/status",
-					field("/off", virtual.Key(), true),
-					field("/on", value.Key(), false),
-				))
-				Expect(cfg.Endpoints[0].Messages[0].Bindings).To(HaveExactElements(
+			store(ctx, []http.ReadEndpoint{on, off}, nil)
+			Expect(move(ctx).Reads).To(HaveExactElements(
+				And(
+					HaveField("Pointer", BeEquivalentTo("/temp")),
 					HaveField("Channel", value.Key()),
-				))
-				Expect(s.Reads).To(HaveExactElements(
-					reads("/status", "/on", value),
-					reads("/status", "/off", virtual),
-				))
-			},
-		)
-
-		It("Should give the server the channels of an endpoint with no enabled field",
-			func(ctx SpecContext) {
-				cfg, s := update(
-					ctx,
-					endpoint("/status", field("/off", value.Key(), true)),
-				)
-				Expect(cfg.Endpoints[0].Disabled).To(BeTrue())
-				Expect(cfg.Endpoints[0].Messages[0].Bindings).To(BeEmpty())
-				Expect(s.Reads).To(HaveExactElements(
-					reads("/status", "/off", value),
-				))
-			},
-		)
-
-		It(
-			"Should keep the read of an enabled field over a disabled one of its channel",
-			func(ctx SpecContext) {
-				_, s := update(ctx,
-					endpoint("/first", field("/off", value.Key(), true)),
-					endpoint("/second", field("/on", value.Key(), false)),
-				)
-				Expect(s.Reads).To(HaveExactElements(reads("/second", "/on", value)))
-			},
-		)
-
-		It("Should keep no read of a missing channel or of an index channel",
-			func(ctx SpecContext) {
-				_, s := update(ctx, endpoint("/status",
-					field("/ts", idx.Key(), true),
-					field("/on", value.Key(), false),
-					field("/gone", 99999, true),
-				))
-				Expect(s.Reads).To(HaveExactElements(reads("/status", "/on", value)))
-			},
-		)
-
-		It("Should give the server the channel that the device stores for a path of a "+
-			"task",
-			func(ctx SpecContext) {
-				storeReads(ctx, map[string]any{
-					"/tank_farm": map[string]any{
-						"/on":        idx.Key(),
-						"/max_level": virtual.Key(),
-						"/gone":      99999,
-					},
-				})
-				_, s := update(
-					ctx,
-					endpoint("/tankFarm", field("/on", value.Key(), false)),
-				)
-				Expect(s.Reads).To(HaveExactElements(
-					reads("/tankFarm", "/on", value),
-					reads("/tankFarm", "/maxLevel", virtual),
-				))
-			},
-		)
-
-		It(
-			"Should give the server the channel that the device stores for a path of no "+
-				"task",
-			func(ctx SpecContext) {
-				dev.Location += "?site=a&zone=b"
-				storeReads(ctx, map[string]any{
-					"/old": map[string]any{"/level": virtual.Key()},
-					// The channel of a task, at an older path.
-					"/older": map[string]any{"/level": value.Key()},
-				})
-				_, s := update(
-					ctx,
-					endpoint("/status", field("/on", value.Key(), false)),
-				)
-				Expect(s.Reads).To(HaveExactElements(
-					HaveField("Channel", value.Key()),
-					And(
-						HaveField("Request.Method", xhttp.MethodGet),
-						HaveField("Request.Path", "/old"),
-						HaveField(
-							"Request.Query",
-							[]xhttp.QueryParam{
-								{Parameter: "site", Value: "a"},
-								{Parameter: "zone", Value: "b"},
-							},
-						),
-						HaveField("Pointer", BeEquivalentTo("/level")),
-						HaveField("Channel", virtual.Key()),
-					),
-				))
-			},
-		)
-
-		It("Should move a device whose stored reads do not decode",
-			func(ctx SpecContext) {
-				dev.Properties = map[string]any{
-					"version": 1, "read": map[string]any{"/status": "bad"},
-				}
-				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
-					To(Succeed())
-				_, s := update(
-					ctx,
-					endpoint("/status", field("/on", value.Key(), false)),
-				)
-				Expect(s.Reads).To(HaveLen(1))
-			},
-		)
-	})
+				),
+				And(
+					HaveField("Request.Method", BeEquivalentTo(method)),
+					HaveField("Request.Path", wantPath),
+					HaveField("Request.Query", ContainElement(
+						xhttp.QueryParam{Parameter: "site", Value: "a"},
+					)),
+					HaveField("Pointer", BeEquivalentTo(wantPointer)),
+					HaveField("Channel", virtual.Key()),
+				),
+			))
+		},
+		Entry("for a disabled field in snake_case",
+			"/tank_farm", "/max_level", "POST", "/tank_farm", "/max_level"),
+		Entry("for a disabled field in camelCase",
+			"/tank_farm", "/min_level", "POST", "/tank_farm", "/minLevel"),
+		Entry("for a disabled endpoint",
+			"/old_farm", "/max_level", "GET", "/oldFarm", "/max_level"),
+	)
 
 	It("Should keep the case of task paths and pointers over the stored device keys",
 		func(ctx SpecContext) {

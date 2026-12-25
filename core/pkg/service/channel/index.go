@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 )
 
 // IndexFact is how a channel of a v0.62 Core took its time: as an index channel, by its
@@ -95,23 +94,6 @@ func indexFacts(
 		}
 	}
 	return facts, nil
-}
-
-// TimingIndexes returns the index channels that timed another channel, given the facts
-// that snap holds. The time of a message that writes one of them belongs to its other
-// channels, so no read holds one.
-func TimingIndexes(snap gorp.Snapshot) (set.Set[Key], error) {
-	staged, err := stagedIndexFacts(snap)
-	if err != nil {
-		return nil, err
-	}
-	indexes := make(set.Set[Key])
-	for _, f := range staged {
-		if !f.IsIndex && f.Index != 0 {
-			indexes.Add(f.Index)
-		}
-	}
-	return indexes, nil
 }
 
 // ClearIndexFacts makes each channel of keys one that was no index channel and had
