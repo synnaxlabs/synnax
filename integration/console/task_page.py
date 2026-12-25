@@ -182,6 +182,24 @@ class TaskPage(ConsolePage):
         expect(help_text).not_to_have_text("", timeout=5000)
         return help_text.inner_text().strip()
 
+    def field_tooltip(self, label: str) -> str:
+        """Hover a form field and return its tooltip. A field in a row shows its
+        validation error there, not in help text. Blocks until the field is invalid.
+
+        :param label: Label of the field.
+        """
+        item = self.page.locator(f"text={label}").locator(
+            "xpath=ancestor::*[contains(@class, 'lyra-input__item')][1]"
+        )
+        field = item.locator("input").first
+        expect(field).to_have_attribute("aria-invalid", "true", timeout=5000)
+        field.hover()
+        tooltip = self.page.locator(".lyra-tooltip:not(.lyra--closing)")
+        tooltip.wait_for(state="visible", timeout=5000)
+        message = tooltip.inner_text().strip()
+        self.page.mouse.move(0, 0)
+        return message
+
     def channel_list_help_text(self) -> str:
         """Return the error shown under the channel list after a blocked deploy."""
         help_text = self._channel_list().locator(".console-channel-list__status")

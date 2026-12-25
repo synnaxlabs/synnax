@@ -45,6 +45,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   preloadForms,
   renderTaskFormTab,
@@ -274,6 +275,24 @@ describe("Read", () => {
     const long = createReadChannel({ dataType: "timestamp" });
     long.nodeName = `${long.nodeName}${"LongNodeName".repeat(12)}`;
     expect(await widthOf(long)).toBe(clock);
+  });
+
+  it("should show the error of the array size in its tooltip", async () => {
+    const { device } = await createScannedDevice(client);
+    const config = createReadConfig(device.key, [createReadChannel()]);
+    const draft = await createDraft(client, {
+      ...config,
+      sampling: { type: "array", size: 5 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+    const input = getLabeledInput("Array size");
+    commitFieldInput(input, "0");
+    await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
+    const message = "Size must be greater than or equal to 1";
+    expect(screen.queryByText(message)).toBeNull();
+    fireEvent.pointerOver(input, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(message);
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
