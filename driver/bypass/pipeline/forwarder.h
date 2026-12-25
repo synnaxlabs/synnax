@@ -3057,7 +3057,7 @@ class Forwarder {
     /// @returns SPILL_BACKLOG when writer sent a frame, since the Core refuses another
     /// writer in the time that the live writer holds. A new live writer then opens
     /// first and sends frames.
-    x::errors::Error finish_live(::driver::pipeline::Writer &writer) {
+    x::errors::Error finish_live(::driver::pipeline::Writer &writer) const {
         if (const auto c_err = writer.commit();
             c_err && !c_err.matches(x::errors::UNAUTHORIZED))
             return c_err;
