@@ -425,7 +425,9 @@ Until step 2, the Consoles, scripts, and Drivers on other computers cannot conne
 The Synnax Core window does not show the two switches for a Core with more than one
 listener. The commands `synnax service set encryption` and
 `synnax service set other-computers` do the same as the switches. They refuse a Core
-with a certificate of your own. For these, edit `config.yaml`. See the
+with more than one listener. When `config.yaml` names a certificate of your own in
+`node-cert` or `node-key`, they also refuse to turn on encryption or to let in only this
+computer. For these, edit `config.yaml`. See the
 [CLI reference](/reference/enterprise/cli-reference#service-set).
 
 <Divider.Divider x />

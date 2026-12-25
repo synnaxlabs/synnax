@@ -734,8 +734,10 @@ the same code when it connects to the Core for the first time. See
 synnax cert code
 ```
 
-For a service, give its certificate folder in `--certs-dir`. The file `ca.crt` is
-enough, so the command also works on a copy of it.
+For a service, give its
+[certificate folder](/reference/enterprise/certificates#copy-the-ca-certificate) in
+`--certs-dir`, and run the command as an administrator. The file `ca.crt` is enough, so
+the command also works on a copy of it.
 
 <Divider.Divider x />
 
@@ -1104,8 +1106,8 @@ synnax service set port 9091
 The command refuses a value that the Core cannot use, such as the port of another
 program. When the Core does not start with the new value, the command puts the old one
 back and starts the Core with it. For a Core with more than one listener, edit
-`config.yaml` instead. `encryption` and `other-computers` also refuse a listener with a
-certificate of your own.
+`config.yaml` instead. When `config.yaml` names a certificate of your own in `node-cert`
+or `node-key`, the command also refuses `encryption on` and `other-computers off`.
 
 ### service status
 
