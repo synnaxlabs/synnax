@@ -63,7 +63,7 @@ export interface BrowseResult {
   nodes: Node[];
   /** Whether the Driver stopped at a limit before it found every child. */
   truncated: boolean;
-  /** Why the nodes leave out the members of the structure value of the parent. */
+  /** Why the nodes leave out children or structure members of the parent. */
   warning?: string;
 }
 
