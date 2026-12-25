@@ -294,28 +294,13 @@ describe("bind.missing", () => {
   });
 });
 
-describe("bind.commanded", () => {
-  it("should read the newest value on the command channel of each state", () => {
-    expect(
-      bind.commanded(
-        [
-          { key: "active", source: { type: "channel", key: 1, command: 2 } },
-          { key: "open", source: { type: "channel", command: 3 } },
-          { key: "idle", source: { type: "channel", key: 1, command: 4 } },
-          { key: "level", source: { type: "local", value: 3 } },
-        ],
-        {
-          1: { value: 0, stale: false },
-          2: { value: 1, stale: false },
-          3: { value: 0, stale: true },
-          4: { value: null, stale: false },
-        },
-      ),
-    ).toEqual(
-      new Map([
-        ["active", 1],
-        ["open", 0],
-      ]),
-    );
+describe("bind.reported", () => {
+  it("should read the newest value on each channel, and null for no value", () => {
+    const readings = {
+      1: { value: 0, stale: false },
+      2: { value: 1, stale: true },
+      3: { value: null, stale: false },
+    };
+    expect(bind.reported([2, 3, 4], readings)).toEqual({ 2: 1, 3: null, 4: null });
   });
 });

@@ -42,6 +42,7 @@ import {
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
 import { Tooltip } from "@/schematic/tooltip";
+import { Command } from "@/vis/command";
 import { SymbolNode } from "@/vis/symbolNode";
 
 type Config = schematic.SymbolNodeConfig;
@@ -251,8 +252,8 @@ interface Reads {
   value: ReadonlyMap<string, number>;
   /** missing holds the key of each state whose channel has no data. */
   missing: ReadonlySet<string>;
-  /** commanded holds the newest value on the command channel of each state. */
-  commanded: ReadonlyMap<string, number>;
+  /** commanded returns the newest command to a target, or null when none is known. */
+  commanded: (target: bind.Target) => number | null;
 }
 
 interface ClickActions {
@@ -295,10 +296,10 @@ const resolveClick = (
   const own = symbol.states.find(({ key }) => key === a?.command.state);
   if (a == null || b == null || state == null || own == null) return undefined;
   return () => {
-    // Command values, also the newest one on the command channel, pass through the
-    // symbol's match, and the state value through the node's.
+    // Command values, also the newest one, pass through the symbol's match, and the
+    // state value through the node's.
     const current = Custom.matched(state, value);
-    const sent = commanded.get(state.key);
+    const sent = commanded(a.target);
     const known =
       !missing.has(state.key) &&
       (sent == null || Custom.matched(own, sent) === current);
@@ -357,20 +358,32 @@ export const Node = ({
   const deleted = Channel.useAnyDeleted([...bind.channels(states), ...commandChannels]);
   const value = bind.values(states, readings);
   const missing = bind.missing(states, readings);
+  const lastSent = Command.useLastSent({
+    reported: bind.reported(commandChannels, readings),
+    lost: taken,
+  });
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
   const send = ({ target, value: v }: Sendable): void => {
-    if (target.type === "channel") set(target.channel.toString(), v);
-    else
+    if (target.type === "channel") {
+      const key = target.channel.toString();
+      set(key, v);
+      lastSent.record(key, v);
+    } else
       onConfigChange({
         states: states.map((s) =>
           s.key === target.state ? { ...s, source: { type: "local", value: v } } : s,
         ),
       });
   };
-  const reads = { value, missing, commanded: bind.commanded(states, readings) };
+  const reads: Reads = {
+    value,
+    missing,
+    commanded: (target) =>
+      target.type === "channel" ? lastSent.get(target.channel.toString()) : null,
+  };
   const actions = {
     send,
     ask: (r: Request) => {

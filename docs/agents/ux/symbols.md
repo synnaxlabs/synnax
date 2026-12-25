@@ -276,6 +276,16 @@
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
 
+## Presses while a command is pending
+
+- A press on a valve, a switch, or a table's Switch sends the other command only when
+  the state agrees with the newest command. If they differ, it opens the menu of the two
+  commands and sends nothing.
+- The newest command is the value just sent from here, until its command channel reports
+  it, another takes control, or 5 seconds pass. After that, it is the value that the
+  command channel reports.
+- A sent value never shows as the state.
+
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.

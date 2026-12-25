@@ -206,6 +206,35 @@ describe("Cell.Switch", () => {
     expect(choices(s)).toEqual(["Off", "On"]);
   });
 
+  it("should ask on a second press before the first command comes back", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    expect(shown(s)).toBe("off");
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should send the other value once the device follows the command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    await s.receive(COMMAND, 1);
+    await s.receive(STATE, 1);
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1, 0]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should not remember a press that another's control blocked", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 }, held: [SEQUENCE] });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    await s.control.hold({ channel: COMMAND, key: SELF });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual([]);
+  });
+
   it.each([240, 100])(
     "should hold its place in a %d px cell while its state is stale",
     async (width) => {

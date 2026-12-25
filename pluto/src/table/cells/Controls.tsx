@@ -96,6 +96,8 @@ interface UseCommandProps {
 
 interface UseCommandReturn {
   deleted: boolean;
+  /** lost is true when another took the cell from this table. */
+  lost: boolean;
   disabled: boolean;
   guard: Control.Parts.Guard;
 }
@@ -106,11 +108,12 @@ const useCommand = (
   { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
   const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
-  const { guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
+  const { lost, guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
     commandChannel,
   ]);
   return {
     deleted,
+    lost,
     disabled: deleted || primitive.isZero(commandChannel),
     guard,
   };
@@ -218,8 +221,8 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
     props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard } = useCommand("switch", props);
-  const { set, value: commanded } = BaseSetpoint.use({
+  const { deleted, lost, disabled, guard } = useCommand("switch", props);
+  const { set, value: reported } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: Command.numberSink(commandChannel),
     source: telem.streamChannelValue({ channel: commandChannel }),
@@ -231,13 +234,20 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  const pending = state != null && commanded != null && commanded !== state.value;
+  const lastSent = Command.useLastSent({
+    reported: { [commandChannel]: reported },
+    lost,
+  });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
-  const send = guard(set);
+  const send = guard((value: number) => {
+    set(value);
+    lastSent.record(commandChannel.toString(), value);
+  });
   const ask = guard(() => setAsking(true));
   const handleChange = (): void => {
-    if (state == null || pending) ask();
+    const commanded = lastSent.get(commandChannel.toString());
+    if (state == null || (commanded != null && commanded !== state.value)) ask();
     else send(state === ON ? OFF.value : ON.value);
   };
   const tint = color.rgbaString(resolve(props.fillColor));

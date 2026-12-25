@@ -350,6 +350,29 @@ describe("Symbol node", () => {
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
 
+  it("should ask on a second press before the first command comes back", async () => {
+    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0 });
+    const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
+    const unknown = page.getByRole("img", { name: "Unknown" });
+    await expect.element(unknown).not.toBeInTheDocument();
+    const close = page.getByRole("menuitem", { name: "Close" });
+    const drawing = button.innerHTML;
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
+    expect(button.innerHTML).toBe(drawing);
+    await clickInPage(button);
+    await expect.element(close).toBeVisible();
+    expect(sinks.get(7)?.values).toEqual([1]);
+    await clickInPage(close);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0]);
+    // The device opens and shuts again, and the command channel reports both.
+    for (const value of [1, 0])
+      for (const channel of [7, 5]) sources.get(channel)?.setValue(value);
+    await expect.element(close).not.toBeInTheDocument();
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0, 1]);
+  });
+
   it("should ask which command to send for a value that matches neither", async () => {
     const onConfigChange = vi.fn();
     const Wrapper = createSynnaxWrapper({
