@@ -853,7 +853,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		return nil, err
 	}
 
-	embeddedConsole, err := console.New(console.Config{Insecure: b.cfg.insecure})
+	embeddedConsole, err := console.New()
 	if err != nil {
 		return nil, err
 	}
