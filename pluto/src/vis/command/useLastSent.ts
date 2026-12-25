@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { useClock } from "@synnaxlabs/lyra/hooks";
-import { type TimeStamp, TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 
 /** How long a sent value counts while its channel does not report it. */
