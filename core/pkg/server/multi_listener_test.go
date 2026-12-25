@@ -15,6 +15,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -125,10 +126,12 @@ var _ = Describe("MultiListener", func() {
 		Expect(handshake(s.Addresses()[0], anchors, "localhost")).To(Succeed())
 		Expect(handshake(s.Addresses()[1], anchors, "localhost")).To(Succeed())
 		// The node certificate anchors only itself, so on its own it cannot verify the
-		// separate certificate the auto source signs for its listener.
-		nodeOnly := certPool(
+		// separate certificate the auto source signs for its listener. The CA follows
+		// it in the file.
+		node, _ := pem.Decode(
 			MustSucceed(readFile(fs, cert.DefaultLoaderConfig.AbsoluteNodeCertPath())),
 		)
+		nodeOnly := certPool(pem.EncodeToMemory(node))
 		Expect(handshake(s.Addresses()[0], nodeOnly, "localhost")).
 			To(MatchError(ContainSubstring("certificate signed by unknown authority")))
 		Expect(s.Close()).To(Succeed())

@@ -129,12 +129,12 @@ var _ = Describe("OtelProvider", func() {
 				Expect(config).ToNot(BeNil())
 				Expect(config.GetCertificate).ToNot(BeNil())
 				c := MustSucceed(config.GetCertificate(&tls.ClientHelloInfo{}))
-				Expect(c.Certificate).To(HaveLen(1))
+				Expect(c.Certificate).To(HaveLen(2))
 				Expect(config.GetClientCertificate).ToNot(BeNil())
 				c = MustSucceed(
 					config.GetClientCertificate(&tls.CertificateRequestInfo{}),
 				)
-				Expect(c.Certificate).To(HaveLen(1))
+				Expect(c.Certificate).To(HaveLen(2))
 				Expect(config.RootCAs).ToNot(BeNil())
 				Expect(config.ClientAuth).To(Equal(tls.NoClientCert))
 				Expect(config.MinVersion).To(Equal(uint16(tls.VersionTLS13)))

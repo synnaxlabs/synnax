@@ -176,6 +176,49 @@ var _ = Describe("Factory", func() {
 			}
 		})
 	})
+	Describe("Validity", func() {
+		var (
+			now time.Time
+			f   *cert.Factory
+		)
+		BeforeEach(func() {
+			now = time.Date(2030, time.March, 1, 12, 0, 0, 0, time.UTC)
+			f = MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+				Hosts:   []string{"localhost"},
+				Now:     func() time.Time { return now },
+			}))
+		})
+		DescribeTable("Should make a CA that is valid for 20 years",
+			func(create func() error) {
+				Expect(create()).To(Succeed())
+				ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(ca.NotBefore).To(Equal(now.AddDate(0, 0, -1)))
+				Expect(ca.NotAfter).To(Equal(now.AddDate(20, 0, 0)))
+			},
+			Entry("for a person", func() error { return f.CreateCAPair() }),
+			Entry("for the Core", func() error { return f.CreateCAPairIfMissing() }),
+		)
+		It("Should make a node certificate that is valid for a year", func() {
+			Expect(f.CreateAll()).To(Succeed())
+			onDisk, _ := MustSucceed2(f.Loader.LoadNodePair())
+			inMemory := MustSucceed(f.SignNodeCert([]string{"localhost"})).Leaf
+			for _, c := range []*x509.Certificate{onDisk, inMemory} {
+				Expect(c.NotBefore).To(Equal(now.AddDate(0, 0, -1)))
+				Expect(c.NotAfter).To(Equal(now.AddDate(1, 0, 0)))
+			}
+		})
+		It("Should keep the date of a CA that exists", func() {
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			first, _ := MustSucceed2(f.Loader.LoadCAPair())
+			now = now.AddDate(10, 0, 0)
+			Expect(f.CreateCAPairIfMissing()).To(Succeed())
+			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(ca.Raw).To(Equal(first.Raw))
+		})
+	})
+
 	Describe("CreateCAPairIfMissing", func() {
 		DescribeTable("Should create the pair when the certificate is missing",
 			func(reuse bool) {
@@ -251,6 +294,23 @@ var _ = Describe("Factory", func() {
 			tlsC := MustSucceed(f.Loader.LoadNodeTLS())
 			Expect(tlsC).ToNot(BeNil())
 		})
+		DescribeTable("Should write the CA after the node certificate",
+			func(create func(*cert.Factory) error) {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      fs,
+					Hosts:   []string{"synnaxlabs.com"},
+					KeySize: testutil.SmallKeySize,
+				}))
+				Expect(f.CreateCAPairIfMissing()).To(Succeed())
+				Expect(create(f)).To(Succeed())
+				node, _ := MustSucceed2(f.Loader.LoadNodePair())
+				ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(MustSucceed(f.Loader.LoadNodeTLS()).Certificate).
+					To(Equal([][]byte{node.Raw, ca.Raw}))
+			},
+			Entry("for a person", (*cert.Factory).CreateNodePair),
+			Entry("for the Core", (*cert.Factory).CreateNodePairIfStale),
+		)
 		It("Should write an IP SAN for each IPv4 and IPv6 host", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:      fs,
