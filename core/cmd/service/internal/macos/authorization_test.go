@@ -129,6 +129,8 @@ var _ = Describe("Authorization", func() {
 			"set encryption to off",
 			"set other-computers to on",
 			"set other-computers to off",
+			"set console-updates to on",
+			"set console-updates to off",
 			"log",
 			"support",
 		))
@@ -171,17 +173,23 @@ var _ = Describe("Authorization", func() {
 			To(HavePrefix("failed to start synnax update: "))
 	})
 
-	It("Should resume an update only for the Core", func() {
-		if os.Geteuid() == 0 {
-			Skip("root can act as the Core")
-		}
-		Expect(host.Install(io.Discard, binary)).To(Succeed())
-		Expect(os.Remove(host.Binary())).To(Succeed())
-		for _, authorization := range []string{"", approved} {
-			Expect(ask("update-resume-when-idle\n" + authorization)).
-				To(Equal("only the Core can ask for this\n"))
-		}
-	})
+	DescribeTable("Should refuse a request of the Core from an administrator",
+		func(line string) {
+			if os.Geteuid() == 0 {
+				Skip("root can act as the Core")
+			}
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
+			Expect(os.Remove(host.Binary())).To(Succeed())
+			for _, authorization := range []string{"", approved} {
+				Expect(ask(line + "\n" + authorization)).
+					To(Equal("only the Core can ask for this\n"))
+			}
+		},
+		Entry("the update that waits, when nothing records", "update-resume-when-idle"),
+		Entry("the update that waits, now", "core-update-resume"),
+		Entry("an update", "core-update 0.64.0"),
+		Entry("an update that waits", "core-update-when-idle 0.64.0"),
+	)
 
 	It("Should stop the Core for the user of the connection", func() {
 		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))

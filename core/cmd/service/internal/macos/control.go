@@ -141,8 +141,12 @@ const (
 	verbSupport   = "support-file"
 	verbUpdate    = "update"
 	verbWhenIdle  = "update-when-idle"
-	// verbResume is the one verb that only the Core sends.
-	verbResume = "update-resume-when-idle"
+
+	// Only the Core sends these verbs. The last three are for a client of the Core.
+	verbResume       = "update-resume-when-idle"
+	verbCoreUpdate   = "core-update"
+	verbCoreWhenIdle = "core-update-when-idle"
+	verbCoreResume   = "core-update-resume"
 
 	maxRequest     = 64
 	requestTimeout = 5 * time.Second
@@ -200,7 +204,8 @@ func change(f func() error) func() ([]byte, error) {
 // repeats nothing of the request.
 //
 // A request is one line. The line "start" starts the Core for any user, and fails under
-// a hold. The line "update-resume-when-idle" works only for root, which is the Core.
+// a hold. Four lines work only for root, which is the Core: "update-resume-when-idle",
+// "core-update" or "core-update-when-idle" with a version, and "core-update-resume".
 // Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
 // setting and a value, "log", "support-file", "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
@@ -209,8 +214,9 @@ func change(f func() error) func() ([]byte, error) {
 // content of the file, or the new password for "setup", as answer.NewFile reads it.
 //
 // The answer to "log" and "support-file" holds the bytes of the file, so no request
-// names a path. Another process does each request from "update" on. It reads the rest
-// and answers.
+// names a path. The answer to a line that starts with "core" holds the ID of the
+// process that updates the Core. For each request of an administrator from "update" on,
+// another process reads the rest and answers.
 func (h Host) Answer(conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
@@ -273,13 +279,8 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 			administrator: true,
 		}, true
 	}
-	if (verb == verbUpdate || verb == verbWhenIdle) && len(args) == 1 &&
-		version.Valid(args[0]) {
-		args = []string{"update", args[0]}
-		if verb == verbWhenIdle {
-			args = append(args, "--when-idle")
-		}
-		return h.handOver(conn, args), true
+	if len(args) == 1 {
+		return h.parseUpdate(conn, verb, args[0])
 	}
 	if len(args) != 0 {
 		return request{}, false
@@ -307,7 +308,35 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 	case verbSupport:
 		return request{do: actions.SupportFile, administrator: true}, true
 	case verbResume:
-		return request{do: change(func() error { return h.resume(conn) })}, true
+		return request{do: change(func() error {
+			_, err := h.startForCore(conn, []string{"update", "resume", "--when-idle"})
+			return err
+		})}, true
+	case verbCoreResume:
+		return request{do: func() ([]byte, error) {
+			return h.startForCore(conn, []string{"update", "resume"})
+		}}, true
+	default:
+		return request{}, false
+	}
+}
+
+// parseUpdate returns what verb asks for with Core version to, or false for another
+// verb and for a version that is not valid.
+func (h Host) parseUpdate(conn net.Conn, verb, to string) (request, bool) {
+	if !version.Valid(to) {
+		return request{}, false
+	}
+	switch verb {
+	case verbUpdate:
+		return h.handOver(conn, []string{"update", to}), true
+	case verbWhenIdle:
+		return h.handOver(conn, []string{"update", to, "--when-idle"}), true
+	case verbCoreUpdate, verbCoreWhenIdle:
+		args, err := launch.UpdateArgs(to, verb == verbCoreWhenIdle)
+		return request{do: func() ([]byte, error) {
+			return h.startForCore(conn, args)
+		}}, err == nil
 	default:
 		return request{}, false
 	}
@@ -316,37 +345,42 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 // handOver returns the request that an administrator makes for `synnax` with args.
 func (h Host) handOver(conn net.Conn, args []string) request {
 	return request{
-		do:            change(func() error { return h.startProcess(conn, args...) }),
+		do: change(func() error {
+			_, err := h.startProcess(conn, args)
+			return err
+		}),
 		administrator: true,
 		handsOver:     true,
 	}
 }
 
-// resume installs the update that waits, once the Core asks for it.
-func (h Host) resume(conn net.Conn) error {
+// startForCore starts `synnax` with args when the Core is at the other end of conn, and
+// returns the ID of the process as text.
+func (h Host) startForCore(conn net.Conn, args []string) ([]byte, error) {
 	id, err := peerID(conn)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if id != 0 {
-		return errors.New("only the Core can ask for this")
+		return nil, errors.New("only the Core can ask for this")
 	}
-	return h.startProcess(nil, "update", "resume", "--when-idle")
+	process, err := h.startProcess(nil, args)
+	return []byte(strconv.Itoa(process)), err
 }
 
 // startProcess starts `synnax` with args in a process of its own, because an update and
-// an uninstall replace or remove this job. When conn is not nil, that process reads the
-// rest of conn and answers.
-func (h Host) startProcess(conn net.Conn, args ...string) (err error) {
+// an uninstall replace or remove this job. It returns the ID of that process. When conn
+// is not nil, that process reads the rest of conn and answers.
+func (h Host) startProcess(conn net.Conn, args []string) (process int, err error) {
 	cmd := exec.Command(h.Binary(), args...)
 	if conn != nil {
 		local, ok := conn.(*net.UnixConn)
 		if !ok {
-			return errors.Newf("a %T cannot go to another process", conn)
+			return 0, errors.Newf("a %T cannot go to another process", conn)
 		}
 		f, err := local.File()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer func() { err = errors.Combine(err, f.Close()) }()
 		cmd.Args = append(cmd.Args, "--answer", answer.StdinID)
@@ -354,7 +388,10 @@ func (h Host) startProcess(conn net.Conn, args ...string) (err error) {
 	}
 	// launchd ends the process group of a job with the job.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return errors.Wrapf(cmd.Start(), "failed to start synnax %s", args[0])
+	if err = cmd.Start(); err != nil {
+		return 0, errors.Wrapf(err, "failed to start synnax %s", args[0])
+	}
+	return cmd.Process.Pid, nil
 }
 
 // peerName returns the name of the user at the other end of conn.
@@ -407,14 +444,50 @@ func (h Host) startForUser() error {
 }
 
 // RequestStart asks the control job to start the Core, which any user may do.
-func (h Host) RequestStart() error { return h.request(verbStart, "the Core") }
+func (h Host) RequestStart() error {
+	return h.request(verbStart, "the Core", answer.Read)
+}
 
-// RequestResume asks the control job to install the update that waits, which only root
-// may do. It returns once the update starts, and the update then stops the Core.
-func (h Host) RequestResume() error { return h.request(verbResume, "the update") }
+// RequestResume asks the control job to install the update that waits, unless something
+// records, which only root may do. It returns once the update starts, and the update
+// then stops the Core.
+func (h Host) RequestResume() error {
+	return h.request(verbResume, "the update", answer.Read)
+}
 
-// request asks the control job for verb, which starts what subject names.
-func (h Host) request(verb, subject string) (err error) {
+// RequestUpdate asks the control job to update the Core to version to for a client of
+// the Core, which only root may do. With whenIdle, the update waits until nothing
+// records. It returns the ID of the process that updates the Core.
+func (h Host) RequestUpdate(to string, whenIdle bool) (uint32, error) {
+	verb := verbCoreUpdate
+	if whenIdle {
+		verb = verbCoreWhenIdle
+	}
+	return h.requestProcess(verb + " " + to)
+}
+
+// RequestResumeNow is RequestResume for a client of the Core. The update starts also
+// when something records. It returns the ID of the process that updates the Core.
+func (h Host) RequestResumeNow() (uint32, error) {
+	return h.requestProcess(verbCoreResume)
+}
+
+// requestProcess asks the control job for line, and returns the ID of the process that
+// it starts.
+func (h Host) requestProcess(line string) (process uint32, err error) {
+	err = h.request(line, "the update", func(r io.Reader) (err error) {
+		process, err = answer.ReadID(r)
+		return err
+	})
+	return process, err
+}
+
+// request asks the control job for line, which starts what subject names, and gives the
+// answer to read.
+func (h Host) request(
+	line, subject string,
+	read func(io.Reader) error,
+) (err error) {
 	if installed, err := h.Installed(); err != nil {
 		return err
 	} else if !installed {
@@ -428,8 +501,8 @@ func (h Host) request(verb, subject string) (err error) {
 	if err = conn.SetDeadline(time.Now().Add(answerTimeout)); err != nil {
 		return err
 	}
-	if _, err = io.WriteString(conn, verb+"\n"); err != nil {
+	if _, err = io.WriteString(conn, line+"\n"); err != nil {
 		return err
 	}
-	return answer.Read(conn)
+	return read(conn)
 }
