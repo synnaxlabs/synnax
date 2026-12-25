@@ -279,6 +279,19 @@ Section "Uninstall"
     DetailPrint "Uninstalling Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
     Pop $0
+    Pop $1
+    ; The Core and this uninstaller stay, so a person can uninstall again. For a Core
+    ; that Windows cannot start, $0 is "error", which counts as 0 here. Such a Core never
+    ; finishes the uninstall, so the steps below do.
+    ${If} $0 != 0
+        ${If} ${FileExists} "${TOOL}"
+        ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
+            DetailPrint "$1"
+            MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
+            SetErrorLevel 2
+            Abort
+        ${EndIf}
+    ${EndIf}
 
     DetailPrint "Removing $INSTDIR from system PATH..."
     EnVar::SetHKLM
