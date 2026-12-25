@@ -458,6 +458,7 @@ microfortnights
 milliday
 millihertz
 minisign
+minusassign
 mjson
 mldsa
 mlkem
@@ -549,6 +550,7 @@ pebblefs
 pebblekv
 pebblev
 pems
+percentassign
 persistable
 pflag
 pform
@@ -562,6 +564,7 @@ piwheels
 pjdotson
 plottable
 plugindomain
+plusassign
 pointee
 pointwise
 policyversions
@@ -669,6 +672,7 @@ siigetbyte
 siistring
 simdaq
 skia
+slashassign
 socketcan
 soem
 soheilhy
@@ -679,6 +683,8 @@ spctl
 spsc
 srcs
 stageless
+starassign
+statedeclare
 statefuls
 statused
 statusv
