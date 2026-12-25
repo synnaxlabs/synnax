@@ -61,6 +61,7 @@ type crashEngine struct {
 	store   kv.DB
 	cesium  *cesium.DB
 	svc     *channel.Service
+	holders *gorp.Table[string, *restrictingHolder]
 	closers []func() error
 	clock   channel.Channel
 	// broken is the first invariant that Recovered found broken, for Audit.
@@ -105,7 +106,7 @@ func (d durableDirs) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = d.SyncDir(parent(name)); err != nil {
+	if err := d.SyncDir(parent(name)); err != nil {
 		return nil, err
 	}
 	return durableDirs{FS: sub, mu: d.mu}, nil
@@ -211,23 +212,23 @@ func openEngineHeld(
 	}
 	// The folders of the stores are durable before the workload, as the data folder of
 	// a Core is, so no crash image depends on when a sync first reaches them.
-	if err = fs.SyncDir(""); err != nil {
+	if err := fs.SyncDir(""); err != nil {
 		return nil, err
 	}
 	if dirsDurable {
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
 	e.ts = removalCount{FS: e.ts, removing: e.removing}
-	if err = e.openKV(ctx, kv); err != nil {
+	if err := e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
 	if err = e.openCesium(ctx, held); err != nil {
 		return nil, err
 	}
-	if err = e.openServices(ctx, e.store); err != nil {
+	if err := e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
-	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT, IsIndex: true}
+	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT}
 	err = e.svc.NewRetrieve().
 		Where(channel.MatchNames(e.clock.Name)).
 		Entry(&e.clock).
@@ -396,6 +397,10 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	e.closers = append(e.closers, e.svc.Close, goRun(ctx, e.svc.Run))
+	if e.holders, err = openRestricting(ctx, e.db); err != nil {
+		return err
+	}
+	e.closers = append(e.closers, e.holders.Close)
 	return nil
 }
 
@@ -407,11 +412,7 @@ func (e *crashEngine) create(ctx context.Context, ch *channel.Channel) error {
 
 // samples returns a channel named name for the samples of the clock.
 func (e *crashEngine) samples(name string) channel.Channel {
-	return channel.Channel{
-		Name:       name,
-		DataType:   telem.Uint8T,
-		LocalIndex: e.clock.LocalKey,
-	}
+	return channel.Channel{Name: name, DataType: telem.Uint8T}
 }
 
 // stamps returns the timestamps of the record id with n payload bytes: one for each
@@ -571,7 +572,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 			return nil, err
 		}
 		if scratch, ok := byName["s"+name]; ok {
-			if err = e.checkScratch(ctx, scratch, data); err != nil {
+			if err := e.checkScratch(ctx, scratch, data); err != nil {
 				return nil, err
 			}
 		}
@@ -663,15 +664,20 @@ func runOnCore(
 	})
 }
 
-// orphans returns the violation of each Cesium channel with the local key and no
+// nthKey returns the nth key, from 1, that a new Core of node 1 gives to a channel. It
+// gives keys from the first one above the keys that v0.62 leased to the node.
+func nthKey(nth int) cesium.ChannelKey {
+	return cesium.ChannelKey(distchannel.NewKey(2, 0)) + cesium.ChannelKey(nth-1)
+}
+
+// orphans returns the violation of each Cesium channel that has the nth key and no
 // record.
-func orphans(locals ...distchannel.LocalKey) []string {
-	out := make([]string, len(locals))
-	for i, local := range locals {
-		key := cesium.ChannelKey(distchannel.NewKey(1, local))
+func orphans(nths ...int) []string {
+	out := make([]string, len(nths))
+	for i, nth := range nths {
 		out[i] = fmt.Sprintf(
 			"R5: the audit failed: cesium channel %d has no record",
-			key,
+			nthKey(nth),
 		)
 	}
 	return out
@@ -690,7 +696,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 			To(BeEmpty())
 	},
 	Entry("plain", false, asEngine),
-	Entry("plain, with a refused delete of the index", false, withRefusedDelete),
+	Entry("plain, with a refused delete of the clock", false, withRefusedDelete),
 	Entry("with durable Cesium directories", true, asEngine),
 )
 
@@ -699,7 +705,7 @@ func asEngine(e *crashEngine) crash.Engine { return e }
 func withRefusedDelete(e *crashEngine) crash.Engine { return refusedDelete{e} }
 
 // refusedDelete is a crashEngine whose every commit then runs a transaction that
-// creates the channel x<k> and tries to delete the clock, which d<k> uses as its index.
+// creates the channel x<k> and tries to delete the clock, which another record holds.
 // The delete is refused, and the transaction commits the create.
 type refusedDelete struct{ *crashEngine }
 
@@ -714,6 +720,11 @@ func (e refusedDelete) Commit(
 	}
 	other := e.samples("x" + strconv.FormatUint(r.ID, 10))
 	return got, e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := e.holders.NewCreate().
+			Entry(&restrictingHolder{Key: "h", Channel: e.clock.Key()}).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
 		w := e.svc.NewWriter(tx)
 		var restricted gorp.RestrictError
 		if err := w.Delete(ctx, e.clock.Key(), false); !errors.As(err, &restricted) {
@@ -736,11 +747,8 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func(ctx SpecContext) { Expect(e.Close(ctx)).To(Succeed()) })
 	})
-	// write creates the channels d1 and s1, and writes payload to both.
-	write := func(
-		ctx context.Context,
-		payload []byte,
-	) (channel.Channel, channel.Channel) {
+	// write creates the channels d1 and s1, writes payload to both, and returns s1.
+	write := func(ctx context.Context, payload []byte) channel.Channel {
 		GinkgoHelper()
 		data, scratch := e.samples("d1"), e.samples("s1")
 		Expect(e.create(ctx, &data)).To(Succeed())
@@ -758,7 +766,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				telem.NewSeries(payload),
 			},
 		))).To(Succeed())
-		return data, scratch
+		return scratch
 	}
 
 	It("Should recover the samples of each data channel after a reopen",
@@ -803,7 +811,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 
 	It("Should report a deleted channel that kept its record and lost its samples",
 		func(ctx SpecContext) {
-			_, scratch := write(ctx, []byte("taco"))
+			scratch := write(ctx, []byte("taco"))
 			Expect(e.store.Set(ctx, written(scratch), nil)).To(Succeed())
 			Expect(e.cesium.Delete(
 				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
@@ -843,4 +851,18 @@ func commitFrame(
 		_, _, err = w.Commit(ctx, nil)
 	}
 	return errors.Join(err, w.Close(ctx))
+}
+
+// commitSamples writes two samples of key, 1s and 2s, on a clock that no channel has.
+func commitSamples(
+	ctx context.Context,
+	db *cesium.DB,
+	key channel.Key,
+	samples telem.Series,
+) error {
+	clock := cesium.ChannelKey(distchannel.NewKey(key.Lease(), 60_000))
+	return commitFrame(ctx, db, clock, telem.SecondTS, telem.MultiFrame(
+		[]cesium.ChannelKey{clock, cesium.ChannelKey(key)},
+		[]telem.Series{telem.NewSeriesSecondsTSV(1, 2), samples},
+	))
 }

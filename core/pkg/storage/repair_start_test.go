@@ -486,7 +486,11 @@ var _ = Describe("A start on damaged time-series files", func() {
 			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 			l, closeLayer := MustSucceed2(openOnLog(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.63.0",
+					LogFileSize: LogFileSize,
+				},
 			))
 			Expect(l.TS.Identity().Converted).To(BeTrue())
 			before := MustSucceed(samplesOf(ctx, l))
@@ -504,6 +508,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 				Dirname:      dir,
 				Version:      "0.63.0",
 				ErrorHandler: h.handle,
+				LogFileSize:  LogFileSize,
 			}))
 			Expect(l.TS.Identity().Converted).To(BeTrue())
 			Expect(samplesOf(ctx, l)).To(Equal(before))
@@ -530,7 +535,11 @@ var _ = Describe("A start on damaged time-series files", func() {
 				writeOld(dir, 1, indexCh.Key, dataCh.Key)
 				l, closeLayer := MustSucceed2(openOnLog(
 					ctx,
-					storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+					storage.LayerConfig{
+						Dirname:     dir,
+						Version:     "0.63.0",
+						LogFileSize: LogFileSize,
+					},
 				))
 				before = MustSucceed(samplesOf(ctx, l))
 				if !held {
@@ -553,6 +562,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 					Dirname:      dir,
 					Version:      "0.63.0",
 					ErrorHandler: h.handle,
+					LogFileSize:  LogFileSize,
 				}))
 				Expect(l.TS.Identity().Converted).To(BeTrue())
 				Expect(samplesOf(ctx, l)).To(Equal(before))
@@ -573,6 +583,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 					Dirname:      dir,
 					Version:      "0.63.0",
 					ErrorHandler: h.handle,
+					LogFileSize:  LogFileSize,
 				})).Error().To(And(
 					MatchError(HavePrefix("Update to Core 0.63.0 failed")),
 					MatchError(ContainSubstring("run `synnax repair`")),

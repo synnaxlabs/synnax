@@ -9,7 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError, TooLargeError } from "@/index";
@@ -685,17 +685,13 @@ describe("Symbol Client", () => {
       try {
         expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
         const s = await createSchematicUsing(c, created.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
-            schematic.resourceID(s.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
-            [],
-          ),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }

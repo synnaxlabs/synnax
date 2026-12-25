@@ -21,7 +21,6 @@ import (
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -147,18 +146,12 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It(
-			"Should name every channel the program touches, including index channels, "+
-				"and mark the virtual ones as shared",
+			"Should name every channel the program touches and mark the virtual ones "+
+				"as shared",
 			func(ctx SpecContext) {
-				indexCh := create(ctx, channel.Channel{
-					Name:     "names_index",
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				})
 				cmdCh := &channel.Channel{
-					Name:       "names_cmd",
-					DataType:   telem.Float32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "names_cmd",
+					DataType: telem.Float32T,
 				}
 				inputCh := &channel.Channel{
 					Name:     "names_input",
@@ -182,7 +175,6 @@ var _ = Describe("Dependencies", Ordered, func() {
 				})
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 				Expect(deps.Names).To(Equal(map[channel.Key]string{
-					indexCh.Key(): "names_index",
 					cmdCh.Key():   "names_cmd",
 					inputCh.Key(): "names_input",
 				}))
@@ -190,19 +182,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 			},
 		)
 
-		It("Should track index channels for reads", func(ctx SpecContext) {
-			indexCh := create(ctx, channel.Channel{
-				Name:     "time_index",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-				Virtual:  false,
-			})
-
+		It("Should hold only the channel that a program reads", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Name:       "data_with_index",
-				Virtual:    false,
-				DataType:   telem.Float32T,
-				LocalIndex: indexCh.LocalKey,
+				Name:     "data_with_index",
+				Virtual:  false,
+				DataType: telem.Float32T,
 			})
 
 			prog := program("read_node", "on", types.Channels{
@@ -212,24 +196,15 @@ var _ = Describe("Dependencies", Ordered, func() {
 			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
-			Expect(deps.Reads.Contains(dataCh.Key())).To(BeTrue())
-			Expect(deps.Reads.Contains(indexCh.Key())).To(BeTrue())
-			Expect(deps.ChannelDigests).To(HaveLen(2))
+			Expect(deps.Reads).To(Equal(set.New(dataCh.Key())))
+			Expect(deps.ChannelDigests).To(HaveLen(1))
 		})
 
-		It("Should track index channels for writes", func(ctx SpecContext) {
-			indexCh := create(ctx, channel.Channel{
-				Name:     "write_time_index",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-				Virtual:  false,
-			})
-
+		It("Should hold only the channel that a program writes", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Name:       "write_data_with_index",
-				Virtual:    false,
-				DataType:   telem.Float32T,
-				LocalIndex: indexCh.LocalKey,
+				Name:     "write_data_with_index",
+				Virtual:  false,
+				DataType: telem.Float32T,
 			})
 
 			prog := program("write_node", "write", types.Channels{
@@ -239,8 +214,8 @@ var _ = Describe("Dependencies", Ordered, func() {
 			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
-			Expect(deps.Writes.Contains(dataCh.Key())).To(BeTrue())
-			Expect(deps.Writes.Contains(indexCh.Key())).To(BeTrue())
+			Expect(deps.Writes).To(Equal(set.New(dataCh.Key())))
+			Expect(deps.ChannelDigests).To(HaveLen(1))
 		})
 
 		It(
@@ -340,23 +315,6 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It(
-			"Should not add index channel to sets when channel is virtual",
-			func(ctx SpecContext) {
-				virtualCh := createVirtual(ctx, "virtual_no_index", telem.Float32T)
-
-				prog := program("read_node", "on", types.Channels{
-					Read: map[uint32]string{
-						uint32(virtualCh.Key()): "virtual_no_index",
-					},
-				})
-
-				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
-				Expect(deps.Reads.Contains(virtualCh.Key())).To(BeTrue())
-				Expect(deps.ChannelDigests).To(HaveLen(1))
-			},
-		)
-
-		It(
 			"Should handle interval-triggered function with stateful variable writing to channel",
 			func(ctx SpecContext) {
 				virtCh := createVirtual(ctx, "virt_stateful_test", telem.Float32T)
@@ -444,27 +402,18 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should build complete dependencies with complex module",
 			func(ctx SpecContext) {
-				indexCh := create(ctx, channel.Channel{
-					Name:     "complex_index",
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-					Virtual:  false,
-				})
-
 				readCh1 := create(ctx, channel.Channel{
-					Name:       "complex_read_1",
-					Virtual:    false,
-					DataType:   telem.Float32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "complex_read_1",
+					Virtual:  false,
+					DataType: telem.Float32T,
 				})
 
 				readCh2 := createVirtual(ctx, "complex_read_2", telem.Float64T)
 
 				writeCh := create(ctx, channel.Channel{
-					Name:       "complex_write",
-					Virtual:    false,
-					DataType:   telem.Int32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "complex_write",
+					Virtual:  false,
+					DataType: telem.Int32T,
 				})
 
 				prog := arc.Program{
@@ -495,38 +444,25 @@ var _ = Describe("Dependencies", Ordered, func() {
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 				Expect(deps.Reads.Contains(readCh1.Key())).To(BeTrue())
 				Expect(deps.Reads.Contains(readCh2.Key())).To(BeTrue())
-				Expect(deps.Reads.Contains(indexCh.Key())).To(BeTrue())
 				Expect(deps.Writes.Contains(readCh1.Key())).To(BeTrue())
 				Expect(deps.Writes.Contains(writeCh.Key())).To(BeTrue())
-				Expect(deps.Writes.Contains(indexCh.Key())).To(BeTrue())
-				Expect(deps.ChannelDigests).To(HaveLen(4))
+				Expect(deps.ChannelDigests).To(HaveLen(3))
 			},
 		)
 	})
 
 	Describe("Groups", func() {
-		create := func(ctx SpecContext, ch *channel.Channel, opts ...channel.CreateOption) {
+		create := func(ctx SpecContext, ch *channel.Channel) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch, opts...)
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 		}
-		newIndex := func(ctx SpecContext) *channel.Channel {
-			GinkgoHelper()
-			idx := &channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			create(ctx, idx)
-			return idx
-		}
-		newData := func(ctx SpecContext, idx *channel.Channel) *channel.Channel {
+		newData := func(ctx SpecContext) *channel.Channel {
 			GinkgoHelper()
 			ch := &channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			create(ctx, ch)
 			return ch
@@ -552,78 +488,22 @@ var _ = Describe("Dependencies", Ordered, func() {
 		}
 
 		It(
-			"Should put the outputs on one index in one group and the index in none",
+			"Should put each output in a group of its own with no clock",
 			func(ctx SpecContext) {
-				idx := newIndex(ctx)
-				a, b := newData(ctx, idx), newData(ctx, idx)
-				deps := MustSucceed(
-					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b, idx)),
-				)
-				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
-					Channels: keys(a, b),
-					Clock:    uint32(idx.Key()),
-				}}))
-				Expect(deps.Writes.Contains(idx.Key())).To(BeTrue())
-			},
-		)
-
-		It(
-			"Should put the outputs on two indexes in two groups",
-			func(ctx SpecContext) {
-				idx1, idx2 := newIndex(ctx), newIndex(ctx)
-				a, b := newData(ctx, idx1), newData(ctx, idx2)
+				a, b := newData(ctx), newData(ctx)
 				deps := MustSucceed(
 					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b)),
 				)
 				Expect(deps.Groups).To(ConsistOf(
-					stlchannels.Group{Channels: keys(a), Clock: uint32(idx1.Key())},
-					stlchannels.Group{Channels: keys(b), Clock: uint32(idx2.Key())},
+					stlchannels.Group{Channels: keys(a)},
+					stlchannels.Group{Channels: keys(b)},
 				))
+				Expect(deps.Writes).To(Equal(set.New(a.Key(), b.Key())))
 			},
 		)
 
 		It(
-			"Should put virtual outputs on one index in one group",
-			func(ctx SpecContext) {
-				idx := &channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
-				}
-				create(ctx, idx)
-				a := &channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
-					LocalIndex:  idx.LocalKey,
-				}
-				create(ctx, a)
-				b := &channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: node.KeyFree,
-					Virtual:     true,
-					LocalIndex:  a.LocalIndex,
-				}
-				create(ctx, b)
-				deps := MustSucceed(
-					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b)),
-				)
-				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
-					Channels: keys(a, b),
-					Clock:    uint32(a.Index()),
-				}}))
-				Expect(deps.ChannelDigests).To(ContainElement(
-					HaveField("Virtual", BeTrue()),
-				))
-			},
-		)
-
-		It(
-			"Should put a virtual output with no index in no group",
+			"Should put a virtual output in no group",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
 					Name:     channeltestutil.UniqueChannelName(),
@@ -647,9 +527,8 @@ var _ = Describe("Dependencies", Ordered, func() {
 		Describe("A stored channel with no index", func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
-				ch = *newData(ctx, newIndex(ctx))
-				ch.LocalKey += 10000
-				ch.LocalIndex = 0
+				ch = *newData(ctx)
+				ch.RawKey += 10000
 				ch.Name = channeltestutil.UniqueChannelName()
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&ch).
@@ -682,17 +561,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should give a channel that only an authority names a group",
 			func(ctx SpecContext) {
-				idx := newIndex(ctx)
-				ch := newData(ctx, idx)
+				ch := newData(ctx)
 				prog := arc.Program{Authorities: ir.Authorities{
 					Channels: map[uint32]uint8{uint32(ch.Key()): 100},
 				}}
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
-				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
-					Channels: keys(ch),
-					Clock:    uint32(idx.Key()),
-				}}))
-				Expect(deps.Writes.Contains(idx.Key())).To(BeTrue())
+				Expect(deps.Groups).To(Equal([]stlchannels.Group{{Channels: keys(ch)}}))
+				Expect(deps.Writes).To(Equal(set.New(ch.Key())))
 			},
 		)
 	})

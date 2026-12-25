@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -226,10 +225,10 @@ var _ = Describe("Retired channels", func() {
 			chs := make([]channel.Channel, len(names))
 			for i, name := range names {
 				chs[i] = channel.Channel{
-					Name:        name,
-					DataType:    telem.StringT,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
+					Name:     name,
+					DataType: telem.StringT,
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
 				}
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -299,44 +298,38 @@ var _ = Describe("Range alias drop", func() {
 })
 
 var _ = Describe("Metrics upgrade", func() {
-	It("Should keep every metrics channel but the index of the calculated one in the "+
-		"Metrics group", func(ctx SpecContext) {
+	It("Should keep each metric in the Metrics group", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
-		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		idx := distchannel.Channel{
+			RawKey:   hostKeyV062(n, 1),
 			Name:     prefix + "time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}))[0]
+		}
 		dataNames := []string{
 			"cpu_percentage", "mem_percentage", "ts_size_gb", "kv_size_gb",
 		}
 		data := make([]distchannel.Channel, len(dataNames))
 		for i, name := range dataNames {
 			data[i] = distchannel.Channel{
-				Name:       prefix + name,
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				RawKey:   hostKeyV062(n, distchannel.LocalKey(i+2)),
+				Name:     prefix + name,
+				DataType: telem.Float32T,
 			}
 		}
-		stored := append(
-			[]distchannel.Channel{idx},
-			MustSucceed(n.Channel.Allocate(ctx, data))...,
-		)
+		stored := append([]distchannel.Channel{idx}, data...)
 		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb_time",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
+			Name:     prefix + "total_size_gb_time",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}}))[0]
 		calc := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.Float32T,
-			LocalIndex:  calcIdx.LocalKey,
-			Virtual:     true,
+			Name:     prefix + "total_size_gb",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}}))[0]
 		var (
 			root      = groupv0.Group{Key: uuid.New(), Name: "Channels"}
@@ -357,12 +350,15 @@ var _ = Describe("Metrics upgrade", func() {
 		for _, ch := range append(stored, calcIdx, calc) {
 			rec := channelv0.Channel{
 				Name:        ch.Name,
-				Leaseholder: ch.Leaseholder,
+				Leaseholder: ch.Key().Lease(),
 				DataType:    ch.DataType,
-				IsIndex:     ch.IsIndex,
-				LocalKey:    ch.LocalKey,
-				LocalIndex:  ch.LocalIndex,
+				IsIndex:     ch.Key() == idx.Key() || ch.Key() == calcIdx.Key(),
+				LocalKey:    ch.Key().LocalKey(),
+				LocalIndex:  idx.Key().LocalKey(),
 				Virtual:     ch.Virtual,
+			}
+			if ch.Virtual {
+				rec.LocalIndex = calcIdx.Key().LocalKey()
 			}
 			if ch.Name == calc.Name {
 				rec.Expression = fmt.Sprintf(
@@ -396,7 +392,7 @@ var _ = Describe("Metrics upgrade", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		names := append(
 			lo.Map(
-				stored,
+				stored[1:],
 				func(ch distchannel.Channel, _ int) string { return ch.Name },
 			),
 			calc.Name,
@@ -406,9 +402,6 @@ var _ = Describe("Metrics upgrade", func() {
 		for _, ch := range chs {
 			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Name)
 		}
-		// The size metrics that the calculated one reads, in the order of dataNames.
-		Expect(calculationOf(ctx, n, layer.Calculation, calc.Key()).Primary).
-			To(HaveValue(BeElementOf(stored[3].Key(), stored[4].Key())))
 	})
 })
 
@@ -419,22 +412,22 @@ var _ = Describe("Group drop report", func() {
 			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 			chs := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 				{
-					Name:        "oil_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "oil_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "water_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "water_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "flow_rate",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "flow_rate",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 			}))
 			var (
@@ -488,9 +481,9 @@ var _ = Describe("Group drop report", func() {
 			for _, ch := range chs {
 				recs = append(recs, channelv0.Channel{
 					Name:        ch.Name,
-					Leaseholder: ch.Leaseholder,
+					Leaseholder: ch.Key().Lease(),
 					DataType:    ch.DataType,
-					LocalKey:    ch.LocalKey,
+					LocalKey:    ch.Key().LocalKey(),
 					Virtual:     ch.Virtual,
 				})
 			}

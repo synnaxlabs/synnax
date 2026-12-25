@@ -10,13 +10,13 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic } from "@synnaxlabs/client";
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, id, location, scale, uuid } from "@synnaxlabs/x";
-import { fireEvent } from "@testing-library/react";
+import { box, id, location, scale, uuid, xy } from "@synnaxlabs/x";
+import { act, fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -24,8 +24,8 @@ import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
 import { Node } from "@/schematic/node";
-import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { Places } from "@/schematic/node/common/places";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -40,6 +40,20 @@ const renders = (): number => vi.mocked(Value.use).mock.calls.length;
 // The Core holds the names of the states of a built-in valve.
 const client = createTestClient();
 
+const createChannel = async (): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: `readout_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })
+  ).key;
+
+// A symbol shows a deleted badge once the Core answers that it does not hold a channel,
+// which moves the readout in the middle of a spec. So these channels exist.
+const READING = await createChannel();
+const COMMAND = await createChannel();
+
 const LAYOUT: Parameters<value.Value["layout"]>[0] = {
   region: box.ZERO,
   canvases: ["upper2d"],
@@ -48,9 +62,6 @@ const LAYOUT: Parameters<value.Value["layout"]>[0] = {
 };
 
 type Config = Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">;
-
-const READING = 5;
-const COMMAND = 7;
 
 const active = (extra: Partial<z.input<typeof schematic.stateBindingZ>> = {}) => ({
   key: "active",
@@ -86,12 +97,11 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
       updates++;
     }
   }
-  const { factory, sources } = createChannelTelem(readings);
+  const { factory, sources } = TelemTest.createChannels(readings);
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
       ...symbolNode.REGISTRY,
-      ...controlTest.createRegistry(),
       [value.Value.TYPE]: Probe,
     },
     telemFactories: [factory],
@@ -150,6 +160,9 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     region: () => region(),
     readout: () => find(".pluto-symbol__readout"),
     units: () => find(".pluto-readout__units")?.textContent,
+    // The recording canvas measures the units narrower than the page draws them, so
+    // this reads the width that the number asks for.
+    asked: () => parseFloat(find(".pluto-readout__reading")?.style.minWidth ?? ""),
     side: () =>
       ["top", "right", "bottom", "left"].find(
         (loc) =>
@@ -167,17 +180,41 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-// dragTo drags the readout of a selected symbol over a side of its body.
-const dragTo = async (s: Setup, to: location.Location): Promise<void> => {
+type PlacesInput = z.input<typeof schematic.placesZ>;
+
+const placed = (side: location.Outer): schematic.Places =>
+  schematic.placesZ.parse({ items: [{ item: "readout", side }] });
+
+// dragTo drags the readout of a selected symbol to the middle of a side of its body.
+const dragTo = async (s: Setup, to: location.Outer): Promise<void> => {
   const item = await vi.waitFor(() => {
-    const el = s.readout()?.closest<HTMLElement>("[draggable=true]");
+    const el = s.find("[data-grid-item=readout]");
     if (el == null) throw new Error("the readout cannot be dragged yet");
     return el;
   });
-  fireEvent.dragStart(item, { dataTransfer: new DataTransfer() });
-  const side = s.find(`.pluto-grid__item.lyra--location-${to}`);
-  if (side == null) throw new Error(`no ${to} side`);
-  fireEvent.dragOver(side, { screenX: 1, screenY: 1 });
+  const body = box.construct(s.find(".pluto-drag-handle") ?? box.ZERO);
+  const from = box.center(box.construct(item));
+  const reach = { x: box.width(body) / 2 + 20, y: box.height(body) / 2 + 20 };
+  const way = {
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+    top: { x: 0, y: -1 },
+    bottom: { x: 0, y: 1 },
+  }[to];
+  const target = xy.translate(box.center(body), {
+    x: way.x * reach.x,
+    y: way.y * reach.y,
+  });
+  // Synthetic events have no pointer for the browser to capture.
+  item.setPointerCapture = vi.fn();
+  const at = ({ x, y }: xy.XY) => ({ pointerId: 1, clientX: x, clientY: y });
+  fireEvent.pointerDown(item, { button: 0, isPrimary: true, ...at(from) });
+  fireEvent.pointerMove(item, at(target));
+  await act(
+    async () =>
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  );
+  fireEvent.pointerUp(item, at(target));
 };
 
 // A name shows on the page, and the canvas draws nothing for it.
@@ -387,6 +424,11 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 10 });
       await expectNumber(s, "10.00");
       await expectInside(s);
+      // The box takes the width that the number asks for a frame later, with a render.
+      await vi.waitFor(() => expect(box.width(s.region())).toBeCloseTo(s.asked()));
+      // The first sample renders the symbol once, as it then has data.
+      s.sources.get(READING)?.setValue(15);
+      await expectNumber(s, "15.00");
       const before = renders();
       for (const v of [20, 30, 40]) {
         s.sources.get(READING)?.setValue(v);
@@ -399,20 +441,15 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 1 });
       await expectNumber(s, "1.00");
       await expectInside(s);
-      // The recording canvas measures the units narrower than the page draws them, so
-      // this reads the width that the number asks for.
-      const asked = (): string =>
-        s.readout()!.querySelector<HTMLElement>(".pluto-readout__reading")!.style
-          .minWidth;
-      const width = asked();
-      expect(parseFloat(width)).toBeGreaterThan(0);
+      const width = s.asked();
+      expect(width).toBeGreaterThan(0);
       // The box takes a new width a frame after the number that needs it.
       for (const v of [100, 99.99, 100]) {
         s.sources.get(READING)?.setValue(v);
         await expectNumber(s, v.toFixed(2));
         await new Promise(requestAnimationFrame);
       }
-      expect(asked()).toBe(width);
+      expect(s.asked()).toBe(width);
     });
 
     it("should show no unit for a range that is not a percent", async () => {
@@ -568,18 +605,69 @@ describe("Readout", () => {
       await expectInside(s);
     });
 
-    it("should keep a stored side, and its number in its box, as the valve turns", async () => {
-      const readout = { orientation: "right" } as const;
+    it("should turn a stored side, and its number in its box, with the valve", async () => {
       const turn = (orientation: location.Outer) =>
-        unmatched("solenoid_valve", { readout, orientation });
+        unmatched("solenoid_valve", { places: placed("right"), orientation });
       const s = await setup(turn("left"), { [READING]: NO_STATE });
       await expectInside(s);
       // A half turn moves the body in a node that keeps its size.
-      for (const orientation of ["right", "top", "bottom"] as const) {
+      for (const [orientation, side] of [
+        ["right", "left"],
+        ["top", "top"],
+        ["bottom", "bottom"],
+      ] as const) {
         await s.update(turn(orientation));
+        await vi.waitFor(() => expect(s.side()).toBe(side));
         await expectInside(s);
-        expect(s.side()).toBe("right");
       }
+    });
+
+    it.each<[string, PlacesInput, PlacesInput]>([
+      [
+        "order",
+        {
+          items: [
+            { item: "readout", side: "bottom" },
+            { item: "label", side: "bottom" },
+          ],
+        },
+        {
+          items: [
+            { item: "label", side: "bottom" },
+            { item: "readout", side: "bottom" },
+          ],
+        },
+      ],
+      [
+        "direction",
+        { items: [{ item: "label", side: "bottom" }] },
+        {
+          items: [{ item: "label", side: "bottom" }],
+          sides: [{ side: "bottom", direction: "x" }],
+        },
+      ],
+      [
+        "alignment",
+        { sides: [{ side: "bottom", direction: "y" }] },
+        { sides: [{ side: "bottom", direction: "y", align: "end" }] },
+      ],
+      [
+        "nudge",
+        { items: [{ item: "readout", side: "bottom" }] },
+        { items: [{ item: "readout", side: "bottom", nudge: { x: 30, y: 12 } }] },
+      ],
+    ])("should keep its number in its box on a change of %s", async (_, from, to) => {
+      const at = (places: PlacesInput) =>
+        unmatched("valve", {
+          label: schematic.labelConfigZ.parse({ text: "Main oxidizer valve" }),
+          places: schematic.placesZ.parse(places),
+        });
+      const s = await setup(at(from), { [READING]: NO_STATE });
+      await expectInside(s);
+      const before = s.slot();
+      await s.update(at(to));
+      await vi.waitFor(() => expect(box.equals(s.slot(), before)).toBe(false));
+      await expectInside(s);
     });
 
     it.each(
@@ -594,9 +682,15 @@ describe("Readout", () => {
             orientation,
             label: {
               text: "Main oxidizer valve",
-              orientation: side,
               direction: location.direction(side) === "x" ? "y" : "x",
             },
+            places: Places.move(
+              schematic.placesZ.parse({}),
+              { orientation, mirrored: false },
+              "label",
+              side,
+              "top",
+            ),
           }),
           selected: true,
         });
@@ -613,24 +707,25 @@ describe("Readout", () => {
       },
     );
 
-    it("should store the side that a person drags it to, and keep the rest", async () => {
-      const readout = { orientation: "left", hidden: false } as const;
-      const s = await setup({ ...valve("valve", { readout }), selected: true });
-      await dragTo(s, "right");
+    it("should store the side that a person drags it to in the frame of the valve", async () => {
+      const s = await setup({
+        ...valve("valve", { orientation: "top" }),
+        selected: true,
+      });
+      await dragTo(s, "left");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { hidden: false, orientation: "right" },
+        places: placed("top"),
       });
     });
 
-    it("should turn with the valve again after a drag back to its start side", async () => {
-      const readout = { orientation: "left" } as const;
+    it("should store its start side after a drag back to it", async () => {
       const s = await setup({
-        ...valve("valve", { readout, orientation: "top" }),
+        ...valve("valve", { places: placed("right") }),
         selected: true,
       });
-      await dragTo(s, "right");
+      await dragTo(s, "bottom");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { orientation: undefined },
+        places: placed("bottom"),
       });
     });
 

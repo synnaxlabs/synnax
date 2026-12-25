@@ -21,6 +21,7 @@ import {
   type TabProps,
   useChange,
   useSelection,
+  useSpecOf,
 } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -43,14 +44,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
     const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
     return rate == null ? [] : [{ key, base, rate }];
   });
-  const symbolKeys = unique.unique(
-    [...configs.values()].map(Category.customSymbolOf).filter((key) => key != null),
-  );
-  const { data: symbols } = Schematic.Symbol.useResultMultiple(
-    symbolKeys.length === 0 ? null : { keys: symbolKeys },
-  );
-  const specs = new Map(symbols?.map(({ key, data }) => [key, data]));
-  const specOf: Schematic.Node.SpecOf = (key) => specs.get(key);
+  const specOf = useSpecOf([...configs.values()]);
   const readouts = Array.from(configs).flatMap(([key, base]) =>
     Category.takesReadout(base, specOf) ? [{ key, base }] : [],
   );

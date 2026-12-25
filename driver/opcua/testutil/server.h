@@ -340,6 +340,9 @@ struct ServerConfig {
     std::uint32_t max_nodes_per_write = 0;
     /// @brief the most nodes that one Browse request can name. 0 means no limit.
     std::uint32_t max_nodes_per_browse = 0;
+    /// @brief whether the server enforces its limits on the nodes in a request without
+    /// reporting them.
+    bool limits_hidden = false;
     /// @brief the most children that the server returns for a node before it returns a
     /// continuation point. 0 means no limit.
     std::uint32_t max_references_per_node = 0;
@@ -1080,6 +1083,12 @@ private:
         server_config->maxNodesPerWrite = cfg.max_nodes_per_write;
         server_config->maxNodesPerBrowse = cfg.max_nodes_per_browse;
         server_config->maxReferencesPerNode = cfg.max_references_per_node;
+        if (cfg.limits_hidden)
+            UA_Server_deleteNode(
+                server,
+                UA_NS0ID(SERVER_SERVERCAPABILITIES_OPERATIONLIMITS),
+                true
+            );
         for (const auto &uri: cfg.namespaces)
             UA_Server_addNamespace(server, uri.c_str());
         const StructureTypes structures;

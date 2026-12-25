@@ -190,13 +190,14 @@ sample.
 ## Frames
 
 A frame holds the series of one or more channels. Each channel can have more than one
-series. Here, a frame holds the series of an index channel and a data channel:
+series. The frame of a read also holds the time of each sample. Here, a frame holds the
+series of two channels:
 
-| `tank_time`             | `tank_pressure` |
-| ----------------------- | --------------- |
-| 2026-10-03 12:00:00.000 | 20.0            |
-| 2026-10-03 12:00:00.100 | 20.5            |
-| 2026-10-03 12:00:00.200 | 21.0            |
+| Time                    | `tank_pressure` | `tank_temperature` |
+| ----------------------- | --------------- | ------------------ |
+| 2026-10-03 12:00:00.000 | 20.0            | 290.0              |
+| 2026-10-03 12:00:00.100 | 20.5            | 290.2              |
+| 2026-10-03 12:00:00.200 | 21.0            | 290.4              |
 
 These calls return a frame:
 
@@ -291,15 +292,17 @@ print(len(pressure.series))  # 2
 df = frame.to_df()
 ```
 
-`to_df` gives one column for each channel. When the frame holds the index channel of
-each channel, as a frame that you read from a list of channels does, the `DataFrame`
-index is the UTC timestamps of the samples, and the index channels are not columns. The
-index has the name of the index channel, or `time` when the frame holds more than one
-index channel. Channels with different index channels are joined on time, and a cell is
-empty when a channel has no sample at that time. Integer columns with empty cells use
-pandas nullable types, such as `Int64`, to keep large values exact. A `min_max` read is
-not indexed by time, because its samples do not keep their times. In other frames, the
-index is the sample number, and all channels must have the same number of samples.
+`frame.time("tank_pressure")` gives the time of each sample of the channel. It raises a
+`NotFoundError` when the frame holds no time for the channel, such as a frame that you
+create or the samples of a virtual channel.
+
+`to_df` gives one column for each channel. When the frame holds the time of each
+channel, as a frame that you read from a list of channels does, the index of the
+`DataFrame` has the name `time` and holds the UTC timestamps of the samples. Channels
+with different times are joined on time, and a cell is empty when a channel has no
+sample at that time. Integer columns with empty cells use pandas nullable types, such as
+`Int64`, to keep large values exact. A `min_max` read is not indexed by time, because
+its samples do not keep their times. In other frames, the index is the sample number.
 `frame[mask]` selects the rows of `to_df` where a boolean mask is true. The mask has one
 value for each row.
 
@@ -325,6 +328,10 @@ console.log(pressure.series.length); // 2
 // One sample for each channel, at an index.
 console.log(frame.at(1)); // { tank_pressure: 20.5, tank_temperature: 290.2 }
 ```
+
+`frame.time("tank_pressure")` gives the time of each sample of the channel. It throws a
+`NotFoundError` when the frame holds no time for the channel, such as a frame that you
+create or the samples of a virtual channel.
 
 `frame.at` returns `undefined` for a channel that has no sample at the index. Pass
 `true` as the second argument to throw instead.

@@ -30,8 +30,6 @@ constexpr uint32_t SM_TYPE_OUTPUTS = 3;
 constexpr uint32_t SM_TYPE_INPUTS = 4;
 /// @brief sync managers 0 and 1 carry the mailbox.
 constexpr uint32_t FIRST_PROCESS_DATA_SM = 2;
-/// @brief the most PDOs an assign object, or objects a PDO, can count.
-constexpr uint32_t MAX_SUB_INDEX = 254;
 constexpr uint32_t ABORT_OBJECT_MISSING = 0x06020000;
 constexpr uint32_t ABORT_SUBINDEX_MISSING = 0x06090011;
 

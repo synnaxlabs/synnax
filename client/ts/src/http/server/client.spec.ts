@@ -15,9 +15,9 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
   describeNameOrder,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   subscribeSearch,
@@ -209,36 +209,18 @@ describe("HTTP server", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const s = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await other.http.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
-      const local = client.http.servers.watch(s.key);
-      const remote = other.http.servers.watch(s.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.http.servers.dispatch(
-          s.key,
-          http.server.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.http.servers.dispatch(
+            s.key,
+            http.server.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.http.servers.watch(s.key),
+        remote: other.http.servers.watch(s.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
@@ -259,15 +241,9 @@ describe("HTTP server", async () => {
 
     it("should insert a write into the server by its key", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_valve_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       const write = {
         key: "valve",
@@ -285,11 +261,6 @@ describe("HTTP server", async () => {
 
     it("should keep the case of request paths and pointers", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const createRead = async (path: string, pointer: string) => ({
         key: id.create(),
         request: { method: "GET", path, query: [] },
@@ -298,7 +269,6 @@ describe("HTTP server", async () => {
           await client.channels.create({
             name: `http_sensor_${id.create()}`,
             dataType: DataType.FLOAT64,
-            index: index.key,
           })
         ).key,
       });
@@ -320,15 +290,9 @@ describe("HTTP server", async () => {
 
     it("should cache the request path that the Core normalizes", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_pump_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       await client.http.servers.dispatch(
         s.key,

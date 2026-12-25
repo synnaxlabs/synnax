@@ -12,9 +12,11 @@ package calculation_test
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -29,8 +31,8 @@ import (
 
 // Each case writes parts one after the other, one sample per second from 1 s, and gives
 // the channel the data type of each part before it writes the part. It then gives the
-// channel the data type of want, the sample that LastSample returns before end, or no
-// sample.
+// channel the data type of want, the sample that SamplesBefore returns before end, or
+// no sample.
 var _ = Describe("Check: the last sample of a channel of several data types", func() {
 	var (
 		node     disttestutil.Node
@@ -73,45 +75,46 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 			at int,
 			want telem.Series,
 		) {
-			index := channel.Channel{DataType: telem.TimestampT, IsIndex: true}
-			create(ctx, &index)
-			data := channel.Channel{
-				DataType:   parts[0].DataType,
-				LocalIndex: index.LocalKey,
-			}
+			data := channel.Channel{DataType: parts[0].DataType}
 			create(ctx, &data)
+			// clocks holds the clock of each sample, by its second.
+			clocks := make(map[int]channel.Key)
 			next := 1
 			for _, part := range parts {
 				retype(ctx, &data, part.DataType)
 				stamps := seconds(next, int(part.Len()))
-				keys := channel.Keys{index.Key(), data.Key()}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           keys,
+					Keys:           channel.Keys{data.Key()},
 					Start:          stamps[0],
 					Sync:           new(true),
 					ControlSubject: control.Subject{Name: "last_types_check"},
 				}))
+				clock := w.Clocks[data.Key()]
 				Expect(w.Write(frame.NewMulti(
-					keys,
+					channel.Keys{clock, data.Key()},
 					[]telem.Series{telem.NewSeries(stamps), part},
 				))).To(BeTrue())
 				_, authorized := MustSucceed2(w.Commit())
 				Expect(authorized).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
-				next += int(part.Len())
+				for range part.Len() {
+					clocks[next] = clock
+					next++
+				}
 			}
 			retype(ctx, &data, want.DataType)
-			d, t := MustSucceed2(calculation.LastSample(ctx, node.Framer, data, end))
+			got := MustSucceed(
+				calculation.SamplesBefore(ctx, node.Framer, data, end, 1),
+			)
 			Expect(want.Len()).To(BeNumerically("<=", 1))
-			Expect(d.Len()).To(Equal(want.Len()))
-			Expect(t.Len()).To(Equal(want.Len()))
-			if want.Len() == 0 {
-				return
+			Expect(got).To(HaveLen(int(want.Len())))
+			for _, p := range got {
+				Expect(p.Data.DataType).To(Equal(want.DataType))
+				Expect(p.Data.Data).To(Equal(want.Data))
+				Expect(p.Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(at, 1)))
+				Expect(channel.Key(p.Data.Clock)).To(Equal(clocks[at]))
+				Expect(p.Time.Alignment).To(Equal(p.Data.Alignment))
 			}
-			Expect(d.DataType).To(Equal(want.DataType))
-			Expect(d.Data).To(Equal(want.Data))
-			Expect(t.Unmarshal[telem.TimeStamp]()).
-				To(Equal(seconds(at, 1)))
 		},
 		Entry(
 			"three number types",
@@ -256,13 +259,12 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 	// oracle is the stored list, and SamplesFrom can return more than it needs.
 	It("Should load each sample that a live join needs from a random stamp on, over "+
 		"changes of the data type", func(ctx SpecContext) {
-		index := channel.Channel{DataType: telem.TimestampT, IsIndex: true}
-		create(ctx, &index)
-		data := channel.Channel{DataType: telem.Int16T, LocalIndex: index.LocalKey}
+		data := channel.Channel{DataType: telem.Int16T}
 		create(ctx, &data)
 		var (
 			random = rand.New(rand.NewPCG(8205, 1))
-			keys   = channel.Keys{index.Key(), data.Key()}
+			// clocks holds the clock of each sample.
+			clocks = make([]channel.Key, 0, 12*700)
 			next   int
 		)
 		for part := range 12 {
@@ -277,35 +279,52 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 			retype(ctx, &data, dt)
 			stamps := seconds(next, n)
 			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           keys,
+				Keys:           channel.Keys{data.Key()},
 				Start:          stamps[0],
 				Sync:           new(true),
 				ControlSubject: control.Subject{Name: "last_types_check"},
 			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				MustSucceed(telem.Convert(telem.NewSeries(values), dt)),
-			}))).To(BeTrue())
+			clock := w.Clocks[data.Key()]
+			clocks = append(clocks, slices.Repeat([]channel.Key{clock}, n)...)
+			Expect(
+				w.Write(frame.NewMulti(channel.Keys{clock, data.Key()}, []telem.Series{
+					telem.NewSeries(stamps),
+					MustSucceed(telem.Convert(telem.NewSeries(values), dt)),
+				})),
+			).To(BeTrue())
 			MustSucceed2(w.Commit())
 			Expect(w.Close()).To(Succeed())
 			next += n
 		}
-		for range 200 {
-			at := random.IntN(next)
-			d, t := MustSucceed2(calculation.SamplesFrom(
+		for i := range 200 {
+			at, n := random.IntN(next), []int{1, join.LookBack}[i%2]
+			parts := MustSucceed(calculation.SamplesFrom(
 				ctx,
 				node.Framer,
 				data,
 				telem.TimeStamp(at)*telem.SecondTS+500*telem.MillisecondTS,
 				telem.TimeStampMax,
+				int64(n),
 			))
-			Expect(d.DataType).To(Equal(telem.Float64T))
-			Expect(d.Len()).To(Equal(t.Len()))
-			first := next - int(d.Len())
-			Expect(first).To(BeNumerically("<=", at))
-			Expect(t.Unmarshal[telem.TimeStamp]()).
-				To(Equal(seconds(first, next-first)), "from %d s", at)
-			for i, v := range d.Unmarshal[float64]() {
+			var (
+				stamps = make([]telem.TimeStamp, 0, next)
+				values = make([]float64, 0, next)
+			)
+			for _, p := range parts {
+				Expect(p.Data.DataType).To(Equal(telem.Float64T))
+				Expect(p.Data.Len()).To(Equal(p.Time.Len()))
+				Expect(p.Time.Alignment).To(Equal(p.Data.Alignment))
+				for _, stamp := range p.Time.Unmarshal[telem.TimeStamp]() {
+					Expect(channel.Key(p.Data.Clock)).
+						To(Equal(clocks[stamp/telem.SecondTS]), "at %v", stamp)
+				}
+				stamps = append(stamps, p.Time.Unmarshal[telem.TimeStamp]()...)
+				values = append(values, p.Data.Unmarshal[float64]()...)
+			}
+			first := next - len(stamps)
+			Expect(first).To(BeNumerically("<=", max(0, at-n+1)))
+			Expect(stamps).To(Equal(seconds(first, next-first)), "from %d s", at)
+			for i, v := range values {
 				Expect(v).To(BeEquivalentTo((first+i)%30_000), "from %d s", at)
 			}
 		}

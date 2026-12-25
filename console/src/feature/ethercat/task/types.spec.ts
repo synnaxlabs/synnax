@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ethercat } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -147,42 +147,46 @@ describe("getUnresolvedMessage", () => {
   });
 });
 
-describe("getEntryChannelName", () => {
-  it("should use the entry name when it is unique on the slave", () => {
-    expect(EtherCAT.Task.getEntryChannelName("dev", [STATUS_ENTRY], STATUS_ENTRY)).toBe(
-      "dev_Status",
+describe("default channel names", () => {
+  const nameOf = (inputs: ethercat.slave.InputEntry[], entry: ethercat.PDOEntry) =>
+    EtherCAT.Task.readChannelName(
+      ethercat.slave.slaveZ.parse({
+        rack: 1,
+        name: "EL1008",
+        identifier: "dev",
+        vendorId: 2,
+        productCode: 1,
+        revision: 1,
+        master: FIRST,
+        pdos: { inputs, outputs: [] },
+      }),
+      EtherCAT.Task.createEntryReadChannel(DEV, entry),
+      new Map(),
     );
+
+  it("should use the entry name when it is unique on the slave", () => {
+    expect(nameOf([STATUS_ENTRY], STATUS_ENTRY)).toBe("dev_Status");
   });
 
   it("should add the PDO name when the entry name repeats", () => {
     const { inputs } = createRepeatedNamePDOs();
-    expect(EtherCAT.Task.getEntryChannelName("dev", inputs, inputs[2])).toBe(
-      "dev_Channel_3_Input",
-    );
+    expect(nameOf(inputs, inputs[2])).toBe("dev_Channel_3_Input");
   });
 
   it("should give each of eight repeated entries a different name", () => {
     const { inputs } = createRepeatedNamePDOs();
-    const names = inputs.map((e) =>
-      EtherCAT.Task.getEntryChannelName("dev", inputs, e),
-    );
-    expect(new Set(names).size).toBe(8);
+    expect(new Set(inputs.map((e) => nameOf(inputs, e))).size).toBe(8);
   });
 
   it("should add the address when the entry name repeats and no PDO name is known", () => {
     const inputs = createRepeatedNamePDOs().inputs.map(({ pdoName: _, ...e }) => e);
-    expect(EtherCAT.Task.getEntryChannelName("dev", inputs, inputs[1])).toBe(
-      "dev_Input_6010_01",
-    );
+    expect(nameOf(inputs, inputs[1])).toBe("dev_Input_6010_01");
   });
 
   it("should throw when the slave has no entry at the address", () => {
-    expect(() =>
-      EtherCAT.Task.getEntryChannelName("dev", [STATUS_ENTRY], {
-        index: 0x6000,
-        subIndex: 2,
-      }),
-    ).toThrow("The module has no entry at 0x6000:02");
+    expect(() => nameOf([STATUS_ENTRY], { ...STATUS_ENTRY, subIndex: 2 })).toThrow(
+      "The module has no entry at 0x6000:02",
+    );
   });
 });
 

@@ -17,25 +17,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { aetherTest, createAsyncSynnaxWrapper } from "@/testutil";
 import { Video } from "@/video";
 import { streamVideo, video as aetherVideo } from "@/video/aether";
-
-// Stands in for the worker-side view and keeps each state that main sends it.
-const createRecorder = () => {
-  const states: aetherVideo.Video["state"][] = [];
-  class Recorder extends aether.Leaf<typeof aetherVideo.videoStateZ> {
-    static readonly TYPE = aetherVideo.Video.TYPE;
-    override schema = aetherVideo.videoStateZ;
-
-    override afterUpdate(): void {
-      states.push(this.state);
-    }
-  }
-  return { registry: { [Recorder.TYPE]: Recorder }, last: () => states.at(-1), states };
-};
+import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 
@@ -68,12 +54,18 @@ const createVideo = async (channel?: channel.Key): Promise<video.Video> => {
 
 describe("Video", () => {
   let wrapper: FC<PropsWithChildren>;
-  let recorder: ReturnType<typeof createRecorder>;
+  let recorder: ReturnType<
+    typeof aetherTest.createRecorder<typeof aetherVideo.videoStateZ>
+  >;
   beforeEach(async () => {
-    recorder = createRecorder();
+    recorder = aetherTest.createRecorder(
+      aetherVideo.Video.TYPE,
+      aetherVideo.videoStateZ,
+    );
     const Synnax = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: recorder.registry,
+      renderContext: canvasTest.record(),
     });
     wrapper = ({ children }) => (
       <Synnax>
@@ -90,8 +82,6 @@ describe("Video", () => {
     await renderThemed(
       <Wrapper>
         <Suspense>
-          {/* Stands in for the canvas that the region is relative to. */}
-          <canvas className="pluto-canvas--lower2d" />
           <DragSource channelKey={dragged} />
           <Video.Suspended videoKey={key}>
             <Video.Video {...props} />

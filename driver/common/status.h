@@ -68,6 +68,22 @@ inline std::string config_err_description(const x::errors::Error &err) {
     return fields.has_value() ? fields->description : err.data();
 }
 
+/// @returns an error status of task for the reply to cmd, which the caller fills in.
+inline synnax::task::Status
+command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
+    return {
+        .name = task.name,
+        .variant = synnax::status::VARIANT_ERROR,
+        .details =
+            synnax::task::StatusDetails{
+                .running = true,
+                .cmd = cmd.key,
+                .config_hash = task.config_hash,
+            },
+        .owner = synnax::task::resource_id(task.key),
+    };
+}
+
 /// @brief a source of a background warning on a task status. A source earlier in this
 /// order shows over a later one.
 enum class Background {
@@ -77,10 +93,13 @@ enum class Background {
     Forwarder,
     /// @brief an input of a calculation has no value yet.
     MissingInput,
+    /// @brief the Core left out samples of the task, or did not send on old commands,
+    /// since its start.
+    LateSamples,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 3;
+constexpr size_t BACKGROUND_SOURCES = 4;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from

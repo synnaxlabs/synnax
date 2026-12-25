@@ -61,8 +61,7 @@ Manager::Manager(
     const ManagerConfig &cfg,
     const bypass::OutageConfig &outage,
     std::shared_ptr<spool::Spool> spool,
-    spool::Header segment_header,
-    std::shared_ptr<bypass::Clocks> clocks
+    spool::Header segment_header
 ):
     rack(std::move(rack)),
     control_states(std::make_shared<control::States>()),
@@ -73,7 +72,7 @@ Manager::Manager(
         this->statuses,
         this->device_statuses,
         std::move(outbox),
-        std::make_shared<bypass::Bus>(std::move(clocks)),
+        std::make_shared<bypass::Bus>(),
         this->control_states,
         this->rack.key,
         outage,
@@ -168,13 +167,17 @@ bool Manager::remove(const synnax::task::Key &key, const bool even_if_processing
     return true;
 }
 
-void Manager::discard(const synnax::task::Key &key, const bool even_if_processing) {
+void Manager::discard(
+    const synnax::task::Key &key,
+    const Departure why,
+    const bool even_if_processing
+) {
     bool removed = false;
     {
         std::lock_guard lock{this->mu};
         removed = this->remove(key, even_if_processing);
     }
-    if (removed) this->statuses->drop(key);
+    if (removed) this->statuses->drop(key, why);
 }
 
 x::errors::Error Manager::sync_tasks(const bool known_kept) {
@@ -218,8 +221,9 @@ x::errors::Error Manager::sync_tasks(const bool known_kept) {
         }
     }
     this->cv.notify_all();
+    // The read leaves out deleted tasks and moved ones alike.
     for (const auto &key: gone)
-        this->statuses->drop(key);
+        this->statuses->drop(key, Departure::DELETED);
     VLOG(1) << "queued " << queued << " tasks";
     return x::errors::NIL;
 }
@@ -448,7 +452,7 @@ void Manager::process_task_set(const x::telem::Series &series) {
             entry->row.type = type;
             entry->row.config_hash = config_hash;
         }
-        this->discard(task_key);
+        this->discard(task_key, Departure::MOVED);
     }
 }
 
@@ -760,7 +764,8 @@ void Manager::worker_loop() {
         const bool removed = !queued && this->remove(op.task_key);
         lock.unlock();
         this->cv.notify_all();
-        if (removed) this->statuses->drop(op.task_key);
+        // A delete queues a REMOVE, so a move is what removed the entry here.
+        if (removed) this->statuses->drop(op.task_key, Departure::MOVED);
     }
 }
 
@@ -778,8 +783,7 @@ void Manager::monitor_loop() {
                     LOG(INFO) << "read control state again for the local bus";
                 reading->store(false);
             }).detach();
-        // Checked after the lock is released: a warning blocks on the network, and a
-        // stuck Core is exactly when steps run late.
+        // Checked after the lock is released, so the checks hold up no command.
         std::vector<std::shared_ptr<Operation>> running;
         {
             std::lock_guard<std::mutex> lock(this->mu);
@@ -835,7 +839,8 @@ void Manager::execute_op(
                         status.description = err.data();
                         operation.answer(status);
                     }
-                    this->discard(op.task_key, true);
+                    // The rack finds neither a deleted task nor a moved one.
+                    this->discard(op.task_key, Departure::DELETED, true);
                     break;
                 }
                 tsk = std::move(fetched);
@@ -849,8 +854,8 @@ void Manager::execute_op(
                         entry->instance = nullptr;
                     }
                     this->clear_deploy(entry);
-                    this->statuses->drop(op.task_key);
-                    this->discard(op.task_key, true);
+                    this->statuses->drop(op.task_key, Departure::MOVED);
+                    this->discard(op.task_key, Departure::MOVED, true);
                     break;
                 }
                 operation.set_task(tsk.name, tsk.config_hash);
@@ -995,7 +1000,7 @@ void Manager::execute_op(
                 entry->instance = nullptr;
             }
             this->clear_deploy(entry);
-            this->statuses->drop(op.task_key);
+            this->statuses->drop(op.task_key, Departure::DELETED);
             this->ctx->forget(op.task_key);
             // The row is gone from the cluster, so the entry goes unconditionally.
             std::lock_guard lock{this->mu};
@@ -1012,7 +1017,7 @@ void Manager::execute_op(
             // The row may have moved back to this rack while the release was queued,
             // so the entry can survive and must not keep a stale hash.
             this->clear_deploy(entry);
-            this->statuses->drop(op.task_key);
+            this->statuses->drop(op.task_key, Departure::MOVED);
             std::lock_guard lock{this->mu};
             this->remove(op.task_key, true);
             break;
@@ -1186,8 +1191,8 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
                 "Start the task again."
             );
             this->clear_deploy(entry);
-            this->statuses->drop(tsk.key);
-            this->discard(tsk.key, true);
+            this->statuses->drop(tsk.key, Departure::MOVED);
+            this->discard(tsk.key, Departure::MOVED, true);
             return {nullptr, true};
         }
         LOG(INFO) << "config of task " << tsk << " changed while it was configured";
@@ -1228,8 +1233,15 @@ void Manager::refuse_pinned_start(const synnax::task::Task &tsk, Operation &oper
     status.message = "Config changed";
     status.description = "The task config changed after you saw it. Review the task, "
                          "then start it again.";
-    // The live instance runs on as it was, so the status keeps the stored running state
-    // and config hash.
+    // The live instance runs on as it was, so the status keeps the running state and
+    // config hash of the last one. The stored status can be older, since writes run in
+    // the background.
+    if (const auto latest = this->statuses->latest(tsk.key); latest.has_value()) {
+        status.details.running = latest->details.running;
+        status.details.config_hash = latest->details.config_hash;
+        operation.answer(status);
+        return;
+    }
     auto [stored, err] = this->ctx->client->statuses
                              .retrieve_by_owner<synnax::task::StatusDetails>(
                                  *status.owner

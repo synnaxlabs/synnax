@@ -37,7 +37,6 @@ const (
 	cleanKey      = "storage_fault/clean"
 	deletesKey    = "storage_fault/deletes"
 	metadataKey   = "storage_fault/metadata"
-	droppedKey    = "storage_fault/samples_dropped"
 	takenBackKey  = "storage_fault/samples_taken_back"
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
@@ -218,6 +217,11 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := statuses.NewWriter(tx)
+			ended := !cleared || gone.Contains(diskFullKey)
+			shown, err := trackDiskFull(ctx, tx, w, pending, ended)
+			if err != nil {
+				return err
+			}
 			if !cleared {
 				if err := clearStale(ctx, tx, w, pending); err != nil {
 					return err
@@ -229,6 +233,9 @@ func (r *Reporter) Run(ctx context.Context) error {
 				}
 			}
 			for _, st := range pending {
+				if shown && st.Key == diskFullKey {
+					continue
+				}
 				if err := w.Set(ctx, &st); err != nil {
 					return err
 				}
@@ -308,6 +315,15 @@ func build(err error) status.Status[any] {
 		return st
 	}
 	switch {
+	case errors.Is(err, storage.ErrDiskFull):
+		st.Key, st.Message = diskFullKey, "Data is not being saved"
+		st.Description = diskFullDescription
+		if full, ok := errors.AsType[storage.DiskFullError](err); ok {
+			st.Time = full.Since
+		}
+	case errors.Is(err, storage.ErrDiskLow):
+		st.Key, st.Variant = diskLowKey, status.VariantWarning
+		st.Message, st.Description = "Disk almost full", diskLowDescription(err)
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
 	case errors.Is(err, cesium.ErrCleanFailed):
@@ -386,19 +402,6 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
-	case errors.Is(err, cesium.ErrSamplesDropped):
-		key := channelKey(err)
-		st.Key = droppedKey + "/" + key
-		st.Message = "Dropped samples that have no timestamps"
-		st.Description = fmt.Sprintf(
-			"A writer committed samples of channel %s that its index channel has no "+
-				"timestamps for, so storage did not keep them. A writer that closes, "+
-				"hands off the channel, or takes the index before the index writes "+
-				"those timestamps drops them. Writes go on. Check the writers of the "+
-				"channel and its index, then delete this status. %s",
-			key,
-			err.Error(),
-		)
 	case errors.Is(err, storage.ErrConverted):
 		st.Key, st.Variant = convertedKey, status.VariantWarning
 		st.Message = "An undo loses the telemetry of the new storage layout"
@@ -440,6 +443,8 @@ func isCondition(key string) bool {
 		key == deletesKey ||
 		key == convertedKey ||
 		key == movedAsideKey ||
+		key == diskFullKey ||
+		key == diskLowKey ||
 		strings.HasPrefix(key, metadataKey+"/")
 }
 

@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
@@ -20,6 +20,8 @@ from synnax.auth.apikey.types_gen import (
     LongestExpiry,
 )
 from synnax.telem import TimeSpan, Timestamp
+from synnax.util import DeleteRequest
+from x.sensitive import SensitiveModel
 
 
 class _CreateRequest(BaseModel):
@@ -38,8 +40,8 @@ def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
     return expiry
 
 
-class _CreateResponse(BaseModel):
-    token: str
+class _CreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     key: APIKey
 
 
@@ -49,10 +51,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key] = []
 
 
 class _MethodsResponse(BaseModel):
@@ -122,4 +120,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(_DELETE_ENDPOINT, DeleteRequest[Key](keys=list(keys)), Empty)

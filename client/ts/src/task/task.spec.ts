@@ -1176,7 +1176,6 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       const cmd = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
-      const subject = { key: id.create(), name: "holder" };
       // Cyclic args fail to encode after the writer opens.
       const args: Record<string, unknown> = {};
       args.self = args;
@@ -1185,18 +1184,19 @@ describe("Task", async () => {
       );
       const w = await client.openWriter({
         channels: [cmd.key],
-        controlSubject: subject,
+        controlSubject: { name: "holder" },
       });
       try {
         await expect
           .poll(async () => (await client.control.retrieve(cmd.key)).subject)
-          .toMatchObject(subject);
+          .toMatchObject({ key: w.subjectKey, name: "holder" });
       } finally {
         await w.close();
       }
     });
     it("should timeout on a synchronously executed command", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: "test",
         config: {},
         type: "pagerduty_alert",

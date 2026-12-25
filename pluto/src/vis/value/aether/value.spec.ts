@@ -9,19 +9,27 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
-  type bounds,
+  bounds,
   box,
   color,
+  DataType,
+  location,
+  MultiSeries,
   notation,
+  Series,
   type text,
+  TimeRange,
   TimeSpan,
+  TimeStamp,
   xy,
 } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -32,35 +40,27 @@ const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 interface SetupOptions {
   value?: string;
-  background?: color.Color;
   state?: Record<string, unknown>;
   theme?: theme.Theme;
   render?: ProviderOptions["render"];
 }
 
 // Mounts a Value in a Diagram under the real provider stack with a recording render
-// context. The string telem source (and an optional color background source) are
-// registered before mount so the telem TestFactory resolves them on the first
-// afterUpdate. No render loop runs in tests: `draw` runs one Diagram frame, the way
-// the loop would. Call `recorder.clear()` before `draw()` to isolate that frame's
-// calls.
+// context. The string telem source is registered before mount so the telem TestFactory
+// resolves it on the first afterUpdate. No render loop runs in tests: `draw` runs one
+// Diagram frame, the way the loop would. Call `recorder.clear()` before `draw()` to
+// isolate that frame's calls.
 const setup = ({
   value: initialValue = "",
-  background,
   state = {},
   theme = THEME,
   render,
 }: SetupOptions = {}) => {
   const source = telemTest.source<string>(initialValue);
-  const backgroundSource =
-    background != null ? telemTest.source<color.Color>(background) : null;
   const recorder = canvasTest.record();
   const parsed = value.Value.z.parse({
     box: BOX,
     telem: telemTest.stringSourceSpec(source),
-    ...(backgroundSource != null
-      ? { backgroundTelem: telemTest.colorSourceSpec(backgroundSource) }
-      : {}),
     ...state,
   });
   const h = renderAether(diagram.Diagram, {
@@ -74,7 +74,6 @@ const setup = ({
     h,
     component: h.child<value.Value>("v"),
     source,
-    backgroundSource,
     recorder,
     draw: (): void => {
       h.component.render();
@@ -104,10 +103,14 @@ const fillTextAt = (
   return { x: call.args[1] as number, y: call.args[2] as number };
 };
 
-const fillRectArgs = (recorder: canvasTest.Recorder): number[] =>
-  drawCalls(recorder, "fillRect")[0].args as number[];
-
 describe("value/aether/Value", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder, draw } = setup({ value: "12.50", state: { faded: true } });
+    draw();
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX });
@@ -164,18 +167,6 @@ describe("value/aether/Value", () => {
       const { source, recorder } = setup({ value: "1" });
       recorder.clear();
       source.setValue("2");
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should ask for a low frame when the background source emits", () => {
-      const { backgroundSource, recorder } = setup({
-        value: "1",
-        background: color.construct("#000000"),
-      });
-      recorder.clear();
-      backgroundSource?.setValue(color.construct("#ffffff"));
       expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
         expect.objectContaining({ priority: "low", reason: "data" }),
       ]);
@@ -248,14 +239,47 @@ describe("value/aether/Value", () => {
       );
     });
 
-    it("should align the value to the box top when location.y is top", () => {
-      const { recorder, draw } = setup({
-        value: "5",
-        state: { location: { x: "left", y: "top" } },
-      });
+    // The room of a text above and below its digits, and its distance from an edge.
+    const ROOM = FONT_HEIGHT + BASE * 2;
+    const INSET = 5;
+    const SIDE = 6 + FONT_HEIGHT * 0.75;
+    const right = box.width(BOX) - GLYPH_WIDTH - SIDE;
+    const middle = box.width(BOX) / 2 - GLYPH_WIDTH / 2;
+    const top = INSET + ROOM / 2 + TEXT_HEIGHT / 2;
+    const center = box.height(BOX) / 2 + TEXT_HEIGHT / 2;
+    const bottom = box.height(BOX) - INSET - ROOM / 2 + TEXT_HEIGHT / 2;
+
+    const positionOf = (
+      at: location.XY,
+      b: box.Box = BOX,
+    ): { x: number; y: number } | undefined => {
+      const { recorder, draw } = setup({ value: "5", state: { location: at, box: b } });
       recorder.clear();
       draw();
-      expect(fillTextAt(recorder, "5")?.y).toBeCloseTo(0);
+      return fillTextAt(recorder, "5");
+    };
+
+    it.each<[string, location.XY, xy.XY]>([
+      ["top left", location.TOP_LEFT, { x: SIDE, y: top }],
+      ["top", location.TOP_CENTER, { x: middle, y: top }],
+      ["top right", location.TOP_RIGHT, { x: right, y: top }],
+      ["left", location.CENTER_LEFT, { x: SIDE, y: center }],
+      ["center", location.CENTER, { x: middle, y: center }],
+      ["right", location.CENTER_RIGHT, { x: right, y: center }],
+      ["bottom left", location.BOTTOM_LEFT, { x: SIDE, y: bottom }],
+      ["bottom", location.BOTTOM_CENTER, { x: middle, y: bottom }],
+      ["bottom right", location.BOTTOM_RIGHT, { x: right, y: bottom }],
+    ])("should place the value at the %s", (_, at, expected) => {
+      const position = positionOf(at);
+      expect(position?.x).toBeCloseTo(expected.x);
+      expect(position?.y).toBeCloseTo(expected.y);
+    });
+
+    it("should center a value at the top of a box with no room to move it", () => {
+      const short = box.construct({ x: 0, y: 0 }, { width: 200, height: ROOM - 4 });
+      expect(positionOf(location.TOP_LEFT, short)?.y).toBeCloseTo(
+        box.height(short) / 2 + TEXT_HEIGHT / 2,
+      );
     });
 
     it("should draw the negative sign to the left of the first digit", () => {
@@ -267,6 +291,127 @@ describe("value/aether/Value", () => {
       expect(sign?.x).toBeCloseTo((digit?.x ?? 0) - FONT_HEIGHT * 0.6);
       expect(sign?.y).toBeCloseTo(digit?.y ?? 0);
       expect(sign?.x ?? 0).toBeLessThan(digit?.x ?? 0);
+    });
+  });
+
+  describe("sparkline", () => {
+    // Serves three points, one second apart.
+    const createPoints = (): telemTest.TestSource<[bounds.Bounds, MultiSeries]> => {
+      const series = new Series({
+        data: new Float64Array([1, 2, 3]),
+        timeRange: new TimeRange(0, 1),
+      });
+      const source = telemTest.source<[bounds.Bounds, MultiSeries]>([
+        series.bounds,
+        new MultiSeries([series]),
+      ]);
+      const stamps = [1, 2, 3].map((s) => TimeStamp.seconds(s).valueOf());
+      source.time = new MultiSeries([
+        new Series({ data: new BigInt64Array(stamps), dataType: DataType.TIMESTAMP }),
+      ]);
+      return source;
+    };
+
+    const points = (): telem.SeriesSourceSpec =>
+      telemTest.seriesSourceSpec(createPoints());
+
+    const sparkline = (): Record<string, unknown> => ({
+      average: points(),
+      extremes: points(),
+      timeSpan: TimeSpan.seconds(3).nanoseconds,
+    });
+
+    it("should draw the line, then the number", () => {
+      const { recorder, draw } = setup({
+        value: "5",
+        state: { sparkline: sparkline() },
+      });
+      recorder.clear();
+      draw();
+      const ops = recorder.upper2d.calls.map(({ op }) => op);
+      expect(ops).toContain("stroke");
+      expect(ops.indexOf("fillText")).toBeGreaterThan(ops.lastIndexOf("stroke"));
+    });
+
+    it("should keep the area under the line clear of a footer", () => {
+      const footer = 8;
+      const { recorder, draw } = setup({
+        value: "5",
+        state: { footer, sparkline: { ...sparkline(), overlaid: true, filled: true } },
+      });
+      recorder.clear();
+      draw();
+      const ys = drawCalls(recorder, "lineTo").map(({ args }) => args[1] as number);
+      expect(Math.max(...ys)).toBe(box.bottom(BOX) - footer);
+    });
+
+    it("should read no points before it draws", () => {
+      const average = createPoints();
+      const read = vi.spyOn(average, "value");
+      const { draw } = setup({
+        value: "5",
+        state: {
+          sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
+        },
+      });
+      expect(read).not.toHaveBeenCalled();
+      draw();
+      expect(read).toHaveBeenCalled();
+    });
+
+    it("should keep the number in place", () => {
+      const plain = setup({ value: "5" });
+      plain.draw();
+      const lined = setup({ value: "5", state: { sparkline: sparkline() } });
+      lined.draw();
+      expect(fillTextAt(lined.recorder, "5")).toEqual(fillTextAt(plain.recorder, "5"));
+    });
+
+    describe("missing", () => {
+      const setupEmpty = () => {
+        const average = createPoints();
+        const full = average.value().data;
+        average.setValue([bounds.INVALID, new MultiSeries()]);
+        const { component, draw, source } = setup({
+          state: {
+            sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
+          },
+        });
+        return { component, draw, source, fill: () => average.setValue(full) };
+      };
+
+      it("should report that a channel has no samples, until one arrives", () => {
+        const { component, draw, fill } = setupEmpty();
+        expect(component.state.missing).toBeUndefined();
+        draw();
+        expect(component.state.missing).toBe("samples");
+        fill();
+        draw();
+        expect(component.state.missing).toBeUndefined();
+      });
+
+      it("should report that a channel with a sample has no numbers", () => {
+        const { component, draw, source } = setupEmpty();
+        // A NaN sample formats as no text.
+        source.setValue("");
+        draw();
+        expect(component.state.missing).toBe("numbers");
+      });
+    });
+
+    it("should draw nothing once its state drops the sparkline", () => {
+      const { h, recorder, draw } = setup({
+        value: "5",
+        state: { sparkline: sparkline() },
+      });
+      draw();
+      expect(drawCalls(recorder, "stroke")).not.toHaveLength(0);
+      const { state } = h.child<value.Value>("v");
+      h.setChildState("v", value.Value.TYPE, { ...state, sparkline: undefined });
+      recorder.clear();
+      draw();
+      expect(drawCalls(recorder, "stroke")).toHaveLength(0);
+      expect(fillTexts(recorder)).toContain("5");
     });
   });
 
@@ -432,6 +577,24 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(high));
+    });
+
+    const { l0, l11 } = THEME.colors.gray;
+
+    it.each([
+      ["keep a color that reads on the fill", l0, l11, l0],
+      ["swap a color that only reads on the background", l11, l11, l0],
+      ["read a clear fill as the background", l0, color.setOpacity(l11, 0.02), l11],
+      ["swap a color the theme hides", l0, color.setOpacity(l11, 0.3), l11],
+      ["keep the theme's gray on any fill with no color", undefined, l11, l11],
+    ])("should %s", (_, textColor, fill, expected) => {
+      const { recorder, draw } = setup({
+        value: "1",
+        state: { color: textColor, fill },
+      });
+      recorder.clear();
+      draw();
+      expect(fillStyles(recorder)).toContain(color.hex(expected));
     });
   });
 
@@ -779,59 +942,42 @@ describe("value/aether/Value", () => {
     });
   });
 
-  describe("background", () => {
-    it("should fill the background when a non-zero color source is set", () => {
-      const bg = color.construct("#00ff00");
-      const { recorder, draw } = setup({ value: "1", background: bg });
-      recorder.clear();
-      draw();
-      expect(drawCalls(recorder, "fillRect")).toHaveLength(1);
-      expect(fillStyles(recorder)).toContain(color.hex(bg));
-    });
-
-    it("should not fill a background when no background source is configured", () => {
-      const { recorder, draw } = setup({ value: "1" });
-      recorder.clear();
-      draw();
-      expect(drawCalls(recorder, "fillRect")).toHaveLength(0);
-    });
-
-    it("should span the full box by default", () => {
+  describe("footer", () => {
+    // The bottom of the number, which draws from its baseline.
+    const bottomOf = (height: number, state: Record<string, unknown>): number => {
       const { recorder, draw } = setup({
         value: "1",
-        background: color.construct("#00ff00"),
+        state: { box: box.construct(xy.ZERO, 200, height), ...state },
       });
       recorder.clear();
       draw();
-      const [x, y, w, h] = fillRectArgs(recorder);
-      expect(x).toBe(0);
-      expect(y).toBe(0);
-      expect(w).toBe(box.width(BOX));
-      expect(h).toBe(box.height(BOX));
+      const at = fillTextAt(recorder, "1");
+      if (at == null) throw new Error("expected a number");
+      return at.y;
+    };
+
+    it.each([
+      ["center", 50],
+      ["top", 50],
+      ["top", 36],
+    ])("should keep a number at the %s of %d px level with no footer", (y, height) => {
+      const state = { location: { x: "left", y } };
+      expect(bottomOf(height, { ...state, footer: 8 })).toBe(bottomOf(height, state));
     });
 
-    it("should leave the background square by default", () => {
-      const { recorder, draw } = setup({
-        value: "1",
-        background: color.construct("#00ff00"),
-      });
-      recorder.clear();
-      draw();
-      expect(drawCalls(recorder, "scissor")).toHaveLength(0);
+    it("should raise a number that would touch the footer", () => {
+      const height = TEXT_HEIGHT + 10;
+      expect(bottomOf(height, { footer: 8 })).toBe(height - 8 - 2);
+      expect(bottomOf(height, {})).toBe(height - 5);
     });
 
-    it("should round the background by borderRadius", () => {
-      const radius = { topLeft: 3, topRight: 0, bottomRight: 0, bottomLeft: 3 };
-      const { recorder, draw } = setup({
-        value: "1",
-        background: color.construct("#00ff00"),
-        state: { borderRadius: radius },
-      });
-      recorder.clear();
-      draw();
-      expect(drawCalls(recorder, "scissor").map((c) => c.args)).toEqual([
-        [BOX, xy.ZERO, radius],
-      ]);
+    it("should never raise a number past the top of the box", () => {
+      expect(bottomOf(TEXT_HEIGHT + 4, { footer: 8 })).toBe(TEXT_HEIGHT);
+    });
+
+    it("should measure a number at the bottom from the footer", () => {
+      const state = { location: { x: "left", y: "bottom" } };
+      expect(bottomOf(50, { ...state, footer: 8 })).toBe(bottomOf(50, state) - 8);
     });
   });
 

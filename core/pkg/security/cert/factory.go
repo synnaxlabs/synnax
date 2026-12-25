@@ -250,12 +250,12 @@ func (f *Factory) pairExists(certPath, keyPath string) (bool, error) {
 
 // CreateAll creates everything a Core needs to serve securely: the CA pair if it does
 // not exist, and the node pair if CreateNodePairIfStale finds it stale. Callers that do
-// not own the files on disk must not use it.
+// not own the files on disk must not use it. Each error wraps ErrInvalid.
 func (f *Factory) CreateAll() error {
 	if err := f.CreateCAPairIfMissing(); err != nil {
-		return err
+		return errors.Mark(err, ErrInvalid)
 	}
-	return f.CreateNodePairIfStale()
+	return errors.Mark(f.CreateNodePairIfStale(), ErrInvalid)
 }
 
 // CreateNodePairIfStale creates the node certificate and its private key if either does

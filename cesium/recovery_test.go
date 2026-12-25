@@ -272,7 +272,7 @@ var _ = Describe("Recovery", func() {
 			starts := frameStarts()
 			var at int64
 			for i, off := range starts[:len(starts)-1] {
-				size := MustBeOk(log.FrameSize(frameHeader(off)))
+				size := MustBeOK(log.FrameSize(frameHeader(off)))
 				if off%log.BlockSize != 0 && size > log.FrameHeaderSize &&
 					starts[i+1] != off+int64(size) {
 					at = off
@@ -285,7 +285,7 @@ var _ = Describe("Recovery", func() {
 			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-			Expect(fr.Get(1).Data()).To(
+			Expect(DataOf(fr.Get(1))).To(
 				Equal(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6).Data),
 			)
 		},
@@ -594,7 +594,7 @@ var _ = Describe("Recovery", func() {
 			}
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 			Expect(
-				fr.Get(1).Data(),
+				DataOf(fr.Get(1)),
 			).To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
 		}
 		parts := func() map[string][]byte {

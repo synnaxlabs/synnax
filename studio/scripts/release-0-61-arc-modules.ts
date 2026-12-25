@@ -36,14 +36,9 @@ const REST = { x: 900, y: 470 };
 const createFixtures = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
-    const time = await client.channels.create({
-      name: "tank_time",
-      isIndex: true,
-      dataType: "timestamp",
-    });
     await client.channels.create([
-      { name: "tank_pt", dataType: "float64", index: time.key },
-      { name: "tank_pt_kpa", dataType: "float64", index: time.key },
+      { name: "tank_pt", dataType: "float64" },
+      { name: "tank_pt_kpa", dataType: "float64" },
     ]);
     const root = await client.arcs.directories.retrieveRoot();
     await client.arcs.directories.create({ parent: root.key, name: "lib" });

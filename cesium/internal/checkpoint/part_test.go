@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -92,7 +93,7 @@ func reopenState(
 	GinkgoHelper()
 	st := MustSucceed(state.Open(state.Config{
 		Versions:   set.New[uint16](1),
-		Version:    1,
+		Version:    testutil.Version(1),
 		Append:     func(*log.Entry) {},
 		Executor:   goExec,
 		OnHead:     func(uint64, *state.Snapshot) {},
@@ -164,12 +165,12 @@ var _ = Describe("Parts", func() {
 		}
 		return out
 	}
-	// field returns the 64-bit field at offset off of part record i of the head of
-	// generation.
-	field := func(generation, i, off uint64) uint64 {
+	// field returns the 64-bit field at offset off of the first part record of the head
+	// of generation.
+	field := func(generation, off uint64) uint64 {
 		GinkgoHelper()
 		b := fileBytes(fs, checkpoint.Name(generation))
-		return binary.LittleEndian.Uint64(b[at(b, sectionParts, i, off):])
+		return binary.LittleEndian.Uint64(b[at(b, sectionParts, 0, off):])
 	}
 
 	It("Should move sealed segments past the part size to a part, and keep the rest "+
@@ -179,9 +180,9 @@ var _ = Describe("Parts", func() {
 			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
 			partFile,
 		)
-		Expect(field(2, 0, 0)).To(Equal(uint64(1)))
-		Expect(field(2, 0, 24)).To(Equal(uint64(10)))
-		Expect(field(2, 0, 32)).To(Equal(uint64(30)))
+		Expect(field(2, 0)).To(Equal(uint64(1)))
+		Expect(field(2, 24)).To(Equal(uint64(10)))
+		Expect(field(2, 32)).To(Equal(uint64(30)))
 		_, s := MustSucceed2(checkpoint.Read(fs, 2))
 		Expect(s.Limits.Parts).To(Equal(uint64(2)))
 		Expect(ids(s)).To(Equal([]uint64{100}))
@@ -300,7 +301,7 @@ var _ = Describe("Parts", func() {
 			}))
 			start(c)
 			switchTo(3, reopenState(2, s, parts), partFile)
-			Expect(field(3, 0, 0)).To(Equal(uint64(1)))
+			Expect(field(3, 0)).To(Equal(uint64(1)))
 			loaded := load(3)
 			Expect(loaded.Channels).To(HaveLen(1))
 			Expect(records(loaded.Channels[0])).To(Equal(inPart(1, whole.Channels[0])))

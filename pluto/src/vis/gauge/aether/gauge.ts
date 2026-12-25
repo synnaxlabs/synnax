@@ -26,10 +26,12 @@ import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
 const gaugeState = staleness.stateZ.extend({
+  ...fade.stateZ.shape,
   box: box.box,
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
   level: text.levelZ.default("p"),
@@ -77,6 +79,7 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
+  fade: fade.Fade;
   theme: theme.Theme;
   render: render.Context;
   telem: telem.StringSource;
@@ -108,6 +111,8 @@ export class Gauge
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -119,8 +124,10 @@ export class Gauge
       i.requestRender("data");
     });
 
-    i.strokeColor =
-      this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx));
+    i.strokeColor = fade.ink(
+      this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx)),
+      this.state.faded,
+    );
 
     const b = this.state.box;
     const baseRadius = box.width(b) / 2;
@@ -170,6 +177,7 @@ export class Gauge
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
+    this.internal.fade.step();
     const { internal: i } = this;
     const value = i.telem.value().data;
     const { lower, upper } = this.state.bounds;
@@ -222,6 +230,7 @@ export class Gauge
     const { gray } = i.theme.colors;
     const canvas = i.render.upper2d;
     canvas.setTransform(transform);
+    canvas.globalAlpha = i.fade.opacity;
     labels.forEach((l) => canvas.text(l));
     canvas.circle({
       stroke: gray.l5,
@@ -237,6 +246,10 @@ export class Gauge
       angle: { lower: START_ANGLE, upper: valueAngle },
       lineCap: "round",
     });
+  }
+
+  afterDraw(): void {
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
   }
 }
 

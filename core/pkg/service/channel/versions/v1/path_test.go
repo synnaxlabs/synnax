@@ -285,6 +285,11 @@ var _ = Describe("Path rename", func() {
 			Entry("a typed variable", "y f64 := pt\npt := 2.0\ny -> out"),
 			Entry("an expression", "y := pt * 2.0\npt := 2.0\ny -> out"),
 			Entry("a flow", "pt * 2.0 -> out\npt := 2.0"),
+			Entry(
+				"a flow in a stage of a sequence that a variable declares",
+				"main := sequence {\n\tstage a {\n\t\tpt -> out\n"+
+					"\t\tpt := 2.0\n\t}\n}",
+			),
 		)
 
 		It("Should keep a read that a later local of the name takes, and write each "+
@@ -357,7 +362,7 @@ var _ = Describe("Path rename", func() {
 		)
 
 		It("Should return the channel that a name reads", func() {
-			Expect(MustBeOk(renames.Bound("pt"))).To(Equal(v1.Key(2)))
+			Expect(MustBeOK(renames.Bound("pt"))).To(Equal(v1.Key(2)))
 		})
 
 		It("Should return false for a name that no channel holds", func() {
@@ -366,7 +371,7 @@ var _ = Describe("Path rename", func() {
 		})
 
 		It("Should return the path of a channel in a folder", func() {
-			Expect(MustBeOk(renames.Path(1))).To(Equal("plant.pt"))
+			Expect(MustBeOK(renames.Path(1))).To(Equal("plant.pt"))
 		})
 
 		It("Should return false for a channel that is not in a folder", func() {

@@ -14,7 +14,6 @@ export {
   frameOf,
   labelInside,
   mounted,
-  placeLabel,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";
@@ -23,8 +22,8 @@ export * from "@/schematic/node/common/form";
 export * from "@/schematic/node/common/grid";
 export * from "@/schematic/node/common/handle";
 export * from "@/schematic/node/common/label";
-export * from "@/schematic/node/common/options";
 export * from "@/schematic/node/common/orientation";
+export * from "@/schematic/node/common/places";
 export * from "@/schematic/node/common/primitive";
 export * from "@/schematic/node/common/region";
 export * from "@/schematic/node/common/toggle";

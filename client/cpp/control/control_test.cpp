@@ -23,13 +23,21 @@ TEST(ControlTests, testRetrieveHeld) {
             std::vector{ch.key},
             x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"philadelphia", "philadelphia"},
+            x::control::WriterSubject{
+                .name = "philadelphia",
+                .source = x::control::Reference{.type = "task", .key = "42"},
+            },
         }
     ));
     const auto states = ASSERT_NIL_P(client.control.retrieve(std::vector{ch.key}));
     ASSERT_EQ(states.size(), 1);
     ASSERT_EQ(states[0].resource, ch.key);
     ASSERT_EQ(states[0].subject.name, "philadelphia");
+    ASSERT_EQ(states[0].subject.key, "42");
+    ASSERT_EQ(writer.subject_key(), "42");
+    ASSERT_EQ(states[0].subject.source.value().type, "task");
+    ASSERT_EQ(states[0].subject.source.value().key, "42");
+    ASSERT_EQ(states[0].subject.owner.value().type, "user");
     ASSERT_EQ(states[0].authority, x::control::AUTHORITY_ABSOLUTE);
     ASSERT_NIL(writer.close());
 }
@@ -52,7 +60,7 @@ TEST(ControlTests, testRetrieveAll) {
             std::vector{ch.key},
             x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"denver", "denver"},
+            x::control::WriterSubject{"denver"},
         }
     ));
     const auto states = ASSERT_NIL_P(client.control.retrieve());

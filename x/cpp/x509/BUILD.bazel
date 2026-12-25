@@ -37,3 +37,15 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "windows_test",
+    size = "small",
+    srcs = ["windows_test.cpp"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        "//x/cpp/env",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
+    ],
+)
