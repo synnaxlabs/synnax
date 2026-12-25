@@ -164,6 +164,7 @@ csvg
 curlu
 curlupart
 dacl
+dacs
 daqmx
 dataless
 dbirth
@@ -378,8 +379,11 @@ legacyv
 lerp
 libayatana
 liberrors
+libfake
 libgcrypt
 libmodbus
+libnidaqmx
+libold
 librsvg
 libwebkit
 lifecycles
@@ -388,8 +392,10 @@ lineplots
 lineplotversions
 linkopt
 linkopts
+linkshared
 linspace
 ljdevice
+ljmapi
 ljme
 llms
 loadgen
@@ -441,6 +447,7 @@ ncmd
 ndeath
 neondatabase
 nethttp
+nicaiu
 nichassis
 nico
 nidaqmx
