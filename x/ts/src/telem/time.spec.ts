@@ -1498,6 +1498,7 @@ describe("TimeSpan", () => {
   });
 
   const TO_STRING_TESTS: Array<[TimeSpan, string]> = [
+    [TimeSpan.ZERO, "0s"],
     [TimeSpan.nanoseconds(1), "1ns"],
     [TimeSpan.microseconds(1), "1μs"],
     [TimeSpan.milliseconds(1), "1ms"],
