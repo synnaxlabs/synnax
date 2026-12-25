@@ -96,6 +96,9 @@ var _ = Describe("Run", func() {
 			if other.Ready != nil {
 				cfg.Ready = other.Ready
 			}
+			if other.Restart != nil {
+				cfg.Restart = other.Restart
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -176,11 +179,7 @@ var _ = Describe("Run", func() {
 			defer stop()
 			restarts := make(chan struct{}, 1)
 			errs := run(runCtx, session.Config{
-				Path:        config,
-				StateDir:    state,
-				StopTimeout: time.Minute,
-				Ready:       func(context.Context) error { return nil },
-				Restart:     func() error { restarts <- struct{}{}; return nil },
+				Restart: func() error { restarts <- struct{}{}; return nil },
 			})
 			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 			logIn().Post("installation/restart", struct{}{})
