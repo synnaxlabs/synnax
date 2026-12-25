@@ -92,7 +92,9 @@
   speed and direction. A line whose channel type is not known shows the unknown badge.
 - A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
   liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
-  clears the bore and stops motion. The tint eases between values over 250 ms.
+  clears the bore and stops motion. The tint eases between values over 250 ms. A fitting
+  or a valve does not read its line's contents, so its 10% tint stays on an empty line
+  and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks. A
   badge at the middle of the line says why: stale, unknown, or "Deleted channel".
@@ -204,9 +206,9 @@
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
 - No line or part that takes its user's color turns gray for its state, because gray
-  would replace that color. Filled and empty show open and shut, running and stopped, or
-  on and off. The stale and unknown badges show lost data. A part that never takes the
-  user's color, such as a lamp, may rest in gray.
+  would replace that color. How strongly its body fills shows open and shut, running and
+  stopped, or on and off. The stale and unknown badges show lost data. A part that never
+  takes the user's color, such as a lamp, may rest in gray.
 
 ## Items around a symbol
 
