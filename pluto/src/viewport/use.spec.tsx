@@ -300,9 +300,32 @@ describe("viewport/use", () => {
       expect(lastEvent(h.onChange).stage).toEqual("during");
     });
 
-    it("should commit a short pan that moved the view", () => {
+    it("should report a drag inside the click box as a click that keeps the view", () => {
       const h = setup();
       drag(h.canvas, { x: 50, y: 50 }, { x: 54, y: 50 }, { held: SHIFT });
+      expect(lastEvent(h.onChange).mode).toEqual("click");
+      expect(box.left(readViewport(h))).toBeCloseTo(0);
+    });
+
+    it("should commit a pan that moved the view and ends in the click box", () => {
+      const h = setup();
+      press(h.canvas, { x: 50, y: 50 }, LEFT_BUTTON, SHIFT);
+      move(h.canvas, { x: 80, y: 50 }, SHIFT);
+      move(h.canvas, { x: 54, y: 50 }, SHIFT);
+      release(h.canvas, { x: 54, y: 50 }, LEFT_BUTTON, SHIFT);
+      const { box: b, mode, stage } = lastEvent(h.onChange);
+      expect(mode).toEqual("pan");
+      expect(stage).toEqual("end");
+      expect(box.left(b)).toBeCloseTo(-0.04);
+      expect(box.left(readViewport(h))).toBeCloseTo(-0.04);
+    });
+
+    it("should commit a pan whose key releases before the button", () => {
+      const h = setup();
+      press(h.canvas, { x: 50, y: 50 }, LEFT_BUTTON, SHIFT);
+      move(h.canvas, { x: 80, y: 50 }, SHIFT);
+      move(h.canvas, { x: 54, y: 50 }, SHIFT);
+      release(h.canvas, { x: 54, y: 50 });
       const { box: b, mode, stage } = lastEvent(h.onChange);
       expect(mode).toEqual("pan");
       expect(stage).toEqual("end");
