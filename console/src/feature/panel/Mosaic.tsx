@@ -38,6 +38,7 @@ import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
 import { CSS } from "@/platform/css";
 import type { Import } from "@/platform/import";
+import { LinePlot } from "@/platform/lineplot";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
@@ -236,10 +237,16 @@ const content = Component.renderProp(Content);
 const tabName = Component.renderProp(TabName);
 const contextMenu = Component.renderProp(TabMenuItems);
 
-const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
-  const parsed = resource.idZ.safeParse(raw);
-  if (!parsed.success) return undefined;
-  return { variant: "resource", resource: parsed.data };
+type ResolveDroppedTab = NonNullable<Panel.MosaicProps["resolveDroppedTab"]>;
+
+// A dropped key is a resource to open, or a line plot to create from dragged channels.
+const useResolveDroppedTab = (): ResolveDroppedTab => {
+  const resolvePlot = LinePlot.useResolveCreateHaulKey();
+  return (raw) => {
+    const parsed = resource.idZ.safeParse(raw);
+    if (parsed.success) return { variant: "resource", resource: parsed.data };
+    return resolvePlot(raw);
+  };
 };
 
 // Same principle as the no-panel state: the watermark plus a link that opens a
@@ -272,6 +279,7 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
   const dispatch = useDispatch();
   const handleStopOverlay = () => dispatch(Session.Panel.stopOverlaying({}));
+  const resolveDroppedTab = useResolveDroppedTab();
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -308,6 +316,8 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
   const openTabs = PlatformPanel.useOpenTabs();
+  const resolveDroppedTab = useResolveDroppedTab();
+  const handleError = Status.useErrorHandler();
   const acceptsFiles = onFileDrop != null;
   const hasFiles = (items: Haul.Item[]): boolean =>
     Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
@@ -316,11 +326,14 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
     (canCreate && PMosaic.filterTabCreateHaulItems(items).length > 0);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     if (!hasFiles(items)) {
-      openTabs(
-        PMosaic.filterTabCreateHaulItems(items)
-          .map(({ key }) => resolveDroppedTab(key))
-          .filter((tab): tab is panel.NewTab => tab != null),
-      );
+      handleError(async () => {
+        const tabs = await Promise.all(
+          PMosaic.filterTabCreateHaulItems(items).map(
+            async ({ key }) => await resolveDroppedTab(key),
+          ),
+        );
+        openTabs(tabs.filter((tab): tab is panel.NewTab => tab != null));
+      }, "Failed to open tab");
       return items;
     }
     if (event == null) return [];

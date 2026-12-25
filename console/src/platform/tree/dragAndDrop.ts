@@ -134,10 +134,14 @@ export const useDragAndDrop = ({
     const dragged = selectedRef.current.includes(key)
       ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
       : [key];
-    const items = getResource(dragged).flatMap((res) => [
+    const resources = getResource(dragged);
+    const items = resources.flatMap((res) => [
       Base.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
+    Map.groupBy(resources, ({ id }) => id.type).forEach((ofType, type) =>
+      items.push(...resolveItem(type).haulSelection(ofType, client)),
+    );
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,

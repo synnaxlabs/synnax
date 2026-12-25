@@ -22,8 +22,16 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import type { direction } from "@synnaxlabs/x";
-import { type DragEventHandler, memo, type ReactElement, type ReactNode } from "react";
+import { type direction, type location, xy } from "@synnaxlabs/x";
+import {
+  type DragEvent,
+  type DragEventHandler,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
@@ -52,7 +60,13 @@ export interface MosaicProps extends Omit<
   children: Component.RenderProp<{}>;
   tabName?: Component.RenderProp<{}>;
   onCreateTab?: () => panel.NewTab | undefined;
-  resolveDroppedTab?: (key: string) => panel.NewTab | undefined;
+  /**
+   * Resolves the key of a dropped tab-create item to the tab it opens. A promise defers
+   * the open until it settles, so the tab can wait on a document it creates.
+   */
+  resolveDroppedTab?: (
+    key: string,
+  ) => panel.NewTab | undefined | Promise<panel.NewTab | undefined>;
   /** Renders the full tab context menu. When a tab is under the cursor, the
    * render prop runs inside that tab's scope, so {@link CloseTabMenuItem} and
    * {@link SplitTabMenuItems} can be composed with caller items in any order. */
@@ -314,8 +328,15 @@ export const SplitTabMenuItems = (): ReactElement | null => {
 
 const EMPTY_SELECTED: panel.TabKey[] = [];
 
-/** Opens the dropped tab-create items beside the tab whose content took the drop. */
-type ContentCreate = (tabKey: panel.TabKey, tabKeys: string[]) => void;
+/**
+ * Opens the dropped tab-create items at the location of the drop in the tab whose
+ * content took it.
+ */
+type ContentCreate = (
+  tabKey: panel.TabKey,
+  tabKeys: string[],
+  location: location.Location,
+) => void;
 
 const filterYielding = (items: Haul.Item[]): Base.TabCreateHaulItem[] =>
   Base.filterTabCreateHaulItems(items).filter(({ data }) => data?.yielding === true);
@@ -336,22 +357,55 @@ const ContentDrop = ({
   disabled,
   children,
 }: ContentDropProps): ReactElement => {
+  const [mask, setMask] = useState<location.Location | null>(null);
+  const claimed = useRef(false);
+  const lastCursor = useRef<xy.XY | null>(null);
+  const locationOf = (event: DragEvent): location.Location =>
+    Base.dropLocation(
+      event.currentTarget as HTMLElement,
+      xy.construct(event.clientX, event.clientY),
+    );
   const dropProps = Haul.useDropTarget({
     type: "Panel.Mosaic.Content",
     key: tabKey,
     canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,
-    onDrop: ({ items }) => {
+    onDragOver: ({ event }) => {
+      claimed.current = true;
+      if (event != null) setMask(locationOf(event));
+    },
+    onDrop: ({ items, event }) => {
       const created = filterYielding(items);
       onCreate(
         tabKey,
         created.map(({ key }) => key),
+        event == null ? "center" : locationOf(event),
       );
       return created;
     },
   });
+  // Haul skips a dragover at an unchanged cursor. A dragover at a new cursor that this
+  // target did not claim went to a target in the content, so the mask hides.
+  const handleDragOver = (event: DragEvent): void => {
+    const cursor = xy.construct(event.screenX, event.screenY);
+    const moved = lastCursor.current == null || !xy.equals(cursor, lastCursor.current);
+    lastCursor.current = cursor;
+    claimed.current = false;
+    dropProps.onDragOver(event);
+    if (moved && !claimed.current) setMask(null);
+  };
   return (
-    <div className={CSS.BE("panel-mosaic", "content-drop")} {...dropProps}>
+    <div
+      className={CSS.BE("panel-mosaic", "content-drop")}
+      {...dropProps}
+      onDragOver={handleDragOver}
+    >
       {children}
+      {dropProps["data-drag-over"] === true && mask != null && (
+        <div
+          className={CSS.cls(CSS.BE("mosaic", "mask"), CSS.BEM("mosaic", "mask", mask))}
+          data-drop-location={mask}
+        />
+      )}
     </div>
   );
 };
@@ -473,24 +527,28 @@ export const Mosaic = ({
     insertAndSelect({ tabs: [tab], targetLeaf: path });
   };
 
-  const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) => {
-    const tabs = tabKeys
-      .map((tabKey) => resolveDroppedTab?.(tabKey))
-      .filter((tab): tab is panel.NewTab => tab != null);
-    if (tabs.length === 0) return;
-    insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
-  };
+  const insertDropped = (
+    tabKeys: string[],
+    placement: Omit<Parameters<typeof panel.insertTabs>[0], "tabs">,
+  ) =>
+    handleError(async () => {
+      const resolved = await Promise.all(
+        tabKeys.map(async (tabKey) => await resolveDroppedTab?.(tabKey)),
+      );
+      const tabs = resolved.filter((tab): tab is panel.NewTab => tab != null);
+      if (tabs.length === 0) return;
+      insertAndSelect({ tabs, ...placement });
+    }, "Failed to open tab");
 
-  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys) => {
-    const tabs = tabKeys
-      .map((k) => resolveDroppedTab?.(k))
-      .filter((tab): tab is panel.NewTab => tab != null);
-    if (tabs.length === 0) return;
-    insertAndSelect({ tabs, targetTab: tabKey });
-  });
+  const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) =>
+    insertDropped(tabKeys, { targetLeaf: nodeKey, location, index });
+
+  const contentCreateRef = useSyncedRef<ContentCreate>((tabKey, tabKeys, location) =>
+    insertDropped(tabKeys, { targetTab: tabKey, location }),
+  );
   // Reads through the ref, so the memoized portals do not render again on each render.
-  const handleContentCreate: ContentCreate = (tabKey, tabKeys) =>
-    contentCreateRef.current(tabKey, tabKeys);
+  const handleContentCreate: ContentCreate = (tabKey, tabKeys, location) =>
+    contentCreateRef.current(tabKey, tabKeys, location);
 
   const menuProps = Menu.useContextMenu();
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (props) => {

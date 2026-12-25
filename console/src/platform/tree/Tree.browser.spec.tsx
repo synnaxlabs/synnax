@@ -1219,6 +1219,34 @@ describe("Tree.Tree", () => {
       expect(previewText()).toBe(`${b.name}2`);
     });
 
+    it("should haul what a selection of one type carries together, once", async () => {
+      const container = await createGroup(null, "container");
+      const containerID = group.resourceID(container.key);
+      const a = await createGroup(containerID, "a");
+      const b = await createGroup(containerID, "b");
+      const haulSelection = vi.fn((resources: Tree.Resource[]) => [
+        { type: "together", key: resources.length },
+      ]);
+      const Hauled = (): ReactElement => (
+        <span>
+          {Haul.filterByType("together", Haul.useDraggingState().items)
+            .map(({ key }) => `together ${key}`)
+            .join()}
+        </span>
+      );
+      await renderLiveTree({
+        client,
+        root: containerID,
+        items: { group: createGroupItem({ haulSelection }) },
+        extra: <Hauled />,
+      });
+      fireEvent.click(await findTreeRow(a.name));
+      fireEvent.click(getTreeRow(b.name), { ctrlKey: true });
+      fireEvent.dragStart(getTreeRow(b.name), { dataTransfer: new DataTransfer() });
+      expect(await screen.findByText("together 2")).toBeTruthy();
+      expect(haulSelection).toHaveBeenCalledOnce();
+    });
+
     it("should move only the parent when a parent and its own child are selected", async () => {
       const container = await createGroup(null, "container");
       const containerID = group.resourceID(container.key);

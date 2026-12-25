@@ -33,11 +33,18 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
+import { LinePlot } from "@/platform/lineplot";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
   PChannel.createHaulItem(Number(key)),
 ];
+
+const haulSelection: Tree.HaulSelection = (resources, client) =>
+  LinePlot.createHaulItems(
+    resources.map(({ id }) => Number(id.key)),
+    client,
+  );
 
 const FACTS = ["Channel"];
 
@@ -184,6 +191,7 @@ const TreeItem = Tree.createItem({
   typeName: "Channel",
   useOnSelect: Open.use,
   haulItems,
+  haulSelection,
   haulPreview,
   Content,
   useRename,

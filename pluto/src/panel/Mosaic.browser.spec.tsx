@@ -735,7 +735,7 @@ describe("Panel.Mosaic", () => {
         });
       });
 
-      expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key);
+      await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key));
     });
 
     // Content renders through a portal, so a yielding drag over it never reaches the
@@ -794,6 +794,149 @@ describe("Panel.Mosaic", () => {
         const fetched = await client.panels.retrieve(p.key);
         expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
       }, ROUND_TRIP);
+    });
+
+    it("should split the pane when a yielding tab drops near an edge of a tab's content", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const id = resourceID();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = async (
+        key: string,
+      ): Promise<panel.NewTab | undefined> =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+      if (shown.variant !== "resource") throw new Error("not a resource tab");
+      const content = await utils.findByText(
+        `${shown.resource.type}:${shown.resource.key}`,
+      );
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+      });
+      // The content's own drop target marks itself droppable while the drag is over.
+      const target = await waitFor(() => {
+        const el = content.closest("[data-droppable]");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      const b = target.getBoundingClientRect();
+      const edge = { clientX: b.right - 2, clientY: b.top + b.height / 2 };
+      await act(async () => {
+        fireEvent.dragEnter(content);
+        fireEvent.dragOver(content, { ...edge, screenX: 1, screenY: 1 });
+      });
+      expect(document.querySelector('[data-drop-location="right"]')).not.toBeNull();
+      await act(async () => {
+        fireEvent.drop(content, { ...edge, dataTransfer: new DataTransfer() });
+      });
+      await waitFor(async () => {
+        const fetched = await client.panels.retrieve(p.key);
+        expect(fetched.root.variant).toEqual("split");
+        expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+        expect(panel.findTab(fetched.root, shown.key)).toBeDefined();
+      }, ROUND_TRIP);
+    });
+
+    it("should hide the mask while a target in the content takes the drag", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const raw = JSON.stringify(resourceID());
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      // Takes every drag without marking itself, as a schematic canvas does.
+      const InnerTarget = (): ReactElement => {
+        const dropProps = Haul.useDrop({
+          type: "inner",
+          canDrop: () => true,
+          onDrop: ({ items }) => items,
+        });
+        return <div {...dropProps}>inner target</div>;
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic>
+                    {() => (
+                      <div>
+                        <span>bare content</span>
+                        <InnerTarget />
+                      </div>
+                    )}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+      const bare = await utils.findByText("bare content");
+      const inner = utils.getByText("inner target");
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.dragEnter(bare);
+        fireEvent.dragOver(bare, { screenX: 1, screenY: 1 });
+      });
+      expect(document.querySelector("[data-drop-location]")).not.toBeNull();
+      await act(async () => {
+        fireEvent.dragEnter(inner);
+        fireEvent.dragOver(inner, { screenX: 2, screenY: 2 });
+      });
+      expect(document.querySelector("[data-drop-location]")).toBeNull();
     });
 
     it("should open a tab dropped on the new tab button of a leaf", async () => {

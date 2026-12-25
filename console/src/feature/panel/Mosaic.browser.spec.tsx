@@ -7,12 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  access,
+  channel,
+  DataType,
+  framer,
+  group,
+  label,
+  lineplot,
+  panel,
+  project,
+  ranger,
+  type Synnax as Client,
+  user,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
   createTestClient,
+  createTestClientWithPolicy,
   RoleClients,
+  type TestPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -20,7 +35,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PPanel, Synnax } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -28,6 +43,7 @@ import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "r
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Panel } from "@/feature/panel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import {
   createJSONFile,
   fakeFileEntry,
@@ -35,6 +51,7 @@ import {
   fireFileDrop,
   startFileDrag,
 } from "@/platform/fs/testutil";
+import { LinePlot } from "@/platform/lineplot";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { createServerPanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
@@ -125,8 +142,34 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const channelDrops: channel.Key[][] = [];
+
+// Takes a channel drop over its whole area, as a plot does.
+const ChannelProbeContent: PlatformPanel.Content = () => {
+  const dropProps = Haul.useDropTarget({
+    type: "channel-probe",
+    canDrop: Channel.canDropHaulItem,
+    onDrop: ({ items }) => {
+      const dropped = Channel.filterHaulItems(items);
+      channelDrops.push(dropped.map(({ key }) => key));
+      return dropped;
+    },
+  });
+  return (
+    <div style={{ width: "100%", height: "100%" }} {...dropProps}>
+      channel probe
+    </div>
+  );
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  channelProbe: {
+    title: "Probe",
+    Content: ChannelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
   tabProbe: {
     title: "Probe",
     Content: TabProbeContent,
@@ -142,6 +185,12 @@ const REGISTRY: PlatformPanel.Tabs = {
   cancelProbe: {
     title: "Probe",
     Content: CancelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: TabProbeContent,
     Name: ProbeName,
     Icon: ProbeIcon,
   },
@@ -262,9 +311,11 @@ describe("Panel.Mosaic keep-alive", () => {
     await screen.findByText("No panels open");
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
     act(() => startFileDrag());
-    await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
+    await waitFor(() => expect(empty.hasAttribute("data-droppable")).toBe(true));
+    expect(dropHighlight(empty)).toBe("light");
     fireEvent.dragEnter(empty);
-    await waitFor(() => expect(dropHighlight(empty)).toBe("strong"));
+    await waitFor(() => expect(empty.hasAttribute("data-drag-over")).toBe(true));
+    expect(dropHighlight(empty)).toBe("strong");
     fireFileDrop(empty, [
       fakeFileEntry(createJSONFile("widget.json", { type: "log" })),
     ]);
@@ -647,5 +698,310 @@ describe("Panel.Mosaic empty state permissions", () => {
   it("should offer the create action to an engineer", async () => {
     await renderEmpty(await roles.get("Engineer"));
     expect(await screen.findByText("Create panel")).toBeTruthy();
+  });
+});
+
+describe("Panel.Mosaic channel drop", () => {
+  const createChannel = async (
+    dataType: DataType,
+    overrides: Partial<channel.New> = {},
+  ): Promise<channel.Channel> =>
+    await client.channels.create({ name: uniqueName("ch"), dataType, ...overrides });
+
+  // Shows the hauled count, so a spec knows the drag has rendered before it reads a
+  // highlight. It shows the plot grant too: a drag carries the plot item only once the
+  // grant has loaded.
+  const ChannelSource = ({ keys }: { keys: channel.Key[] }): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source" });
+    const { items } = Haul.useDraggingState();
+    const synnax = Synnax.use();
+    const granted = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
+    return (
+      <button
+        aria-label="Drag channel"
+        onDragStart={(event) =>
+          startDrag({
+            event,
+            items: [
+              ...keys.map(Channel.createHaulItem),
+              ...(synnax == null ? [] : LinePlot.createHaulItems(keys, synnax)),
+            ],
+            preview: null,
+          })
+        }
+      >
+        {`hauling ${items.length}`}
+        {granted && " plot granted"}
+      </button>
+    );
+  };
+
+  interface Point {
+    clientX: number;
+    clientY: number;
+  }
+
+  interface RenderOptions {
+    /** A panel to select. Its project is selected too, so a non-admin user sees it. */
+    selected?: panel.Panel;
+    as?: Client;
+    /** Whether the user may create a plot, which the drag waits on. */
+    granted?: boolean;
+  }
+
+  const renderWithSource = async (
+    keys: channel.Key[],
+    { selected, as = client, granted = true }: RenderOptions = {},
+  ): Promise<{ store: TestStore; drop: (target: Element, at?: Point) => void }> => {
+    const proj =
+      selected?.project ??
+      (await client.projects.create({ name: uniqueName("proj") })).key;
+    const { wrapper, store } = await setup(
+      withSelectedProject(proj, selected == null ? undefined : hydrated(selected.key)),
+      as,
+    );
+    render(
+      <Haul.Provider>
+        <ChannelSource keys={keys} />
+        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+      </Haul.Provider>,
+      { wrapper },
+    );
+    const drag = { dataTransfer: new DataTransfer() };
+    const source = await screen.findByRole("button", { name: "Drag channel" });
+    if (granted) await screen.findByText(/plot granted/);
+    fireEvent.dragStart(source, drag);
+    await screen.findByText(/hauling [1-9]/);
+    return { store, drop: (target, at) => fireEvent.drop(target, { ...drag, ...at }) };
+  };
+
+  const center = (el: Element): Point => {
+    const b = el.getBoundingClientRect();
+    return { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+  };
+
+  const rightEdge = (el: Element): Point => {
+    const b = el.getBoundingClientRect();
+    return { clientX: b.right - 2, clientY: b.top + b.height / 2 };
+  };
+
+  const tabPanel = async (type: string): Promise<panel.Panel> =>
+    await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [{ variant: "view", key: uuid.create(), type }],
+    });
+
+  const plotIn = async (key: panel.Key): Promise<lineplot.LinePlot> => {
+    const tab = await waitFor(async () => {
+      const { root } = await client.panels.retrieve(key);
+      const found = panel
+        .tabs(root)
+        .find((t) => t.variant === "resource" && t.resource.type === "lineplot");
+      expect(found).toBeDefined();
+      return found;
+    });
+    if (tab?.variant !== "resource") throw new Error("no line plot tab");
+    return await client.lineplots.retrieve(tab.resource.key);
+  };
+
+  it("should open a plot of a channel dropped with no panel open", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const { store, drop } = await renderWithSource([ch.key]);
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await waitFor(() => expect(empty.hasAttribute("data-droppable")).toBe(true));
+    expect(dropHighlight(empty)).toBe("light");
+    drop(empty);
+    const key = await waitFor(() => {
+      const selected = Session.Panel.selectSelected(store.getState());
+      expect(selected).toBeDefined();
+      return selected as panel.Key;
+    });
+    const { channels } = await plotIn(key);
+    expect(channels.y1).toEqual([ch.key]);
+  });
+
+  it("should open a plot of a channel dropped on an empty pane", async () => {
+    const ch = await createChannel(DataType.FLOAT64);
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    await screen.findByText("No components open");
+    const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
+    drop(pane);
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+  });
+
+  it("should open a plot in the pane whose tab strip takes the channel", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("probe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    await screen.findByText(`content-${pan.key}`);
+    const strip = getBySelector<HTMLElement>(document, '[role="tablist"]');
+    drop(strip, center(strip));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+    const { root } = await client.panels.retrieve(pan.key);
+    expect(root.variant).toEqual("leaf");
+    expect(panel.tabs(root)).toHaveLength(2);
+  });
+
+  it("should split the pane when the channel drops near its edge", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("probe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    const content = await screen.findByText(`content-${pan.key}`);
+    // The content's own drop target marks itself droppable while the drag is over.
+    const target = await waitFor(() => {
+      const el = content.closest("[data-droppable]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    drop(content, rightEdge(target));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([ch.key]);
+    const { root } = await client.panels.retrieve(pan.key);
+    expect(root.variant).toEqual("split");
+  });
+
+  it("should leave the drop to content that takes channels", async () => {
+    channelDrops.length = 0;
+    const ch = await createChannel(DataType.FLOAT32);
+    const pan = await tabPanel("channelProbe");
+    const { drop } = await renderWithSource([ch.key], { selected: pan });
+    const target = await screen.findByText("channel probe");
+    drop(target, center(target));
+    expect(channelDrops).toEqual([[ch.key]]);
+    await expect(
+      waitFor(
+        async () =>
+          expect(panel.tabs((await client.panels.retrieve(pan.key)).root)).toHaveLength(
+            2,
+          ),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
+  });
+
+  // A refusal shows no highlight. The grants load after the drag renders, so the
+  // target must refuse the drag for a while, not only at first. The wait reads the
+  // attribute: dropHighlight adds a probe element, which reruns waitFor without end.
+  const expectNoHighlight = async (target: Element): Promise<void> => {
+    expect(dropHighlight(target)).toBe("none");
+    await expect(
+      waitFor(() => expect(target.hasAttribute("data-droppable")).toBe(true), {
+        timeout: 500,
+      }),
+    ).rejects.toThrow();
+  };
+
+  const expectNoPanel = async (store: TestStore): Promise<void> =>
+    await expect(
+      waitFor(
+        () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
+
+  const READ: TestPolicy = {
+    name: "read",
+    objects: [
+      channel.TYPE_RESOURCE_ID,
+      panel.TYPE_RESOURCE_ID,
+      lineplot.TYPE_RESOURCE_ID,
+      project.TYPE_RESOURCE_ID,
+      user.TYPE_RESOURCE_ID,
+      framer.TYPE_RESOURCE_ID,
+      access.role.TYPE_RESOURCE_ID,
+      access.policy.TYPE_RESOURCE_ID,
+      group.TYPE_RESOURCE_ID,
+      label.TYPE_RESOURCE_ID,
+      ranger.TYPE_RESOURCE_ID,
+    ],
+    actions: ["retrieve"],
+  };
+
+  const clientWith = async (...pols: TestPolicy[]): Promise<Client> =>
+    await createTestClientWithPolicy(client, [READ, ...pols]);
+
+  it("should leave out of the plot the channels that open in a log", async () => {
+    const data = await createChannel(DataType.FLOAT32);
+    const stamps = await createChannel(DataType.TIMESTAMP);
+    const unwritten = await createChannel(DataType.FLOAT32, { virtual: true });
+    const calculated = await createTestCalculatedChannel(client);
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+    const { drop } = await renderWithSource(
+      [stamps.key, data.key, unwritten.key, calculated.key],
+      { selected: pan },
+    );
+    await screen.findByText("No components open");
+    drop(getBySelector<HTMLElement>(document, ".console-mosaic__empty-content"));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([data.key, calculated.key]);
+  });
+
+  it.each([
+    { name: "a string channel", dataType: DataType.STRING, virtual: true },
+    { name: "a timestamp channel", dataType: DataType.TIMESTAMP, virtual: false },
+    {
+      name: "a virtual channel that no calculation writes",
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    },
+  ])("should refuse $name", async ({ dataType, virtual }) => {
+    const ch = await createChannel(dataType, { virtual });
+    const { store, drop } = await renderWithSource([ch.key]);
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await expectNoHighlight(empty);
+    drop(empty);
+    await expectNoPanel(store);
+  });
+
+  it("should refuse a channel from a user who cannot create a plot", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const as = await clientWith({
+      name: "panels",
+      objects: [panel.TYPE_RESOURCE_ID],
+      actions: ["create", "update"],
+    });
+    const { store, drop } = await renderWithSource([ch.key], { as, granted: false });
+    // The panel grant has loaded once the create action shows.
+    await screen.findByText("Create panel");
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    await expectNoHighlight(empty);
+    drop(empty);
+    await expectNoPanel(store);
+  });
+
+  it("should refuse a channel on a pane the user cannot edit", async () => {
+    const ch = await createChannel(DataType.FLOAT32);
+    const as = await clientWith(
+      {
+        name: "create",
+        objects: [lineplot.TYPE_RESOURCE_ID, panel.TYPE_RESOURCE_ID],
+        actions: ["create"],
+      },
+      { name: "projects", objects: [project.TYPE_RESOURCE_ID], actions: ["update"] },
+    );
+    // A shared panel has no owner, so with no update grant the user cannot edit it.
+    const pan = await as.panels.create({
+      key: uuid.create(),
+      name: uniqueName("panel"),
+      root: { variant: "leaf", tabs: [] },
+      project: await createPanelProject(client),
+    });
+    const { drop } = await renderWithSource([ch.key], { selected: pan, as });
+    await screen.findByText("No components open");
+    const pane = getBySelector<HTMLElement>(document, ".console-mosaic__empty-content");
+    await expectNoHighlight(pane);
+    drop(pane);
+    await expect(
+      waitFor(
+        async () =>
+          expect(panel.tabs((await client.panels.retrieve(pan.key)).root)).not.toEqual(
+            [],
+          ),
+        { timeout: 300 },
+      ),
+    ).rejects.toThrow();
   });
 });

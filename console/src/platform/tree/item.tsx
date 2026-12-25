@@ -81,6 +81,14 @@ export interface HaulItems {
   (resource: Resource, client: Synnax): Haul.Item[];
 }
 
+/**
+ * Returns what a drag carries for all its resources of one type together, in addition
+ * to the items of each resource.
+ */
+export interface HaulSelection {
+  (resources: Resource[], client: Synnax): Haul.Item[];
+}
+
 export interface HaulPreviewProps {
   /** The resource the drag started on. */
   resource: Resource;
@@ -120,6 +128,7 @@ export interface Item extends FC<ItemProps> {
   /** Renders its children with the handler that moves dropped items into the node. */
   OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
+  haulSelection: HaulSelection;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
   /** A deep link opens a resource of this type. */
@@ -196,6 +205,7 @@ export interface CreateItemParams {
   /** Returns the drop handler, for a drop that needs a hook, such as a dialog. */
   useDrop?: () => Drop;
   haulItems?: HaulItems;
+  haulSelection?: HaulSelection;
   /** The name of the resource type, which the default drag preview shows. */
   typeName?: string;
   /** Overrides the default drag preview: the icon, the name, and the type name. */
@@ -217,6 +227,7 @@ export const createItem = ({
   drop,
   useDrop,
   haulItems = () => [],
+  haulSelection = () => [],
   typeName,
   haulPreview,
   ContextMenu,
@@ -271,6 +282,7 @@ export const createItem = ({
   item.drop = drop;
   item.OnDrop = OnDrop;
   item.haulItems = haulItems;
+  item.haulSelection = haulSelection;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.linkable = linkable;

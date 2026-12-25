@@ -20,6 +20,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Preview } from "@/feature/channel/Preview";
 import { Channel } from "@/platform/channel";
+import { ChannelView } from "@/platform/channel-view";
 import { Code } from "@/platform/code";
 import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
@@ -31,7 +32,7 @@ const ICON = <Icon.Channel />;
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
-const VIEW_LABELS: Record<Open.View, string> = {
+const VIEW_LABELS: Record<ChannelView.View, string> = {
   plot: "Plot",
   log: "Log",
   video: "Video",
@@ -55,8 +56,8 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
-  const view = ch == null ? "plot" : Open.viewOf(ch.payload);
-  let target: Open.View | undefined;
+  const view = ch == null ? "plot" : ChannelView.of(ch.payload);
+  let target: ChannelView.View | undefined;
   if (view !== "video" && focused?.type === "log" && focusedEditable) target = "log";
   else if (view === "plot" && focused?.type === "lineplot") target = "plot";
   const enter: Palette.Action = {
@@ -144,7 +145,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
             ]}
           />
         )}
-        {ch != null && Open.viewOf(ch.payload) === "plot" && (
+        {ch != null && ChannelView.of(ch.payload) === "plot" && (
           <Preview channel={ch.key} />
         )}
       </Search.Detail>
