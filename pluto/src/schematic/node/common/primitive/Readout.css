@@ -1,0 +1,46 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A readout hangs under a field as a tray, so it reads as part of the control and not as
+   a label. Its text never sizes the field, so a long value truncates. */
+.pluto-symbol-readout-tray {
+    contain: inline-size;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 4px;
+    padding: 0 5px;
+    border: 1px solid var(--pluto-gray-l6);
+    border-top: none;
+    border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
+    background: var(--pluto-gray-l2);
+    white-space: nowrap;
+}
+
+.pluto-command-field.pluto--colored .pluto-symbol-readout-tray {
+    border-color: var(--pluto-symbol-display);
+    background: color-mix(
+        in oklab,
+        var(--pluto-symbol-display) 16%,
+        var(--pluto-gray-l1)
+    );
+}
+
+.pluto-symbol-readout-tray__value {
+    flex: 1;
+    min-width: 0;
+
+    /* The canvas draws the value into an empty cell, so the cell keeps one line of
+       height to center the text in. */
+    min-height: 1lh;
+    color: var(--pluto-gray-l10);
+}

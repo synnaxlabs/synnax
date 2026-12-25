@@ -154,6 +154,13 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				series[i] = telem.NewSeriesSecondsTSV(10, 11)
 			}
 		}
+		if clock != nil {
+			written = append([]cesium.ChannelKey{w.Clocks()[0]}, written...)
+			series = append(
+				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
+				series...,
+			)
+		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(written, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		return w

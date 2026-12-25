@@ -205,10 +205,10 @@ var _ = Describe("Writer", func() {
 	})
 
 	DescribeTable(
-		"Should refuse a value cell outside its display bounds",
-		func(ctx SpecContext, edit func(*table.ValueCellConfig), msg string) {
+		"Should refuse a readout cell outside its display bounds",
+		func(ctx SpecContext, edit func(*table.ReadoutCellConfig), msg string) {
 			cfg := valueCfg("")
-			v, ok := cfg.Variant.(table.ValueCellConfig)
+			v, ok := cfg.Variant.(table.ReadoutCellConfig)
 			v = MustBeOK(v, ok)
 			edit(&v)
 			cfg.Variant = v
@@ -227,12 +227,12 @@ var _ = Describe("Writer", func() {
 		},
 		Entry(
 			"precision above 17",
-			func(v *table.ValueCellConfig) { v.Precision = new(uint8(18)) },
+			func(v *table.ReadoutCellConfig) { v.Precision = new(uint8(18)) },
 			"precision: must be less than or equal to 17",
 		),
 		Entry(
 			"rolling average of 0",
-			func(v *table.ValueCellConfig) { v.RollingAverage = 0 },
+			func(v *table.ReadoutCellConfig) { v.RollingAverage = 0 },
 			"rolling_average: must be greater than or equal to 1",
 		),
 	)
@@ -323,7 +323,7 @@ var _ = Describe("Writer", func() {
 		})
 
 		DescribeTable(
-			"Should reject an action that sets a value cell outside its bounds",
+			"Should reject an action that sets a readout cell outside its bounds",
 			func(ctx SpecContext, field string, value any, msg string) {
 				s := table.Table{
 					Project: &proj.Key,
