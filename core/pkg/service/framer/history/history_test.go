@@ -545,7 +545,7 @@ var _ = Describe("History", func() {
 						}
 					}
 				}
-				Expect(it.Error()).ToNot(HaveOccurred())
+				Expect(it.Error()).To(Succeed())
 				Expect(it.Close()).To(Succeed())
 				return found
 			}
@@ -572,7 +572,7 @@ var _ = Describe("History", func() {
 					var (
 						bName, slowName = nameOf(ctx, b), nameOf(ctx, slow)
 						window          = calculation.MaxOperation{
-							Window: calculation.Window{Duration: new(3 * telem.Second)},
+							Duration: new(3 * telem.Second),
 						}
 						calcs []channel.Channel
 						add   = func(

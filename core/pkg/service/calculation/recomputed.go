@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -82,7 +83,10 @@ func (s *Service) Dependents(
 		}
 		next = grown
 	}
-	return found, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 // reach finds how far a change to an input reaches in the output of a calculation.
@@ -191,8 +195,12 @@ func (r reach) after(
 		var err error
 		if stamp, err = stampAfter(ctx, r.svc.framer, sample); err != nil {
 			stamp = telem.TimeStampMax
-			if ctx.Err() == nil {
-				r.svc.handleError(err)
+			if ctx.Err() == nil && !errors.Is(err, query.ErrNotFound) {
+				r.svc.handleError(errors.Wrapf(
+					err,
+					"failed to read the samples of channel %d after a change to its history",
+					key,
+				))
 			}
 		}
 		r.stamps[sample] = stamp

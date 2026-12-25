@@ -409,9 +409,10 @@ var _ = Describe("Recomputed", func() {
 				return start.Range(telem.TimeStampMax)
 			}
 			BeforeEach(func(ctx SpecContext) {
-				stamps := []telem.TimeStamp{72}
+				stamps := make([]telem.TimeStamp, 21)
+				stamps[0] = 72
 				for i := range telem.TimeStamp(20) {
-					stamps = append(stamps, 80+i)
+					stamps[i+1] = 80 + i
 				}
 				a, b = store(ctx, stamps...), store(ctx, 1, 100)
 			})
