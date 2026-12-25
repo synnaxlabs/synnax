@@ -612,6 +612,7 @@ class InputSymbolConfig(LabeledConfig, vis.SettableConfig):
     """Is a field on a schematic that sends the text a person types.
 
     Attributes:
+        disabled: Is true when the control takes no input.
         size: Is the rendered size preset of the input.
         dimensions: Is the rendered size of the input in pixels. Zero sizes it to its
             content.
@@ -619,6 +620,7 @@ class InputSymbolConfig(LabeledConfig, vis.SettableConfig):
         inline_size: Is the width of the field in pixels, not counting the Set button.
     """
 
+    disabled: bool = False
     size: ComponentSize = "medium"
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=0, height=0)
@@ -631,11 +633,13 @@ class SelectSymbolConfig(LabeledConfig, vis.SelectConfig):
     """Is a list on a schematic to pick a value from.
 
     Attributes:
+        disabled: Is true when the control takes no input.
         size: Is the rendered size preset of the select.
         control: Is the control state display configuration.
         inline_size: Is the width of the field in pixels, not counting the Set button.
     """
 
+    disabled: bool = False
     size: ComponentSize = "medium"
     control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
     inline_size: int = Field(default=100, ge=1, le=65535)
@@ -645,6 +649,7 @@ class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
     """Is a number on a schematic that a person sets.
 
     Attributes:
+        disabled: Is true when the control takes no input.
         size: Is the rendered size preset of the setpoint.
         dimensions: Is the rendered size of the setpoint in pixels. Zero sizes it to its
             content.
@@ -652,6 +657,7 @@ class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
         inline_size: Is the width of the field in pixels, not counting the Set button.
     """
 
+    disabled: bool = False
     size: ComponentSize = "medium"
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=0, height=0)

@@ -1315,6 +1315,9 @@ ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
 }
 
 InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the input."
     }
@@ -1335,6 +1338,9 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
 }
 
 SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the select."
     }
@@ -1350,6 +1356,9 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
 }
 
 SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the setpoint."
     }

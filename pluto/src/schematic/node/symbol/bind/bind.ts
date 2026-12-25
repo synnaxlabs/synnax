@@ -11,8 +11,7 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { unique } from "@synnaxlabs/x";
 
 import type { Custom } from "@/schematic/node/common/custom";
-import { Telem } from "@/schematic/node/common/telem";
-import type { telem } from "@/telem/aether";
+import { telem } from "@/telem/aether";
 import { Command } from "@/vis/command";
 import type { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -109,7 +108,9 @@ export const sinks = (channels: channel.Key[]): Record<string, telem.NumberSinkS
 export const sources = (
   channels: channel.Key[],
 ): Record<string, telem.NumberSourceSpec> =>
-  Object.fromEntries(channels.map((ch) => [ch, Telem.numberSource(ch)]));
+  Object.fromEntries(
+    channels.map((ch) => [ch, telem.streamChannelValue({ channel: ch })]),
+  );
 
 // Readings are keyed by channel.
 const reading = (

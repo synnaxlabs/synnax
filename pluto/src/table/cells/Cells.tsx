@@ -10,9 +10,8 @@
 import "@/table/cells/Cells.css";
 
 import { table } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
-import { type border, box, color } from "@synnaxlabs/x";
+import { type border, type box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -53,27 +52,18 @@ export const Text = ({
   const resolve = Color.useResolve();
   const fill = resolve(fillColor);
   const text = resolve(textColor);
-  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   const handleValueChange = (value: string) =>
     onChange({ variant: "text", value, level, weight, align, fillColor, textColor });
-  const cellStyle = {
-    backgroundColor: color.cssString(fill),
-    width: box.width(b),
-  };
+  const cellStyle = { backgroundColor: color.cssString(fill) };
   const editableStyle = { justifyContent: align };
   return (
     <Base
-      id={cellKey}
-      className={CSS.cls(
-        Menu.CONTEXT_TARGET,
-        selected && Menu.CONTEXT_SELECTED,
-        CSS.BEM("table", "cell", "text"),
-      )}
+      cellKey={cellKey}
+      box={b}
       selected={selected}
-      height={box.height(b)}
-      onClick={handleSelect}
-      onContextMenu={handleSelect}
+      onSelect={onSelect}
       style={cellStyle}
+      className={CSS.BEM("table", "cell", "text")}
     >
       <BaseText.Editable
         level={level}

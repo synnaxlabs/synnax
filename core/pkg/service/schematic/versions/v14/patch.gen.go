@@ -1327,7 +1327,7 @@ func (inc *InputNodeConfig) Patch(c patch.Cursor) error {
 	case "state_channel":
 		return patch.Value(&inc.InputSymbolConfig.SettableConfig.StateChannel, c.Next())
 	case "disabled":
-		return patch.Value(&inc.InputSymbolConfig.SettableConfig.Disabled, c.Next())
+		return patch.Value(&inc.InputSymbolConfig.Disabled, c.Next())
 	case "size":
 		return patch.Defaulted(&inc.InputSymbolConfig.Size, c.Next(), func(def *InputNodeConfig) {
 			inc.InputSymbolConfig.Size = def.InputSymbolConfig.Size
@@ -1537,10 +1537,10 @@ func (snc *SelectNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "state_channel":
 		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.StateChannel, c.Next())
-	case "disabled":
-		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.Disabled, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&snc.SelectSymbolConfig.SelectConfig.Enumeration, c.Next())
+	case "disabled":
+		return patch.Value(&snc.SelectSymbolConfig.Disabled, c.Next())
 	case "size":
 		return patch.Defaulted(&snc.SelectSymbolConfig.Size, c.Next(), func(def *SelectNodeConfig) {
 			snc.SelectSymbolConfig.Size = def.SelectSymbolConfig.Size
@@ -1708,10 +1708,10 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "state_channel":
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StateChannel, c.Next())
-	case "disabled":
-		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.Disabled, c.Next())
 	case "units":
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.Units, c.Next())
+	case "disabled":
+		return patch.Value(&snc.SetpointSymbolConfig.Disabled, c.Next())
 	case "size":
 		return patch.Defaulted(&snc.SetpointSymbolConfig.Size, c.Next(), func(def *SetpointNodeConfig) {
 			snc.SetpointSymbolConfig.Size = def.SetpointSymbolConfig.Size
