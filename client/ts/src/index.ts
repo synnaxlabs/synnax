@@ -82,6 +82,7 @@ export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
 export { impact } from "@/impact";
+export { installation } from "@/installation";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";

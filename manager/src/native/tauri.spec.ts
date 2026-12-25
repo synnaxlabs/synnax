@@ -1,0 +1,127 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeStamp } from "@synnaxlabs/x";
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Core } from "@/core";
+import { Native } from "@/native";
+
+const STARTED = 1_700_000_000_000_000_000n;
+
+// As the native side sends it: with the names of the state file, and times as strings.
+const SNAPSHOT = {
+  host: "test-cell-2",
+  condition: "held",
+  icon_hidden: false,
+  file_vault: true,
+  hold: { user: "ana", created: String(STARTED), start_type: "delayed" },
+  state: {
+    version: "0.63.0",
+    data: "/Library/Application Support/synnax-core/data",
+    phase: "stopped",
+    step: "driver",
+    process: 412,
+    started: String(STARTED),
+    updated: String(STARTED),
+    addresses: [],
+    activities: [
+      {
+        type: "task",
+        name: "Load cells",
+        started: String(STARTED),
+        auto_start: false,
+      },
+    ],
+  },
+};
+
+const mockCommands = (answers: Record<string, unknown> = {}) => {
+  const calls: [string, unknown][] = [];
+  mockIPC(
+    (command, args) => {
+      calls.push([command, args]);
+      return answers[command];
+    },
+    { shouldMockEvents: true },
+  );
+  return calls;
+};
+
+describe("Native.tauri", () => {
+  afterEach(clearMocks);
+
+  it("should read the state now, and again at each change until it ends", async () => {
+    mockCommands({ core: SNAPSHOT });
+    const onChange = vi.fn<(snapshot: Core.Snapshot) => void>();
+    const end = Native.tauri().watchCore(onChange);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      condition: "held",
+      fileVault: true,
+      hold: { user: "ana", created: new TimeStamp(STARTED), startType: "delayed" },
+      state: { activities: [{ type: "task", name: "Load cells", autoStart: false }] },
+    });
+    await emit("core", { ...SNAPSHOT, condition: "starting" });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.lastCall?.[0].condition).toBe("starting");
+    end();
+    await emit("core", SNAPSHOT);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should show the condition of a Core that writes what it does not know", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const activities = [{ type: "forecast", name: "Tomorrow" }];
+    mockCommands({ core: { ...SNAPSHOT, state: { ...SNAPSHOT.state, activities } } });
+    const onChange = vi.fn<(snapshot: Core.Snapshot) => void>();
+    Native.tauri().watchCore(onChange);
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      condition: "held",
+      hold: { user: "ana" },
+    });
+    expect(onChange.mock.calls[0][0].state).toBeUndefined();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("should hand on a question from before the page, and each one after", async () => {
+    mockCommands({ question: "stop" });
+    const onAsk = vi.fn();
+    Native.tauri().watchQuestion(onAsk);
+    await vi.waitFor(() => expect(onAsk).toHaveBeenCalledExactlyOnceWith("stop"));
+    await emit("question", "restart");
+    expect(onAsk).toHaveBeenLastCalledWith("restart");
+  });
+
+  it("should ask nothing when no question waits", async () => {
+    const calls = mockCommands({ question: null });
+    const onAsk = vi.fn();
+    Native.tauri().watchQuestion(onAsk);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(onAsk).not.toHaveBeenCalled();
+  });
+
+  it("should send each action with its arguments", () => {
+    const calls = mockCommands();
+    const bridge = Native.tauri();
+    bridge.change({ type: "set_port", port: 9091 });
+    bridge.openWindow("restart");
+    bridge.openConsole();
+    bridge.hideIcon();
+    expect(calls).toEqual([
+      ["change", { change: { type: "set_port", port: 9091 } }],
+      ["open_window", { question: "restart" }],
+      ["open_console", {}],
+      ["hide_icon", {}],
+    ]);
+  });
+});

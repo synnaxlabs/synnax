@@ -1,0 +1,84 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+[package]
+name = "synnax-manager"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = ["tray-icon"] }
+
+[target."cfg(target_os = \"macos\")".dependencies]
+dispatch2 = { version = "0.3.1", default-features = false, features = [
+    "objc2",
+    "std",
+] }
+libc = "0.2.191"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSButton",
+    "NSColor",
+    "NSControl",
+    "NSEvent",
+    "NSGraphics",
+    "NSPanel",
+    "NSResponder",
+    "NSScreen",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSView",
+    "NSWindow",
+    "objc2-core-foundation",
+    "objc2-quartz-core",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSGeometry",
+    "objc2-core-foundation",
+] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CALayer",
+    "objc2-core-foundation",
+] }
+security-framework = "3.7.0"
+security-framework-sys = "2.17.0"
+
+[target."cfg(windows)".dependencies]
+tauri-plugin-single-instance = "2.5.5"
+windows = { version = "0.62.2", features = [
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-registry = "0.6.1"
+
+[features]
+default = ["custom-protocol"]
+# Serves the built frontend from the binary. `tauri dev` turns it off.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints.cargo]
+unused_dependencies = "deny"

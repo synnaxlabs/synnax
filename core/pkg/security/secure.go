@@ -91,7 +91,8 @@ func (p *secureProvider) TLSConfigFor(src cert.Source) *tls.Config {
 	return p.baseTLSConfig(src.GetCertificate)
 }
 
-func (p *secureProvider) VerifyCertHost(src cert.Source, host string) error {
+func (p *secureProvider) VerifyCertHost(src cert.Source, host string) (err error) {
+	defer func() { err = errors.Mark(err, cert.ErrInvalid) }()
 	leaf, _, err := chainOf(src)
 	if err != nil {
 		return err
@@ -99,7 +100,8 @@ func (p *secureProvider) VerifyCertHost(src cert.Source, host string) error {
 	return leaf.VerifyHostname(host)
 }
 
-func (p *secureProvider) VerifyCertTrustAnchors(src cert.Source) error {
+func (p *secureProvider) VerifyCertTrustAnchors(src cert.Source) (err error) {
+	defer func() { err = errors.Mark(err, cert.ErrInvalid) }()
 	leaf, intermediates, err := chainOf(src)
 	if err != nil {
 		return err
