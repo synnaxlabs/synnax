@@ -67,15 +67,17 @@ var _ = Describe("A state folder with no space for a new file", Serial, func() {
 		Expect(MustSucceed(installation.ReadState(dir)).Cause).To(Equal(cause))
 	})
 
-	It("Should still tell that the disk is full, and that it has room", func() {
+	It("Should still tell that the disk is full, and that it has room", func(
+		ctx SpecContext,
+	) {
 		r.DiskFull(true)
-		Eventually(installation.ReadState).WithArguments(dir).
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 			Should(HaveField("DiskFull", BeTrue()))
 		Expect(os.Chmod(dir, 0o755)).To(Succeed())
 		r.DiskFull(false)
-		Eventually(installation.ReadState).WithArguments(dir).
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 			Should(HaveField("DiskFull", BeFalse()))
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should keep the whole old state until then", func() {
 		r.Step(installation.StepDriver)

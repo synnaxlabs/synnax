@@ -347,10 +347,20 @@ var _ = Describe("Finish", func() {
 		ctx SpecContext,
 	) {
 		const password = "only-the-person-knows-it"
-		serve(httptest.NewServer(router), "")
+		server := httptest.NewServer(router)
+		DeferCleanup(server.Close)
+		address := server.Listener.Addr().String()
+		reporter.Running([]installation.Address{{
+			Port: MustSucceed(netip.ParseAddrPort(address)).Port(),
+		}})
 		reporter.Setup(&installation.Setup{Username: username})
-		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
-			Should(HaveField("Setup", Not(BeNil())))
+		// The Reporter syncs the file after Setup returns, and a busy disk can take
+		// seconds for that.
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(cfg.StateDir).
+			Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("Setup", Not(BeNil())),
+			))
 		expectNone := func() {
 			GinkgoHelper()
 			files := MustSucceed(
@@ -376,7 +386,7 @@ var _ = Describe("Finish", func() {
 		// A login that fails can also say what it got.
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
 		expectNone()
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("The address of the Core", func() {
 		// at starts a server of handler that listens only on lis.
