@@ -24,6 +24,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// nameRule is the part of a name error that states the name rule.
+const nameRule = "must hold a visible character, and no '.' or invisible character"
+
 var _ = Describe("Name rule", Ordered, func() {
 	var (
 		db       *gorp.DB
@@ -37,8 +40,6 @@ var _ = Describe("Name rule", Ordered, func() {
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
 		groupSvc = gs
-		// The rule and the index apply whatever the old name validation flag says.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
 			groupSvc.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
@@ -125,8 +126,7 @@ var _ = Describe("Name rule", Ordered, func() {
 
 	It("Should refuse a name that breaks the rule", func(ctx SpecContext) {
 		ch := virtual("stand.pt")
-		Expect(create(ctx, &ch)).
-			To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+		Expect(create(ctx, &ch)).To(MatchError(ContainSubstring(nameRule)))
 	})
 
 	It("Should name the position of a rename that breaks the rule", func(
@@ -143,9 +143,7 @@ var _ = Describe("Name rule", Ordered, func() {
 				false,
 			)
 		})
-		Expect(
-			err,
-		).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+		Expect(err).To(MatchError(ContainSubstring(nameRule)))
 		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})

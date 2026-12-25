@@ -15,6 +15,7 @@ from pydantic import JsonValue
 
 import synnax as sy
 from synnax import opcua
+from tests.driver import Driver, read_command, set_reply
 
 
 def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
@@ -25,70 +26,33 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
     )
 
 
-class ScanDriver:
-    """Answers the next command to a scan task as a Driver does, on a thread that is
-    listening before the constructor returns. join raises the error that ended the
-    thread and returns the command."""
+def new_scan_driver(
+    client: sy.Synnax,
+    server: opcua.server.Server,
+    variant: sy.status.Variant,
+    message: str,
+    description: str = "",
+    data: dict[str, JsonValue] | None = None,
+    node_id: str = "",
+) -> Driver:
+    """Creates the OPC UA scan task of the rack of server, and answers its next command,
+    a browse of node_id, with a status."""
+    scan = client.tasks.create(
+        sy.Task(name="OPC UA Scanner", type="opc_scan", rack=server.rack, internal=True)
+    )
 
-    def __init__(
-        self,
-        client: sy.Synnax,
-        scan: sy.Task,
-        variant: sy.status.Variant,
-        message: str,
-        description: str = "",
-        data: dict[str, JsonValue] | None = None,
-    ) -> None:
-        self._client = client
-        self._scan = scan
-        self._reply = (variant, message, description, data)
-        self._cmd: sy.task.Command | None = None
-        self._error: BaseException | None = None
-        self._ready = threading.Event()
-        self._thread = threading.Thread(target=self._run)
-        self._thread.start()
-        self._ready.wait()
+    def answer(ready: threading.Event) -> None:
+        cmd = read_command(client, ready)
+        assert cmd.task == scan.key
+        assert cmd.type == "browse"
+        assert cmd.args == {
+            "device": str(server.key),
+            "node_id": node_id,
+            "field": "",
+        }
+        set_reply(client, cmd, variant, message, description, data)
 
-    def _run(self) -> None:
-        try:
-            with self._client.open_streamer("sy_task_cmd") as s:
-                self._ready.set()
-                while self._cmd is None:
-                    f = s.read(timeout=5)
-                    assert f is not None, "no command reached the scan task"
-                    for raw in f["sy_task_cmd"]:
-                        cmd = sy.task.Command.model_validate(raw)
-                        if cmd.task == self._scan.key:
-                            self._cmd = cmd
-            variant, message, description, data = self._reply
-            self._client.statuses.set(
-                sy.task.Status(
-                    variant=variant,
-                    message=message,
-                    description=description,
-                    details=sy.task.StatusDetails(
-                        running=False, cmd=self._cmd.key, data=data
-                    ),
-                    owner=sy.task.resource_id(self._scan.key),
-                )
-            )
-        except BaseException as e:
-            self._error = e
-        finally:
-            self._ready.set()
-
-    def join(self) -> sy.task.Command:
-        self._thread.join()
-        if self._error is not None:
-            raise self._error
-        assert self._cmd is not None
-        return self._cmd
-
-
-def new_scan(client: sy.Synnax, rack: sy.Rack) -> tuple[opcua.server.Server, sy.Task]:
-    server = client.opcua.servers.create(new_server(rack))
-    scan = client.tasks.create(name="OPC UA Scanner", type="opc_scan", rack=rack.key)
-    return server, scan
+    return Driver(answer)
 
 
 TANK: dict[str, JsonValue] = {
@@ -189,32 +153,27 @@ class TestServerClient:
             client.opcua.servers.browse(server)
 
     def test_browse_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
             client,
-            scan,
+            server,
             sy.status.VARIANT_SUCCESS,
             "Browsed nodes",
             data={"channels": [TANK], "truncated": True},
+            node_id="ns=2;s=Line1",
         )
         result = client.opcua.servers.browse(server, node_id="ns=2;s=Line1")
-        cmd = driver.join()
-        assert cmd.type == "browse"
-        assert cmd.args == {
-            "device": str(server.key),
-            "node_id": "ns=2;s=Line1",
-            "field": "",
-        }
+        driver.join()
         assert [n.name for n in result.nodes] == ["Tank"]
         assert result.nodes[0].data_type == sy.DataType.FLOAT32
         assert result.truncated
         assert result.warning is None
 
     def test_browse_warning_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
             client,
-            scan,
+            server,
             sy.status.VARIANT_WARNING,
             "Failed to list structure members",
             "BadTypeDefinitionInvalid",
@@ -226,10 +185,10 @@ class TestServerClient:
         assert result.warning == "BadTypeDefinitionInvalid"
 
     def test_browse_error_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
             client,
-            scan,
+            server,
             sy.status.VARIANT_ERROR,
             "Failed to browse nodes",
             "BadNodeIdUnknown",
@@ -241,8 +200,10 @@ class TestServerClient:
         driver.join()
 
     def test_browse_reply_without_data(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        server, scan = new_scan(client, rack)
-        driver = ScanDriver(client, scan, sy.status.VARIANT_SUCCESS, "Browsed nodes")
+        server = client.opcua.servers.create(new_server(rack))
+        driver = new_scan_driver(
+            client, server, sy.status.VARIANT_SUCCESS, "Browsed nodes"
+        )
         with pytest.raises(RuntimeError):
             client.opcua.servers.browse(server)
         driver.join()

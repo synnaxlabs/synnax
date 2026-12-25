@@ -749,6 +749,7 @@ var _ = Describe("Reference", func() {
 					Expect(createDevice(ctx, &refDevice{Key: k, Rack: 1})).To(Succeed())
 				}
 				page := func(after string) []string {
+					GinkgoHelper()
 					q := devices.NewRetrieve().Where(deviceRef.rack.Filter(1)).Limit(2)
 					if after != "" {
 						q = q.After(after)

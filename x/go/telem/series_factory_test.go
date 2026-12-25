@@ -233,6 +233,16 @@ var _ = Describe("SeriesFactory", func() {
 			Expect(data[2]).To(Equal(3 * telem.SecondTS))
 		})
 
+		It("Should leave the slice of the caller as it is", func() {
+			seconds := []telem.TimeStamp{1, 2}
+			for range 2 {
+				Expect(
+					telem.NewSeriesSecondsTSV(seconds...).Unmarshal[telem.TimeStamp](),
+				).To(Equal([]telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}))
+			}
+			Expect(seconds).To(Equal([]telem.TimeStamp{1, 2}))
+		})
+
 		It("Should handle a single timestamp", func() {
 			s := telem.NewSeriesSecondsTSV(5)
 			Expect(s.Len()).To(BeEquivalentTo(1))

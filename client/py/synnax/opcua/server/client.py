@@ -265,7 +265,8 @@ class Client:
         :returns: The children of the node.
         :raises NotFoundError: If the server does not exist, or if its rack has no OPC
             UA scan task.
-        :raises RuntimeError: If the Driver cannot browse the node.
+        :raises RuntimeError: If the Driver cannot browse the node, or stops before
+            it answers.
         :raises TimeoutError: If the Driver does not answer in time.
         :raises ValueError: If the client was built without the task client.
         """

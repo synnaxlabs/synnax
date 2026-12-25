@@ -9,4 +9,4 @@
 
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
-export * from "@/platform/channel/useDescriptionModal";
+export * from "@/platform/channel/useEditModal";

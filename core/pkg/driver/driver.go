@@ -230,10 +230,8 @@ func integrations(goos string) []string {
 		rack.IntegrationWebsocket,
 	}
 	switch goos {
-	case "linux":
+	case "linux", "windows":
 		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
-	case "windows":
-		runs = append(runs, rack.IntegrationNI)
 	}
 	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
 	slices.Sort(names)
@@ -892,18 +890,12 @@ func (d *Driver) replaceKey(ctx context.Context) (apikey.APIKey, string, error) 
 		token   string
 	)
 	err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		expires, err := d.cfg.Keys.Expires(
-			apikey.Expiry{Variant: apikey.LongestExpiry{}},
-		)
-		if err != nil {
-			return err
-		}
 		w := d.cfg.Keys.NewWriter(tx)
 		created, token, err = w.Create(
 			ctx,
 			d.cfg.RackKey.ResourceID(),
 			apiKeyName,
-			expires,
+			apikey.Expiry{Variant: apikey.LongestExpiry{}},
 		)
 		if err != nil {
 			return err

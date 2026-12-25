@@ -1,0 +1,27 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The plot takes the room that the facts above it leave, and at least the room of a
+   number over a line. */
+.console-channel-preview {
+    flex: 1 0 12rem;
+    max-height: 24rem;
+
+    /* The plot draws inside its box, so this lines it up with the text of the pane. */
+    margin: 0 -2.667rem;
+}
+
+/* The pane under the list is shorter, so the line can go beside the number there. */
+@container palette (width < 140rem) {
+    .console-channel-preview {
+        flex-basis: 6rem;
+    }
+}

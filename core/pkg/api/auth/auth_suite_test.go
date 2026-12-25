@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,6 +44,7 @@ var (
 	apiKeySvc   *apikey.Service
 	oidcSvc     *oidc.Service
 	inviteSvc   *invite.Service
+	avatarSvc   *avatar.Service
 	provider    *testutil.Provider
 	apiSvc      *apiauth.Service
 	root        user.User
@@ -57,6 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	provider = testutil.NewProvider()
 	DeferCleanup(provider.Close)
 	inviteSvc = MustOpen(invite.OpenService(ctx, invite.ServiceConfig{DB: db}))
+	avatarSvc = MustOpen(avatar.OpenService(ctx, avatar.ServiceConfig{DB: db}))
 	oidcSvc = MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 		DB:          db,
 		User:        services.User,

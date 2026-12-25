@@ -68,21 +68,6 @@ func (e *Entry) Bytes() []byte {
 // frees nothing until the segment is sealed.
 func (e *Entry) AddDeleteSeal(s *Seal) { e.add(s) }
 
-// Prepend puts the records of o ahead of the records of e, as one entry, and empties o.
-func (e *Entry) Prepend(o *Entry) {
-	if len(o.records) == 0 {
-		return
-	}
-	b := append(make([]byte, 0, len(o.b)+len(e.b)), o.b...)
-	if len(e.b) > entryHeaderSize {
-		b = append(b, e.b[entryHeaderSize:]...)
-	}
-	e.b = b
-	e.records = append(slices.Clone(o.records), e.records...)
-	e.fenced = e.fenced || o.fenced
-	o.Reset()
-}
-
 // Reset empties the entry and keeps its byte buffer. It does not reuse the slice of
 // records that an Append took.
 func (e *Entry) Reset() {

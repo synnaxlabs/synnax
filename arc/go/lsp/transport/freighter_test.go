@@ -87,6 +87,7 @@ var _ = Describe("Freighter Transport", func() {
 	// var and used by helper functions and a goroutine, so it must outlive BeforeEach.
 	BeforeEach(func() {
 		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		DeferCleanup(cancel)
 		server = MustSucceed(lsp.New(lsp.Config{
 			Instrumentation: alamos.New("test"),
 			NewRoot: func() *symbol.Symbol {
@@ -455,6 +456,7 @@ var _ = Describe("Teardown", func() {
 
 	BeforeEach(func() {
 		tCtx, tCancel = context.WithTimeout(context.Background(), 10*time.Second)
+		DeferCleanup(tCancel)
 		external = observe.New[struct{}]()
 		server := MustSucceed(lsp.New(lsp.Config{
 			Instrumentation:  alamos.New("teardown"),
@@ -536,16 +538,13 @@ var _ = Describe("Teardown", func() {
 })
 
 var _ = Describe("Transport Failure Modes", func() {
-	var (
-		fCtx    context.Context
-		fCancel context.CancelFunc
-	)
+	var fCtx context.Context
 
 	BeforeEach(func() {
-		fCtx, fCancel = context.WithTimeout(context.Background(), 5*time.Second)
+		var cancel context.CancelFunc
+		fCtx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		DeferCleanup(cancel)
 	})
-
-	AfterEach(func() { fCancel() })
 
 	serve := func(maxLen int) (
 		*freightertestutil.ClientStream[transport.JSONRPCMessage, transport.JSONRPCMessage],

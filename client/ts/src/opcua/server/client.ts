@@ -9,7 +9,6 @@
 
 import { type CrudeTimeSpan, type record, TimeSpan } from "@synnaxlabs/x";
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/opcua/server/actions";
 import {
   type Action,
@@ -84,7 +83,7 @@ interface ScanCommand {
  * server is invalid or its key exists, or if its rack, password, or certificates do not
  * exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -92,15 +91,6 @@ export class Client extends statused.Client<
   New,
   "servers"
 > {
-  /**
-   * Builds requests that move servers between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
   private readonly tasks: task.Client;
 
   constructor(cfg: ClientConfig) {
@@ -121,7 +111,6 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.tasks = cfg.tasks;
   }
 
@@ -131,8 +120,9 @@ export class Client extends statused.Client<
    * @param server - The server, or its key.
    * @throws {NotFoundError} if the server does not exist, or if its rack has no OPC UA
    * scan task.
-   * @throws {Error} with the status of the reply if the Driver cannot browse the node,
-   * or once the timeout passes.
+   * @throws the message and description of the reply when the Driver cannot browse the
+   * node.
+   * @throws once the timeout passes, or when the Driver of the rack stops.
    */
   async browse(
     server: ServerRef,

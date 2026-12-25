@@ -34,7 +34,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(cfg.channels, canceler))
+    if (const auto codec_err = codec.update(cfg.channels, canceler, cfg.data_types))
         return {Writer(), codec_err};
     auto [net_writer, err] = this->writer_client->stream_cancellable(
         "/frame/write",
@@ -46,9 +46,24 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
     if (!net_writer->send(req).ok()) net_writer->close_send();
-    auto [_, res_exc] = net_writer->receive();
+    auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
-    return {std::move(writer), res_exc};
+    if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
+    const auto groups = cfg.time_groups.size();
+    const auto clocks = static_cast<std::size_t>(res.clocks_size());
+    if (clocks != groups) {
+        auto err = writer.close(
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "the writer declares " + std::to_string(groups) +
+                    " time groups, but the Core sent " + std::to_string(clocks) +
+                    " clocks. A Core older than this client cannot take time groups"
+            )
+        );
+        return {std::move(writer), err};
+    }
+    writer.group_clocks.assign(res.clocks().begin(), res.clocks().end());
+    return {std::move(writer), x::errors::NIL};
 }
 
 struct Writer::Ack {
@@ -103,7 +118,14 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_enable_auto_commit(this->enable_auto_commit);
     f->set_auto_index_persist_interval(this->auto_index_persist_interval.nanoseconds());
     f->set_err_on_unauthorized(this->err_on_unauthorized);
-    f->set_auto_index(this->auto_index);
+    f->set_arrival_timed(this->arrival_timed);
+    f->set_time_of(this->time_of);
+    for (const auto &group: this->time_groups)
+        f->add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
+    auto &types = *f->mutable_data_types();
+    for (const auto &[key, dt]: this->data_types)
+        types[key] = dt.name();
+    f->set_skips_late(static_cast<bool>(this->on_late));
     return x::errors::NIL;
 }
 
@@ -127,6 +149,23 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
     const auto [res, err] = this->exec(req, true);
     if (err) return {CommitResult{}, err};
     return {CommitResult::from_proto(res), x::errors::NIL};
+}
+
+LateSamples LateSamples::from_proto(const grpc::framer::LateSamples &pb) {
+    return LateSamples{
+        .clock = pb.clock(),
+        .keys = {pb.keys().begin(), pb.keys().end()},
+        .samples = pb.samples(),
+        .stamp = x::telem::Timestamp(pb.stamp()),
+        .last = x::telem::Timestamp(pb.last()),
+        .outcome = static_cast<LateOutcome>(pb.outcome()),
+    };
+}
+
+void Writer::report_late(const grpc::framer::WriterResponse &res) const {
+    if (!this->cfg.on_late) return;
+    for (const auto &late: res.late())
+        this->cfg.on_late(LateSamples::from_proto(late));
 }
 
 CommitResult CommitResult::from_proto(const grpc::framer::WriterResponse &res) {
@@ -171,7 +210,8 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
     this->cached_write_req->set_command(command(WriterCommand::Write));
-    if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
+    if (const auto err = this->codec.encode(fr, this->codec_data, this->group_clocks))
+        return err;
     this->cached_write_req->set_buffer(
         this->codec_data.data(),
         this->codec_data.size()
@@ -192,6 +232,7 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
                                                                  : recv_err;
         else
             this->end_err = x::errors::Error(res.error());
+        this->report_late(res);
     }
     this->close_err = this->end_err;
     return this->close_err.skip(WRITER_CLOSED);
@@ -201,6 +242,7 @@ void Writer::wait() {
     std::lock_guard lock(*this->recv_mu);
     grpc::framer::WriterResponse res;
     while (!this->end_err && this->stream->read(res)) {
+        this->report_late(res);
         this->end_err = x::errors::Error(res.error());
         if (this->end_err) {
             this->pending->failed.store(true, std::memory_order_release);
@@ -244,6 +286,11 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
     }
     if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
     std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (read_lock.owns_lock()) {
+        // wait() can read the response and stop before this call takes the lock.
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->done) read_lock.unlock();
+    }
     if (!read_lock.owns_lock()) {
         // wait() reads the stream, so it hands over the response.
         std::unique_lock ack_lock(this->pending->mu);
@@ -262,6 +309,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
             read_lock.unlock();
             return {res, this->close(res_err)};
         }
+        this->report_late(res);
         if (auto err = x::errors::Error(res.error())) {
             read_lock.unlock();
             return {res, this->close(err)};

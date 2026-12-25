@@ -21,6 +21,7 @@ import { useSelector, useStore } from "react-redux";
 import {
   type LayersState,
   type LegendState,
+  type Lens,
   SLICE_NAME,
   type SliceState,
   type State,
@@ -69,6 +70,12 @@ const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
 export const useSelectCopied = (): schematic.ElementConfig | null =>
   useSelector(selectCopied);
 
+const selectRecentSymbols = (state: StoreState): string[] =>
+  selectSliceState(state).recentSymbols;
+
+/** @returns the symbols placed last, in any schematic, newest first. */
+export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
+
 /**
  * @returns a function that reads the config of the element whose properties were
  * copied last, or null, when it runs.
@@ -79,7 +86,7 @@ export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
 };
 
 const selectSelected = (params: KeyedSelectorParams): string[] =>
-  selectState(params)?.selected;
+  selectState(params).selected;
 
 export const useSelectSelected = createSelector(selectSelected);
 
@@ -151,6 +158,10 @@ const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
   selectState(params).tooltipsDisabled;
 
 export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
+
+const selectLens = (params: KeyedSelectorParams): Lens => selectState(params).lens;
+
+export const useSelectLens = createSelector(selectLens);
 
 const selectSnap = (params: KeyedSelectorParams): Diagram.snap.State =>
   selectState(params).snap;

@@ -25,7 +25,7 @@ describe("Where", () => {
       prepare: async (records) => {
         racks = await vectors.createRacks(
           client,
-          records.map(([, t]) => t.rack),
+          records.flatMap(([, t]) => (t.rack == null ? [] : [t.rack])),
         );
         records.forEach(([, t]) => keys.set(t.key, uuid.create()));
         return {
@@ -38,7 +38,7 @@ describe("Where", () => {
           records.map(([, { status: _, ...t }]) => ({
             ...t,
             key: keys.get(t.key),
-            rack: racks.get(t.rack) ?? t.rack,
+            rack: t.rack == null ? undefined : (racks.get(t.rack) ?? t.rack),
           })),
         );
       },

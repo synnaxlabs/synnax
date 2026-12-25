@@ -143,7 +143,8 @@ struct Server::Impl {
                 res.status = route.recovered_status_code;
                 res.set_content(R"({"status":"ok"})", route.content_type);
             } else {
-                res.status = route.status_code;
+                res.status = route.live_status_code ? route.live_status_code->load()
+                                                    : route.status_code;
                 res.set_content(route.response_body, route.content_type);
             }
         };

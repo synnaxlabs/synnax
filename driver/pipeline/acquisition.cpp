@@ -12,6 +12,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/defer/defer.h"
 
 #include "driver/errors/errors.h"

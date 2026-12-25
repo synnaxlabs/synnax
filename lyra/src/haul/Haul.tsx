@@ -52,9 +52,6 @@ export type Item<
   elementID?: string;
 } & (undefined extends Data ? { data?: Data } : { data: Data });
 
-/** Zod schema for {@link DraggingState}. */
-export const draggingStateZ = z.object({ source: itemZ, items: z.array(itemZ) });
-
 /** The item a drag originated from (`source`) and everything hauled with it. */
 export interface DraggingState {
   source: Item;

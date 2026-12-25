@@ -236,7 +236,7 @@ var _ = Describe("Console", func() {
 		})
 
 		Describe("Compression", func() {
-			get := func(path, acceptEncoding string) *http.Response {
+			get := func(path, acceptEncoding string) response {
 				GinkgoHelper()
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				if acceptEncoding != "" {
@@ -448,7 +448,7 @@ type closeFailFile struct {
 func (closeFailFile) Close() error { return fs.ErrClosed }
 
 var _ = Describe("File faults", func() {
-	get := func(fsys fs.FS, path string) *http.Response {
+	get := func(fsys fs.FS, path string) response {
 		GinkgoHelper()
 		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -484,7 +484,7 @@ var _ = Describe("File faults", func() {
 		}
 		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
 		var wg sync.WaitGroup
-		responses := make([]*http.Response, 8)
+		responses := make([]response, 8)
 		for i := range responses {
 			wg.Go(func() {
 				req := httptest.NewRequest(

@@ -37,6 +37,8 @@ const renderReference = async (orientation: location.Outer) => {
         nodeKey={id}
         selected={false}
         config={config}
+        name=""
+        onNameChange={NOOP}
         onConfigChange={NOOP}
       />
     ),

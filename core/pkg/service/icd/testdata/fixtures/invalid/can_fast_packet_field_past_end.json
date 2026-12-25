@@ -1,0 +1,46 @@
+{
+  "description": "A field of a fast packet with no length ends past its 223 bytes.",
+  "codec_rejects": false,
+  "problems": [
+    {
+      "path": "messages.0.payload.fields.0.start_bit",
+      "message": "field extends past the 223 bytes an NMEA 2000 fast packet carries"
+    }
+  ],
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "M",
+        "payload": {
+          "format": "binary",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000a",
+              "name": "a",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "multiplex_values": [],
+              "start_bit": 1784,
+              "bit_length": 8,
+              "byte_order": "little_endian",
+              "kind": "unsigned"
+            }
+          ],
+          "identifier": {
+            "type": "can",
+            "id": 234358016,
+            "extended": true,
+            "fd": false,
+            "transport": {
+              "type": "fast_packet"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

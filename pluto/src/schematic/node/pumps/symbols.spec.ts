@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Pumps } from "@/schematic/node/pumps";
-import { ON, PUMP_ENUMERATION, switchState } from "@/schematic/testutil";
+import { handleOf, ON, PUMP_ENUMERATION, switchState } from "@/schematic/testutil";
 
 /** on holds one pipe of outer width tube, on the suction handle. */
 const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
@@ -53,12 +53,6 @@ const specOf = (name: string): schematic.symbol.Spec => {
   return spec;
 };
 
-const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
-  const found = spec.handles.find((h) => h.key === key);
-  if (found == null) throw new Error(`expected handle ${key}`);
-  return found;
-};
-
 const running = (spec: schematic.symbol.Spec): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === "running");
   if (look == null) throw new Error("expected a look while running");
@@ -76,14 +70,14 @@ describe("Pumps", () => {
         ["3", "top"],
         ["4", "bottom"],
       ]);
-      expect(handle(spec, "1").position.x).toBeLessThan(0.5);
-      expect(handle(spec, "2").position.x).toBeGreaterThan(0.5);
-      expect(handle(spec, "3").position.y).toBeLessThan(0.5);
-      expect(handle(spec, "4").position.y).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "1").position.x).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.x).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "3").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "4").position.y).toBeGreaterThan(0.5);
     });
 
     it("should take suction on the line through the center of its box", () => {
-      expect(handle(spec, "1").position.y).toBe(0.5);
+      expect(handleOf(spec, "1").position.y).toBe(0.5);
     });
 
     it("should keep its active state and accept a measured rate", () => {
@@ -103,9 +97,9 @@ describe("Pumps", () => {
       ]);
     });
 
-    it("should stroke in the color of its state, muted while stopped", () => {
+    it("should stroke in the color of its state, and rest while stopped", () => {
       expect(spec.looks[0]).toEqual(Custom.STROKE_LOOK);
-      expect(Custom.MUTED.get(PUMP_ENUMERATION)).toBe(0);
+      expect(Custom.AT_REST.get(PUMP_ENUMERATION)).toBe(0);
     });
 
     it("should fill its casing only while it runs", () => {
@@ -223,13 +217,13 @@ describe("Pumps", () => {
   describe.each(VOLUTES)("%s", (name) => {
     it("should discharge above the line of its suction, out of its volute", () => {
       const spec = specOf(name);
-      expect(handle(spec, "2").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.y).toBeLessThan(0.5);
     });
   });
 
   describe.each(NAMES.filter((name) => !VOLUTES.includes(name)))("%s", (name) => {
     it("should discharge on the line of its suction", () => {
-      expect(handle(specOf(name), "2").position.y).toBe(0.5);
+      expect(handleOf(specOf(name), "2").position.y).toBe(0.5);
     });
   });
 
@@ -253,7 +247,7 @@ describe("Pumps", () => {
     });
 
     it("should draw its suction stub from below", () => {
-      const { x, y } = handle(spec, "4").position;
+      const { x, y } = handleOf(spec, "4").position;
       expect(x).toBeLessThan(0.5);
       expect(y).toBeGreaterThan(0.5);
     });

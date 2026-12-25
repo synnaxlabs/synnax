@@ -75,8 +75,9 @@ type Link struct {
 	Target Target
 	// Kind is what the link says about the record that holds it.
 	Kind LinkKind
-	// Tag is the tag of the reference that holds the link. Gorp gives it no meaning,
-	// but a change of the tag alone shows as a removed link and an added link.
+	// Tag is the tag of the reference that holds the link. FilterReferenced selects
+	// records by it, and a change of the tag alone shows as a removed link and an
+	// added link.
 	Tag uint8
 }
 

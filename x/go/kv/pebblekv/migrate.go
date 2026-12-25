@@ -57,7 +57,7 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 	if format == pebble.FormatDefault {
 		return namesCurrent(dirname, fs)
 	}
-	return !format.IsSupported() && uint64(format) < uint64(pebble.FormatNewest), nil
+	return !format.IsSupported() && format < pebble.FormatNewest, nil
 }
 
 // formatOf returns the format that the marker of the database in dirname names, or
@@ -89,7 +89,7 @@ func Migrate(dirname string, ins alamos.Instrumentation) error {
 	}
 	// pebble.Open leaks a handle on dirname when it refuses a newer format, and an
 	// open handle stops the removal of dirname on Windows.
-	if uint64(format) > uint64(pebble.FormatNewest) {
+	if format > pebble.FormatNewest {
 		return errors.Newf(
 			"pebble: database %q written in unknown format major version %d",
 			dirname,
@@ -98,7 +98,7 @@ func Migrate(dirname string, ins alamos.Instrumentation) error {
 	}
 	log := NewLogger(ins)
 	ev1 := pebblev1.MakeLoggingEventListener(log)
-	if uint64(format) < uint64(pebble.FormatMinSupported) {
+	if format < pebble.FormatMinSupported {
 		oldDB, err := pebblev1.Open(dirname, &pebblev1.Options{
 			FS:            vfsv1.Default,
 			Logger:        log,
