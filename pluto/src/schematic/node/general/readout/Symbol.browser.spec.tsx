@@ -21,7 +21,7 @@ import type { z } from "zod";
 import type { aether } from "@/aether/aether";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Readout } from "@/schematic/node/general/readout";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -106,7 +106,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       text = () => undefined;
     }
   }
-  const { factory, sources, textSources } = createChannelTelem(values, texts);
+  const { factory, sources, textSources } = TelemTest.createChannels(values, texts);
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {

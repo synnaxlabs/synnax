@@ -30,7 +30,7 @@ import type { z } from "zod";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Readout } from "@/schematic/node/general/readout";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -106,7 +106,7 @@ describe("Readout under the active lens", () => {
     ["keep a readout with no sample yet", undefined, false],
   ])("should %s", async (_, sample, faded) => {
     const { key } = await createChannel();
-    const { factory, sources } = createChannelTelem();
+    const { factory, sources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
@@ -147,7 +147,7 @@ describe("Readout under the controls lens", () => {
   ])("should keep %s bright", async (_, dataType, createConfig) => {
     const { key } = await createChannel(dataType);
     const config = await createConfig();
-    const { factory, sources, textSources } = createChannelTelem();
+    const { factory, sources, textSources } = TelemTest.createChannels();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {

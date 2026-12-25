@@ -320,6 +320,11 @@
   keeps the fill that a person picks. Rejected: a fill of the whole cell, because the
   number is hard to read on it, and the strip of a readout, because many of them in one
   table hide the values past a limit.
+- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
+  stale value fades it to 40%. The name and the units stay level with a number until
+  they would touch the bar. A visible sparkline hides the units, because the number then
+  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
+  entry shows as its number.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.

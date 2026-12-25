@@ -10,7 +10,7 @@
 import synnax as sy
 from console.schematic.symbol import Properties, Symbol
 
-_MODE_LABELS: dict[sy.schematic.ButtonMode, str] = {
+_MODE_LABELS: dict[sy.vis.ButtonMode, str] = {
     "fire": "Fire",
     "momentary": "Momentary",
     "pulse": "Pulse",
@@ -29,7 +29,7 @@ class Button(Symbol):
         channel_name: str,
         activation_delay: float | None = None,
         show_control_icon: bool | None = None,
-        mode: sy.schematic.ButtonMode = "fire",
+        mode: sy.vis.ButtonMode = "fire",
         symbol_type: str = "Button",
     ):
         """Initialize a button symbol with configuration.
@@ -62,7 +62,7 @@ class Button(Symbol):
         channel_name: str | None = None,
         activation_delay: float | None = None,
         show_control_icon: bool | None = None,
-        mode: sy.schematic.ButtonMode = "fire",
+        mode: sy.vis.ButtonMode = "fire",
     ) -> None:
         """Set Button properties including channel settings."""
         self.click()

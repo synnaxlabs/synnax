@@ -166,10 +166,10 @@ describe("table/Toolbar", () => {
     });
     await screen.findByDisplayValue("Cell A");
     fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Value"));
+    fireEvent.click(await screen.findByText("Readout"));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(configOf(t, "a")?.variant).toBe("value");
+      expect(configOf(t, "a")?.variant).toBe("readout");
     });
   });
 
@@ -179,12 +179,12 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Selection");
     fireEvent.click(screen.getByLabelText("Change cell type"));
-    fireEvent.click(await screen.findByText("Value"));
+    fireEvent.click(await screen.findByText("Readout"));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
       expect([configOf(t, "a")?.variant, configOf(t, "b")?.variant]).toEqual([
-        "value",
-        "value",
+        "readout",
+        "readout",
       ]);
     });
   });
@@ -198,11 +198,11 @@ describe("table/Toolbar", () => {
     await waitFor(() => expect(result.container.textContent).toContain("2 cells"));
   });
 
-  it("keeps the selected form tab when another value cell is selected", async () => {
+  it("keeps the selected form tab when another readout cell is selected", async () => {
     const { key, store } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a"], lastSelected: "a" }),
@@ -312,13 +312,13 @@ describe("table/Toolbar", () => {
     });
   });
 
-  it("writes a number format only to the value cells", async () => {
+  it("writes a number format only to the readout cells", async () => {
     const { key, result } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
         ...createCellRow({
           a: { variant: "text", value: "Cell A" },
-          b: { variant: "value" },
+          b: { variant: "readout" },
         }),
       },
       preloadedState: (key) =>
@@ -341,7 +341,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
@@ -366,7 +366,7 @@ describe("table/Toolbar", () => {
     const { key } = await renderTable(TabToolbar, {
       table: {
         name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "value" }, b: { variant: "value" } }),
+        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
       },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
@@ -378,7 +378,7 @@ describe("table/Toolbar", () => {
       expect(
         ["a", "b"].map((k) => {
           const c = configOf(t, k);
-          return c?.variant === "value" ? hexOf(c.stalenessColor) : undefined;
+          return c?.variant === "readout" ? hexOf(c.stalenessColor) : undefined;
         }),
       ).toEqual(["#0000ff", "#0000ff"]);
     });

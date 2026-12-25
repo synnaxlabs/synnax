@@ -20,6 +20,7 @@ import {
 } from "@/testutil/internal";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
@@ -259,6 +260,28 @@ describe("aether Table", () => {
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls).toHaveLength(0);
     });
+  });
+
+  it("draws a text cell", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(table.Table, {
+      state: { region: REGION },
+      render: recorder,
+      registry: stringValue.REGISTRY,
+      children: {
+        a: {
+          type: stringValue.StringValue.TYPE,
+          state: {
+            box: cell(0, 0),
+            telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
+          },
+        },
+      },
+    });
+    recorder.clear();
+    h.component.render();
+    const drawn = recorder.upper2d.calls.filter(({ op }) => op === "fillText");
+    expect(drawn.map(({ args }) => args[0])).toEqual(["Open"]);
   });
 
   describe("cell failures", () => {

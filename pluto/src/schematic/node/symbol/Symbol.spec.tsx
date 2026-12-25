@@ -24,9 +24,9 @@ import { click, createControl, TestProvider } from "@/schematic/control/testutil
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
-import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -187,7 +187,7 @@ describe("Symbol node", () => {
       config: Config,
       values: Record<number, number> = {},
     ) => {
-      const { factory } = createChannelTelem(values);
+      const { factory } = TelemTest.createChannels(values);
       const Base = createSynnaxWrapper({
         client: null,
         additionalRegistry: REGISTRY,
@@ -327,7 +327,7 @@ describe("Symbol node", () => {
   });
 
   it("should close an open valve on a click", async () => {
-    const { sinks, factory } = createChannelTelem({ 5: 1 });
+    const { sinks, factory } = TelemTest.createChannels({ 5: 1 });
     const { container } = renderNode(
       {
         spec: { type: "builtin", name: "valve" },
@@ -350,7 +350,7 @@ describe("Symbol node", () => {
   });
 
   it("should write a command with no state to the channel of its binding", async () => {
-    const { sinks, factory } = createChannelTelem();
+    const { sinks, factory } = TelemTest.createChannels();
     const { key, client, Wrapper } = await createCustomSymbol(
       MARKUP,
       {
@@ -397,7 +397,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { ...symbolNode.REGISTRY, ...control.registry },
-      telemFactories: [createChannelTelem().factory],
+      telemFactories: [TelemTest.createChannels().factory],
     });
     const InSchematic = ({ children }: PropsWithChildren): ReactElement => (
       <Wrapper>
@@ -653,7 +653,7 @@ describe("Symbol node", () => {
     });
 
     it("should change no class of a part shape on a value update", async () => {
-      const { sources, factory } = createChannelTelem();
+      const { sources, factory } = TelemTest.createChannels();
       const [level, command] = await createChannels(createTestClient(), 2);
       const { queryByRole, shape } = await renderParts(
         PART_CLICKS,

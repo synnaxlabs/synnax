@@ -19,9 +19,11 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -30,6 +32,36 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/types"
+)
+
+var (
+	fullyPopulatedReadoutConfig = vis.ReadoutConfig{
+		Channel:          channel.Key(2),
+		RollingAverage:   3,
+		Precision:        new(uint8(4)),
+		Notation:         notation.Notation("standard"),
+		StalenessTimeout: telem.TimeSpan(6),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+		Units:            "test_7",
+		Redline: xcolor.Scale{
+			Bands: []xcolor.Band{
+				{
+					Key:       "test_10",
+					Threshold: 11.5,
+					Color:     xcolor.Color{},
+					Flashing:  true,
+					Normal:    false,
+				},
+			},
+			Smooth: true,
+		},
+		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+		}}),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+		}}),
+	}
 )
 
 var _ = Describe("Codec", func() {
@@ -95,34 +127,11 @@ var _ = Describe("Codec", func() {
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 				}}),
 			}}),
-			Entry("value variant", v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel:        channel.Key(2),
-				RollingAverage: 3,
-				Precision:      new(uint8(4)),
-				Notation:       notation.Notation("standard"),
-				Redline: xcolor.Scale{
-					Bands: []xcolor.Band{
-						{
-							Key:       "test_7",
-							Threshold: 8.5,
-							Color:     xcolor.Color{},
-							Flashing:  false,
-							Normal:    true,
-						},
-					},
-					Smooth: false,
-				},
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-				}}),
-				Level: text.Level("h1"),
-				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-				}}),
-				Units:            "test_18",
-				StalenessTimeout: telem.TimeSpan(20),
+			Entry("readout variant", v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				ReadoutConfig: fullyPopulatedReadoutConfig,
+				Level:         text.Level("h1"),
 				StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				}}),
 				Sparkline: v7.Sparkline{
 					Visible: true,
@@ -133,8 +142,8 @@ var _ = Describe("Codec", func() {
 					Overlaid:       true,
 					Style:          v7.SparklineStyle("line"),
 					RedlineVisible: true,
-					TimeSpan:       telem.TimeSpan(31),
-					Channels:       []channel.Key{channel.Key(32)},
+					TimeSpan:       telem.TimeSpan(13),
+					Channels:       []channel.Key{channel.Key(14)},
 				},
 			}}),
 		)
@@ -543,34 +552,11 @@ func FuzzDecodeCellConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v7.CellConfig{Variant: v7.ValueCellConfig{
-			Channel:        channel.Key(2),
-			RollingAverage: 3,
-			Precision:      new(uint8(4)),
-			Notation:       notation.Notation("standard"),
-			Redline: xcolor.Scale{
-				Bands: []xcolor.Band{
-					{
-						Key:       "test_7",
-						Threshold: 8.5,
-						Color:     xcolor.Color{},
-						Flashing:  false,
-						Normal:    true,
-					},
-				},
-				Smooth: false,
-			},
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-			}}),
-			Level: text.Level("h1"),
-			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-			}}),
-			Units:            "test_18",
-			StalenessTimeout: telem.TimeSpan(20),
+		seed := v7.CellConfig{Variant: v7.ReadoutCellConfig{
+			ReadoutConfig: fullyPopulatedReadoutConfig,
+			Level:         text.Level("h1"),
 			StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			}}),
 			Sparkline: v7.Sparkline{
 				Visible: true,
@@ -581,8 +567,8 @@ func FuzzDecodeCellConfig(f *testing.F) {
 				Overlaid:       true,
 				Style:          v7.SparklineStyle("line"),
 				RedlineVisible: true,
-				TimeSpan:       telem.TimeSpan(31),
-				Channels:       []channel.Key{channel.Key(32)},
+				TimeSpan:       telem.TimeSpan(13),
+				Channels:       []channel.Key{channel.Key(14)},
 			},
 		}}
 		w := orc.NewWriter(0)

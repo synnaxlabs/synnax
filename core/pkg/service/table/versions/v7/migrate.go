@@ -18,9 +18,10 @@ import (
 	"math"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	oldcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
@@ -44,37 +45,59 @@ func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 }
 
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and
-// an absent color stays absent. A staleness timeout in seconds becomes a span of at
-// least 1 second, and one that is not a positive number becomes 5 seconds. A rolling
-// average clamps to 1 through 65535, and a precision clamps to 0 through 17. A value
-// cell gets a hidden sparkline with the default settings. A value cell with redline
-// bands loses its fill: v6 painted it only below the lowest band, and v7 paints a fill
-// behind every value.
+// an absent color stays absent. A value cell becomes a readout; see migrateValue.
 func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
+	if o, ok := old.Variant.(v6.ValueCellConfig); ok {
+		readout, err := migrateValue(ctx, o)
+		if err != nil {
+			return CellConfig{}, err
+		}
+		return CellConfig{Variant: readout}, nil
+	}
 	c, err := autoMigrateCellConfig(ctx, old)
 	if err != nil {
 		return CellConfig{}, err
 	}
-	switch o := old.Variant.(type) {
-	case v6.TextCellConfig:
+	if o, ok := old.Variant.(v6.TextCellConfig); ok {
 		v := as[TextCellConfig](c.Variant)
 		v.FillColor = fixed(o.FillColor)
 		v.TextColor = fixed(o.TextColor)
 		c.Variant = v
-	case v6.ValueCellConfig:
-		v := as[ValueCellConfig](c.Variant)
-		if len(o.Redline.Bands) == 0 {
-			v.FillColor = fixed(o.FillColor)
-		}
-		v.TextColor = fixed(o.TextColor)
-		v.StalenessColor = fixed(o.StalenessColor)
-		v.StalenessTimeout = migrateStalenessTimeout(o.StalenessTimeout)
-		v.RollingAverage = uint16(min(max(o.RollingAverage, 1), math.MaxUint16))
-		v.Precision = migratePrecision(o.Precision)
-		v.Sparkline.SetDefaults()
-		c.Variant = v
 	}
 	return c, nil
+}
+
+// migrateValue lifts a v6 value cell to a readout. A staleness timeout in seconds
+// becomes a span of at least 1 second, and one that is not a positive number becomes 5
+// seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
+// through 17. The readout gets a hidden sparkline with the default settings. A cell
+// with redline bands loses its fill: v6 painted it only below the lowest band, and v7
+// paints a fill behind every value.
+func migrateValue(
+	ctx context.Context,
+	old v6.ValueCellConfig,
+) (ReadoutCellConfig, error) {
+	redline, err := xcolor.MigrateScale(ctx, old.Redline)
+	if err != nil {
+		return ReadoutCellConfig{}, err
+	}
+	r := ReadoutCellConfig{
+		Channel:          old.Channel,
+		RollingAverage:   uint16(min(max(old.RollingAverage, 1), math.MaxUint16)),
+		Precision:        migratePrecision(old.Precision),
+		Notation:         old.Notation,
+		StalenessTimeout: migrateStalenessTimeout(old.StalenessTimeout),
+		Units:            old.Units,
+		Redline:          redline,
+		TextColor:        fixed(old.TextColor),
+		Level:            old.Level,
+		StalenessColor:   fixed(old.StalenessColor),
+	}
+	if len(old.Redline.Bands) == 0 {
+		r.FillColor = fixed(old.FillColor)
+	}
+	r.Sparkline.SetDefaults()
+	return r, nil
 }
 
 // as returns a migrated variant as a T. It panics when v is not a T, since a generated
@@ -87,11 +110,11 @@ func as[T any](v any) T {
 	return t
 }
 
-func fixed(c *xcolor.Color) *color.Ref {
+func fixed(c *oldcolor.Color) *servicecolor.Ref {
 	if c == nil {
 		return nil
 	}
-	return &color.Ref{Variant: color.FixedRef{Value: *c}}
+	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
 }
 
 func migratePrecision(p *int32) *uint8 {

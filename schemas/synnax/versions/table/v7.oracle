@@ -12,6 +12,7 @@ import "schemas/synnax/versions/color/v0"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/vis/v0"
 import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
@@ -71,11 +72,12 @@ Sparkline struct {
         """
     }
 
-    @doc value  "is a small plot of recent samples, which a value cell draws."
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
     @go marshal
 }
 
 CellConfig union on variant extends v6.CellConfig {
+    -value
     text {
         fill_color color.Ref? {
             @doc value """
@@ -91,49 +93,21 @@ CellConfig union on variant extends v6.CellConfig {
             """
         }
     }
-    value {
-        rolling_average   uint16 = 1 {
-            @doc value    """
-                is the number of samples in the rolling average. 1 shows each sample as
-                it arrives.
-            """
-            @validate min 1
+    readout extends vis.ReadoutConfig {
+        level           text.Level = text.LevelH5 {
+            @doc value "is the typography level of the displayed content."
         }
-        precision         uint8?         {
-            @doc value    """
-                is the number of decimal places shown, from 0 to 17. Absent shows 2.
-            """
-            @validate max 17
-        }
-        redline           color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
-        }
-        fill_color        color.Ref?     {
-            @doc value """
-                is the fill behind the value where no redline band paints, a named color
-                or a fixed color. When absent the cell paints no fill.
-            """
-        }
-        text_color        color.Ref?     {
-            @doc value """
-                is the color of the displayed text, a named color or a fixed color. When
-                absent the value renders with a theme-derived legible color.
-            """
-        }
-        staleness_timeout telem.TimeSpan = 5s {
-            @doc value    "is the span after which the value is considered stale."
-            @validate max 9007199254740991ns
-            @validate min 1s
-        }
-        staleness_color   color.Ref?     {
+        staleness_color color.Ref? {
             @doc value """
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
             """
         }
-        sparkline         Sparkline = {} {
+        sparkline       Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
+
+        @doc value "is the configuration for a cell that shows the value of a channel."
     }
 }
 
