@@ -1209,10 +1209,9 @@ func (s *State) usersOf(
 // clock ch that nothing uses once d applies. A pointer of a key outside d in memory or
 // in users, the records in parts of the begin, uses its stamps, and one of a key of d
 // uses those from the end of its range on. A bounded claim of ch uses the stamps that
-// it
-// reaches, and a pin every one from its start on. A live writer of ch uses the stamps
-// that keepLive leaves, and every one from writesFrom on. The records of pre stand for
-// the segments of ch that a part holds.
+// it reaches, and a pin every one from its start on. A live writer of ch uses the
+// stamps that keepLive leaves, and every one from writesFrom on. The records of pre
+// stand for the segments of ch that a part holds.
 func (s *State) freeParts(
 	ch *keyEntry,
 	d *Delete,

@@ -103,6 +103,12 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
+	// OnReclaimable is called after a delete that leaves an open segment of the writer
+	// that SealReclaimable takes. It runs on a step of the owner, so it must return at
+	// once.
+	//
+	// [OPTIONAL]
+	OnReclaimable func()
 }
 
 // claim is the time range that a writer may write on one key, or that a delete holds. A
@@ -1366,33 +1372,40 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 	return r.seal, nil
 }
 
-type sealEmptyRequest struct {
+type sealReclaimableRequest struct {
 	w     *Writer
+	keep  []uint32
 	seals []log.Seal
+	kept  []uint32
 }
 
-func (r *sealEmptyRequest) fail(err error) { r.w.done <- err }
+func (r *sealReclaimableRequest) fail(err error) { r.w.done <- err }
 
-func (r *sealEmptyRequest) run(s *State) {
+func (r *sealReclaimableRequest) run(s *State) {
 	for _, seg := range r.w.held {
-		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 {
+		switch {
+		case !s.core.shrinks(seg):
+		case slices.Contains(r.keep, seg.key):
+			r.kept = append(r.kept, seg.key)
+		default:
 			r.seals = append(r.seals, s.sealVisible(r.w, seg))
 			s.core.channels[seg.key].publish()
 		}
 	}
 	sortSeals(r.seals)
+	slices.Sort(r.kept)
 	r.w.done <- nil
 }
 
-// SealEmpty seals each open segment that w holds with committed bytes but no visible
-// pointer, as a delete that empties the segment leaves it, and returns their Seals,
-// which the caller logs.
-func (w *Writer) SealEmpty() ([]log.Seal, error) {
-	r := &sealEmptyRequest{w: w}
+// SealReclaimable seals each open segment that w holds, but not for a key of keep, when
+// deletes left it with no visible pointer, or with enough dead bytes for a rewrite. It
+// returns their Seals, which the caller logs, and the keys of keep with such a segment.
+func (w *Writer) SealReclaimable(keep []uint32) ([]log.Seal, []uint32, error) {
+	r := &sealReclaimableRequest{w: w, keep: keep}
 	if err := w.call(r); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return r.seals, nil
+	return r.seals, r.kept, nil
 }
 
 // Taken is the time range of the samples of a key that a take back took out of the

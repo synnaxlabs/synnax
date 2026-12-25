@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -395,9 +396,69 @@ var _ = Describe("A full log", func() {
 			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Expect(next.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
+		Expect(next.Close(ctx)).To(Succeed())
 		Eventually(full.Load).WithTimeout(10 * time.Second).Should(BeFalse())
 		heals(ctx, db, filler, refused)
 		Expect(mem.Exists(log.Name(2))).To(BeTrue())
+	})
+
+	It("Should go on with a live writer after a delete of most of its open file, and "+
+		"free the space once the log has room", func(ctx SpecContext) {
+		var full atomic.Bool
+		full.Store(true)
+		mem, errs := xfs.NewMem(), &errorLog{}
+		db := mustOpenDBOnFS(ctx, logSpaceFS{FS: mem, full: &full}, errs.handler())
+		idx, filler := GenerateChannelKey(), GenerateChannelKey()
+		// The stamps fill 3 blocks of their file, and the delete takes 2 of them.
+		const n, cut = 3 << 13, 2 << 13
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		}
+		w := MustSucceed(open(ctx, db, idx, 1))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(stamps)), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Sync(ctx)).To(Succeed())
+		files := func() []string {
+			GinkgoHelper()
+			var out []string
+			for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
+				if strings.HasSuffix(info.Name(), ".seg") {
+					out = append(out, info.Name())
+				}
+			}
+			return out
+		}
+		old := files()
+		Expect(old).To(HaveLen(1))
+		refused := fill(ctx, db, filler)
+		Eventually(w.SyncDue()).ShouldNot(Receive())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{idx},
+			nil,
+			stamps[0].Range(stamps[cut]),
+		)).To(Succeed())
+		Eventually(w.SyncDue()).Should(Receive())
+		Expect(w.Sync(ctx)).To(Succeed())
+		Eventually(errs.sent).Should(ContainElement(SatisfyAll(
+			MatchError(ContainSubstring("rewrite of segment")),
+			MatchError(ContainSubstring("log file is full")),
+		)))
+		Expect(files()).To(Equal(old))
+
+		full.Store(false)
+		heals(ctx, db, filler, refused)
+		Eventually(files).Should(SatisfyAll(HaveLen(1), Not(Equal(old))))
+		Expect(write(ctx, w, idx, n+1)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		var got []telem.TimeStamp
+		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
+			Get(idx).Series {
+			got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(got).To(Equal(
+			append(slices.Clone(stamps[cut:]), telem.TimeStamp(n+1)*telem.SecondTS),
+		))
 	})
 })

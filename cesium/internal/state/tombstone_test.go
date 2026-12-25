@@ -1708,20 +1708,22 @@ var _ = Describe("Tombstone", func() {
 			Clock: 5,
 			Start: 40,
 		}))
-		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(w.SealReclaimable(nil)).To(BeEmpty())
 		Expect(s.Durable(10, []log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		Expect(w.SealEmpty()).To(HaveExactElements(
+		seals, kept := MustSucceed2(w.SealReclaimable(nil))
+		Expect(seals).To(HaveExactElements(
 			log.Seal{Segment: 3, Length: 12, TailCRC: 3},
 		))
+		Expect(kept).To(BeEmpty())
 		_, held := MustSucceed2(w.Held(6))
 		Expect(held).To(BeFalse())
 		Expect(segments(s.Channel(6))).To(ContainElement(SatisfyAll(
 			HaveField("ID", uint64(3)),
 			HaveField("Sealed", BeTrue()),
 		)))
-		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(w.SealReclaimable(nil)).To(BeEmpty())
 		Expect(w.Close()).To(Succeed())
 		MustSucceed(s.Snapshot())
 		Expect(a.seals()).To(BeEmpty())
@@ -1747,7 +1749,7 @@ var _ = Describe("Tombstone", func() {
 			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
 		).Error().
 			To(Succeed())
-		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(w.SealReclaimable(nil)).To(BeEmpty())
 		_, held = MustSucceed2(w.Held(6))
 		Expect(held).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
