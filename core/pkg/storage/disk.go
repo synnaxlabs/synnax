@@ -242,7 +242,7 @@ func (d *disk) updateRate(r diskReading) {
 	rate := float64(oldest.free-r.free) / r.at.Sub(oldest.at).Hours()
 	days := int(float64(r.free-d.reserve) / rate / 24)
 	switch {
-	// One day more is not news: an uneven rate gives it back and forth.
+	// One day more is not news: an uneven rate moves the count back and forth.
 	case d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1):
 	case days < diskLowDays:
 		d.lowDays = days

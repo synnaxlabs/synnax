@@ -290,6 +290,25 @@ var _ = Describe("Free space of the disk", func() {
 			Expect(cleared).To(BeEmpty())
 		})
 
+		It("Should keep the warning at 7 days, and clear it at 8", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			fill(2, 3*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 6}}))
+			// 491 GB last 7.7 days at 2.7 GB an hour.
+			fill(1, 2*gb)
+			raised, cleared := disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(BeEmpty())
+			// 489 GB last 8.1 days at 2.5 GB an hour.
+			fill(1, 2*gb)
+			raised, cleared = disk.events()
+			Expect(raised).To(BeEmpty())
+			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+		})
+
 		It("Should not warn 7 days ahead or more", func(ctx SpecContext) {
 			open(ctx)
 			fill(5, 2*gb)
