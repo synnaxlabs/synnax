@@ -101,10 +101,9 @@ var _ = Describe("Encryption key", func() {
 			Expect(os.ReadDir(filepath.Dir(path))).To(HaveLen(1))
 		})
 		It("Should read a file with a byte order mark", func() {
-			key := MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
-			data := MustSucceed(os.ReadFile(filepath.Clean(path)))
-			Expect(os.WriteFile(path, append([]byte("\ufeff"), data...), xfs.UserRW)).
-				To(Succeed())
+			key := secret.NewEncryptionKey()
+			text := "\ufeff" + base64.StdEncoding.EncodeToString(key[:])
+			Expect(os.WriteFile(path, []byte(text), xfs.UserRW)).To(Succeed())
 			Expect(
 				secret.LoadEncryptionKey(alamos.Instrumentation{}, path),
 			).To(Equal(key))
