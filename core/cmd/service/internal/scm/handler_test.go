@@ -31,7 +31,7 @@ import (
 
 // validConfig starts a Core that touches no other Core on the computer.
 const validConfig = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
-	"password: test-password\n"
+	"password: synnax-test-password\n"
 
 var _ = Describe("Handler", func() {
 	type result struct {
@@ -109,7 +109,7 @@ var _ = Describe("Handler", func() {
 			dir := filepath.Join(filepath.Dir(handler.Session.Path), "file")
 			Expect(os.WriteFile(dir, nil, 0o600)).To(Succeed())
 			config := "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-				"password: test-password\ndata: '" + filepath.Join(dir, "data") + "'\n"
+				"password: synnax-test-password\ndata: '" + filepath.Join(dir, "data") + "'\n"
 			Eventually(execute(config)).WithTimeout(time.Minute).
 				Should(Receive(Equal(result{specific: true, code: exit.Failure})))
 			Expect(states()).To(Equal([]svc.State{svc.StartPending}))

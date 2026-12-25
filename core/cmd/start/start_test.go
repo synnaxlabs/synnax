@@ -101,7 +101,7 @@ var _ = Describe("Core", func() {
 		)
 		BeforeEach(func() {
 			viper.Set(start.FlagMem, true)
-			viper.Set(start.FlagPassword, "test-password")
+			viper.Set(start.FlagPassword, "synnax-test-password")
 			dir = filepath.Join(GinkgoT().TempDir(), "state")
 			reporter = MustSucceed(
 				installation.OpenReporter(installation.ReporterConfig{
