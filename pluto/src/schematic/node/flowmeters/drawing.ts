@@ -57,14 +57,10 @@ const walls = (
 /** solid fills d in the node's color. */
 const solid = (d: string): string => Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
-/** tint fills d with the medium, as it tints a pipe's bore. */
-const tint = (d: string): string =>
-  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${BORE}"`);
-
 /** casing paints the inside of a body that its pipe opens with the ground, then the
  * medium, and strokes its walls. */
 const casing = ({ walls: w, outline }: Sketch.Opened): string =>
-  Sketch.fill(outline, Sketch.GROUND) + tint(outline) + walls(w);
+  Sketch.fill(outline, Sketch.GROUND) + Sketch.tint(outline) + walls(w);
 
 /** The inlet then outlet diameters in pixels, and the distance to the center of
  * each wall in drawing units. */
@@ -226,7 +222,7 @@ const coriolis: Kind["draw"] = ({ lap, widths, px }) => {
       walls(d, width, "butt") +
       Sketch.stroke(d, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(d, bore, "butt", ` stroke-opacity="${BORE}"`) +
-      (outer && solid(outer) + Sketch.fill(inner, Sketch.GROUND) + tint(inner)) +
+      (outer && solid(outer) + Sketch.fill(inner, Sketch.GROUND) + Sketch.tint(inner)) +
       F(Sketch.plate(-3.5, top - 4.5, 7, 3, 0.75)) +
       Sketch.head(0, top - 7, READING),
     x0: -end,
@@ -454,7 +450,7 @@ const rotameter: Kind["draw"] = (pipe) => {
     shapes:
       casing(o) +
       Sketch.fill(glass, Sketch.GROUND) +
-      tint(glass) +
+      Sketch.tint(glass) +
       Sketch.fill("M0 18L-2.3 12.8V11.2H2.3V12.8Z", Sketch.REST, MOVER) +
       walls(glass, 1) +
       Sketch.stroke(ticks, Sketch.REST, 1, { cap: "butt" }) +
@@ -514,9 +510,7 @@ const dp = (
   return {
     shapes:
       walls(tube(xa, ya) + tube(xb, yb), outer, "butt") +
-      Sketch.stroke(tube(xa, ya + inset) + tube(xb, yb + inset), Sketch.GROUND, inner, {
-        cap: "butt",
-      }) +
+      Sketch.bore(tube(xa, ya + inset) + tube(xb, yb + inset), inner) +
       F(Sketch.plate(xa - shoulder, y - 3.5, xb - xa + 2 * shoulder, 5, 1)) +
       Sketch.head(cx, y - 3.5, READING),
     top: [cx, headTop(y - 3.5)],

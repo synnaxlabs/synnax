@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location, xy } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
@@ -119,15 +120,22 @@ const ACTUATOR = "pluto-valve__actuator";
 const OPEN_CLASS = "pluto-valve__open";
 const SHUT_CLASS = "pluto-valve__shut";
 
-/** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
+/** OPEN is how strong a valve's fill draws while it is open. */
 const OPEN = 0.4;
+
+/** OPEN_BODY is how strong an open body's fill draws over the medium's tint, so the two
+ * together draw at OPEN. */
+const OPEN_BODY = Sketch.round(1 - (1 - OPEN) / (1 - Flow.TINT.rest));
+
+/** opened fills d at opacity while the valve is open. */
+const opened = (d: string, opacity: number, seated: boolean): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${opacity}"${
+    seated ? ' stroke-linejoin="round" />' : " />"
+  }`;
 
 /** Markup builds the shapes of a valve by their role. */
 const body = (d: string, seated = false): string =>
-  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}"${
-    seated ? ' stroke-linejoin="round" />' : " />"
-  }`;
+  Sketch.tint(d) + opened(d, OPEN_BODY, seated);
 const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
@@ -698,9 +706,13 @@ const layout = (
     box = union(box, part);
     visible = union(visible, outline);
   };
-  let shapes = angles.map((a) => body(arm(l, a), b.seat != null)).join("");
+  const housed = b.housing === true;
+  // The housing holds the medium for the arms inside it.
+  const drawArm = (d: string): string =>
+    housed ? opened(d, OPEN, b.seat != null) : body(d, b.seat != null);
+  let shapes = angles.map((a) => drawArm(arm(l, a))).join("");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
-  if (b.housing === true) {
+  if (housed) {
     const h = H + 2.5;
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
     include({ x0: -L, x1: L, y0: -h, y1: h });

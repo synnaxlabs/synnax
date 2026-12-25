@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { direction, location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Tube } from "@/schematic/tube";
@@ -129,6 +130,19 @@ export const stroke = (
 export const fill = (d: string, c: string, className?: string, extra = ""): string =>
   `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="${c}" ` +
   `stroke="none"${extra} />`;
+
+/** tint fills d with the medium that a drawing holds, as a pipe at rest tints its
+ * bore. */
+export const tint = (d: string): string =>
+  fill(d, COLOR, Custom.SOLID, ` fill-opacity="${Flow.TINT.rest}"`);
+
+/** bore paints the inside of a tube along d, w wide: the ground, then the medium. */
+export const bore = (d: string, w: number): string =>
+  stroke(d, GROUND, w, { cap: "butt" }) +
+  stroke(d, COLOR, w, {
+    cap: "butt",
+    extra: ` stroke-opacity="${Flow.TINT.rest}"`,
+  });
 
 /** group wraps body in a group with attrs, each with a leading space. */
 export const group = (attrs: string, body: string): string => `<g${attrs}>${body}</g>`;

@@ -928,8 +928,8 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
     const shapes =
       (walls && Sketch.fill(walls, Sketch.COLOR, Custom.SOLID)) +
       Sketch.stroke(legs, Sketch.COLOR, outer, { cap: "butt", className: TUBE_CLASS }) +
-      (bores && Sketch.fill(bores, Sketch.GROUND)) +
-      Sketch.stroke(legs, Sketch.GROUND, inner, { cap: "butt" }) +
+      (bores && Sketch.fill(bores, Sketch.GROUND) + Sketch.tint(bores)) +
+      Sketch.bore(legs, inner) +
       F(Sketch.plate(-xi - shoulder, base - 5, 2 * (xi + shoulder), 5, 1)) +
       Sketch.head(0, base - 5, READING);
     const sketch = {

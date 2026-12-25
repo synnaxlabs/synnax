@@ -57,6 +57,9 @@ const createCoreWrapper = (core: SyntheticCore): FC<PropsWithChildren> =>
 const COLOR = { type: "fixed" as const, value: "#abcdef" };
 const FILLED = "[fill='#a0c2e3']";
 const FILLED_SOLID = `.pluto--solid${FILLED}`;
+const BODY = ".pluto-valve__body";
+/** OPENED is the body of an open valve. The medium tints the body of a shut one too. */
+const OPENED = `${BODY}${FILLED}`;
 const STROKED = "rgb(160, 194, 227)";
 const RED_PAINT = {
   type: "color",
@@ -142,7 +145,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each([
@@ -344,7 +347,7 @@ describe("Symbol node", () => {
     const button = queryButton(container);
     assert(button != null);
     await act(async () => await vi.waitFor(() => expect(sinks.has(7)).toBe(true)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     fireEvent.click(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
@@ -781,7 +784,7 @@ describe("Symbol node", () => {
     );
     // The light theme shows #00ff00 as #00e800.
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(
         "rgb(0, 232, 0)",
       ),
     );
@@ -848,7 +851,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it.each(["valve", "normally_open_solenoid_valve"])(
@@ -860,9 +863,9 @@ describe("Symbol node", () => {
         states: [{ key: "active" }],
       });
       await vi.waitFor(() =>
-        expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+        expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
       );
-      expect(container.querySelector(FILLED)).toBeNull();
+      expect(container.querySelector(OPENED)).toBeNull();
     },
   );
 
@@ -872,9 +875,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 0 }],
     });
-    await vi.waitFor(() =>
-      expect(container.querySelector(`.pluto-valve__body${FILLED}`)).not.toBeNull(),
-    );
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should fill a built-in symbol while its channel reads active", async () => {
@@ -898,9 +899,9 @@ describe("Symbol node", () => {
     await act(
       async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should show the stale indicator while a state reads a stale channel", async () => {
@@ -935,7 +936,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", source: { type: "local", value: 1 } }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Stale" })).toBeNull();
   });
 
@@ -964,7 +965,7 @@ describe("Symbol node", () => {
       color: COLOR,
       states: [{ key: "active", default: 1 }],
     });
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(queryByRole("img", { name: "Unknown" })).toBeNull();
   });
 
@@ -1140,7 +1141,7 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector("path")).not.toBeNull());
     const parsed = parse.mock.calls.length;
     await act(async () => core.advance(TimeSpan.seconds(1)));
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     expect(parse.mock.calls.length).toBe(parsed);
   });
 
@@ -1193,7 +1194,7 @@ describe("Symbol node", () => {
         />
       </LocalWrapper>,
     );
-    await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
   });
 
   it("should draw the preview of a valve with no source in its color", async () => {
@@ -1209,9 +1210,9 @@ describe("Symbol node", () => {
       </LocalWrapper>,
     );
     await vi.waitFor(() =>
-      expect(container.querySelector<SVGElement>("path")?.style.stroke).toBe(STROKED),
+      expect(container.querySelector<SVGElement>(BODY)?.style.stroke).toBe(STROKED),
     );
-    expect(container.querySelector(FILLED)).toBeNull();
+    expect(container.querySelector(OPENED)).toBeNull();
   });
 
   it.each([
