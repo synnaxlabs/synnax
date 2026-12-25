@@ -398,8 +398,7 @@ export const Node = ({
     const click = clickOf(interaction);
     if (click != null) partClicks[interaction.part] = click;
   }
-  const unmatched = Custom.useUnmatched(bound.spec, value);
-  const abnormal = Custom.useAbnormal(bound.spec, value);
+  const { unmatched, abnormal } = Custom.useMatch(bound.spec, value);
   const staleIndicated = bind.stale(states, readings);
   const unknown = missing.size > 0 || unmatched;
   Lens.useReport(nodeKey, {
