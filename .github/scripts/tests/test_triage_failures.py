@@ -104,8 +104,17 @@ def push(id: int = 1, **fields: Any) -> dict[str, Any]:
 
 
 def nightly(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed Nightly run."""
-    return run(id, event="schedule", conclusion="failure", head_branch="main", **fields)
+    """Returns a failed scheduled Nightly run."""
+    return run(
+        id,
+        **{
+            "path": ".github/workflows/nightly.yaml",
+            "event": "schedule",
+            "conclusion": "failure",
+            "head_branch": "main",
+            **fields,
+        },
+    )
 
 
 def dispatched(id: int = 1, **fields: Any) -> dict[str, Any]:
@@ -303,6 +312,11 @@ class TestWatched:
             pytest.param(dispatched(head_branch="sy-1-fix"), False, id="branch"),
             pytest.param(hitl(), True, id="scheduled-hitl"),
             pytest.param(hitl(event="workflow_dispatch"), True, id="dispatched-hitl"),
+            pytest.param(
+                nightly(path=".github/workflows/codeql.yaml"),
+                False,
+                id="scheduled-codeql",
+            ),
             pytest.param(push(), False, id="push"),
             pytest.param(merge_auto(), False, id="merge-auto"),
         ],
@@ -1946,7 +1960,10 @@ class TestTimeLimit:
         """Returns a sweep of the run ended, which a job time limit or a person
         cancelled. Job 5 passed its tests until then, job 6 was cancelled, job 7 got no
         runner, and job 8 is the gate."""
-        source = HITL if "hitl" in ended["path"] else DISPATCHED
+        source = {
+            "Test - HITL": HITL,
+            "Nightly": r"workflows/nightly\.yaml/runs\?event=schedule",
+        }[ended["name"]]
         ended = {**ended, "conclusion": "cancelled"}
         jobs = [
             job(5, self.NAME, "cancelled"),
@@ -1972,7 +1989,7 @@ class TestTimeLimit:
         return Api(routes)
 
     def test_should_rerun_a_nightly_that_a_time_limit_ended(self) -> None:
-        fake = self.fake(dispatched(), {5: self.LIMIT})
+        fake = self.fake(nightly(name="Nightly"), {5: self.LIMIT})
         _, result = run_sweep(fake)
         assert [(f.job["id"], f.category) for f in result.failures] == [(5, "infra")]
         assert result.reruns == {1: "rerun"}
@@ -1980,7 +1997,9 @@ class TestTimeLimit:
         assert slack(result) is None
 
     def test_should_post_one_line_when_the_rerun_times_out(self) -> None:
-        fake = self.fake(dispatched(run_attempt=2), {5: self.LIMIT, 6: self.LIMIT})
+        fake = self.fake(
+            nightly(name="Nightly", run_attempt=2), {5: self.LIMIT, 6: self.LIMIT}
+        )
         _, result = run_sweep(fake)
         assert fake.posted("rerun") == []
         assert slack(result) == (
@@ -1998,12 +2017,15 @@ class TestTimeLimit:
         )
 
     @pytest.mark.parametrize("attempt", [1, 2])
-    @pytest.mark.parametrize("ended", [dispatched(), hitl()], ids=["nightly", "hitl"])
+    @pytest.mark.parametrize(
+        "ended", [nightly(name="Nightly"), hitl()], ids=["nightly", "hitl"]
+    )
     @pytest.mark.parametrize(
         "annotations",
         [
             pytest.param({5: BY_PERSON, 6: BY_PERSON}, id="person"),
             pytest.param({5: LIMIT, 6: BY_PERSON}, id="person-after-a-time-limit"),
+            pytest.param({5: LIMIT, 7: BY_PERSON}, id="person-while-a-job-waits"),
             pytest.param({}, id="no-annotation"),
         ],
     )
@@ -2016,8 +2038,22 @@ class TestTimeLimit:
         assert fake.posted("") == []
         assert slack(result) is None
 
-    def test_should_read_the_run_again_when_the_annotations_fail(self) -> None:
-        _, result = run_sweep(self.fake(dispatched(), {5: MISSING}))
+    def test_should_read_a_waiting_job_only_after_a_time_limit(self) -> None:
+        fake = self.fake(nightly(name="Nightly"), {5: self.BY_PERSON})
+        run_sweep(fake)
+        assert not any("check-runs/7/" in c[0] for c in fake.calls)
+
+    @pytest.mark.parametrize(
+        "annotations",
+        [
+            pytest.param({5: MISSING}, id="running-job"),
+            pytest.param({5: LIMIT, 7: MISSING}, id="waiting-job"),
+        ],
+    )
+    def test_should_read_the_run_again_when_the_annotations_fail(
+        self, annotations: dict[int, str | Exception]
+    ) -> None:
+        _, result = run_sweep(self.fake(nightly(name="Nightly"), annotations))
         assert result.failures == []
         assert result.unread == {1: 1}
 

@@ -118,6 +118,7 @@ MAX_POSTED = 100
 # Workflows of a push to main that are not builds or tests.
 IGNORED = ("agent.", "dispatch.", "relay.", "report.", "merge.", "review.", "label.")
 HITL = "test.hitl.yaml"
+NIGHTLY = "nightly.yaml"
 MERGE_AUTO = "merge.auto.yaml"
 # The workflows whose every failure on main the digest posts, and that file no issues.
 DIGESTED = (HITL, MERGE_AUTO)
@@ -165,7 +166,7 @@ MAX_TESTS = 5
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
 TIMED_OUT = "exceeded the maximum execution time"
-# The annotation on each running job of a run that a person cancelled.
+# The annotation on each running or queued job of a run that a person cancelled.
 CANCELED_BY = "The run was canceled by @"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
@@ -421,16 +422,13 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
     ends cancelled when a job reaches its time limit, and only the annotations of its
     jobs tell that from a run that a person cancelled."""
     name = _workflow(run)
-    on_main = _nightly(run) or (name == HITL and run["head_branch"] == "main")
     return (
         run["status"] == "completed"
         and since <= _time(run["updated_at"]) < until
         and (
             run["conclusion"] in RUN_FAILED
-            or (
-                run["conclusion"] == "cancelled"
-                and (run["event"] == "merge_group" or on_main)
-            )
+            or (run["event"] == "merge_group" and run["conclusion"] == "cancelled")
+            or _cut(run)
         )
         and (name in DIGESTED or not name.startswith(IGNORED))
     )
@@ -453,7 +451,7 @@ def _nightly(run: Run) -> bool:
         run["event"] == "schedule"
         or (
             run["event"] == "workflow_dispatch"
-            and _workflow(run) == "nightly.yaml"
+            and _workflow(run) == NIGHTLY
             and run["head_branch"] == "main"
         )
     )
@@ -472,7 +470,7 @@ def _posts_infra(run: Run) -> bool:
     return (
         (_nightly(run) or _digested(run))
         and run["status"] == "completed"
-        and run["conclusion"] in (*FAILED, "cancelled")
+        and (run["conclusion"] in FAILED or _cut(run))
     )
 
 
@@ -485,8 +483,13 @@ def names(jobs: list[Job]) -> str:
 
 
 def _cut(run: Run) -> bool:
-    """Returns True if run ended cancelled outside the merge queue."""
-    return bool(run["conclusion"] == "cancelled" and run["event"] != "merge_group")
+    """Returns True if run is a Nightly or a Test - HITL run on main that ended
+    cancelled, so a job time limit or a person ended it."""
+    return bool(
+        run["conclusion"] == "cancelled"
+        and _workflow(run) in (NIGHTLY, HITL)
+        and run["head_branch"] == "main"
+    )
 
 
 def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
@@ -513,7 +516,11 @@ def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> lis
         j
         for j in jobs
         if j["conclusion"] in FAILED
-        or (j["conclusion"] == "cancelled" and bool(j.get("runner_id")))
+        or (
+            j["conclusion"] == "cancelled"
+            and bool(j.get("runner_id"))
+            and (run["conclusion"] != "cancelled" or _cut(run))
+        )
     ]
 
 
@@ -594,6 +601,15 @@ class Sweep:
             if required:
                 raise
             return ""
+
+    def _person_cancelled(self, jobs: list[Job], read: set[int]) -> bool:
+        """Returns True if a person cancelled one of jobs that is not in read, such as
+        a job that still waited for a runner. It stops at the first one."""
+        return any(
+            CANCELED_BY in self.annotations(j, required=True)
+            for j in jobs
+            if j["conclusion"] == "cancelled" and j["id"] not in read
+        )
 
     def verdict(self, job: Job, annotations: str) -> Verdict:
         try:
@@ -836,13 +852,15 @@ class Sweep:
         pr = int(match.group(1)) if match else None
         out: list[Failure] = []
         cut = _cut(run)
+        latest = self.jobs(run["id"])
         jobs = [
             (j, self.annotations(j, required=cut))
-            for j in failed_jobs(run, self.jobs(run["id"]), since)
+            for j in failed_jobs(run, latest, since)
         ]
         if cut and (
             not any(TIMED_OUT in notes for _, notes in jobs)
             or any(CANCELED_BY in notes for _, notes in jobs)
+            or self._person_cancelled(latest, {j["id"] for j, _ in jobs})
         ):
             return []
         for job, annotations in jobs:
