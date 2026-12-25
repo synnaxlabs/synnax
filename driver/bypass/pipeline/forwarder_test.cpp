@@ -3633,10 +3633,17 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
         [&] { return waits_for_writer(warnings); },
         "waits_for_writer(warnings)"
     ));
-    clock->advance(std::chrono::minutes(2));
-    // The values and not their count, which includes held frames before their commit.
+    // An advance during a batch ends its slice, so the frames before the held range can
+    // commit and start the wait again. The clock thus moves until the outage ends. The
+    // spec checks values, since a count includes held frames before their commit.
     const std::vector<float> sent{0, 1, 4, 5};
-    ASSERT_AWAITED_SAME(server->persisted_values(), sent);
+    ASSERT_TRUE(awaited(
+        [&] {
+            clock->advance(std::chrono::minutes(2));
+            return server->persisted_values() == sent;
+        },
+        "server->persisted_values() == sent"
+    ));
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), sent);
     ASSERT_EQ(forwarder.dropped().uncontrolled, 2);
