@@ -160,6 +160,29 @@ var _ = Describe("Resource Generation", func() {
 		},
 	)
 
+	DescribeTable(
+		"Should give a number key the zero of a number",
+		func(width string) {
+			source := `
+			@ts output "out"
+
+			Key = ` + width + `
+
+			Item struct {
+				key Key @key
+
+				@resource type "item"
+			}
+		`
+			resp := MustGenerate(source, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`export const TYPE_RESOURCE_ID = resourceID(0);`)
+		},
+		Entry("uint12", "uint12"),
+		Entry("uint20", "uint20"),
+		Entry("uint32", "uint32"),
+	)
+
 	It(
 		"Should not emit resource metadata for structs without @resource",
 		func() {
