@@ -206,9 +206,11 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if h.cfg.Live {
 		before = telem.TimeStampMax
 	}
+	for i := range n.firsts {
+		n.firsts[i] = before
+	}
 	inputs := make([]join.Input, count)
 	for i := range count {
-		n.firsts[i] = before
 		idx, err := cfg.State.ResolveInput(inputParam(i))
 		if err != nil {
 			return nil, err
